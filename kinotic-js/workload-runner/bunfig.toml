@@ -1,6 +1,7 @@
 [install]
 minimumReleaseAge = 86400 # seconds; third-party releases younger than 24h are rejected
 minimumReleaseAgeExcludes = [
+    "@kinotic-ai/app-api",
     "@kinotic-ai/core",
     "@kinotic-ai/idl",
     "@kinotic-ai/kinotic-cli",

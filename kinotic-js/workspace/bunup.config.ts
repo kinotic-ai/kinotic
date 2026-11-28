@@ -5,6 +5,10 @@ import { defineWorkspace } from 'bunup'
 export default defineWorkspace(
 	[
 		{
+			name: 'app-api',
+			root: 'packages/app-api'
+		},
+		{
 			// Library (".") plus the Node adapter ("./node") that installs a header-capable WebSocket.
 			name: 'core',
 			root: 'packages/core',

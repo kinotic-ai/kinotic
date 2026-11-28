@@ -131,8 +131,6 @@ export * from '@/api/model/github/GitHubAppInstallation'
 export * from '@/api/model/github/GitHubToken'
 export * from '@/api/model/github/GitHubInstallCompletion'
 
-export * from '@/api/model/KinoticProjectConfig'
-
 // Security
 export * from '@/api/model/security/ParticipantType'
 export * from '@/api/model/security/ISystemParticipant'

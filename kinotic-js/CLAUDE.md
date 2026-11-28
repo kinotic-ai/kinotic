@@ -14,8 +14,11 @@ Each published package depends on the ones before it:
 
 ```
 idl → core → persistence → management-api → system-api → vm-manager
-                                          ↘ kinotic-cli (pins core, idl, management-api, persistence, spawn)
+           ↘ app-api                      ↘ kinotic-cli (pins app-api, core, idl, management-api, persistence, spawn)
 ```
+
+`app-api` is what an application's project is built against: it depends on `core` alone, and
+nothing in the workspace depends on it, so a project that uses it needs no `management-api`.
 
 Inside `workspace/`, `bun publish` writes each `workspace:` dependency as the version
 `bun.lock` records (see `workspace/CLAUDE.md`), and a package is published only when its own
@@ -35,7 +38,7 @@ Update every pin to the new versions in the same change as the bump:
 | Portal and system console | the `catalog:` in `../kinotic-frontend/pnpm-workspace.yaml` | `../kinotic-frontend/pnpm-lock.yaml` |
 | e2e tests | `e2e-tests/package.json`, including the `kinotic-cli` devDependency | `e2e-tests/pnpm-lock.yaml` |
 | Workload runner | `workload-runner/package.json`, including `kinotic-cli` | `workload-runner/bun.lock`, installed `--frozen-lockfile` by its Dockerfile |
-| vm-manager's test fixture | `workspace/packages/vm-manager/test/fixtures/echo-project/package.json` | none |
+| vm-manager's test fixture | `workspace/packages/vm-manager/test/fixtures/echo-project/package.json` (`app-api` and `core`) | none |
 
 A consumer that pins `kinotic-cli` gets the CLI's exact pins as well, so a CLI left behind
 brings its own `management-api` and `core` into that graph. `load-generator` is out of
@@ -54,8 +57,8 @@ last day is refused.
 ### Publishing and lockfiles
 
 1. Publish in the order of the graph, so each package's dependencies exist when it is
-   installed: `idl`, `core`, `persistence`, `management-api`, `system-api`, `vm-manager`,
-   then `kinotic-cli`.
+   installed: `idl`, `core`, `app-api`, `persistence`, `management-api`, `system-api`,
+   `vm-manager`, then `kinotic-cli`.
 2. Refresh each lockfile in the table only after its packages are on the registry: CI and
    the workload runner's image install with frozen lockfiles, so a pin the lockfile does
    not resolve fails the build. Merge the change after the lockfiles are refreshed, since
