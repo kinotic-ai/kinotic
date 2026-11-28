@@ -11,7 +11,8 @@ export interface OtlpAnyValue {
     /** An int64, as a number or, past the safe integer range, as its decimal string. */
     intValue?: number | string
 
-    doubleValue?: number
+    /** A double, or the name of a value JSON has no number for. */
+    doubleValue?: number | 'NaN' | 'Infinity' | '-Infinity'
 
     arrayValue?: OtlpArrayValue
 
