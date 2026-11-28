@@ -5,7 +5,6 @@ import type { MetricQuery } from '@/api/model/telemetry/MetricQuery'
 import type { PrometheusRangeResponse } from '@/api/model/telemetry/PrometheusRangeResponse'
 import type { TempoSearchResponse } from '@/api/model/telemetry/TempoSearchResponse'
 import type { TempoTraceResponse } from '@/api/model/telemetry/TempoTraceResponse'
-import { parseJsonBytes } from '@/api/services/telemetry/parseJsonBytes'
 
 /**
  * Queries the traces and metrics that the workloads of an organization exported: an organization
@@ -49,14 +48,14 @@ export class TelemetryService implements ITelemetryService {
     }
 
     public async searchTraces(query: TraceQuery): Promise<TempoSearchResponse> {
-        return parseJsonBytes(await this.serviceProxy.invoke('searchTraces', [query]))
+        return JSON.parse(new TextDecoder().decode(await this.serviceProxy.invoke('searchTraces', [query])))
     }
 
     public async findTrace(organizationId: string | null, traceId: string, start: number, end: number): Promise<TempoTraceResponse> {
-        return parseJsonBytes(await this.serviceProxy.invoke('findTrace', [organizationId, traceId, start, end]))
+        return JSON.parse(new TextDecoder().decode(await this.serviceProxy.invoke('findTrace', [organizationId, traceId, start, end])))
     }
 
     public async queryMetrics(query: MetricQuery): Promise<PrometheusRangeResponse> {
-        return parseJsonBytes(await this.serviceProxy.invoke('queryMetrics', [query]))
+        return JSON.parse(new TextDecoder().decode(await this.serviceProxy.invoke('queryMetrics', [query])))
     }
 }

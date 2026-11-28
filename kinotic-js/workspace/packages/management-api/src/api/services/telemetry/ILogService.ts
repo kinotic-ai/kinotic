@@ -5,7 +5,6 @@ import type { LogQuery } from '@/api/model/telemetry/LogQuery'
 import type { ServerLogQuery } from '@/api/model/telemetry/ServerLogQuery'
 import type { LokiRangeResponse } from '@/api/model/telemetry/LokiRangeResponse'
 import type { LokiTailFrame } from '@/api/model/telemetry/LokiTailFrame'
-import { parseJsonBytes } from '@/api/services/telemetry/parseJsonBytes'
 
 /**
  * Streams and queries the logs of workloads by the organization they ran for, and of the Kinotic
@@ -63,18 +62,18 @@ export class LogService implements ILogService {
     }
 
     public tail(organizationId: string | null, workloadId: string, start: number): Observable<LokiTailFrame> {
-        return this.serviceProxy.invokeStream('tail', [organizationId, workloadId, start]).pipe(map(parseJsonBytes))
+        return this.serviceProxy.invokeStream('tail', [organizationId, workloadId, start]).pipe(map((bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes))))
     }
 
     public async history(query: LogQuery): Promise<LokiRangeResponse> {
-        return parseJsonBytes(await this.serviceProxy.invoke('history', [query]))
+        return JSON.parse(new TextDecoder().decode(await this.serviceProxy.invoke('history', [query])))
     }
 
     public tailServer(telemetryServiceName: string, telemetryServiceInstanceId: string | null, start: number): Observable<LokiTailFrame> {
-        return this.serviceProxy.invokeStream('tailServer', [telemetryServiceName, telemetryServiceInstanceId, start]).pipe(map(parseJsonBytes))
+        return this.serviceProxy.invokeStream('tailServer', [telemetryServiceName, telemetryServiceInstanceId, start]).pipe(map((bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes))))
     }
 
     public async serverHistory(query: ServerLogQuery): Promise<LokiRangeResponse> {
-        return parseJsonBytes(await this.serviceProxy.invoke('serverHistory', [query]))
+        return JSON.parse(new TextDecoder().decode(await this.serviceProxy.invoke('serverHistory', [query])))
     }
 }
