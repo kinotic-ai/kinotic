@@ -1,8 +1,5 @@
 import { ConnectedInfo, Kinotic } from '@kinotic-ai/core'
-import { createDebug } from '../util/debug'
-import { apiUrl, serverOverrides } from '../util/helpers'
-
-const debug = createDebug('session-state')
+import { serverOverrides } from '../util/helpers'
 
 export interface ISessionState {
     connectedInfo: ConnectedInfo | null
@@ -22,58 +19,28 @@ export interface ISessionState {
     logout(): Promise<void>
 }
 
+/**
+ * The page's session as an app renders it: the {@link ConnectedInfo} of {@code Kinotic.session}, held in a
+ * field a Vue app makes reactive.
+ */
 export class SessionState implements ISessionState {
     public connectedInfo: ConnectedInfo | null = null
 
-    private inFlight: Promise<unknown> = Promise.resolve()
-
-    public login(): Promise<void> {
-        return this.serialize(async () => {
-            // Cleared before the disconnect below so the connection handler reads the connection
-            // ending as a teardown this client asked for rather than one that died on it.
-            this.connectedInfo = null
-
-            try {
-                await Kinotic.disconnect()
-            } catch (error) {
-                debug('No existing connection to disconnect')
-            }
-
-            try {
-                this.connectedInfo = await Kinotic.connect({server: serverOverrides()})
-            } catch (reason: any) {
-                this.connectedInfo = null
-                throw new Error(reason ? String(reason) : 'Session authentication failed')
-            }
-        })
+    public async login(): Promise<void> {
+        this.connectedInfo = null
+        try {
+            this.connectedInfo = await Kinotic.session.resume({server: serverOverrides()})
+        } catch (reason: any) {
+            throw new Error(reason ? String(reason) : 'Session authentication failed')
+        }
     }
 
-    public logout(): Promise<void> {
-        return this.serialize(async () => {
-            // Cleared first, for the same reason as in login(): the disconnect below is this
-            // client's own, not a connection that ended out from under it.
-            this.connectedInfo = null
-
-            try {
-                await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' })
-            } catch (error) {
-                debug('Logout request failed: %O', error)
-            }
-            try {
-                await Kinotic.disconnect()
-            } catch (error) {
-                debug('Error disconnecting from Kinotic: %O', error)
-            }
-        })
+    public async logout(): Promise<void> {
+        this.connectedInfo = null
+        await Kinotic.session.logout()
     }
 
     public isAuthenticated(): boolean {
         return this.connectedInfo !== null
-    }
-
-    protected serialize<T>(operation: () => Promise<T>): Promise<T> {
-        const result = this.inFlight.then(operation)
-        this.inFlight = result.catch(() => {})   // the next call waits for this one, pass or fail
-        return result
     }
 }

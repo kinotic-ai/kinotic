@@ -1,6 +1,8 @@
 import type {ConnectOptions} from '@/api/ConnectOptions'
 import {Util} from '@/internal/api/Util'
 import {ConnectedInfo} from '@/api/security/ConnectedInfo'
+import type {ISession} from '@/api/security/ISession'
+import {Session} from '@/internal/api/Session'
 import {EventBus} from '@/api/event/EventBus'
 import type {IEventBus} from '@/api/event/IEventBus'
 import type {IServiceProxy, IServiceRegistry} from '@/api/IServiceRegistry'
@@ -17,6 +19,12 @@ export interface KinoticPlugin<TExtension extends object> {
 export interface IKinotic {
     serviceRegistry: IServiceRegistry
     eventBus: IEventBus
+
+    /**
+     * The browser session of the page this client runs in, for a client that signs in through a gateway's
+     * REST login rather than with credentials of its own.
+     */
+    readonly session: ISession
 
     /**
      * The zone prefix every service published by this client registers under, such as
@@ -78,6 +86,8 @@ export class KinoticSingleton implements IKinotic {
      */
     readonly serviceRegistry!: ServiceRegistry
 
+    private readonly _session: Session
+
     public zonePrefix: string | null = null
 
     public defaultZone: string | null = null
@@ -85,6 +95,11 @@ export class KinoticSingleton implements IKinotic {
     constructor() {
         this._eventBus = new EventBus()
         this.serviceRegistry = new ServiceRegistry(this._eventBus)
+        this._session = new Session(this)
+    }
+
+    get session(): ISession {
+        return this._session
     }
 
     get eventBus(): IEventBus {
@@ -94,6 +109,7 @@ export class KinoticSingleton implements IKinotic {
     public set eventBus(eventBus: IEventBus) {
         this._eventBus = eventBus
         this.serviceRegistry.eventBus = eventBus
+        this._session.observe(eventBus)
     }
 
     /**
