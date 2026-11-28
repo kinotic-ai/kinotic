@@ -1,15 +1,11 @@
 package org.kinotic.system.internal.api.services.reconcile;
 
-import io.opentelemetry.api.OpenTelemetry;
-import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.SpanId;
 import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceId;
 import io.opentelemetry.api.trace.TraceState;
-import io.opentelemetry.api.trace.StatusCode;
-import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.Scope;
 import io.vertx.core.AsyncResult;
@@ -45,9 +41,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * queued once more when the worker returns; a worker that fails is retried with backoff; a worker
  * that asks to be called again is. At most {@link #MAX_IN_FLIGHT} workers run at once, and the rest
  * wait their turn, so a scan that finds many records, a resync of many, or the initial list reaches
- * the store at a bounded rate rather than all at once. Only the calls of workers are traced, each
- * starting a trace of its own whose root span is named {@code reconcile <type>}, such as
- * {@code reconcile VM_NODE}; the periodic scans that find the records to queue are untraced.
+ * the store at a bounded rate rather than all at once.
  */
 @Slf4j
 public class ReconcileMaster implements Service {
@@ -59,20 +53,11 @@ public class ReconcileMaster implements Service {
     private static final long BACKOFF_MAX_MS = 300_000;
     private static final int MAX_IN_FLIGHT = 32;
 
-    private static final String INSTRUMENTATION_NAME = "org.kinotic.system.reconcile";
-    private static final AttributeKey<String> RECORD_TYPE = AttributeKey.stringKey("kinotic.reconcile.type");
-    private static final AttributeKey<String> RECORD_ID = AttributeKey.stringKey("kinotic.reconcile.id");
-    private static final AttributeKey<String> RECORD_SCOPE = AttributeKey.stringKey("kinotic.reconcile.scope");
-
     // Injected by Ignite on the node elected to host the singleton
     @SpringResource(resourceClass = ReconcilerRegistry.class)
     private transient ReconcilerRegistry registry;
     @SpringResource(resourceClass = Vertx.class)
     private transient Vertx vertx;
-    @SpringResource(resourceClass = OpenTelemetry.class)
-    private transient OpenTelemetry openTelemetry;
-
-    private transient Tracer tracer;
 
     // Guarded by this: the timers and the workers' completions arrive on Vert.x threads
     private transient Map<Key, Entry> queue;
@@ -107,8 +92,9 @@ public class ReconcileMaster implements Service {
         // than in field initializers, which do not run on deserialization
         queue = new HashMap<>();
         waiting = new ArrayDeque<>();
-        tracer = openTelemetry.getTracer(INSTRUMENTATION_NAME);
-        registry.reconcilableRepositories().forEach(repository -> enqueueAll(repository, 0));
+        try (Scope ignored = unsampled().makeCurrent()) {
+            registry.reconcilableRepositories().forEach(repository -> enqueueAll(repository, 0));
+        }
         tick();
         resync();
         tickTimerId = vertx.setPeriodic(TICK_MS, id -> tick());
@@ -179,9 +165,10 @@ public class ReconcileMaster implements Service {
                   .onFailure(error -> log.error("Resync of {} failed", repository.type(), error));
     }
 
-    // A valid parent that is not sampled, so the agent's parent-based sampler drops every span the scans'
-    // Elasticsearch calls start under it. Its ids are random because they reach Elasticsearch in the
-    // traceparent header; the lower bound of 1 keeps them off the all-zero id, which is invalid.
+    // A valid parent that is not sampled, so the agent's parent-based sampler drops every span started under
+    // it: the Elasticsearch calls of the scans and of the workers, and the calls the workers make to nodes.
+    // Its ids are random because they travel with those calls in the traceparent header; the lower bound of
+    // 1 keeps them off the all-zero id, which is invalid.
     private static Context unsampled() {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         return Context.root().with(Span.wrap(SpanContext.create(TraceId.fromLongs(random.nextLong(1, Long.MAX_VALUE), random.nextLong()),
@@ -233,31 +220,17 @@ public class ReconcileMaster implements Service {
         entry.waiting = false;
         entry.again = false;
         inFlight++;
-        // The span's parent is the root context because run is reached from timers and completion
-        // callbacks that carry the previous call's context, which would otherwise chain every call of a
-        // record's worker into one endless trace
-        Span span = tracer.spanBuilder("reconcile " + key.type())
-                          .setParent(Context.root())
-                          .setAttribute(RECORD_TYPE, key.type().name())
-                          .setAttribute(RECORD_ID, key.id())
-                          .setAttribute(RECORD_SCOPE, key.scope())
-                          .startSpan();
         Future<Requeue> outcome;
-        try (Scope ignored = span.makeCurrent()) {
+        // run is reached from timers and completion callbacks that carry the previous call's context, in
+        // which the agent would chain every call of a record's worker into one endless trace
+        try (Scope ignored = unsampled().makeCurrent()) {
             outcome = current(key).compose(record -> record == null
                     ? Future.succeededFuture(Requeue.NONE)
                     : reconcile(key.type(), record));
         } catch (RuntimeException error) {
             outcome = Future.failedFuture(error);
         }
-        outcome.onComplete(result -> {
-            if (result.failed()) {
-                span.recordException(result.cause());
-                span.setStatus(StatusCode.ERROR);
-            }
-            span.end();
-            done(key, entry, result);
-        });
+        outcome.onComplete(result -> done(key, entry, result));
     }
 
     private Future<Watched> current(Key key) {
