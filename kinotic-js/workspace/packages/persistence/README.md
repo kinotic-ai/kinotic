@@ -64,7 +64,7 @@ npm install @kinotic-ai/persistence
 
 ## Bundling entities in a Vite UI
 
-The decorators are standard TC39 decorators, which Vite copies into a bundle unchanged and no browser
+The decorators are standard TC39 decorators, which Vite 8 copies into a bundle unchanged and no browser
 parses. A UI that uses an entity or repository class as a value adds the plugin exported from
 `@kinotic-ai/persistence/vite`, with `typescript` among its `devDependencies`:
 

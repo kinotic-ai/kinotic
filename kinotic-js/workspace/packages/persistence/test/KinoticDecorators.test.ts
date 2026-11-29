@@ -14,10 +14,18 @@ export class Todo {
 }
 `
 
-/** Runs a module through the plugin as Vite does, returning what the plugin answers for it. */
+/**
+ * Runs a module through the plugin as Vite does, returning what the plugin answers for it. An error the
+ * plugin reports to Vite, which fails the build, is thrown with its location.
+ */
 function transform(code: string, id: string): { code: string, map: string | undefined } | undefined {
-    const hook = kinoticDecorators().transform as (code: string, id: string) => { code: string, map: string | undefined } | undefined
-    return hook(code, id)
+    const hook = kinoticDecorators().transform as (this: unknown, code: string, id: string) => { code: string, map: string | undefined } | undefined
+    const vite = {
+        error(reported: { message: string, loc?: { line: number, column: number } }): never {
+            throw new Error(`${reported.message} at ${reported.loc?.line}:${reported.loc?.column}`)
+        }
+    }
+    return hook.call(vite, code, id)
 }
 
 /** The decorators left in JavaScript source, which no browser parses. */
@@ -50,6 +58,12 @@ describe('kinoticDecorators', () => {
 
     it('compiles a module Vite asks for with a query', () => {
         expect(decoratorsIn(transform(ENTITY, '/app/packages/domain/model/Todo.ts?v=4f1c')!.code)).toBe(0)
+    })
+
+    it('fails the build on a syntax error instead of emitting what TypeScript recovered', () => {
+        const broken = ENTITY.replace('public title: string = \'\'\n}', 'public title: string = \'\'')
+
+        expect(() => transform(broken, '/app/packages/domain/model/Todo.ts')).toThrow("'}' expected. at 10:0")
     })
 
     it('leaves a module that does not import from persistence to Vite', () => {
