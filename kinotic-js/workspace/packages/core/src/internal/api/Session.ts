@@ -23,6 +23,8 @@ export class Session implements ISession {
     // the gateway of the latest resume(), which holds the login logout() ends and the classification asks about
     private server: ServerInfo | null = null
     private inFlight: Promise<unknown> = Promise.resolve()
+    // the resume() and logout() calls made so far, by which an end being classified sees that the client has moved on
+    private requests: number = 0
     private subscriptions: Subscription = new Subscription()
     private readonly endedSubject: Subject<SessionEnd> = new Subject<SessionEnd>()
     private readonly debugLogger = debug('kinotic:session')
@@ -50,18 +52,21 @@ export class Session implements ISession {
             }
         }))
         this.subscriptions.add(eventBus.connectionEnded.subscribe((reason: Error | null) => {
-            // An end the client reconnects from keeps the session, and one without a reason is a
-            // disconnect() this client made. resume() and logout() clear connectedInfo before they
-            // close the connection, and a failure before resume() succeeds rejects that call, so
-            // neither is an end of the session.
-            if (reason !== null && this._connectedInfo !== null && !this.kinotic.eventBus.isConnectionActive()) {
+            // An end the client reconnects from keeps the session. resume() and logout() clear
+            // connectedInfo before they close the connection, and a failure before resume() succeeds
+            // rejects that call, so neither is an end of the session.
+            if (this._connectedInfo !== null && !this.kinotic.eventBus.isConnectionActive()) {
                 this._connectedInfo = null
-                void this.classifyEnd(reason)
+                // an end without a reason is a disconnect() this client made
+                if (reason !== null) {
+                    void this.classifyEnd(reason)
+                }
             }
         }))
     }
 
     public resume(options?: ConnectOptions): Promise<ConnectedInfo> {
+        this.requests++
         return this.serialize(async () => {
             this._connectedInfo = null
             try {
@@ -78,6 +83,7 @@ export class Session implements ISession {
     }
 
     public logout(): Promise<void> {
+        this.requests++
         return this.serialize(async () => {
             this._connectedInfo = null
             const server = this.server ?? Util.resolveConnectOptions().server as ServerInfo
@@ -95,14 +101,15 @@ export class Session implements ISession {
     }
 
     private async classifyEnd(cause: Error): Promise<void> {
+        const requestsAtEnd = this.requests
         let signedOut = false
         try {
             signedOut = !(await holdsLogin(this.server!, AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS)))
         } catch (e) {
             this.debugLogger('The session check failed: %O', e)
         }
-        // a resume() that succeeded while the gateway answered opened a session this end says nothing about
-        if (this._connectedInfo === null) {
+        // a resume() or logout() made while the gateway answered is the client's own answer to this end
+        if (this.requests === requestsAtEnd) {
             this.endedSubject.next({type: signedOut ? SessionEndType.SIGNED_OUT : SessionEndType.CONNECTION_LOST, cause})
         }
     }
