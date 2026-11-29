@@ -30,11 +30,6 @@ export function installConnectionHandler(router: Router,
 
     Kinotic.session.ended.subscribe(({ type, cause }: SessionEnd) => {
         debug('The session ended: %O', cause)
-        const current = router.currentRoute.value
-        const { authenticationRequired } = current.meta
-        if (authenticationRequired === undefined || authenticationRequired) {
-            void router.push({ path: '/login', query: { referer: current.fullPath } })
-        }
         if (type === SessionEndType.SIGNED_OUT) {
             toast.add({
                 severity: 'info',
@@ -49,7 +44,7 @@ export function installConnectionHandler(router: Router,
         }
     })
 
-    Kinotic.eventBus.connectionEnded.subscribe(() => {
+    Kinotic.eventBus.connectionEnded.subscribe((reason: Error | null) => {
         if (Kinotic.eventBus.isConnectionActive()) {
             // The client is reconnecting on its own, and the session cookie outlives the connection. Only a drop of
             // the authenticated connection counts: a disconnect() from login() or logout() of a connection that
@@ -61,8 +56,17 @@ export function installConnectionHandler(router: Router,
             // The client stopped retrying on the server's answer or on its own request, so the app is not
             // waiting on the server any more: the toast and the login page are the message rather than the overlay.
             CONNECTION_STATE.reachable = true
-            // Cleared at once so the auth guard stops admitting protected routes on the dead connection;
-            // Kinotic.session reports whether the session ended with it once the server has said.
+            // A failure ended the signed-in page's connection, so the page leaves at once; Kinotic.session
+            // reports which end it was, for the toast, once the server has said. An end without a reason is
+            // a disconnect() this client made, in login() or logout().
+            if (reason !== null && sessionState.isAuthenticated()) {
+                const current = router.currentRoute.value
+                const { authenticationRequired } = current.meta
+                if (authenticationRequired === undefined || authenticationRequired) {
+                    void router.push({ path: '/login', query: { referer: current.fullPath } })
+                }
+            }
+            // Cleared so the auth guard stops admitting protected routes on the dead connection.
             sessionState.connectedInfo = null
         }
     })
