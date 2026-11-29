@@ -20,7 +20,7 @@ const SESSION_REQUEST_TIMEOUT_MS = 5000
 export class Session implements ISession {
 
     private _connectedInfo: ConnectedInfo | null = null
-    // the gateway of the latest resume(), which holds the login logout() ends and the classification asks about
+    // the gateway of the latest resume(), which the classification of an end asks about
     private server: ServerInfo | null = null
     private inFlight: Promise<unknown> = Promise.resolve()
     // the resume() and logout() calls made so far, by which an end being classified sees that the client has moved on
@@ -39,6 +39,11 @@ export class Session implements ISession {
 
     public get ended(): Observable<SessionEnd> {
         return this.endedSubject.asObservable()
+    }
+
+    /** Drops the connection the session holds, for a client that is closing it itself. */
+    public release(): void {
+        this._connectedInfo = null
     }
 
     /** Follows the connection lifecycle {@code eventBus} reports, in place of the event bus followed so far. */
@@ -76,7 +81,14 @@ export class Session implements ISession {
             }
             const resolved = Util.resolveConnectOptions(options)
             this.server = resolved.server as ServerInfo
-            const ret = await this.kinotic.connect(resolved)
+            let ret: ConnectedInfo
+            try {
+                ret = await this.kinotic.connect(resolved)
+            } catch (e) {
+                // a connect that fails once its socket is open, as a refused service registration does, leaves it open
+                await this.kinotic.disconnect().catch(error => this.debugLogger('Closing the failed connection failed: %O', error))
+                throw e
+            }
             this._connectedInfo = ret
             return ret
         })
@@ -86,7 +98,8 @@ export class Session implements ISession {
         this.requests++
         return this.serialize(async () => {
             this._connectedInfo = null
-            const server = this.server ?? Util.resolveConnectOptions().server as ServerInfo
+            // the login is held by the gateway the client is connected to, whichever call connected it
+            const server = this.kinotic.eventBus.serverInfo ?? this.server ?? Util.resolveConnectOptions().server as ServerInfo
             try {
                 await endLogin(server, AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS))
             } catch (e) {

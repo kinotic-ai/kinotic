@@ -8,12 +8,12 @@ export interface ISessionState {
 
     /**
      * Opens the realtime connection, authenticated by the session cookie a prior REST login
-     * established. Resolves once connected; rejects when the gateway says there is no valid session — so
+     * established. Resolves with the connection's {@link ConnectedInfo} once connected; rejects when the gateway says there is no valid session — so
      * on app start it doubles as the "is the browser still signed in?" check. A gateway that cannot
      * answer at all is waited out, so the call stays pending for as long as the server is unreachable.
      * Overlapping login/logout calls run one at a time, so only a single realtime connection is ever open.
      */
-    login(): Promise<void>
+    login(): Promise<ConnectedInfo>
 
     /** Destroys the server session and closes the realtime connection. */
     logout(): Promise<void>
@@ -26,13 +26,18 @@ export interface ISessionState {
 export class SessionState implements ISessionState {
     public connectedInfo: ConnectedInfo | null = null
 
-    public async login(): Promise<void> {
+    public async login(): Promise<ConnectedInfo> {
         this.connectedInfo = null
+        let ret: ConnectedInfo
         try {
-            this.connectedInfo = await Kinotic.session.resume({server: serverOverrides()})
+            ret = await Kinotic.session.resume({server: serverOverrides()})
         } catch (reason: any) {
+            // the connection handler stored the connection if it was established before the login failed
+            this.connectedInfo = null
             throw new Error(reason ? String(reason) : 'Session authentication failed')
         }
+        this.connectedInfo = ret
+        return ret
     }
 
     public async logout(): Promise<void> {

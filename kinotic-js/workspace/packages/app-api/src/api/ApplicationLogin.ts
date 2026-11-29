@@ -36,12 +36,13 @@ export class ApplicationLogin {
     /**
      * Signs in with a user's email and password, then opens the connection.
      * @return the {@link ConnectedInfo} of the connection
-     * @throws Error with the server's message, or "Invalid credentials" when it gives none
+     * @throws Error with the server's message; when it gives none, "Invalid credentials" for a refused
+     *         login and "Could not sign in" for any other failure
      */
     public async login(email: string, password: string): Promise<ConnectedInfo> {
         const response = await this.post('/api/auth/app/login', { email, password, tenantId: this.tenantId })
         if (!response.ok) {
-            throw new Error(await errorMessage(response, 'Invalid credentials'))
+            throw new Error(await errorMessage(response, response.status === 401 ? 'Invalid credentials' : 'Could not sign in'))
         }
         return this.resume()
     }
@@ -62,14 +63,16 @@ export class ApplicationLogin {
 
     /**
      * Opens the connection on the session cookie, for a returning tab and for a page the provider
-     * returned to; rejects when the page is not signed in or the connection cannot be opened.
+     * returned to; rejects when the page is not signed in or the connection cannot be opened in three
+     * attempts. The connection is reconnected when it drops, and ends for good after three failed
+     * attempts to, which {@code Kinotic.session.ended} reports.
      * @return the {@link ConnectedInfo} of the connection
      */
     public resume(): Promise<ConnectedInfo> {
         return Kinotic.session.resume({
             server: this.server,
-            // bounded so a session the gateway no longer honors fails instead of retrying the
-            // upgrade for as long as the page is open, with no feedback on the login button
+            // bounded so a gateway that cannot be reached fails the sign-in instead of leaving the
+            // login button waiting for as long as the page is open
             maxConnectionAttempts: 3
         })
     }
@@ -100,23 +103,27 @@ export class ApplicationLogin {
 
     /**
      * Completes the sign-up the link's token was issued for, which creates the user and signs the page in,
-     * then opens the connection. When the connection cannot be opened the browser is sent to
-     * {@code /login?created=1}, since the user exists and the link is spent.
+     * then opens the connection.
      * @param token the {@code token} parameter of the link, on the UI's {@code /signup/verify} page
      * @param password the password the person chose
      * @param displayName the person's name, at most 200 characters
+     * @return the {@link ConnectedInfo} of the connection, or null when the user was created but the
+     *         connection could not be opened: the link is spent, so the page sends the person to its
+     *         login page to sign in with the new password
      * @throws Error with the server's message when the sign-up was not completed
      */
-    public async completeSignUp(token: string, password: string, displayName?: string): Promise<void> {
+    public async completeSignUp(token: string, password: string, displayName?: string): Promise<ConnectedInfo | null> {
         const response = await this.post('/api/auth/app/signup/complete', { token, password, displayName })
         if (!response.ok) {
             throw new Error(await errorMessage(response, 'Could not finish sign-up'))
         }
+        let ret: ConnectedInfo | null = null
         try {
-            await this.resume()
+            ret = await this.resume()
         } catch {
-            window.location.assign('/login?created=1')
+            // the sign-up itself succeeded, which a rejection would hide from the page
         }
+        return ret
     }
 
     private post(path: string, body?: object): Promise<Response> {

@@ -132,6 +132,8 @@ export class KinoticSingleton implements IKinotic {
      * This will clear any subscriptions and close the connection
      */
     disconnect(force?: boolean): Promise<void> {
+        // a connection being reconnected closes without reporting an end, so the session is told here
+        this._session.release()
         return this._eventBus.disconnect(force)
     }
 
