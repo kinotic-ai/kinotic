@@ -9,7 +9,7 @@ It depends on `@kinotic-ai/core` alone.
 ## Installation
 
 ```bash
-bun add @kinotic-ai/app-api @kinotic-ai/core
+bun add @kinotic-ai/app-api@beta @kinotic-ai/core@beta
 ```
 
 ## Signing a UI's users in

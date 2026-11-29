@@ -19,6 +19,9 @@ idl → core → persistence → management-api → system-api → vm-manager
 
 `app-api` is what an application's project is built against: it depends on `core` alone, and
 nothing in the workspace depends on it, so a project that uses it needs no `management-api`.
+Its versions start at `5.0.0-beta.3`: `5.0.0-beta.1` and `5.0.0-beta.2` on the registry are a
+package of the same name with other contents, which peer-depends on `management-api`, and the
+registry's `latest` tag still names `5.0.0-beta.1`.
 
 Inside `workspace/`, `bun publish` writes each `workspace:` dependency as the version
 `bun.lock` records (see `workspace/CLAUDE.md`), and a package is published only when its own
