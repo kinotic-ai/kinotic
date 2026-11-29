@@ -134,6 +134,28 @@ describe('session', () => {
         expect(gateway.exchanges).toEqual(['GET /api/auth/me', 'CONNECT'])
     }))
 
+    it('holds no connection once the client closed one it was reconnecting, and takes no later connect() for its own', () => withSession(async (gateway, kinotic, reported) => {
+        await kinotic.session.resume(gateway.options)
+
+        gateway.restart()
+        await waitFor(() => !kinotic.eventBus.isConnected())
+        await kinotic.disconnect()
+        expect(kinotic.session.connectedInfo).toBeNull()
+
+        gateway.signIn()
+        await kinotic.connect(gateway.options)
+        expect(kinotic.session.connectedInfo).toBeNull()
+        expect(reported).toEqual([])
+    }))
+
+    it('ends the login at the gateway of a connection the client opened with connect()', () => withSession(async (gateway, kinotic) => {
+        await kinotic.connect(gateway.options)
+
+        await kinotic.session.logout()
+        expect(gateway.exchanges).toEqual(['GET /api/auth/me', 'CONNECT', 'POST /api/auth/logout'])
+        expect(kinotic.eventBus.isConnectionActive()).toBe(false)
+    }))
+
     it('runs overlapping resume() and logout() calls one at a time', () => withSession(async (gateway, kinotic) => {
         const resumed = kinotic.session.resume(gateway.options)
         const loggedOut = kinotic.session.logout()

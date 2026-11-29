@@ -94,8 +94,10 @@ export interface ConnectOptions {
     webSocketFactory?: WebSocketFactory
 
     /**
-     * The maximum number of connection attempts to make during the {@link IEventBus} initial connection request.
-     * If the limit is reached the {@link IEventBus} will return an error to the caller of {@link IEventBus#connect}
+     * The maximum number of attempts to make for a connection: for the initial connection request, and
+     * again for each reconnect of an established connection. When the initial request reaches the limit
+     * the {@link IEventBus} returns an error to the caller of {@link IEventBus#connect}; when a reconnect
+     * does, the connection ends for good and {@link IEventBus#connectionEnded} carries the failure.
      * Set to 0, undefined, or null to try forever
      */
     maxConnectionAttempts?: number | null
