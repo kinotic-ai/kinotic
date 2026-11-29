@@ -35,7 +35,8 @@ export interface ISession {
     /**
      * Emits when the session ends without this client asking, classified once: the gateway ended the
      * login, or the connection ended for good while the login lives. A connection the client is
-     * reconnecting, and one closed by {@link logout}, {@link resume} or {@link IKinotic#disconnect},
+     * reconnecting, one closed by {@link logout}, {@link resume} or {@link IKinotic#disconnect}, and
+     * an end the client answered with {@link resume} or {@link logout} before it was classified,
      * emit nothing.
      */
     readonly ended: Observable<SessionEnd>

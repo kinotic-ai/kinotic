@@ -38,6 +38,8 @@ export class SessionState implements ISessionState {
     public async logout(): Promise<void> {
         this.connectedInfo = null
         await Kinotic.session.logout()
+        // a login() still pending when this was called stored its connection after the clear above
+        this.connectedInfo = null
     }
 
     public isAuthenticated(): boolean {
