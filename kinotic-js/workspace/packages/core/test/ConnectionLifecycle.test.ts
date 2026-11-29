@@ -244,7 +244,7 @@ describe('connection lifecycle', () => {
             expect(bus.isConnected()).toBe(true)
             await bus.disconnect()
         } finally {
-            closeServer(gateway.http)
+            gateway.close()
         }
     }, 30_000)
 

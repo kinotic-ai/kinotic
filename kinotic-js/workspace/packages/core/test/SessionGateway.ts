@@ -8,7 +8,6 @@ import { EventConstants, type ConnectOptions } from '../src'
  * otherwise, POST /api/auth/logout signs out, and /api/v1 is a STOMP endpoint that answers CONNECT.
  */
 export interface SessionGateway {
-    http: Server
     /** Connects to the gateway with the session cookie, which carries no upgrade headers. */
     options: ConnectOptions
     /** Every exchange with a client in the order it arrived: an HTTP request as {@code METHOD path}, a STOMP CONNECT as {@code CONNECT}. */
@@ -20,18 +19,31 @@ export interface SessionGateway {
     endLogin(): void
     /** Ends the connections with an ERROR frame while the session lives. */
     refuseConnections(): void
+    /** Leaves every /api/auth/me request unanswered until the returned function is called. */
+    holdSessionChecks(): () => void
+    /** Stops the gateway: drops every socket, upgraded ones included, and frees the port. */
+    close(): void
 }
 
 export async function sessionGateway(): Promise<SessionGateway> {
     let signedIn = true
+    // set while session checks are held: the answers waiting to be sent
+    let heldChecks: (() => void)[] | null = null
     const exchanges: string[] = []
     const http = createServer((request, response) => {
         exchanges.push(request.method + ' ' + request.url)
         if (request.url === '/api/auth/logout' && request.method === 'POST') {
             signedIn = false
             response.writeHead(204).end()
+        } else if (request.url === '/api/auth/me') {
+            const answer = (): void => { response.writeHead(signedIn ? 204 : 401).end() }
+            if (heldChecks) {
+                heldChecks.push(answer)
+            } else {
+                answer()
+            }
         } else {
-            response.writeHead(request.url === '/api/auth/me' && signedIn ? 204 : 401).end()
+            response.writeHead(401).end()
         }
     })
     const wss = new WebSocketServer({ server: http, path: '/api/v1' })
@@ -67,7 +79,6 @@ export async function sessionGateway(): Promise<SessionGateway> {
         }
     }
     return {
-        http,
         options,
         exchanges,
         signIn: () => { signedIn = true },
@@ -81,7 +92,22 @@ export async function sessionGateway(): Promise<SessionGateway> {
             signedIn = false
             refuseConnections('The session has ended')
         },
-        refuseConnections: () => refuseConnections('The node is shutting down')
+        refuseConnections: () => refuseConnections('The node is shutting down'),
+        holdSessionChecks: () => {
+            const held: (() => void)[] = []
+            heldChecks = held
+            return () => {
+                heldChecks = null
+                held.forEach(answer => answer())
+            }
+        },
+        close: () => {
+            // closeAllConnections() leaves a socket upgraded to a WebSocket open
+            for (const client of wss.clients) {
+                client.terminate()
+            }
+            closeServer(http)
+        }
     }
 }
 
