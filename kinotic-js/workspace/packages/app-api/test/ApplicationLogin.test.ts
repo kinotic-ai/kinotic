@@ -88,6 +88,12 @@ describe('application login', () => {
         await expect(login().login('ada@example.com', 'wrong')).rejects.toThrow('Invalid credentials')
     })
 
+    it('rejects a failure that is no refusal of the credentials as one', async () => {
+        answers['/api/auth/app/login'] = { status: 502 }
+
+        await expect(login().login('ada@example.com', 'secret')).rejects.toThrow('Could not sign in')
+    })
+
     it('rejects a sign-in through a method the login does not offer with the server\'s message', async () => {
         answers['/api/auth/app/login/oidc/start/4f1c'] = { status: 400, body: { error: 'The login does not offer 4f1c' } }
         const method = { configurationId: '4f1c', type: LoginMethodType.OIDC, name: 'Google', provider: 'google', signUp: false }
@@ -132,6 +138,14 @@ describe('application sign-up', () => {
         await expect(login().completeSignUp('abc', 'secret', 'Ada')).rejects.toThrow('The link is no longer valid')
 
         expect(sent).toEqual([{ method: 'POST', path: '/api/auth/app/signup/complete', body: { token: 'abc', password: 'secret', displayName: 'Ada' } }])
+    })
+
+    it('answers null for a sign-up that completed when the connection cannot be opened', async () => {
+        // the stand-in serves no connection, so the sign-up succeeds and opening the connection fails
+        answers['/api/auth/app/signup/complete'] = { status: 204 }
+
+        expect(await login().completeSignUp('abc', 'secret')).toBeNull()
+        expect(sent[0]).toEqual({ method: 'POST', path: '/api/auth/app/signup/complete', body: { token: 'abc', password: 'secret' } })
     })
 })
 

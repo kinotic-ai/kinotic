@@ -39,7 +39,8 @@ const started = await login.startSignUp(email)
 if (started.type === SignUpStartedType.LINK) {
     // the server sends no email: show started.verificationUrl for the person to open
 }
-await login.completeSignUp(token, password, displayName)
+const connected = await login.completeSignUp(token, password, displayName)
+// null: the user exists but the connection could not be opened, so send them to the login page
 
 // the session: sign out, and learn that it ended
 await Kinotic.session.logout()
