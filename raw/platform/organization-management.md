@@ -1314,6 +1314,8 @@ The app server answers at each application's own API host, `<organizationId>--<a
        while the calling page is signed in, else <code>
         401
       </code>
+      
+      . Served by the API gateway itself, so a server built on Kinotic RPC alone has it too
     </td>
   </tr>
   
@@ -1331,7 +1333,7 @@ The app server answers at each application's own API host, `<organizationId>--<a
     </td>
     
     <td>
-      End the calling page's login and the realtime connections established on it; the session ends once it holds no page's login and no sign-in in progress
+      End the calling page's login and the realtime connections established on it; the session ends once it holds no page's login and no sign-in in progress. Served by the API gateway itself
     </td>
   </tr>
   
