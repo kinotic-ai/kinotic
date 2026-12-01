@@ -12,7 +12,9 @@ import java.util.List;
 
 /**
  * Manages {@link Application}s. An application's id is derived from its slugified name at
- * creation: lowercase letters, digits, and interior dashes.
+ * creation: lowercase letters, digits, and interior dashes. Deleting an application deletes its
+ * entity definitions, with the data stored under the published ones, and its named queries; the
+ * delete fails while the application has projects.
  */
 @Publish
 @McpTool

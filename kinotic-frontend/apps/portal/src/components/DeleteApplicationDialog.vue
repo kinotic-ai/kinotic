@@ -2,7 +2,7 @@
   <DeleteConfirmDialog
     :visible="application !== null"
     :name="application?.name ?? ''"
-    description="This permanently deletes the application and every project in it."
+    description="This permanently deletes the application, every project in it, and its entity definitions with the data stored under them."
     :confirm-label="progress ?? 'Delete application'"
     :loading="loading"
     :deleting="deleting"
@@ -25,9 +25,10 @@ import { createDebug, DeleteConfirmDialog, type DeleteImpactRow, ProjectsIcon,
 import { count, findProjectTeardown, teardownRows } from '@/util/deleteImpact'
 
 /**
- * Confirms deleting an application, listing everything the delete removes: its projects and
- * everything their deployments run, and what it keeps, such as the projects' repositories.
- * Confirming deletes each project, then the application.
+ * Confirms deleting an application, listing everything the delete removes: its projects,
+ * everything their deployments run, and its entity definitions with their data and named
+ * queries, and what it keeps, such as the projects' repositories. Confirming deletes each
+ * project, then the application.
  */
 const props = defineProps<{
   /** The application to delete; the dialog is open while this is set. */
@@ -78,14 +79,15 @@ async function loadImpact(application: Application | null): Promise<void> {
     }
 
     const rows = teardownRows(teardowns)
-    removes.value = projectCount > 0
-      ? [applicationRow,
-         { icon: markRaw(ProjectsIcon), label: count(projectCount, 'project'), items: projects.map(project => project.name) },
+    const projectRows: DeleteImpactRow[] = projectCount > 0
+      ? [{ icon: markRaw(ProjectsIcon), label: count(projectCount, 'project'), items: projects.map(project => project.name) },
          ...rows.removes]
-      : [applicationRow]
-    kept.value = entityCount > 0
-      ? [...rows.kept, { icon: markRaw(Database), label: count(entityCount, 'entity definition') }]
-      : rows.kept
+      : []
+    const entityRows: DeleteImpactRow[] = entityCount > 0
+      ? [{ icon: markRaw(Database), label: `${count(entityCount, 'entity definition')} with all stored data and named queries` }]
+      : []
+    removes.value = [applicationRow, ...projectRows, ...entityRows]
+    kept.value = rows.kept
     if (teardowns.some(teardown => teardown.deployed)) {
       note.value = 'Projects are removed right away; their deployments are torn down in the background.'
     }
