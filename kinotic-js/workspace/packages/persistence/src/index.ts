@@ -22,6 +22,7 @@ export * from '@/api/IAdminEntitiesRepository'
 export * from '@/api/IEntityRepository'
 export * from '@/api/IAdminEntityRepository'
 export * from '@/api/IApplicationConfigurationService'
+export * from '@/api/ConfigurationRepository'
 
 // Plugin
 export * from '@/api/PersistencePlugin'
