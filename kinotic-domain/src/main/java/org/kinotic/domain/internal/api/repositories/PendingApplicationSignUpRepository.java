@@ -1,6 +1,7 @@
 package org.kinotic.domain.internal.api.repositories;
 
 import io.vertx.core.Future;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.security.PendingApplicationSignUp;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
@@ -20,6 +21,18 @@ public class PendingApplicationSignUpRepository extends AbstractTokenVerificatio
     public Future<PendingApplicationSignUp> findByEmail(String email, String organizationId, String applicationId) {
         return findFirst(b -> b.query(composeFilter(
                 termFilter("email", email),
+                termFilter("organizationId", organizationId),
+                termFilter("applicationId", applicationId))));
+    }
+
+    /**
+     * Deletes every sign-up to the application, awaiting its link or expired, visible to search when the future
+     * completes.
+     */
+    public Future<Void> deleteAllForApplication(String organizationId, String applicationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        return deleteByQuery(b -> b.query(composeFilter(
                 termFilter("organizationId", organizationId),
                 termFilter("applicationId", applicationId))));
     }

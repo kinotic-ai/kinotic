@@ -1,71 +1,62 @@
 package org.kinotic.management.internal.api.services;
 
+import io.vertx.core.Context;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.core.api.crud.Identifiable;
-import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
-import org.kinotic.domain.api.model.persistence.EntityDefinition;
-import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
 import org.kinotic.domain.api.model.security.LoginScope;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
-import org.kinotic.domain.api.services.ApplicationScopedCrudService;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.grind.api.model.JobOwner;
+import org.kinotic.grind.api.model.JobRunHandle;
+import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
-import org.kinotic.management.api.services.EntityDefinitionService;
-import org.kinotic.management.api.services.NamedQueriesDefinitionService;
-import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
-import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
 import java.util.List;
-import java.util.function.Function;
 
 @Component
 public class DefaultApplicationService extends AbstractOrganizationScopedService<Application> implements ApplicationService {
 
     // every site label, <app>--<ui>, must leave room for at least this long a UI name
     private static final int MIN_UI_NAME_LENGTH = 1;
-    // how many of a deleted application's entity or named query definitions are read and deleted at a time
-    private static final int DELETE_PAGE_SIZE = 50;
 
-    private final ProjectService projectService;
-    private final EntityDefinitionService entityDefinitionService;
-    private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final ApplicationSignUpService applicationSignUpService;
     private final UiDeploymentRepository uiDeploymentRepository;
-    private final PasswordConfigurationService passwordConfigurationService;
+    private final ApplicationDeleteJobDefinitionFactory deleteJobDefinitionFactory;
+    private final JobService jobService;
+    private final Vertx vertx;
     private final BetaLimitsProperties betaLimits;
 
     public DefaultApplicationService(ApplicationRepository repository,
-                                     ProjectService projectService,
-                                     EntityDefinitionService entityDefinitionService,
-                                     NamedQueriesDefinitionService namedQueriesDefinitionService,
                                      ApplicationSignUpService applicationSignUpService,
                                      UiDeploymentRepository uiDeploymentRepository,
-                                     PasswordConfigurationService passwordConfigurationService,
+                                     ApplicationDeleteJobDefinitionFactory deleteJobDefinitionFactory,
+                                     JobService jobService,
+                                     Vertx vertx,
                                      KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
         super(repository, securityContext);
-        this.projectService = projectService;
-        this.entityDefinitionService = entityDefinitionService;
-        this.namedQueriesDefinitionService = namedQueriesDefinitionService;
         this.applicationSignUpService = applicationSignUpService;
         this.uiDeploymentRepository = uiDeploymentRepository;
-        this.passwordConfigurationService = passwordConfigurationService;
+        this.deleteJobDefinitionFactory = deleteJobDefinitionFactory;
+        this.jobService = jobService;
+        this.vertx = vertx;
         this.betaLimits = properties.getManagementApi().getBetaLimits();
     }
 
@@ -116,44 +107,30 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     }
 
     @Override
-    protected Future<Void> beforeDelete(String id) {
-        return projectService.countForApplication(id).compose(count -> {
-            if(count > 0){
-                throw new IllegalStateException("Cannot delete an application with projects in it.");
+    public Future<Void> deleteById(String id) {
+        return runDeleteJob(id);
+    }
+
+    @Override
+    public Future<Void> deleteByIdSync(String id) {
+        return runDeleteJob(id);
+    }
+
+    private Future<Void> runDeleteJob(String id) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        Context context = vertx.getOrCreateContext();
+        return findById(id).compose(application -> {
+            Future<Void> ret;
+            if (application == null) {
+                ret = Future.succeededFuture();
+            } else {
+                JobRunHandle run = jobService.run(deleteJobDefinitionFactory.createJobDefinition(application, participant),
+                                                  JobOwner.ofApplication(participant.getOrganizationId(), id, null));
+                // the run completes on its own thread
+                ret = Future.fromCompletionStage(run.completion().toCompletionStage(), context);
             }
-            // a deleted project leaves its entity and named query definitions with the application; they are deleted here,
-            // with the password configuration, so an application created again under the same id starts with none of them
-            String organizationId = requireOrganizationId();
-            return deleteAllForApplication(namedQueriesDefinitionService, id,
-                                           namedQueries -> namedQueriesDefinitionService.deleteByIdSync(namedQueries.getId()))
-                    .compose(v -> deleteAllForApplication(entityDefinitionService, id, this::deleteEntityDefinition))
-                    .compose(v -> passwordConfigurationService.deleteById(PasswordConfiguration.idOf(organizationId, id, null), organizationId));
+            return ret;
         });
-    }
-
-    private <T extends Identifiable<String>> Future<Void> deleteAllForApplication(ApplicationScopedCrudService<T, String> service,
-                                                                                  String applicationId,
-                                                                                  Function<T, Future<Void>> delete) {
-        // each delete is searchable when it completes, so the first page always holds definitions still to delete
-        return service.findAllForApplication(applicationId, Pageable.ofSize(DELETE_PAGE_SIZE))
-                      .compose(page -> {
-                          Future<Void> ret;
-                          if (page.getContent().isEmpty()) {
-                              ret = Future.succeededFuture();
-                          } else {
-                              ret = Future.all(page.getContent().stream().map(delete).toList())
-                                          .compose(v -> deleteAllForApplication(service, applicationId, delete));
-                          }
-                          return ret;
-                      });
-    }
-
-    private Future<Void> deleteEntityDefinition(EntityDefinition entityDefinition) {
-        // unpublishing removes the index or data stream holding the definition's data, which the definition's delete requires
-        Future<Void> unpublished = entityDefinition.isPublished()
-                ? entityDefinitionService.unPublish(entityDefinition.getId())
-                : Future.succeededFuture();
-        return unpublished.compose(v -> entityDefinitionService.deleteByIdSync(entityDefinition.getId()));
     }
 
     @Override

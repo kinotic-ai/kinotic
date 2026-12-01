@@ -1,6 +1,5 @@
 package org.kinotic.domain.internal.api.repositories;
 
-import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.Result;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.*;
@@ -116,23 +115,7 @@ public abstract class AbstractRepository<T extends Identifiable<String>> {
      * request timed out or could not delete a document it matched.
      */
     protected Future<Void> deleteByQuery(Consumer<DeleteByQueryRequest.Builder> builderConsumer) {
-        return crudServiceTemplate.deleteByQuery(indexName, builder -> {
-                                      builder.refresh(true).conflicts(Conflicts.Proceed);
-                                      builderConsumer.accept(builder);
-                                  })
-                                  .compose(response -> {
-                                      // The client hands back a response Elasticsearch answered with an error
-                                      // status, as it does one that timed out or holds failures
-                                      Future<Void> ret;
-                                      if (Boolean.TRUE.equals(response.timedOut()) || !response.failures().isEmpty()) {
-                                          ret = Future.failedFuture(new IllegalStateException(
-                                                  "Delete by query on " + indexName + " left documents: timed out " + response.timedOut()
-                                                          + ", failures " + response.failures()));
-                                      } else {
-                                          ret = Future.succeededFuture();
-                                      }
-                                      return ret;
-                                  });
+        return crudServiceTemplate.deleteByQuerySync(indexName, builderConsumer);
     }
 
     public Future<Page<T>> findAll(Pageable pageable) {

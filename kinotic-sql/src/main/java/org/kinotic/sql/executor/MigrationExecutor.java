@@ -260,6 +260,37 @@ public class MigrationExecutor {
         });
     }
 
+    /**
+     * Deletes the record of every migration applied to a project, so each of them is applied again when the project
+     * next executes its migrations. The deletion is visible to search when the future completes.
+     *
+     * @param organizationId the organization the project belongs to
+     * @param projectId      the project identifier
+     */
+    public CompletableFuture<Void> deleteProjectMigrationHistory(String organizationId, String projectId) {
+        if (organizationId == null || organizationId.isEmpty()) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Organization ID cannot be null or empty"));
+        }
+        if (projectId == null || projectId.isEmpty()) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Project ID cannot be null or empty"));
+        }
+        return client.deleteByQuery(d -> d
+                .index(MIGRATION_INDEX)
+                .refresh(true)
+                .conflicts(Conflicts.Proceed)
+                .query(q -> q.bool(b -> b
+                        .must(m -> m.term(t -> t.field("organizationId").value(organizationId)))
+                        .must(m -> m.term(t -> t.field("projectId").value(projectId)))))
+        ).thenApply(response -> {
+            // a record left behind would keep its migration from being applied again
+            if (Boolean.TRUE.equals(response.timedOut()) || !response.failures().isEmpty()) {
+                throw new IllegalStateException("The migration history of project " + projectId + " was not deleted: "
+                                                + response.failures().size() + " failure(s), timed out: " + response.timedOut());
+            }
+            return null;
+        });
+    }
+
     private CompletableFuture<Void> recordMigrationAsync(int version, String organizationId, String projectId, String name, long durationMs) {
         return client.index(i -> i
                 .index(MIGRATION_INDEX)

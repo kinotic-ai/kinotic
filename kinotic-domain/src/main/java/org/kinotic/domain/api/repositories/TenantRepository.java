@@ -60,6 +60,13 @@ public class TenantRepository {
                                   .mapEmpty();
     }
 
+    /** Deletes every tenant of application {@code applicationId}, visible to search when the future completes. */
+    public Future<Void> deleteAllForApplication(String applicationId, String orgId) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(INDEX_NAME, b -> b.routing(orgId).query(applicationFilter(applicationId, orgId)));
+    }
+
     public Future<Long> countForApplication(String applicationId, String orgId) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");

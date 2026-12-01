@@ -1,0 +1,264 @@
+package org.kinotic.test.tests.core.application;
+
+import io.vertx.core.Future;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.kinotic.common.api.oidc.OidcProviderType;
+import org.kinotic.core.api.crud.Page;
+import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.InviteEmailTemplate;
+import org.kinotic.domain.api.model.Organization;
+import org.kinotic.domain.api.model.Tenant;
+import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
+import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.domain.api.model.persistence.idl.decorators.QueryDecorator;
+import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.OwnedOidcConfiguration;
+import org.kinotic.domain.api.model.security.PasswordConfiguration;
+import org.kinotic.domain.api.model.security.TenantOidcConfiguration;
+import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.services.OrganizationService;
+import org.kinotic.domain.api.services.security.InviteService;
+import org.kinotic.domain.api.services.security.OidcConfigurationService;
+import org.kinotic.domain.api.services.security.PasswordConfigurationService;
+import org.kinotic.grind.api.model.ExecutionStatus;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.JobRunFilter;
+import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.management.api.model.AddApplicationUserRequest;
+import org.kinotic.management.api.model.MigrationDefinition;
+import org.kinotic.management.api.model.MigrationRequest;
+import org.kinotic.management.api.model.MigrationResult;
+import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.services.ApplicationService;
+import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.management.api.services.InviteEmailTemplateService;
+import org.kinotic.management.api.services.JobMonitoringService;
+import org.kinotic.management.api.services.MigrationService;
+import org.kinotic.management.api.services.NamedQueriesDefinitionService;
+import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.TenantService;
+import org.kinotic.management.api.services.security.MachineService;
+import org.kinotic.management.api.services.security.MemberService;
+import org.kinotic.test.support.kinotic.KinoticTestBase;
+import org.kinotic.test.support.sample.TestDataService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Verifies that deleting an application runs a job, listed among its organization's job runs, that deletes
+ * everything kept for the application: its project; its user, machine and invitation; its sign-in providers and
+ * its tenant with theirs; its named queries; and its entity definitions with their data and the record of the
+ * migrations applied to it. An application created again under the same name starts with none of them.
+ */
+@SpringBootTest
+public class ApplicationDeleteTests extends KinoticTestBase {
+
+    @Autowired
+    private ApplicationService applicationService;
+
+    @Autowired
+    private ProjectService projectService;
+
+    @Autowired
+    private TenantService tenantService;
+
+    @Autowired
+    private MemberService members;
+
+    @Autowired
+    private MachineService machines;
+
+    @Autowired
+    private InviteService invites;
+
+    @Autowired
+    private InviteEmailTemplateService inviteEmailTemplates;
+
+    @Autowired
+    private OidcConfigurationService oidcConfigurations;
+
+    @Autowired
+    private PasswordConfigurationService passwordConfigurations;
+
+    @Autowired
+    private EntityDefinitionService entityDefinitionService;
+
+    @Autowired
+    private NamedQueriesDefinitionService namedQueriesDefinitionService;
+
+    @Autowired
+    private MigrationService migrationService;
+
+    @Autowired
+    private JobMonitoringService jobMonitoring;
+
+    @Autowired
+    private OrganizationService organizations;
+
+    @Autowired
+    private TestDataService testDataService;
+
+    private Organization organization;
+    private OrganizationParticipant administrator;
+
+    @BeforeEach
+    public void createOrganization() throws Exception {
+        organization = await(organizations.create(new Organization().setName("Application delete " + suffix())
+                                                                    .setDescription("Organization of one application delete test")));
+        administrator = new DefaultOrganizationParticipant("app-delete-admin-" + suffix(), organization.getId(),
+                                                           Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_USER,
+                                                                  "displayName", "Application Admin"),
+                                                           List.of("ADMIN"));
+    }
+
+    private <T> Future<T> asAdministrator(Supplier<Future<T>> call) {
+        return runAs(administrator, call);
+    }
+
+    @Test
+    public void deletingAnApplicationDeletesEverythingKeptForIt() throws Exception {
+        String name = "Doomed " + suffix();
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist(name, "Deleted with all it has", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+
+        Project project = await(asAdministrator(() -> projectService.createSync(project(appId))));
+        Tenant tenant = await(asAdministrator(() -> tenantService.createTenantIfNotExist(appId, "Globex", "A customer")));
+
+        ApplicationOidcConfiguration applicationProvider = await(asAdministrator(() -> oidcConfigurations.save(google(new ApplicationOidcConfiguration().setApplicationId(appId)), null)));
+        TenantOidcConfiguration tenantProvider = await(asAdministrator(() -> oidcConfigurations.save(google(new TenantOidcConfiguration().setApplicationId(appId)
+                                                                                                                                      .setTenantId(tenant.getId())), null)));
+        PasswordConfiguration applicationPassword = await(asAdministrator(() -> passwordConfigurations.save(password(appId, null))));
+        PasswordConfiguration tenantPassword = await(asAdministrator(() -> passwordConfigurations.save(password(appId, tenant.getId()))));
+        await(asAdministrator(() -> inviteEmailTemplates.save(new InviteEmailTemplate().setApplicationId(appId)
+                                                                                       .setSubject("Join {{applicationName}}")
+                                                                                       .setHtmlBody("<a href=\"{{acceptUrl}}\">Join</a>")
+                                                                                       .setTextBody("Join at {{acceptUrl}}"))));
+
+        String email = "doomed-" + suffix() + "@example.test";
+        await(asAdministrator(() -> members.addApplicationUser(new AddApplicationUserRequest().setEmail(email)
+                                                                                              .setDisplayName("Pat Doomed")
+                                                                                              .setApplicationId(appId)
+                                                                                              .setTenantId(tenant.getId())
+                                                                                              .setSendInvitation(true))));
+        assertNotNull(await(invites.findPendingInvite(email, organization.getId(), appId)));
+        await(asAdministrator(() -> machines.createMachine("API client", appId)));
+
+        EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
+        await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
+        await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonDraft"))));
+        await(asAdministrator(() -> namedQueriesDefinitionService.create(countQuery(published))));
+        MigrationResult migrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId()))));
+        assertTrue(migrated.success(), migrated.errorMessage());
+        assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(project.getId()))));
+
+        await(asAdministrator(() -> applicationService.deleteById(appId)));
+
+        assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
+        assertEquals(0L, await(asAdministrator(() -> projectService.countForApplication(appId))));
+        assertEquals(0L, totalOf(asAdministrator(() -> members.findApplicationUsers(appId, Pageable.ofSize(1)))));
+        assertEquals(0L, totalOf(asAdministrator(() -> machines.findMachines(appId, Pageable.ofSize(1)))));
+        assertNull(await(invites.findPendingInvite(email, organization.getId(), appId)));
+        assertNull(await(asAdministrator(() -> inviteEmailTemplates.findByApplication(appId))));
+        assertNull(await(oidcConfigurations.findOwnedById(applicationProvider.getId(), organization.getId())));
+        assertNull(await(oidcConfigurations.findOwnedById(tenantProvider.getId(), organization.getId())));
+        assertNull(await(passwordConfigurations.findById(applicationPassword.getId(), organization.getId())));
+        assertNull(await(passwordConfigurations.findById(tenantPassword.getId(), organization.getId())));
+        assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
+        assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForApplication(appId))));
+        assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForApplication(appId))));
+
+        Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setApplicationId(appId), Pageable.ofSize(10))));
+        assertEquals(1, runs.getContent().size());
+        JobRun run = runs.getContent().getFirst();
+        assertEquals("application-delete", run.getName());
+        assertEquals(appId, run.getApplicationId());
+        assertEquals(organization.getId(), run.getOrganizationId());
+        assertEquals(ExecutionStatus.COMPLETED, run.getStatus());
+
+        // publishing creates the definition's index, which succeeds only where the deleted application's index is
+        // gone, and the project's migrations are applied again only where the record of them is
+        Application again = await(asAdministrator(() -> applicationService.createApplicationIfNotExist(name, "Created again under the same name", TenantManagement.TENANT_ADMINISTRATORS)));
+        try {
+            assertEquals(appId, again.getId());
+            Project projectAgain = await(asAdministrator(() -> projectService.createSync(project(appId))));
+            assertEquals(project.getId(), projectAgain.getId());
+            EntityDefinition republished = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, projectAgain.getId(), "PersonPublished"))));
+            await(asAdministrator(() -> entityDefinitionService.publish(republished.getId())));
+            assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(projectAgain.getId()))));
+        } finally {
+            await(asAdministrator(() -> applicationService.deleteById(appId)));
+        }
+    }
+
+    private static long totalOf(Future<? extends Page<?>> page) throws Exception {
+        return await(page).getTotalElements();
+    }
+
+    private Project project(String applicationId) {
+        Project ret = new Project();
+        ret.setOrganizationId(organization.getId());
+        ret.setApplicationId(applicationId);
+        ret.setName("Main");
+        return ret;
+    }
+
+    private PasswordConfiguration password(String applicationId, String tenantId) {
+        return new PasswordConfiguration().setOrganizationId(organization.getId())
+                                          .setApplicationId(applicationId)
+                                          .setTenantId(tenantId)
+                                          .setEnabled(true);
+    }
+
+    private <C extends OwnedOidcConfiguration> C google(C configuration) {
+        configuration.setOrganizationId(organization.getId());
+        configuration.setName("Google")
+                     .setProvider(OidcProviderType.GOOGLE)
+                     .setClientId("app-delete-google-client")
+                     .setEnabled(true);
+        return configuration;
+    }
+
+    private EntityDefinition personDefinition(String applicationId, String projectId, String name) {
+        return new EntityDefinition().setName(name)
+                                     .setOrganizationId(organization.getId())
+                                     .setApplicationId(applicationId)
+                                     .setProjectId(projectId)
+                                     .setDescription("Defines a Person")
+                                     .setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+    }
+
+    private NamedQueriesDefinition countQuery(EntityDefinition definition) {
+        FunctionDefinition countPeople = new FunctionDefinition().setName("countPeople");
+        countPeople.setDecorators(List.of(new QueryDecorator().setStatements("SELECT COUNT(firstName) AS count FROM %s".formatted(definition.getName()))));
+
+        NamedQueriesDefinition ret = new NamedQueriesDefinition();
+        ret.setId(definition.getId());
+        ret.setOrganizationId(definition.getOrganizationId());
+        ret.setApplicationId(definition.getApplicationId());
+        ret.setProjectId(definition.getProjectId());
+        ret.setEntityDefinitionName(definition.getName());
+        ret.setNamedQueries(List.of(countPeople));
+        return ret;
+    }
+
+    private static MigrationRequest seedMigration(String projectId) {
+        return new MigrationRequest(projectId,
+                                    List.of(new MigrationDefinition(1, "seed-people",
+                                                                    "INSERT INTO PersonPublished (id, firstName, lastName) VALUES ('p-1', 'Jane', 'Doe') WITH REFRESH;")));
+    }
+}

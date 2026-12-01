@@ -12,9 +12,15 @@ import java.util.List;
 
 /**
  * Manages {@link Application}s. An application's id is derived from its slugified name at
- * creation: lowercase letters, digits, and interior dashes. Deleting an application deletes its
- * entity definitions, with the data stored under the published ones, and its named queries; the
- * delete fails while the application has projects.
+ * creation: lowercase letters, digits, and interior dashes.
+ * <p>
+ * Deleting an application runs a job owned by the application, listed among its organization's job runs,
+ * that deletes everything kept for it: its projects, whose deployments are removed in the background; the
+ * users, machines and delegates scoped to it; its invitations and sign-ups; its sign-in providers and
+ * tenants; its named queries; and its entity definitions with the data stored under them. The delete
+ * completes when the job does and fails with the job's failure, which leaves the application with whatever
+ * the job had not yet deleted; deleting it again continues. A delete made while the job runs for the
+ * application is refused.
  */
 @Publish
 @McpTool
