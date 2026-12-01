@@ -157,10 +157,10 @@ async function reportArtifacts(artifacts: ProjectArtifacts): Promise<void> {
 
 /**
  * The prefixes under which a build tool exposes a variable of the build to the page with no
- * configuration: Vite, Next.js and Rsbuild. {@code ApplicationLogin} of @kinotic-ai/app-api reads the
+ * configuration: Vite and Rsbuild. {@code ApplicationLogin} of @kinotic-ai/app-api reads the
  * server address under each.
  */
-const PAGE_VARIABLE_PREFIXES = ['VITE_', 'NEXT_PUBLIC_', 'PUBLIC_']
+const PAGE_VARIABLE_PREFIXES = ['VITE_', 'PUBLIC_']
 
 /**
  * Builds every UI of the commit in place, each handed the address a browser reaches the

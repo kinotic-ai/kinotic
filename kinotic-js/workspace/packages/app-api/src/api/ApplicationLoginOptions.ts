@@ -9,7 +9,7 @@ export interface ApplicationLoginOptions {
      * The application's API host, to connect to and to send the sign-in requests to. Absent, it is the
      * one the deployment handed the UI's build, as the {@code KINOTIC_HOST}, {@code KINOTIC_PORT} and
      * {@code KINOTIC_USE_SSL} variables under the prefix the build tool exposes to a page: {@code VITE_}
-     * for Vite, {@code NEXT_PUBLIC_} for Next.js, {@code PUBLIC_} for Rsbuild. A UI built with another
+     * for Vite, {@code PUBLIC_} for Rsbuild. A UI built with another
      * tool gives the server here. A call of a login that has no server, in a build that was handed no
      * host or a port that is not one, rejects.
      */

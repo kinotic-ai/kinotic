@@ -53,7 +53,6 @@ its build tool exposes to a page, and `ApplicationLogin` reads them under each:
 | Build tool | Variables |
 |---|---|
 | Vite | `VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT`, `VITE_KINOTIC_USE_SSL` |
-| Next.js | `NEXT_PUBLIC_KINOTIC_HOST`, `NEXT_PUBLIC_KINOTIC_PORT`, `NEXT_PUBLIC_KINOTIC_USE_SSL` |
 | Rsbuild | `PUBLIC_KINOTIC_HOST`, `PUBLIC_KINOTIC_PORT`, `PUBLIC_KINOTIC_USE_SSL` |
 
 Without a port it uses the default port of the scheme. The variables are read when a call is made,

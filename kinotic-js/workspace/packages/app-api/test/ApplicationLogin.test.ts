@@ -230,13 +230,13 @@ describe('application sign-up', () => {
 
 describe('application login of a UI the deployment built', () => {
 
-    const variables = ['VITE_', 'NEXT_PUBLIC_', 'PUBLIC_']
+    const variables = ['VITE_', 'PUBLIC_']
         .flatMap(prefix => ['KINOTIC_HOST', 'KINOTIC_PORT', 'KINOTIC_USE_SSL'].map(name => prefix + name))
 
     beforeEach(() => variables.forEach(variable => delete process.env[variable]))
     afterAll(() => variables.forEach(variable => delete process.env[variable]))
 
-    for (const prefix of ['VITE_', 'NEXT_PUBLIC_', 'PUBLIC_']) {
+    for (const prefix of ['VITE_', 'PUBLIC_']) {
         it(`signs in at the host the build was handed as ${prefix}KINOTIC_HOST`, async () => {
             process.env[prefix + 'KINOTIC_HOST'] = '127.0.0.1'
             process.env[prefix + 'KINOTIC_PORT'] = String(host.port)
