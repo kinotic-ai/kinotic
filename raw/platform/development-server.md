@@ -479,7 +479,7 @@ allocation watermark, and the Proxmox drive's largest tenant is the stores' rete
     </td>
     
     <td>
-      1, 1, 2 GB
+      1, 2, 2 GB
     </td>
     
     <td>
@@ -501,7 +501,7 @@ allocation watermark, and the Proxmox drive's largest tenant is the stores' rete
     </td>
     
     <td>
-      the rest, ~65 GB
+      the rest, ~64 GB
     </td>
     
     <td>
