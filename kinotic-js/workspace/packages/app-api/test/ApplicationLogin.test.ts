@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import type { Server } from 'bun'
 import { Kinotic, SessionKeepAliveMode } from '@kinotic-ai/core'
-import { ApplicationLogin, type ApplicationLoginOptions, LoginMethodType, serverFromEnv, SignUpStartedType } from '../src'
+import { ApplicationLogin, type ApplicationLoginOptions, LoginMethodType, SignUpStartedType } from '../src'
 
 /** What the page sent the API host: the method, the path with its query, and the JSON body. */
 interface Sent {
@@ -65,7 +65,7 @@ beforeEach(() => {
 })
 
 function login(options?: ApplicationLoginOptions): ApplicationLogin {
-    return new ApplicationLogin({ host: '127.0.0.1', port: host.port, useSSL: false }, options)
+    return new ApplicationLogin({ server: { host: '127.0.0.1', port: host.port, useSSL: false }, ...options })
 }
 
 describe('application login', () => {
@@ -228,25 +228,48 @@ describe('application sign-up', () => {
     })
 })
 
-describe('serverFromEnv', () => {
+describe('application login of a UI the deployment built', () => {
 
-    it('reads the host, the port and TLS from the build variables', () => {
-        expect(serverFromEnv({ VITE_KINOTIC_HOST: 'acme--orders.apps-api.kinotic.io', VITE_KINOTIC_PORT: '8443', VITE_KINOTIC_USE_SSL: 'true' }))
-            .toEqual({ host: 'acme--orders.apps-api.kinotic.io', port: 8443, useSSL: true })
-    })
+    const variables = ['VITE_', 'NEXT_PUBLIC_', 'PUBLIC_']
+        .flatMap(prefix => ['KINOTIC_HOST', 'KINOTIC_PORT', 'KINOTIC_USE_SSL'].map(name => prefix + name))
 
-    it('defaults the port to the scheme\'s', () => {
-        expect(serverFromEnv({ VITE_KINOTIC_HOST: 'api.example.com', VITE_KINOTIC_USE_SSL: 'true' })).toEqual({ host: 'api.example.com', port: 443, useSSL: true })
-        expect(serverFromEnv({ VITE_KINOTIC_HOST: 'api.example.com' })).toEqual({ host: 'api.example.com', port: 80, useSSL: false })
-    })
+    beforeEach(() => variables.forEach(variable => delete process.env[variable]))
+    afterAll(() => variables.forEach(variable => delete process.env[variable]))
 
-    it('refuses a port that is not one', () => {
+    for (const prefix of ['VITE_', 'NEXT_PUBLIC_', 'PUBLIC_']) {
+        it(`signs in at the host the build was handed as ${prefix}KINOTIC_HOST`, async () => {
+            process.env[prefix + 'KINOTIC_HOST'] = '127.0.0.1'
+            process.env[prefix + 'KINOTIC_PORT'] = String(host.port)
+            process.env[prefix + 'KINOTIC_USE_SSL'] = 'false'
+            answers['/api/auth/app/login/methods'] = { status: 200, body: [] }
+
+            expect(await new ApplicationLogin().loginMethods()).toEqual([])
+            expect(sent[0]).toMatchObject({ method: 'GET', path: '/api/auth/app/login/methods' })
+        })
+    }
+
+    it('rejects each call when the port is not one', async () => {
+        process.env.VITE_KINOTIC_HOST = 'api.example.com'
         for (const port of ['abc', '8443oops', '0', '65536', '-1', '80.5']) {
-            expect(() => serverFromEnv({ VITE_KINOTIC_HOST: 'api.example.com', VITE_KINOTIC_PORT: port })).toThrow('VITE_KINOTIC_PORT is not a port: ' + port)
+            process.env.VITE_KINOTIC_PORT = port
+            await expect(new ApplicationLogin().loginMethods()).rejects.toThrow('KINOTIC_PORT is not a port: ' + port)
         }
     })
 
-    it('refuses a build that was handed no host', () => {
-        expect(() => serverFromEnv({})).toThrow('VITE_KINOTIC_HOST is not set')
+    it('rejects each call of a build that was handed no host', async () => {
+        const login = new ApplicationLogin()
+
+        await expect(login.loginMethods()).rejects.toThrow('The build was not handed the application\'s API host')
+        await expect(login.login('ada@example.com', 'secret')).rejects.toThrow('The build was not handed the application\'s API host')
+        await expect(login.resume()).rejects.toThrow('The build was not handed the application\'s API host')
+        expect(sent).toHaveLength(0)
+    })
+
+    it('signs in at a server it is given whatever the build was handed', async () => {
+        process.env.VITE_KINOTIC_HOST = 'api.example.com'
+        answers['/api/auth/app/login/methods'] = { status: 200, body: [] }
+
+        expect(await login().loginMethods()).toEqual([])
+        expect(sent).toHaveLength(1)
     })
 })

@@ -156,21 +156,29 @@ async function reportArtifacts(artifacts: ProjectArtifacts): Promise<void> {
 }
 
 /**
- * Builds every UI of the commit in place, each with the three variables its build honors:
- * the base path its assets are served under, which is the commit so they can be cached
- * forever, and the server address as the three variables the platform's own consoles
- * connect with: Vite exposes VITE_* to the page on its own, so a Vite project needs no
- * configuration to reach the platform. A build that leaves no {@code dist/index.html} fails
- * the run before the sentinel is written.
+ * The prefixes under which a build tool exposes a variable of the build to the page with no
+ * configuration: Vite, Next.js and Rsbuild. {@code ApplicationLogin} of @kinotic-ai/app-api reads the
+ * server address under each.
+ */
+const PAGE_VARIABLE_PREFIXES = ['VITE_', 'NEXT_PUBLIC_', 'PUBLIC_']
+
+/**
+ * Builds every UI of the commit in place, each handed the address a browser reaches the
+ * application on as {@code KINOTIC_HOST}, {@code KINOTIC_PORT} and {@code KINOTIC_USE_SSL} under
+ * every prefix of {@link PAGE_VARIABLE_PREFIXES}, so the page gets it whichever of those tools
+ * builds the UI. A build that leaves no {@code dist/index.html} fails the run before the sentinel
+ * is written.
  */
 async function buildUis(workspaceDir: string, uis: UiArtifact[]): Promise<void> {
     const env: Record<string, string> = {}
     if (process.env.KINOTIC_UI_SERVER_URL) {
         const server = new URL(process.env.KINOTIC_UI_SERVER_URL)
         const ssl = server.protocol === 'https:'
-        env.VITE_KINOTIC_HOST = server.hostname
-        env.VITE_KINOTIC_PORT = server.port || (ssl ? '443' : '80')
-        env.VITE_KINOTIC_USE_SSL = String(ssl)
+        for (const prefix of PAGE_VARIABLE_PREFIXES) {
+            env[prefix + 'KINOTIC_HOST'] = server.hostname
+            env[prefix + 'KINOTIC_PORT'] = server.port || (ssl ? '443' : '80')
+            env[prefix + 'KINOTIC_USE_SSL'] = String(ssl)
+        }
     }
     for (const ui of uis) {
         log(`[workload-runner] building UI ${ui.name}`)

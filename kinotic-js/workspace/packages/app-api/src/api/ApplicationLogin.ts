@@ -1,5 +1,6 @@
 import { buildServerUrl, type ConnectedInfo, Kinotic, type ServerInfo } from '@kinotic-ai/core'
 import type { ApplicationLoginOptions } from '@/api/ApplicationLoginOptions'
+import { serverFromBuild } from '@/internal/api/BuildVariables'
 import type { LoginMethod } from '@/api/model/LoginMethod'
 import type { SignUpStarted } from '@/api/model/SignUpStarted'
 import { SignUpStartedType } from '@/api/model/SignUpStartedType'
@@ -14,11 +15,10 @@ import { SignUpStartedType } from '@/api/model/SignUpStartedType'
 export class ApplicationLogin {
 
     /**
-     * @param server the application's API host, see {@link serverFromEnv}
-     * @param options the tenant to sign in to and what keeps the session alive
+     * @param options the server, the tenant to sign in to and what keeps the session alive; each has a
+     *                default, so a UI the deployment builds passes none
      */
-    constructor(private readonly server: ServerInfo,
-                private readonly options: ApplicationLoginOptions = {}) {
+    constructor(private readonly options: ApplicationLoginOptions = {}) {
     }
 
     /**
@@ -68,9 +68,9 @@ export class ApplicationLogin {
      * attempts to, which {@code Kinotic.session.ended} reports.
      * @return the {@link ConnectedInfo} of the connection
      */
-    public resume(): Promise<ConnectedInfo> {
+    public async resume(): Promise<ConnectedInfo> {
         return Kinotic.session.resume({
-            server: this.server,
+            server: this.server(),
             sessionKeepAlive: this.options.sessionKeepAlive,
             // bounded so a gateway that cannot be reached fails the sign-in instead of leaving the
             // login button waiting for as long as the page is open
@@ -138,7 +138,12 @@ export class ApplicationLogin {
     }
 
     private url(path: string): string {
-        return buildServerUrl(this.server, 'http') + path
+        return buildServerUrl(this.server(), 'http') + path
+    }
+
+    private server(): ServerInfo {
+        // read at each call, so a UI whose pages are rendered while it builds needs no address then
+        return this.options.server ?? serverFromBuild()
     }
 
     private tenantQuery(): string {

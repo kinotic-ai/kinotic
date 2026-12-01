@@ -39,7 +39,7 @@ micro VMs sharing a host mount, and inotify events do not cross the VM boundary.
 | `GIT_TOKEN` | token authorizing the fetch; omit for a public repository | — |
 | `KINOTIC_WORKSPACE_DIR` | the shared checkout directory | `/workspace` |
 | `KINOTIC_PROJECT_ID` | the project the checkout belongs to, named in the artifact report | required with credentials |
-| `KINOTIC_UI_SERVER_URL` | the address a browser reaches the project's application on, handed to every UI build as `VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT` and `VITE_KINOTIC_USE_SSL` | — |
+| `KINOTIC_UI_SERVER_URL` | the address a browser reaches the project's application on, handed to every UI build as `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL` under each of the prefixes `VITE_`, `NEXT_PUBLIC_` and `PUBLIC_` | — |
 | `KINOTIC_SERVER_HOST/PORT/USE_SSL`, `KINOTIC_CLIENT_ID`, `KINOTIC_CLIENT_SECRET`, `KINOTIC_ORGANIZATION_ID` | machine identity and management server the CLI and the artifact report connect with; both are skipped when no credentials are present | — |
 | `KINOTIC_CLI_BIN` | overrides the kinotic CLI entry script (development/tests) | resolved from the image install |
 
@@ -63,9 +63,10 @@ commit and the checkout's `dependencyHash` (`src/sbom.ts`): a SHA-256 of `bun.lo
 version of the tree the SBOM reads from it, or null without a `bun.lock`, which the deployment
 compares with the one the project's SBOM was read from.
 
-Every UI artifact is then built in place with `bun run build`, handed the platform's
-address as `VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT` and `VITE_KINOTIC_USE_SSL`, the
-variables the platform's own consoles connect with. A build that leaves no `dist/index.html`
+Every UI artifact is then built in place with `bun run build`, handed its application's API
+address as `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL` under each of the prefixes
+`VITE_`, `NEXT_PUBLIC_` and `PUBLIC_`, so that Vite, Next.js and Rsbuild each expose it to the
+page with no configuration. A build that leaves no `dist/index.html`
 fails the run naming the UI. `publish-ui.ts` later uploads `dist` as it is: files under `assets/` carry a content
 hash in their name and are cached for a year, everything else is never cached, and every
 blob is stamped with the commit so the deploy can delete what older publishes left.
