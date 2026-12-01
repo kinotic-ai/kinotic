@@ -25,7 +25,8 @@ public interface ConfigurationDefinitionService extends ProjectScopedCrudService
      * Saves a definition, new or changed, under the id {@code <organizationId>.<applicationId>.<name>}, lowercased.
      * Its schema carries a {@code Configuration} decorator of {@link ConfigurationScopeType#APPLICATION} scope, and
      * a {@code Secret} decorator only on top-level string fields. A field the schema no longer declares, and a
-     * field that became or stopped being a secret, loses the value held for it, its secret included.
+     * field that became or stopped being a secret, loses the value held for it, its secret included. A definition
+     * whose id is already another's, of another name or another project, is refused.
      *
      * @param definition the definition
      * @return the definition as saved, with its id, scope and secret field names
@@ -59,8 +60,8 @@ public interface ConfigurationDefinitionService extends ProjectScopedCrudService
 
     /**
      * Replaces the values held for a definition's configuration. Each field named is one the definition
-     * declares, and a secret's value is a string. A secret given as the mask a read returned keeps the value
-     * held for it, and a secret left out or given as {@code null} is deleted.
+     * declares, and a secret's value is a string other than the mask. A secret given as the mask a read returned
+     * keeps the value held for it, and a secret left out or given as {@code null} is deleted.
      *
      * @param configurationDefinitionId the id of the definition
      * @param configuration             the value of each field that has one
@@ -71,8 +72,8 @@ public interface ConfigurationDefinitionService extends ProjectScopedCrudService
 
     /**
      * Changes some of the values held for a definition's configuration, leaving the fields not named as they
-     * are. Each field named is one the definition declares, and a secret's value is a string. A field given as
-     * {@code null} loses its value, and a secret given as {@code null} is deleted.
+     * are. Each field named is one the definition declares, and a secret's value is a string other than the mask.
+     * A field given as {@code null} loses its value, and a secret given as {@code null} is deleted.
      *
      * @param configurationDefinitionId the id of the definition
      * @param configuration             the value of each field to change

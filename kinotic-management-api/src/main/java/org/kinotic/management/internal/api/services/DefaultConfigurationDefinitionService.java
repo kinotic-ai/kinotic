@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -64,8 +65,12 @@ public class DefaultConfigurationDefinitionService extends AbstractProjectScoped
 
     @Override
     public Future<Map<String, Object>> findConfiguration(String configurationDefinitionId) {
-        return recordRepository.findById(configurationDefinitionId, requireOrganizationId())
-                               .map(record -> record != null ? record.getData() : null);
+        String organizationId = requireOrganizationId();
+        return scopedRepository.findById(configurationDefinitionId, organizationId)
+                               .compose(definition -> definition != null
+                                       ? recordRepository.findById(configurationDefinitionId, organizationId)
+                                                         .map(record -> record != null ? masked(definition, record.getData()) : null)
+                                       : Future.succeededFuture());
     }
 
     @Override
@@ -87,21 +92,23 @@ public class DefaultConfigurationDefinitionService extends AbstractProjectScoped
     }
 
     @Override
-    protected Future<Void> beforeSave(ConfigurationDefinition definition) {
-        Future<Void> ret;
-        try {
-            prepare(definition);
-            ret = scopedRepository.findById(definition.getId(), requireOrganizationId())
-                                  .compose(existing -> {
-                                      Date now = new Date();
-                                      definition.setCreated(existing != null ? existing.getCreated() : now)
-                                                .setUpdated(now);
-                                      return existing != null ? dropChangedFields(existing, definition) : Future.succeededFuture();
-                                  });
-        } catch (Exception e) {
-            ret = Future.failedFuture(e);
-        }
-        return ret;
+    public Future<ConfigurationDefinition> save(ConfigurationDefinition definition) {
+        return write(definition, super::save);
+    }
+
+    @Override
+    public Future<ConfigurationDefinition> saveSync(ConfigurationDefinition definition) {
+        return write(definition, super::saveSync);
+    }
+
+    @Override
+    public Future<ConfigurationDefinition> create(ConfigurationDefinition definition) {
+        return write(definition, super::create);
+    }
+
+    @Override
+    public Future<ConfigurationDefinition> createSync(ConfigurationDefinition definition) {
+        return write(definition, super::createSync);
     }
 
     @Override
@@ -109,9 +116,42 @@ public class DefaultConfigurationDefinitionService extends AbstractProjectScoped
         String organizationId = requireOrganizationId();
         return scopedRepository.findById(id, organizationId)
                                .compose(definition -> definition != null
-                                       ? deleteSecrets(id, Set.copyOf(definition.getSecretFieldNames()))
-                                               .compose(v -> recordRepository.deleteById(id, organizationId))
+                                       // the record first, so a mask in a record always has a secret behind it
+                                       ? recordRepository.deleteById(id, organizationId)
+                                                         .compose(v -> deleteSecrets(id, Set.copyOf(definition.getSecretFieldNames())))
                                        : Future.succeededFuture());
+    }
+
+    private Future<ConfigurationDefinition> write(ConfigurationDefinition definition,
+                                                  Function<ConfigurationDefinition, Future<ConfigurationDefinition>> writeOp) {
+        Future<ConfigurationDefinition> ret;
+        try {
+            prepare(definition);
+            ret = scopedRepository.findById(definition.getId(), requireOrganizationId())
+                                  .compose(existing -> {
+                                      // the id is lowercased, so a class of another name, or of another project of the
+                                      // application, can arrive at a definition that holds values
+                                      Validate.isTrue(existing == null
+                                                              || (existing.getName().equals(definition.getName())
+                                                              && existing.getProjectId().equals(definition.getProjectId())),
+                                                      "%s is already defined, as %s of project %s",
+                                                      definition.getId(),
+                                                      existing != null ? existing.getName() : null,
+                                                      existing != null ? existing.getProjectId() : null);
+                                      Date now = new Date();
+                                      definition.setCreated(existing != null ? existing.getCreated() : now)
+                                                .setUpdated(now);
+                                      // what is held is dropped only once the definition is written, so a write that
+                                      // fails leaves it as it was
+                                      return writeOp.apply(definition)
+                                                    .compose(saved -> existing != null
+                                                            ? dropChangedFields(existing, saved).map(saved)
+                                                            : Future.succeededFuture(saved));
+                                  });
+        } catch (Exception e) {
+            ret = Future.failedFuture(e);
+        }
+        return ret;
     }
 
     /**
@@ -155,7 +195,7 @@ public class DefaultConfigurationDefinitionService extends AbstractProjectScoped
             case ArrayC3Type array -> declaresSecret(array.getContains());
             case MapC3Type map -> declaresSecret(map.getValue());
             case UnionC3Type union -> union.getTypes().stream().anyMatch(DefaultConfigurationDefinitionService::declaresSecret);
-            default -> false;
+            case null, default -> false;
         };
     }
 
@@ -221,7 +261,8 @@ public class DefaultConfigurationDefinitionService extends AbstractProjectScoped
             boolean masked = ConfigurationRecord.SECRET_MASK.equals(value);
             boolean keepsHeld = masked && ConfigurationRecord.SECRET_MASK.equals(held.get(field));
             if (!keepsHeld) {
-                if (value == null || masked) {
+                Validate.isTrue(!masked, "No secret is held for %s to keep", field);
+                if (value == null) {
                     data.remove(field);
                     if (held.containsKey(field)) {
                         removed.add(field);
@@ -252,6 +293,15 @@ public class DefaultConfigurationDefinitionService extends AbstractProjectScoped
         return fieldNames.isEmpty()
                 ? Future.succeededFuture()
                 : secretStorageService.deleteSecrets(ConfigurationRecord.secretScope(configurationDefinitionId), fieldNames);
+    }
+
+    private static Map<String, Object> masked(ConfigurationDefinition definition, Map<String, Object> data) {
+        Map<String, Object> ret = new HashMap<>(data);
+        // a record is written with its masks; one written while a field was not yet a secret holds that field's value
+        for (String field : definition.getSecretFieldNames()) {
+            ret.computeIfPresent(field, (name, value) -> ConfigurationRecord.SECRET_MASK);
+        }
+        return ret;
     }
 
     private static Set<String> fieldNames(ConfigurationDefinition definition) {

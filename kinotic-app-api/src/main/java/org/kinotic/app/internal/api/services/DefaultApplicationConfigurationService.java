@@ -2,6 +2,7 @@ package org.kinotic.app.internal.api.services;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.app.api.services.ApplicationConfigurationService;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
@@ -58,6 +59,10 @@ public class DefaultApplicationConfigurationService implements ApplicationConfig
         } else {
             ret = secretStorageService.getSecrets(ConfigurationRecord.secretScope(definition.getId()), masked)
                                       .map(secrets -> {
+                                          // a mask is never handed out as the value it stands for
+                                          Validate.validState(secrets.keySet().containsAll(masked),
+                                                              "The secret storage does not hold every secret of configuration %s",
+                                                              definition.getId());
                                           data.putAll(secrets);
                                           return data;
                                       });

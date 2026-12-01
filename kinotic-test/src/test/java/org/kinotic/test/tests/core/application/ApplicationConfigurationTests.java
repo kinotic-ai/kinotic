@@ -119,10 +119,10 @@ public class ApplicationConfigurationTests extends KinoticTestBase {
                      await(runAs(runtimeOf(appId), () -> applicationConfigurationService.findConfiguration(id))));
         assertNull(await(secretStorageService.getSecret(ConfigurationRecord.secretScope(id), "apiKey")));
 
-        // a mask with no secret behind it names no secret
-        assertEquals(Map.of("endpoint", "https://pay2.example.com"),
-                     await(runAsOrganization(() -> configurationDefinitionService.saveConfiguration(
-                             id, Map.of("endpoint", "https://pay2.example.com", "apiKey", ConfigurationRecord.SECRET_MASK)))));
+        // a mask with no secret behind it has nothing to keep
+        assertInstanceOf(IllegalArgumentException.class,
+                         failure(() -> configurationDefinitionService.saveConfiguration(
+                                 id, Map.of("endpoint", "https://pay2.example.com", "apiKey", ConfigurationRecord.SECRET_MASK))));
     }
 
     @Test
@@ -222,6 +222,49 @@ public class ApplicationConfigurationTests extends KinoticTestBase {
     }
 
     @Test
+    public void aDefinitionThatIsNotWrittenLeavesTheValuesHeld() throws Exception {
+        String appId = "config-app-" + suffix();
+        String id = define(appId, paymentsSchema());
+        Map<String, Object> held = Map.of("endpoint", "https://pay.example.com", "retries", 3, "apiKey", "sk-live-1");
+        await(runAsOrganization(() -> configurationDefinitionService.saveConfiguration(id, held)));
+
+        ObjectC3Type regionOnly = new ObjectC3Type().setName("PaymentsConfig")
+                                                    .setNamespace(appId)
+                                                    .addDecorator(new ConfigurationDecorator())
+                                                    .addProperty("region", new StringC3Type());
+        // the definition exists, so it cannot be created
+        failure(() -> configurationDefinitionService.create(definition(appId, PROJECT_ID, regionOnly)));
+        // the same id reached under another name, and from another project
+        assertInstanceOf(IllegalArgumentException.class,
+                         failure(() -> configurationDefinitionService.save(definition(appId, PROJECT_ID, regionOnly.setName("paymentsCONFIG")))));
+        assertInstanceOf(IllegalArgumentException.class,
+                         failure(() -> configurationDefinitionService.save(definition(appId, "another-project", regionOnly.setName("PaymentsConfig")))));
+
+        assertEquals(held, await(runAs(runtimeOf(appId), () -> applicationConfigurationService.findConfiguration(id))));
+    }
+
+    @Test
+    public void aSecretsValueLeftInTheRecordIsMaskedAndASecretMissingFromStorageFailsTheRead() throws Exception {
+        String appId = "config-app-" + suffix();
+        String id = define(appId, paymentsSchema());
+        await(runAsOrganization(() -> configurationDefinitionService.saveConfiguration(id, Map.of("apiKey", "sk-live-1"))));
+
+        // a record written while apiKey was not a secret holds its value
+        ConfigurationRecord record = await(configurationRecordRepository.findById(id, TEST_ORG_ID));
+        record.getData().put("apiKey", "sk-plain");
+        await(configurationRecordRepository.save(record, TEST_ORG_ID));
+        assertEquals(Map.of("apiKey", ConfigurationRecord.SECRET_MASK),
+                     await(runAsOrganization(() -> configurationDefinitionService.findConfiguration(id))));
+
+        // a mask the secret storage holds nothing for is never returned as the secret
+        record.getData().put("apiKey", ConfigurationRecord.SECRET_MASK);
+        await(configurationRecordRepository.save(record, TEST_ORG_ID));
+        await(secretStorageService.deleteSecret(ConfigurationRecord.secretScope(id), "apiKey"));
+        assertInstanceOf(IllegalStateException.class,
+                         failure(runtimeOf(appId), () -> applicationConfigurationService.findConfiguration(id)));
+    }
+
+    @Test
     public void deletingTheDefinitionDeletesItsValuesAndSecrets() throws Exception {
         String appId = "config-app-" + suffix();
         String id = define(appId, paymentsSchema());
@@ -279,11 +322,15 @@ public class ApplicationConfigurationTests extends KinoticTestBase {
     }
 
     private Future<ConfigurationDefinition> save(String applicationId, ObjectC3Type schema) {
-        return configurationDefinitionService.save(new ConfigurationDefinition().setOrganizationId(TEST_ORG_ID)
-                                                                                .setApplicationId(applicationId)
-                                                                                .setProjectId(PROJECT_ID)
-                                                                                .setName(schema.getName())
-                                                                                .setSchema(schema));
+        return configurationDefinitionService.save(definition(applicationId, PROJECT_ID, schema));
+    }
+
+    private static ConfigurationDefinition definition(String applicationId, String projectId, ObjectC3Type schema) {
+        return new ConfigurationDefinition().setOrganizationId(TEST_ORG_ID)
+                                            .setApplicationId(applicationId)
+                                            .setProjectId(projectId)
+                                            .setName(schema.getName())
+                                            .setSchema(schema);
     }
 
     private static ObjectC3Type paymentsSchema() {
