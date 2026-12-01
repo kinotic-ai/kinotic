@@ -49,8 +49,20 @@ Kinotic.session.ended.subscribe(end => {
 })
 ```
 
-A page that is not one of a tenant's sites signs in to a tenant with
-`new ApplicationLogin(server, tenantId)`.
+The second argument holds what differs from the default:
+
+```ts
+import { SessionKeepAliveMode } from '@kinotic-ai/core'
+
+new ApplicationLogin(serverFromEnv(import.meta.env), {
+    // sign in to a tenant from a page that is not one of the tenant's sites
+    tenantId: 'north',
+    // what keeps the session alive: ACTIVITY (the default) expires it once unused for the server's
+    // session timeout; CONNECTION keeps it alive for as long as a connection is open; NONE keeps
+    // none alive
+    sessionKeepAlive: SessionKeepAliveMode.CONNECTION
+})
+```
 
 ## Publishing services in the application's zone
 

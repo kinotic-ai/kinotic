@@ -1,4 +1,5 @@
 export * from '@/api/ApplicationLogin'
+export * from '@/api/ApplicationLoginOptions'
 export * from '@/api/BuildEnv'
 export * from '@/api/Zones'
 
