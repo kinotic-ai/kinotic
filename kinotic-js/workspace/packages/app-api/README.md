@@ -58,8 +58,10 @@ its build tool exposes to a page, and `ApplicationLogin` reads them under each:
 
 Without a port it uses the default port of the scheme. The variables are read when a call is made,
 and the call rejects when the build was handed no host. The UI works with any framework those tools
-build: React, Vue, Svelte. A UI built with another tool gives the server itself, as the `server`
-option.
+build: React, Vue, Svelte. A UI built with another tool has it replace
+`process.env.PUBLIC_KINOTIC_HOST`, `process.env.PUBLIC_KINOTIC_PORT` and
+`process.env.PUBLIC_KINOTIC_USE_SSL` across the bundle (webpack's `EnvironmentPlugin`), or gives the
+server itself, as the `server` option.
 
 The options hold what differs from the default:
 
