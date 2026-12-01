@@ -6,6 +6,7 @@ import { ProjectArtifactService, type IProjectArtifactService } from '@/api/serv
 import { MicroserviceDeploymentService, type IMicroserviceDeploymentService } from '@/api/services/deployment/IMicroserviceDeploymentService'
 import { UiDeploymentService, type IUiDeploymentService } from '@/api/services/deployment/IUiDeploymentService'
 import { EntityDefinitionService, type IEntityDefinitionService } from '@/api/services/IEntityDefinitionService'
+import { ConfigurationDefinitionService, type IConfigurationDefinitionService } from '@/api/services/IConfigurationDefinitionService'
 import {type INamedQueriesDefinitionService, NamedQueriesDefinitionService} from '@/api/services/INamedQueriesDefinitionService'
 import { MigrationService, type IMigrationService } from '@/api/services/IMigrationService'
 import { LogService, type ILogService } from '@/api/services/telemetry/ILogService'
@@ -29,6 +30,7 @@ export interface IManagementApiExtension {
     microserviceDeployments: IMicroserviceDeploymentService
     uiDeployments: IUiDeploymentService
     entityDefinitions: IEntityDefinitionService
+    configurationDefinitions: IConfigurationDefinitionService
     namedQueriesDefinitions: INamedQueriesDefinitionService
     migrations: IMigrationService
     jobMonitoring: IJobMonitoringService
@@ -55,6 +57,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             microserviceDeployments: new MicroserviceDeploymentService(kinotic),
             uiDeployments: new UiDeploymentService(kinotic),
             entityDefinitions: new EntityDefinitionService(kinotic),
+            configurationDefinitions: new ConfigurationDefinitionService(kinotic),
             namedQueriesDefinitions: new NamedQueriesDefinitionService(kinotic),
             migrations: new MigrationService(kinotic),
             jobMonitoring: new JobMonitoringService(kinotic),

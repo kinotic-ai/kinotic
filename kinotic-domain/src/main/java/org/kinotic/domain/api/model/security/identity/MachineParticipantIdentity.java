@@ -33,6 +33,12 @@ public final class MachineParticipantIdentity extends ParticipantIdentity implem
      */
     private MachineType machineType;
 
+    /**
+     * The application an {@link MachineType#APP_RUNTIME} machine runs a microservice of, or {@code null} for
+     * any other machine.
+     */
+    private String runtimeApplicationId;
+
     @Override
     public ParticipantScope scope() {
         return new ParticipantScope(organizationId, applicationId, null);

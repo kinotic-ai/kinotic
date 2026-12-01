@@ -73,7 +73,9 @@ public class ProjectDeployIdentityService {
     public Future<MachineProvisionResult> issueRuntimeCredentials(Project project, MicroserviceDeployment deployment) {
         Validate.notNull(project, "project is required");
         Validate.notNull(deployment, "deployment is required");
-        return issue(newMachine(project, MachineType.APP_RUNTIME, "runtime " + deployment.getName()), deployment.getMachineIdentityId(), identityId -> {
+        MachineParticipantIdentity runtime = newMachine(project, MachineType.APP_RUNTIME, "runtime " + deployment.getName());
+        runtime.setRuntimeApplicationId(project.getApplicationId());
+        return issue(runtime, deployment.getMachineIdentityId(), identityId -> {
             deployment.setMachineIdentityId(identityId);
             return microserviceDeploymentRepository.recordMachine(deployment.getId(), identityId);
         });
