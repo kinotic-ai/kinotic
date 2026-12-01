@@ -283,9 +283,11 @@ public class MigrationExecutor {
                         .must(m -> m.term(t -> t.field("projectId").value(projectId)))))
         ).thenApply(response -> {
             // a record left behind would keep its migration from being applied again
-            if (Boolean.TRUE.equals(response.timedOut()) || !response.failures().isEmpty()) {
+            long conflicts = response.versionConflicts() != null ? response.versionConflicts() : 0;
+            if (Boolean.TRUE.equals(response.timedOut()) || conflicts > 0 || !response.failures().isEmpty()) {
                 throw new IllegalStateException("The migration history of project " + projectId + " was not deleted: "
-                                                + response.failures().size() + " failure(s), timed out: " + response.timedOut());
+                                                + response.failures().size() + " failure(s), " + conflicts
+                                                + " record(s) changed by another writer, timed out: " + response.timedOut());
             }
             return null;
         });

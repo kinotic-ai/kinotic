@@ -21,6 +21,7 @@ import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Task;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Builds the job that deletes an application with everything kept for it. Each task deletes what is left of its
@@ -59,11 +61,11 @@ public class ApplicationDeleteJobDefinitionFactory {
     private final SecurityContext securityContext;
 
     /**
-     * Creates the job that deletes {@code application}: its projects, whose deployments their workers remove; the
-     * users, machines and delegates scoped to it; its invitations, sign-ups and invitation email; its sign-in
-     * providers and those of its tenants; its tenants; its named queries; its entity definitions with their data
-     * and the migration history of their projects; and last the application itself. One run of the job executes at
-     * a time for an application.
+     * Creates the job that deletes {@code application}: its projects with their migration history, whose
+     * deployments their workers remove; the users, machines and delegates scoped to it; its invitations, sign-ups
+     * and invitation email; its sign-in providers and those of its tenants; its tenants; its named queries; its
+     * entity definitions with their data and the migration history of the projects they belonged to; and last the
+     * application itself. One run of the job executes at a time for an application.
      *
      * @param application the application to delete
      * @param participant the member of the application's organization who asked for the deletion, whom every
@@ -81,10 +83,13 @@ public class ApplicationDeleteJobDefinitionFactory {
                 .exclusive()
                 .task(task("Delete projects", "folder-git-2", participant,
                            () -> deleteAllForApplication(projectService, applicationId,
-                                                         projects -> Future.all(projects.stream()
-                                                                                        .map(project -> projectService.deleteByIdSync(project.getId()))
-                                                                                        .toList())
-                                                                           .mapEmpty())))
+                                                         // the history first: once a project is deleted nothing but its
+                                                         // entity definitions, which it may not have, names it
+                                                         projects -> deleteMigrationHistory(organizationId, projects.stream().map(Project::getId))
+                                                                 .compose(v -> Future.all(projects.stream()
+                                                                                                  .map(project -> projectService.deleteByIdSync(project.getId()))
+                                                                                                  .toList()))
+                                                                 .mapEmpty())))
                 .task(task("Delete users, machines and delegates", "users", participant,
                            () -> identityService.deleteAllForApplication(organizationId, applicationId)))
                 .task(task("Delete invitations and sign-ups", "mail", participant,
@@ -107,9 +112,10 @@ public class ApplicationDeleteJobDefinitionFactory {
                                                                               .mapEmpty())))
                 .task(task("Delete entity definitions and their data", "database", participant,
                            () -> deleteAllForApplication(entityDefinitionService, applicationId,
-                                                         // the history first: a run that fails between the two finds the
-                                                         // definitions again and with them the projects to clear
-                                                         definitions -> deleteMigrationHistory(organizationId, definitions)
+                                                         // the definitions of a project deleted before this run are all
+                                                         // that names it. The history first: a run that fails between
+                                                         // the two finds the definitions again and with them the project
+                                                         definitions -> deleteMigrationHistory(organizationId, definitions.stream().map(EntityDefinition::getProjectId))
                                                                  .compose(v -> Future.all(definitions.stream()
                                                                                                      .map(this::deleteEntityDefinition)
                                                                                                      .toList()))
@@ -136,12 +142,10 @@ public class ApplicationDeleteJobDefinitionFactory {
     }
 
     // A project's migrations act on the data of its entities, so the record of them goes with that data
-    private Future<Void> deleteMigrationHistory(String organizationId, List<EntityDefinition> definitions) {
-        return Future.all(definitions.stream()
-                                     .map(EntityDefinition::getProjectId)
-                                     .distinct()
-                                     .map(projectId -> KinoticUtil.toFuture(migrationExecutor.deleteProjectMigrationHistory(organizationId, projectId)))
-                                     .toList())
+    private Future<Void> deleteMigrationHistory(String organizationId, Stream<String> projectIds) {
+        return Future.all(projectIds.distinct()
+                                    .map(projectId -> KinoticUtil.toFuture(migrationExecutor.deleteProjectMigrationHistory(organizationId, projectId)))
+                                    .toList())
                      .mapEmpty();
     }
 

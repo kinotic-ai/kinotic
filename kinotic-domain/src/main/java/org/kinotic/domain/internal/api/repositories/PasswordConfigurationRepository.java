@@ -15,7 +15,8 @@ public class PasswordConfigurationRepository extends AbstractOrganizationScopedR
 
     /**
      * Deletes the configuration of application {@code applicationId}'s login and of each of its tenants' logins,
-     * visible to search when the future completes.
+     * visible to search when the future completes. Fails when one was left, such as one saved while the request
+     * ran; the others are deleted all the same.
      */
     public Future<Void> deleteAllForApplication(String applicationId, String orgId) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");

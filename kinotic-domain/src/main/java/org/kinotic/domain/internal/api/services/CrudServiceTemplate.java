@@ -453,27 +453,28 @@ public class CrudServiceTemplate {
     }
 
     /**
-     * Deletes every document the query matches, visible to search when the future completes; a document another
-     * writer changes while the request runs is skipped rather than failing the request. The future fails when the
-     * request timed out or could not delete a document it matched.
+     * Deletes every document the query matches, visible to search when the future completes. The future fails when
+     * the request left a document it matched: it timed out, could not delete one, or another writer changed one
+     * while it ran. The documents it could delete are deleted all the same.
      *
      * @param indexName       name of the index to delete from
      * @param builderConsumer to customize the {@link DeleteByQueryRequest}: the query, at least
-     * @return a {@link Future} that completes once the matched documents are deleted
+     * @return a {@link Future} that completes once every matched document is deleted
      */
     public Future<Void> deleteByQuerySync(String indexName,
                                           Consumer<DeleteByQueryRequest.Builder> builderConsumer) {
         return deleteByQuery(indexName, builder -> {
+            // Proceed, so a document another writer changed is counted in the response rather than ending the
+            // request at the first one
             builder.refresh(true).conflicts(Conflicts.Proceed);
             builderConsumer.accept(builder);
         }).compose(response -> {
-            // The client hands back a response Elasticsearch answered with an error
-            // status, as it does one that timed out or holds failures
+            long conflicts = response.versionConflicts() != null ? response.versionConflicts() : 0;
             Future<Void> ret;
-            if (Boolean.TRUE.equals(response.timedOut()) || !response.failures().isEmpty()) {
+            if (Boolean.TRUE.equals(response.timedOut()) || conflicts > 0 || !response.failures().isEmpty()) {
                 ret = Future.failedFuture(new IllegalStateException(
                         "Delete by query on " + indexName + " left documents: timed out " + response.timedOut()
-                                + ", failures " + response.failures()));
+                                + ", changed by another writer " + conflicts + ", failures " + response.failures()));
             } else {
                 ret = Future.succeededFuture();
             }

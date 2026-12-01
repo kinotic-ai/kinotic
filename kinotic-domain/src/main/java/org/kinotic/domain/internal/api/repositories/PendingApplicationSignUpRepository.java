@@ -27,12 +27,13 @@ public class PendingApplicationSignUpRepository extends AbstractTokenVerificatio
 
     /**
      * Deletes every sign-up to the application, awaiting its link or expired, visible to search when the future
-     * completes.
+     * completes. Fails when one was left, such as one being completed while the request ran; the others are
+     * deleted all the same.
      */
     public Future<Void> deleteAllForApplication(String organizationId, String applicationId) {
         Validate.notBlank(organizationId, "organizationId cannot be blank");
         Validate.notBlank(applicationId, "applicationId cannot be blank");
-        return deleteByQuery(b -> b.query(composeFilter(
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.query(composeFilter(
                 termFilter("organizationId", organizationId),
                 termFilter("applicationId", applicationId))));
     }

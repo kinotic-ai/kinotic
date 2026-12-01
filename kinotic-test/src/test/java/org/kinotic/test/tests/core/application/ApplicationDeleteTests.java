@@ -62,8 +62,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies that deleting an application runs a job, listed among its organization's job runs, that deletes
  * everything kept for the application: its project; its user, machine and invitation; its sign-in providers and
- * its tenant with theirs; its named queries; and its entity definitions with their data and the record of the
- * migrations applied to it. An application created again under the same name starts with none of them.
+ * its tenant with theirs; its named queries; its entity definitions with their data; and the record of the
+ * migrations applied to its projects, one with no entity definition left among them. An application created again
+ * under the same name starts with none of them.
  */
 @SpringBootTest
 public class ApplicationDeleteTests extends KinoticTestBase {
@@ -136,7 +137,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist(name, "Deleted with all it has", TenantManagement.TENANT_ADMINISTRATORS)));
         String appId = application.getId();
 
-        Project project = await(asAdministrator(() -> projectService.createSync(project(appId))));
+        Project project = await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
         Tenant tenant = await(asAdministrator(() -> tenantService.createTenantIfNotExist(appId, "Globex", "A customer")));
 
         ApplicationOidcConfiguration applicationProvider = await(asAdministrator(() -> oidcConfigurations.save(google(new ApplicationOidcConfiguration().setApplicationId(appId)), null)));
@@ -162,9 +163,19 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
         await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonDraft"))));
         await(asAdministrator(() -> namedQueriesDefinitionService.create(countQuery(published))));
-        MigrationResult migrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId()))));
+        MigrationResult migrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
         assertTrue(migrated.success(), migrated.errorMessage());
         assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(project.getId()))));
+
+        // a project whose only entity definition is deleted keeps the record of the migration applied to it
+        Project archive = await(asAdministrator(() -> projectService.createSync(project(appId, "Archive"))));
+        EntityDefinition archived = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, archive.getId(), "PersonArchived"))));
+        await(asAdministrator(() -> entityDefinitionService.publish(archived.getId())));
+        MigrationResult archiveMigrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(archive.getId(), "PersonArchived"))));
+        assertTrue(archiveMigrated.success(), archiveMigrated.errorMessage());
+        await(asAdministrator(() -> entityDefinitionService.unPublish(archived.getId())));
+        await(asAdministrator(() -> entityDefinitionService.deleteById(archived.getId())));
+        assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(archive.getId()))));
 
         await(asAdministrator(() -> applicationService.deleteById(appId)));
 
@@ -195,11 +206,14 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         Application again = await(asAdministrator(() -> applicationService.createApplicationIfNotExist(name, "Created again under the same name", TenantManagement.TENANT_ADMINISTRATORS)));
         try {
             assertEquals(appId, again.getId());
-            Project projectAgain = await(asAdministrator(() -> projectService.createSync(project(appId))));
+            Project projectAgain = await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
             assertEquals(project.getId(), projectAgain.getId());
             EntityDefinition republished = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, projectAgain.getId(), "PersonPublished"))));
             await(asAdministrator(() -> entityDefinitionService.publish(republished.getId())));
             assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(projectAgain.getId()))));
+            Project archiveAgain = await(asAdministrator(() -> projectService.createSync(project(appId, "Archive"))));
+            assertEquals(archive.getId(), archiveAgain.getId());
+            assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(archiveAgain.getId()))));
         } finally {
             await(asAdministrator(() -> applicationService.deleteById(appId)));
         }
@@ -209,11 +223,11 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         return await(page).getTotalElements();
     }
 
-    private Project project(String applicationId) {
+    private Project project(String applicationId, String name) {
         Project ret = new Project();
         ret.setOrganizationId(organization.getId());
         ret.setApplicationId(applicationId);
-        ret.setName("Main");
+        ret.setName(name);
         return ret;
     }
 
@@ -256,9 +270,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         return ret;
     }
 
-    private static MigrationRequest seedMigration(String projectId) {
+    private static MigrationRequest seedMigration(String projectId, String entityName) {
         return new MigrationRequest(projectId,
                                     List.of(new MigrationDefinition(1, "seed-people",
-                                                                    "INSERT INTO PersonPublished (id, firstName, lastName) VALUES ('p-1', 'Jane', 'Doe') WITH REFRESH;")));
+                                                                    "INSERT INTO %s (id, firstName, lastName) VALUES ('p-1', 'Jane', 'Doe') WITH REFRESH;".formatted(entityName))));
     }
 }
