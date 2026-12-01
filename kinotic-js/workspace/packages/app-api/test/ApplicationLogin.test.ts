@@ -88,6 +88,12 @@ describe('application login', () => {
         await expect(login().login('ada@example.com', 'wrong')).rejects.toThrow('Invalid credentials')
     })
 
+    it('rejects a refused login whose message is empty as invalid credentials', async () => {
+        answers['/api/auth/app/login'] = { status: 401, body: { error: '' } }
+
+        await expect(login().login('ada@example.com', 'wrong')).rejects.toThrow('Invalid credentials')
+    })
+
     it('rejects a failure that is no refusal of the credentials as one', async () => {
         answers['/api/auth/app/login'] = { status: 502 }
 
@@ -159,6 +165,12 @@ describe('serverFromEnv', () => {
     it('defaults the port to the scheme\'s', () => {
         expect(serverFromEnv({ VITE_KINOTIC_HOST: 'api.example.com', VITE_KINOTIC_USE_SSL: 'true' })).toEqual({ host: 'api.example.com', port: 443, useSSL: true })
         expect(serverFromEnv({ VITE_KINOTIC_HOST: 'api.example.com' })).toEqual({ host: 'api.example.com', port: 80, useSSL: false })
+    })
+
+    it('refuses a port that is not one', () => {
+        for (const port of ['abc', '8443oops', '0', '65536', '-1', '80.5']) {
+            expect(() => serverFromEnv({ VITE_KINOTIC_HOST: 'api.example.com', VITE_KINOTIC_PORT: port })).toThrow('VITE_KINOTIC_PORT is not a port: ' + port)
+        }
     })
 
     it('refuses a build that was handed no host', () => {

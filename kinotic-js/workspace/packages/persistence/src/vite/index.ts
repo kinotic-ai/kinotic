@@ -15,8 +15,7 @@ export function kinoticDecorators(): Plugin {
         transform(code: string, id: string): {code: string, map: string | undefined} | undefined {
             const file = id.split('?', 1)[0]!
             let ret: {code: string, map: string | undefined} | undefined
-            if (file.endsWith('.ts') && !file.includes('/node_modules/')
-                && /from\s*['"]@kinotic-ai\/persistence['"]/.test(code)) {
+            if (file.endsWith('.ts') && !file.includes('/node_modules/') && importsPersistence(code)) {
                 const result = ts.transpileModule(code, {
                     fileName: file,
                     // transpileModule emits what it could recover from a syntax error, which Vite then accepts
@@ -44,4 +43,12 @@ export function kinoticDecorators(): Plugin {
             return ret
         }
     }
+}
+
+const PERSISTENCE = '@kinotic-ai/persistence'
+
+function importsPersistence(code: string): boolean {
+    // the scan for imports is skipped for the modules that never name the package, which is most of a UI
+    return code.includes(PERSISTENCE)
+        && ts.preProcessFile(code, true).importedFiles.some(imported => imported.fileName === PERSISTENCE)
 }

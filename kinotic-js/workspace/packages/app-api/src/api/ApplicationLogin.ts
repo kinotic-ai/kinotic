@@ -149,7 +149,7 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
     let ret = fallback
     try {
         const body = await response.json() as { error?: string }
-        ret = body.error ?? fallback
+        ret = body.error || fallback
     } catch {
         // an answer that is not JSON carries no message
     }

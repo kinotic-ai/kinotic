@@ -66,6 +66,18 @@ describe('kinoticDecorators', () => {
         expect(() => transform(broken, '/app/packages/domain/model/Todo.ts')).toThrow("'}' expected. at 10:0")
     })
 
+    it('compiles a module whose import carries a comment', () => {
+        const commented = ENTITY.replace("from '@kinotic-ai/persistence'", "from /* the decorators */ '@kinotic-ai/persistence'")
+
+        expect(decoratorsIn(transform(commented, '/app/packages/domain/model/Todo.ts')!.code)).toBe(0)
+    })
+
+    it('leaves a module that only mentions persistence to Vite', () => {
+        const mentions = `// see @kinotic-ai/persistence\nexport const from = "from '@kinotic-ai/persistence'"`
+
+        expect(transform(mentions, '/app/packages/ui/web/src/notes.ts')).toBeUndefined()
+    })
+
     it('leaves a module that does not import from persistence to Vite', () => {
         expect(transform(`export const title: string = 'todo'`, '/app/packages/ui/web/src/main.ts')).toBeUndefined()
     })
