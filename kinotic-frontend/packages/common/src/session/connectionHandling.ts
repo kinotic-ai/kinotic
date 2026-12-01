@@ -1,39 +1,18 @@
-import { ConnectedInfo, Kinotic } from '@kinotic-ai/core'
+import { ConnectedInfo, Kinotic, type SessionEnd, SessionEndType } from '@kinotic-ai/core'
 import type { ToastServiceMethods } from 'primevue/toastservice'
 import type { Router } from 'vue-router'
 import { createDebug } from '../util/debug'
-import { apiUrl, showErrorToast } from '../util/helpers'
+import { showErrorToast } from '../util/helpers'
 import { CONNECTION_STATE } from './connectionState'
 import type { ISessionState } from './SessionState'
 
 const debug = createDebug('connection')
-
-// how long the session check waits for the server before the end is reported as a lost connection
-const SESSION_CHECK_TIMEOUT_MS = 5000
 
 /** Walks the cause chain to the innermost Error, which carries the server's actual message. */
 function rootCause(error: Error): Error {
     let ret = error
     while (ret.cause instanceof Error) {
         ret = ret.cause
-    }
-    return ret
-}
-
-/**
- * True when the server answers, within {@link SESSION_CHECK_TIMEOUT_MS}, that the page's session cookie no
- * longer holds a login.
- */
-async function isSignedOut(): Promise<boolean> {
-    let ret = false
-    try {
-        const res = await fetch(apiUrl('/api/auth/me'), {
-            credentials: 'include',
-            signal: AbortSignal.timeout(SESSION_CHECK_TIMEOUT_MS)
-        })
-        ret = res.status === 401
-    } catch (error) {
-        debug('Session check failed: %O', error)
     }
     return ret
 }
@@ -49,39 +28,21 @@ export function installConnectionHandler(router: Router,
                                          sessionState: ISessionState,
                                          toast: ToastServiceMethods): void {
 
-    async function endSession(reason: Error): Promise<void> {
-        // A failure before the first login succeeds rejects that login() call, which its caller (the auth
-        // guard's session probe, or the login page) already handles, and login() and logout() clear
-        // connectedInfo before they close the connection, so a teardown this client asked for never lands
-        // here. This guard also collapses a burst of failures into one toast and one redirect.
-        if (!sessionState.isAuthenticated()) {
-            return
+    Kinotic.session.ended.subscribe(({ type, cause }: SessionEnd) => {
+        debug('The session ended: %O', cause)
+        if (type === SessionEndType.SIGNED_OUT) {
+            toast.add({
+                severity: 'info',
+                summary: 'Signed out',
+                detail: 'Your session has ended. Sign in again to continue.',
+                life: 5000
+            })
+        } else {
+            // The outer error is a generic wrapper ('STOMP connection error'); the server's reason — an
+            // ERROR frame's message header, or 'Authentication required' — is the root cause.
+            showErrorToast(toast, 'Connection lost', rootCause(cause))
         }
-        debug('Ending the session: %O', reason)
-        // Cleared so the auth guard stops admitting protected routes on the dead connection.
-        sessionState.connectedInfo = null
-        const current = router.currentRoute.value
-        const { authenticationRequired } = current.meta
-        if (authenticationRequired === undefined || authenticationRequired) {
-            void router.push({ path: '/login', query: { referer: current.fullPath } })
-        }
-        // The gateway closes the connection when its login's session expires or is signed out elsewhere;
-        // the session check tells that ordinary end of the session apart from a lost connection.
-        const signedOut = await isSignedOut()
-        // a sign-in made while the server answered started a session of its own, which this end says nothing about
-        if (!sessionState.isAuthenticated()) {
-            if (signedOut) {
-                toast.add({
-                    severity: 'info',
-                    summary: 'Signed out',
-                    detail: 'Your session has ended. Sign in again to continue.',
-                    life: 5000
-                })
-            } else {
-                showErrorToast(toast, 'Connection lost', reason)
-            }
-        }
-    }
+    })
 
     Kinotic.eventBus.connectionEnded.subscribe((reason: Error | null) => {
         if (Kinotic.eventBus.isConnectionActive()) {
@@ -95,10 +56,18 @@ export function installConnectionHandler(router: Router,
             // The client stopped retrying on the server's answer or on its own request, so the app is not
             // waiting on the server any more: the toast and the login page are the message rather than the overlay.
             CONNECTION_STATE.reachable = true
-            // The outer error is a generic wrapper ('STOMP connection error'); the server's reason — an
-            // ERROR frame's message header, or 'Authentication required' — is the root cause.
-            void endSession(reason !== null ? rootCause(reason)
-                                            : new Error('The connection to the server was closed'))
+            // A failure ended the signed-in page's connection, so the page leaves at once; Kinotic.session
+            // reports which end it was, for the toast, once the server has said. An end without a reason is
+            // a disconnect() this client made, in login() or logout().
+            if (reason !== null && sessionState.isAuthenticated()) {
+                const current = router.currentRoute.value
+                const { authenticationRequired } = current.meta
+                if (authenticationRequired === undefined || authenticationRequired) {
+                    void router.push({ path: '/login', query: { referer: current.fullPath } })
+                }
+            }
+            // Cleared so the auth guard stops admitting protected routes on the dead connection.
+            sessionState.connectedInfo = null
         }
     })
 

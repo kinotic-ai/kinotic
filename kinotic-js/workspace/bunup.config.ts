@@ -5,6 +5,10 @@ import { defineWorkspace } from 'bunup'
 export default defineWorkspace(
 	[
 		{
+			name: 'app-api',
+			root: 'packages/app-api'
+		},
+		{
 			// Library (".") plus the Node adapter ("./node") that installs a header-capable WebSocket.
 			name: 'core',
 			root: 'packages/core',
@@ -19,8 +23,10 @@ export default defineWorkspace(
 			root: 'packages/management-api'
 		},
 		{
+			// Library (".") plus the Vite plugin ("./vite") a UI adds to compile entity decorators.
 			name: 'persistence',
-			root: 'packages/persistence'
+			root: 'packages/persistence',
+			config: { entry: ['src/index.ts', 'src/vite/index.ts'] }
 		},
 		{
 			name: 'system-api',

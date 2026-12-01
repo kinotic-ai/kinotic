@@ -1,4 +1,5 @@
 import {faker} from '@faker-js/faker/locale/en'
+import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import { EntityCodeGenerationService } from '@kinotic-ai/kinotic-cli/dist/internal/EntityCodeGenerationService.js'
 import {ConsoleLogger} from '@kinotic-ai/kinotic-cli/dist/internal/Logger.js'
 import {BasicCredentialsResolver, buildBrokerUrl, buildServerUrl, type ConnectOptions, type CredentialsResolver, Kinotic, KinoticSingleton, Direction, Order, Pageable, IterablePage, type ServerInfo, SessionKeepAliveMode} from '@kinotic-ai/core'
@@ -12,7 +13,6 @@ import {expect} from 'vitest'
 import {
     ManagementApiPlugin,
     EntityDefinition,
-    KinoticProjectConfig,
     NamedQueriesDefinition,
     Project
 } from '@kinotic-ai/management-api'
