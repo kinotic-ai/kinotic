@@ -57,7 +57,7 @@
               </DashboardSection>
 
               <DashboardSection :icon="Network" :tint="tint" title="Network"
-                                description="Every destination other than the allowed hosts is blocked.">
+                                description="Every destination other than the allowed and public hosts is blocked.">
                 <div class="p-5">
                   <div class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Allowed hosts</div>
                   <div v-if="workload.network?.mode === NetworkMode.DISABLED" class="text-sm text-muted-color">Networking is disabled for this VM.</div>
@@ -65,6 +65,13 @@
                   <div v-else class="flex flex-wrap gap-1.5">
                     <span v-for="host in allowedHosts" :key="host" class="rounded-md bg-emphasis px-2 py-0.5 font-mono text-xs">{{ host }}</span>
                   </div>
+                  <template v-if="workload.network?.mode !== NetworkMode.DISABLED && publicHosts.length > 0">
+                    <div class="mt-4 mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Public hosts</div>
+                    <div class="mb-1 text-xs text-muted-color">Declared by the tenant; reached only at public addresses.</div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <span v-for="host in publicHosts" :key="host" class="rounded-md bg-emphasis px-2 py-0.5 font-mono text-xs">{{ host }}</span>
+                    </div>
+                  </template>
                   <div class="mt-4 mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Ports</div>
                   <div v-if="ports.length === 0" class="text-sm text-muted-color">None published</div>
                   <div v-else class="flex flex-wrap gap-1.5">
@@ -190,6 +197,7 @@ const unreachable = computed(() => workload.value ? nodeUnreachable(workload.val
 
 const command = computed(() => [...(workload.value?.entrypoint ?? []), ...(workload.value?.cmd ?? [])].join(' '))
 const allowedHosts = computed(() => workload.value?.network?.allowedHosts ?? [])
+const publicHosts = computed(() => workload.value?.network?.publicHosts ?? [])
 const ports = computed(() => (workload.value?.portMappings ?? []).map(port =>
     `${port.hostIp ? `${port.hostIp}:` : ''}${port.hostPort ?? port.guestPort}→${port.guestPort}/${(port.protocol ?? 'TCP').toLowerCase()}`))
 const environmentNames = computed(() => Object.keys(workload.value?.environment ?? {}).sort())

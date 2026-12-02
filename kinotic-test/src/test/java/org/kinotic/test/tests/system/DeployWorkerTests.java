@@ -255,8 +255,8 @@ public class DeployWorkerTests extends KinoticTestBase {
 
         assertEquals(List.of("api.stripe.com"), deployed.getAllowedHosts());
         Workload started = vmManager.started.get(deployed.getWorkloadId());
-        assertEquals(List.of("api.stripe.com", "localhost"), started.getNetwork().getAllowedHosts(),
-                     "the declared host beside the app server");
+        assertEquals(List.of("localhost"), started.getNetwork().getAllowedHosts(), "the app server");
+        assertEquals(List.of("api.stripe.com"), started.getNetwork().getPublicHosts(), "the declared host, kept to public addresses");
     }
 
     @Test
@@ -273,8 +273,8 @@ public class DeployWorkerTests extends KinoticTestBase {
         MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), firstRun);
 
         assertEquals(2, vmManager.started.size(), "a fresh VM took the place of the one started with other hosts");
-        assertEquals(List.of("hooks.slack.com", "api.stripe.com", "localhost"),
-                     vmManager.started.get(replaced.getWorkloadId()).getNetwork().getAllowedHosts());
+        assertEquals(List.of("hooks.slack.com", "api.stripe.com"),
+                     vmManager.started.get(replaced.getWorkloadId()).getNetwork().getPublicHosts());
         assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(firstRun)).getStatus());
     }
 
