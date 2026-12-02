@@ -319,6 +319,22 @@ is loaded the same way.
       When true, generated repository classes validate data before sending it to the server.
     </td>
   </tr>
+  
+  <tr>
+    <td>
+      <code>
+        allowedHosts
+      </code>
+    </td>
+    
+    <td>
+      The destinations beyond the platform the project's microservices may reach: hostnames, which cover their subdomains, and public IPv4 addresses or CIDRs. Without it a microservice reaches only the platform. A deployment refuses an entry that is not on the public internet; see <a href="https://kinotic.ai/apps/deployment/push-to-deploy#network-access">
+        Network access
+      </a>
+      
+      .
+    </td>
+  </tr>
 </tbody>
 </table>
 
@@ -1280,7 +1296,8 @@ identity. The step records what each microservice's deployment should be, runnin
 commit, and waits for the deployment's worker to answer. The first deployment of a
 microservice starts its VM. Later deployments leave a running VM alone: its supervisor sees
 the reload signal and restarts the service onto the new commit. A VM whose entry module the
-commit moved is stopped and replaced by a fresh one, and so is one whose run has ended —
+commit moved, or whose [allowed hosts](#network-access) it changed, is stopped and replaced
+by a fresh one, and so is one whose run has ended —
 never started again with the state that may have failed it. A microservice the commit no
 longer contains keeps its VM running but its deployment is marked orphaned, and a commit
 that brings it back adopts the VM; the deployment is only ever removed on request. A
@@ -1312,7 +1329,8 @@ sits in the tree. Two kinds are deployed today:
 
 - A **microservice** is a directory directly under `packages/microservices` holding a
 `package.json`. Its entry module is the `main` of that `package.json`, or `src/main.ts`
-when it declares none.
+when it declares none. The destinations it may reach beyond the platform are the
+project config's `allowedHosts` (see [Network access](#network-access)).
 - A **UI** is a directory directly under `packages/ui` whose `package.json` declares a
 `build` script. A package under `packages/ui` without one is a library, not a UI, and
 is left alone.
@@ -1338,6 +1356,50 @@ beta. Every microservice of the application whose deployment has not been remove
 including the other projects' and an orphaned one, which keeps running until its deployment is
 removed. The failure comes before any new runtime VM is asked for or UI published, but after the
 sync, so a microservice already running picks the commit up through the reload sentinel (see [Beta limits](https://kinotic.ai/apps/application-structure/applications-and-projects#beta-limits)).
+
+## Network access
+
+A microservice's VM denies outbound traffic by default: it can resolve names and reach the
+app server it connects to, and nothing else. A project whose microservices call an outside
+service declares each destination they need in `allowedHosts` of its
+[`.config/kinotic.config.ts`](https://kinotic.ai/apps/application-structure/applications-and-projects#the-configkinoticconfigts-file),
+and every microservice of the project may reach them:
+
+```ts
+const config: KinoticProjectConfig = {
+  // ...
+  allowedHosts: ["api.stripe.com", "hooks.slack.com", "198.41.128.0/17"]
+}
+```
+
+Each entry is a hostname, which covers its subdomains (`github.com` admits `api.github.com`),
+or a public IPv4 address or CIDR. The VM reaches whatever the node's resolver answers for an
+allowed name when the microservice looks it up, so a name whose records move keeps working.
+The deployment starts the microservice's VM with these destinations added to its egress
+policy as `network.publicHosts` (see [Workload egress](https://kinotic.ai/platform/configuration#workload-egress)),
+which admits each one only at public addresses: a name whose records point into a private
+network reaches nothing there. A commit that changes
+them replaces the running VM, since a VM's policy is fixed when it starts, and the order of the
+entries does not matter.
+
+The build VM reads the config, executing it as `kinotic sync` does, and reports the hosts with
+each microservice it found. Only destinations on the public internet can be declared. An entry
+is refused, failing the deployment in the build VM's sync step with a message naming the
+microservice and the entry, when it is:
+
+- an address or CIDR that covers any range that is not public: private (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`), loopback, link-local (which holds the cloud metadata
+endpoint), shared, documentation, benchmarking, multicast or reserved addresses, and the
+Azure WireServer `168.63.129.16`. A range wider than the public part of the internet, such
+as `0.0.0.0/0`, is refused for the same reason;
+- a name with a single label, such as `localhost`, or one ending in `.localhost`, `.local` or
+`.internal`;
+- anything that is neither a hostname nor an IPv4 address or CIDR, including an address with a
+leading zero in an octet such as `012.1.2.3`, and an `allowedHosts` that is not a list of
+strings or holds more than 32 entries.
+
+The microservice's deployment records the destinations its VM was started with in
+`allowedHosts`, beside the module in `entryPoint`.
 
 ## Machine identities
 
@@ -7092,7 +7154,7 @@ A workload's image is pulled before every start when its reference floats — no
 
 A `CLOUD_HYPERVISOR` node denies workload egress by default and permits each workload only what its policy allows. The node's firewall carries the denial; the vm-manager writes one exception per allowed destination when a workload starts, and removes them when it stops.
 
-Every destination comes from the workload's own `network.allowedHosts`, including the api-gateway — the server sets it there, because only the server knows where the gateway is. The node adds the destinations the workload cannot know: the resolver it was given, and its own OTLP endpoint for a workload that elects `telemetry` (see [Workload Traces and Metrics](https://kinotic.ai/platform/observability#workload-traces-and-metrics)).
+Every destination comes from the workload's own `network.allowedHosts` and `network.publicHosts`. The api-gateway is in `allowedHosts`: the server sets it there, because only the server knows where the gateway is. The node adds the destinations the workload cannot know: the resolver it was given, and its own OTLP endpoint for a workload that elects `telemetry` (see [Workload Traces and Metrics](https://kinotic.ai/platform/observability#workload-traces-and-metrics)).
 
 <table>
 <thead>
@@ -7134,6 +7196,8 @@ A name the node itself pins in `/etc/hosts` is answered from there for its workl
 
 A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on the resolver its workloads are given — refuses a workload declaring one rather than starting it with the name dropped from its policy.
 
+`network.publicHosts` holds the destinations a tenant declared, such as a project's [`allowedHosts`](https://kinotic.ai/apps/deployment/push-to-deploy#network-access), and takes the same entries. A `CLOUD_HYPERVISOR` node admits them only at public addresses: each rule written for one also refuses every address in the node's `kinotic-nonpublic` ipset, which holds RFC 6890's special-purpose ranges (private, loopback, link-local, shared, documentation, benchmarking, multicast and reserved) and the Azure WireServer. A hostname therefore reaches only the public addresses it resolves to, so a record or a node pin pointing into the node's network admits nothing there, and an address or CIDR admits none of the ranges it covers that are not public. A node without ipset refuses a workload declaring any. A `BOXLITE` node admits an address or CIDR as it does in `allowedHosts`, but it resolves a name itself and cannot tell what it answered, so it refuses a workload with a hostname in `publicHosts`.
+
 <table>
 <thead>
   <tr>
@@ -7158,6 +7222,10 @@ A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on t
       
       , <code>
         allowedHosts: []
+      </code>
+      
+      , <code>
+        publicHosts: []
       </code>
     </td>
     
@@ -7185,6 +7253,22 @@ A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on t
   <tr>
     <td>
       <code>
+        mode: ENABLED
+      </code>
+      
+      , <code>
+        publicHosts: [...]
+      </code>
+    </td>
+    
+    <td>
+      Name resolution and the public addresses of the declared destinations
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
         mode: DISABLED
       </code>
     </td>
@@ -7198,7 +7282,7 @@ A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on t
 
 An empty list means the same on a `BOXLITE` node, and hostnames are accepted on both providers.
 
-A `CLOUD_HYPERVISOR` node that does not deny by default (no `/etc/kinotic/egress-default-deny` marker) refuses a workload declaring `allowedHosts` or electing `telemetry`, and starts one with `mode: ENABLED`, `allowedHosts: []` with no network interface, as `mode: DISABLED` gets, since its bridge could withhold nothing.
+A `CLOUD_HYPERVISOR` node that does not deny by default (no `/etc/kinotic/egress-default-deny` marker) refuses a workload declaring `allowedHosts` or `publicHosts` or electing `telemetry`, and starts one with `mode: ENABLED` and both lists empty with no network interface, as `mode: DISABLED` gets, since its bridge could withhold nothing.
 
 `mode: DISABLED` leaves no interface to publish a port on or to reach the node's OTLP endpoint through, so a node refuses a workload declaring it together with `portMappings` or `telemetry` — on either provider — rather than starting one whose published ports or telemetry cannot work.
 
@@ -7634,7 +7718,9 @@ configured under `kinotic.systemApi.deployment.*`:
     </td>
     
     <td>
-      Destinations (IPv4 addresses, CIDRs, or hostnames) the runtime workloads may reach beyond the app server
+      Destinations (IPv4 addresses, CIDRs, or hostnames) every runtime workload may reach beyond the app server, added to the ones each microservice <a href="https://kinotic.ai/apps/deployment/push-to-deploy#network-access">
+        declares
+      </a>
     </td>
   </tr>
 </tbody>
@@ -10082,15 +10168,12 @@ servers first run. The development server does not run in Kubernetes, so it has 
 bound to no cluster. Until then, and once its grace period ends, the servers read the secrets already stored but
 refuse to store new ones.
 
-### Migrations become append-only from the first peer sign-up
+### Migrations are append-only
 
-Index mappings are strict, `V1__init.sql` is edited in place while the version is `-SNAPSHOT`,
-and a restored `migration_history` says every migration is applied — so a field added to a table
-between the development server's launch and cutover fails the first save of that entity on the
-cloud side. The repository rule starts append-only discipline "when the first release exists";
-for every table holding a peer's data, that launch is the release. From then on a change to one
-of those tables is a new versioned file. Tables no peer writes (`kinotic_vm_node`,
-`kinotic_workload`, the fixtures) can keep being edited in place.
+Index mappings are strict, and a restored `migration_history` says every migration is applied, so
+a field added by editing a migration that already ran would never reach the cluster and would fail
+the first save of that entity. Every change to a table is therefore a new versioned file, never an
+edit of one already applied, `V1__init.sql` included.
 
 ### The same GitHub App as Kinotic Cloud
 

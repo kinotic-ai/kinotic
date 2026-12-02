@@ -442,7 +442,7 @@ A workload's image is pulled before every start when its reference floats — no
 
 A `CLOUD_HYPERVISOR` node denies workload egress by default and permits each workload only what its policy allows. The node's firewall carries the denial; the vm-manager writes one exception per allowed destination when a workload starts, and removes them when it stops.
 
-Every destination comes from the workload's own `network.allowedHosts`, including the api-gateway — the server sets it there, because only the server knows where the gateway is. The node adds the destinations the workload cannot know: the resolver it was given, and its own OTLP endpoint for a workload that elects `telemetry` (see [Workload Traces and Metrics](https://kinotic.ai/platform/observability#workload-traces-and-metrics)).
+Every destination comes from the workload's own `network.allowedHosts` and `network.publicHosts`. The api-gateway is in `allowedHosts`: the server sets it there, because only the server knows where the gateway is. The node adds the destinations the workload cannot know: the resolver it was given, and its own OTLP endpoint for a workload that elects `telemetry` (see [Workload Traces and Metrics](https://kinotic.ai/platform/observability#workload-traces-and-metrics)).
 
 <table>
 <thead>
@@ -484,6 +484,8 @@ A name the node itself pins in `/etc/hosts` is answered from there for its workl
 
 A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on the resolver its workloads are given — refuses a workload declaring one rather than starting it with the name dropped from its policy.
 
+`network.publicHosts` holds the destinations a tenant declared, such as a project's [`allowedHosts`](https://kinotic.ai/apps/deployment/push-to-deploy#network-access), and takes the same entries. A `CLOUD_HYPERVISOR` node admits them only at public addresses: each rule written for one also refuses every address in the node's `kinotic-nonpublic` ipset, which holds RFC 6890's special-purpose ranges (private, loopback, link-local, shared, documentation, benchmarking, multicast and reserved) and the Azure WireServer. A hostname therefore reaches only the public addresses it resolves to, so a record or a node pin pointing into the node's network admits nothing there, and an address or CIDR admits none of the ranges it covers that are not public. A node without ipset refuses a workload declaring any. A `BOXLITE` node admits an address or CIDR as it does in `allowedHosts`, but it resolves a name itself and cannot tell what it answered, so it refuses a workload with a hostname in `publicHosts`.
+
 <table>
 <thead>
   <tr>
@@ -508,6 +510,10 @@ A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on t
       
       , <code>
         allowedHosts: []
+      </code>
+      
+      , <code>
+        publicHosts: []
       </code>
     </td>
     
@@ -535,6 +541,22 @@ A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on t
   <tr>
     <td>
       <code>
+        mode: ENABLED
+      </code>
+      
+      , <code>
+        publicHosts: [...]
+      </code>
+    </td>
+    
+    <td>
+      Name resolution and the public addresses of the declared destinations
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
         mode: DISABLED
       </code>
     </td>
@@ -548,7 +570,7 @@ A node that cannot enforce a hostname — no ipset, or no dnsmasq listening on t
 
 An empty list means the same on a `BOXLITE` node, and hostnames are accepted on both providers.
 
-A `CLOUD_HYPERVISOR` node that does not deny by default (no `/etc/kinotic/egress-default-deny` marker) refuses a workload declaring `allowedHosts` or electing `telemetry`, and starts one with `mode: ENABLED`, `allowedHosts: []` with no network interface, as `mode: DISABLED` gets, since its bridge could withhold nothing.
+A `CLOUD_HYPERVISOR` node that does not deny by default (no `/etc/kinotic/egress-default-deny` marker) refuses a workload declaring `allowedHosts` or `publicHosts` or electing `telemetry`, and starts one with `mode: ENABLED` and both lists empty with no network interface, as `mode: DISABLED` gets, since its bridge could withhold nothing.
 
 `mode: DISABLED` leaves no interface to publish a port on or to reach the node's OTLP endpoint through, so a node refuses a workload declaring it together with `portMappings` or `telemetry` — on either provider — rather than starting one whose published ports or telemetry cannot work.
 
@@ -984,7 +1006,9 @@ configured under `kinotic.systemApi.deployment.*`:
     </td>
     
     <td>
-      Destinations (IPv4 addresses, CIDRs, or hostnames) the runtime workloads may reach beyond the app server
+      Destinations (IPv4 addresses, CIDRs, or hostnames) every runtime workload may reach beyond the app server, added to the ones each microservice <a href="https://kinotic.ai/apps/deployment/push-to-deploy#network-access">
+        declares
+      </a>
     </td>
   </tr>
 </tbody>

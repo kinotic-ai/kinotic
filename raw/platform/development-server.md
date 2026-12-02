@@ -160,15 +160,12 @@ servers first run. The development server does not run in Kubernetes, so it has 
 bound to no cluster. Until then, and once its grace period ends, the servers read the secrets already stored but
 refuse to store new ones.
 
-### Migrations become append-only from the first peer sign-up
+### Migrations are append-only
 
-Index mappings are strict, `V1__init.sql` is edited in place while the version is `-SNAPSHOT`,
-and a restored `migration_history` says every migration is applied — so a field added to a table
-between the development server's launch and cutover fails the first save of that entity on the
-cloud side. The repository rule starts append-only discipline "when the first release exists";
-for every table holding a peer's data, that launch is the release. From then on a change to one
-of those tables is a new versioned file. Tables no peer writes (`kinotic_vm_node`,
-`kinotic_workload`, the fixtures) can keep being edited in place.
+Index mappings are strict, and a restored `migration_history` says every migration is applied, so
+a field added by editing a migration that already ran would never reach the cluster and would fail
+the first save of that entity. Every change to a table is therefore a new versioned file, never an
+edit of one already applied, `V1__init.sql` included.
 
 ### The same GitHub App as Kinotic Cloud
 

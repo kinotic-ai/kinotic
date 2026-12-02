@@ -307,6 +307,22 @@ is loaded the same way.
       When true, generated repository classes validate data before sending it to the server.
     </td>
   </tr>
+  
+  <tr>
+    <td>
+      <code>
+        allowedHosts
+      </code>
+    </td>
+    
+    <td>
+      The destinations beyond the platform the project's microservices may reach: hostnames, which cover their subdomains, and public IPv4 addresses or CIDRs. Without it a microservice reaches only the platform. A deployment refuses an entry that is not on the public internet; see <a href="https://kinotic.ai/apps/deployment/push-to-deploy#network-access">
+        Network access
+      </a>
+      
+      .
+    </td>
+  </tr>
 </tbody>
 </table>
 
