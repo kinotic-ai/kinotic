@@ -293,8 +293,8 @@ public class ProjectDeployJobDefinitionFactory {
 
     /**
      * Passes the artifacts on when the application stays within the beta limit on microservices
-     * with them deployed: the commit's microservices together with every other running microservice
-     * of the application, which leaves out orphaned ones and ones asked to be removed. Fails
+     * with them deployed: the commit's microservices together with the running microservices of the
+     * application's other projects, which leaves out orphaned ones and ones asked to be removed. Fails
      * the run, before any new runtime workload is asked for or UI published, when it does not.
      */
     private Future<ProjectArtifacts> requireRoomForMicroservices(Project project, ProjectArtifacts artifacts) {
@@ -305,10 +305,11 @@ public class ProjectDeployJobDefinitionFactory {
         } else {
             ret = microserviceDeploymentRepository.findAllForApplication(project.getApplicationId(), project.getOrganizationId())
                     .compose(deployments -> {
-                        // an orphaned microservice's VM is stopped, and a commit's microservice replaces the
-                        // deployment of the same id
+                        // this project's microservices are the commit's, since the ones it drops are orphaned
+                        // and an orphaned microservice's VM is stopped
                         Set<String> running = new HashSet<>();
                         deployments.stream()
+                                   .filter(deployment -> !project.getId().equals(deployment.getProjectId()))
                                    .filter(deployment -> deployment.getState().getDeletionRequested() == null)
                                    .filter(deployment -> deployment.getState().getDesired() == null
                                            || deployment.getState().getDesired().phase() != DeploymentStatusType.ORPHANED)

@@ -225,6 +225,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         microservice(projectId, "api", orphaned);
         MicroserviceDeployment answered = awaitUntil(() -> microservices.findById(deployment.getId()),
                                                      found -> orphaned.equals(found.getState().getObserved()));
+        assertEquals(orphaned, answered.getState().getObserved(), "the worker never answered the orphan intent");
 
         // the VM started with the dropped commit's hosts holds none of them once orphaned
         assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(run)).getStatus());
