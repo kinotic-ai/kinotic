@@ -7,14 +7,17 @@ import type { MicroserviceArtifact, ProjectArtifacts, UiArtifact } from '@kinoti
  * Finds the artifacts a project checkout contains, by where each package sits in the tree:
  *
  * - a microservice is a directory directly under `packages/microservices` holding a
- *   `package.json`; its entry is that file's `main`, or `src/main.ts` when it declares none
+ *   `package.json`; its entry is that file's `main`, or `src/main.ts` when it declares none,
+ *   and the destinations its VM may reach beyond the app server are the `allowedHosts` of the
+ *   project's `.config/kinotic.config.*`, which the server checks are on the public internet
  * - a UI is a directory directly under `packages/ui` whose `package.json` declares a `build`
  *   script; one without is a library and is left alone
  *
  * An artifact's identity is the unscoped part of the `name` in its `package.json`
  * (`@acme/orders` is `orders`), which must be a single zone label, and a UI's must not contain
  * `--`; the directory name never matters. A missing or invalid name, or two artifacts of one kind sharing a name, throws
- * naming the package. Both lists come back ordered by name.
+ * naming the package, and an `allowedHosts` that is not a list of strings throws naming the config file. Both lists come
+ * back ordered by name.
  */
 
 /** The module a microservice starts from when its package.json declares no main. */
@@ -27,9 +30,10 @@ interface PackageManifest {
     json: Record<string, unknown>
 }
 
-export function findArtifacts(workspaceDir: string): Pick<ProjectArtifacts, 'microservices' | 'uis'> {
+export async function findArtifacts(workspaceDir: string): Promise<Pick<ProjectArtifacts, 'microservices' | 'uis'>> {
+    const allowedHosts = await readAllowedHosts(workspaceDir)
     const microservices: MicroserviceArtifact[] = requireUniqueNames(readManifests(workspaceDir, 'packages/microservices'))
-        .map(manifest => ({ name: manifest.name, dir: manifest.dir, entry: entryOf(manifest) }))
+        .map(manifest => ({ name: manifest.name, dir: manifest.dir, entry: entryOf(manifest), allowedHosts }))
     const uis: UiArtifact[] = requireUniqueNames(readManifests(workspaceDir, 'packages/ui').filter(hasBuildScript).map(requireUiName))
         .map(manifest => ({ name: manifest.name, dir: manifest.dir }))
     return {
@@ -89,6 +93,29 @@ function entryOf(manifest: PackageManifest): string {
         ret = main.startsWith('./') ? main.slice(2) : main
     } else {
         ret = DEFAULT_MICROSERVICE_ENTRY
+    }
+    return ret
+}
+
+/**
+ * The `allowedHosts` of the project's config, the first `kinotic.config.*` in its `.config`
+ * directory as the CLI reads it, or none when the project has no config or the config declares none.
+ */
+async function readAllowedHosts(workspaceDir: string): Promise<string[]> {
+    const configDir = join(workspaceDir, '.config')
+    const configFile = existsSync(configDir)
+        ? readdirSync(configDir).filter(file => file.startsWith('kinotic.config.')).sort()[0]
+        : undefined
+    let ret: string[] = []
+    if (configFile !== undefined) {
+        // the config is a module the CLI's entity sync executes in this VM too
+        const config = (await import(join(configDir, configFile))).default as Record<string, unknown> | undefined
+        const declared = config?.allowedHosts
+        if (Array.isArray(declared) && declared.every(host => typeof host === 'string')) {
+            ret = declared.map(host => host.trim())
+        } else if (declared !== undefined) {
+            throw new Error(`.config/${configFile} has an allowedHosts that is not a list of strings`)
+        }
     }
     return ret
 }

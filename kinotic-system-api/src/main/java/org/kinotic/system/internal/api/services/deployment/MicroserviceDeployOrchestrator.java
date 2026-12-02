@@ -30,6 +30,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Set;
 
 /**
  * Keeps each microservice of a deployed project running as its deployment says it should: the worker
@@ -136,20 +137,20 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             if (artifact == null) {
                 ret = failIntent(current, desired, "Commit " + desired.commitSha() + " has no microservice " + current.getName());
             } else {
-                ret = ensureWorkload(current, desired, workload, target, artifact.dir() + "/" + artifact.entry());
+                ret = ensureWorkload(current, desired, workload, target, artifact);
             }
         }
         return ret;
     }
 
     private Future<Requeue> ensureWorkload(MicroserviceDeployment current, DeploymentState desired, Workload workload,
-                                           ProjectDeployment target, String entryPoint) {
+                                           ProjectDeployment target, MicroserviceArtifact artifact) {
         ReconcileState<DeploymentState> state = current.getState();
         boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
         boolean open = workload != null && workload.getStatus().isOpen();
         boolean lastAnswerFailed = state.getObserved() != null && state.getObserved().phase() == DeploymentStatusType.FAILED;
         Future<Requeue> ret;
-        if (open && entryPoint.equals(current.getEntryPoint())) {
+        if (open && startedAs(current, artifact)) {
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
             ret = answered(current, desired, new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()), null);
         } else if (open) {
@@ -159,22 +160,34 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                                  workload.getId(), current.getName(), current.getProjectId(), error.getMessage());
                         return Future.succeededFuture();
                     })
-                    .compose(v -> deploy(current, desired, target, entryPoint));
+                    .compose(v -> deploy(current, desired, target, artifact));
         } else if (intentSeen && lastAnswerFailed) {
             // the deployment this intent asked for failed; the next push, or a restart from the console, renews it
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (workload != null && workload.getStatus() == WorkloadStatus.FAILED) {
-            ret = restartAfterBackoff(current, desired, workload, target, entryPoint);
+            ret = restartAfterBackoff(current, desired, workload, target, artifact);
         } else {
-            ret = deploy(current, desired, target, entryPoint);
+            ret = deploy(current, desired, target, artifact);
         }
         return ret;
+    }
+
+    // A VM's module and network policy are fixed when it is created, so one started with either
+    // differing from the commit's is replaced rather than reloaded; the order hosts are declared
+    // in grants nothing
+    private static boolean startedAs(MicroserviceDeployment current, MicroserviceArtifact artifact) {
+        return entryPointOf(artifact).equals(current.getEntryPoint())
+                && Set.copyOf(artifact.allowedHosts()).equals(Set.copyOf(current.getAllowedHosts()));
+    }
+
+    private static String entryPointOf(MicroserviceArtifact artifact) {
+        return artifact.dir() + "/" + artifact.entry();
     }
 
     // Each failure since the current intent doubles the wait before the next start, so a crashing
     // service costs a VM every ten minutes at most; a new intent counts from zero and starts at once
     private Future<Requeue> restartAfterBackoff(MicroserviceDeployment current, DeploymentState desired, Workload workload,
-                                                ProjectDeployment target, String entryPoint) {
+                                                ProjectDeployment target, MicroserviceArtifact artifact) {
         WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId());
         return workloadRepository.countFailedFor(parent, current.getState().getDesiredAt())
                 .compose(failures -> {
@@ -187,7 +200,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                                         Date.from(restartAt))
                                 .map(Requeue.after(remaining));
                     } else {
-                        ret = deploy(current, desired, target, entryPoint);
+                        ret = deploy(current, desired, target, artifact);
                     }
                     return ret;
                 });
@@ -219,15 +232,16 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
      * records the outcome: the VM and its module, and that the intent is answered, or why it could not
      * be, which waits for the next push or a restart.
      */
-    private Future<Requeue> deploy(MicroserviceDeployment current, DeploymentState desired, ProjectDeployment target, String entryPoint) {
+    private Future<Requeue> deploy(MicroserviceDeployment current, DeploymentState desired, ProjectDeployment target, MicroserviceArtifact artifact) {
         return projectRepository.findById(current.getProjectId(), current.getOrganizationId())
                 .compose(project -> {
                     Future<Requeue> ret;
                     if (project == null) {
                         ret = Future.succeededFuture(Requeue.NONE);
                     } else {
-                        ret = deployWorkload(project, current, target, entryPoint)
-                                .compose(workload -> microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(), entryPoint)
+                        ret = deployWorkload(project, current, target, artifact)
+                                .compose(workload -> microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(),
+                                                                                                     entryPointOf(artifact), artifact.allowedHosts())
                                                                                      .compose(v -> answered(current, desired,
                                                                                                             new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()),
                                                                                                             null)))
@@ -240,10 +254,11 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 });
     }
 
-    private Future<Workload> deployWorkload(Project project, MicroserviceDeployment deployment, ProjectDeployment target, String entryPoint) {
+    private Future<Workload> deployWorkload(Project project, MicroserviceDeployment deployment, ProjectDeployment target, MicroserviceArtifact artifact) {
         return projectDeployIdentityService.issueRuntimeCredentials(project, deployment)
                 .compose(credentials -> workloadOrchestrationService.deployWorkload(
-                        projectWorkloadFactory.runtime(project, target.getNodeId(), target.getHostDir(), deployment, entryPoint, credentials)));
+                        projectWorkloadFactory.runtime(project, target.getNodeId(), target.getHostDir(), deployment,
+                                                       entryPointOf(artifact), artifact.allowedHosts(), credentials)));
     }
 
     // The record answers the intent with what the microservice is, and why when it is not running as it should

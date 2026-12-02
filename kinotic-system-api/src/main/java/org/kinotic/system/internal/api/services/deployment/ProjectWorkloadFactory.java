@@ -108,13 +108,15 @@ public class ProjectWorkloadFactory {
     /**
      * The runtime workload of one microservice: serves {@code entryPoint} from the checkout
      * mounted read-only at {@code /app} on the node holding it, belonging to the microservice's
-     * deployment.
+     * deployment, and may reach the app server, the destinations the server grants every runtime
+     * workload, and {@code declaredHosts}, the ones the microservice declared.
      */
     public Workload runtime(Project project,
                             String nodeId,
                             String hostDir,
                             MicroserviceDeployment microservice,
                             String entryPoint,
+                            List<String> declaredHosts,
                             MachineProvisionResult credentials) {
         DeploymentProperties deployment = deployment();
         Workload workload = new Workload("project-runtime-" + project.getId() + "-" + microservice.getName(),
@@ -137,7 +139,9 @@ public class ProjectWorkloadFactory {
         workload.getVolumeMounts().add(new VolumeMount().setHostPath(hostDir)
                                                         .setGuestPath("/app")
                                                         .setReadOnly(true));
-        workload.getNetwork().setAllowedHosts(allowedHosts(deployment.getRuntimeAllowedHosts(), deployment.getAppServer()));
+        List<String> runtimeHosts = new ArrayList<>(deployment.getRuntimeAllowedHosts());
+        runtimeHosts.addAll(declaredHosts);
+        workload.getNetwork().setAllowedHosts(allowedHosts(runtimeHosts, deployment.getAppServer()));
         return workload;
     }
 
@@ -159,7 +163,8 @@ public class ProjectWorkloadFactory {
         workload.getSecrets().put("KINOTIC_CLIENT_SECRET", credentials.clientSecret());
     }
 
-    // distinct: a workload's host may be the server's, as a demonstration server's Gitea shares its host alias
+    // distinct: a workload's host may be the server's, as a demonstration server's Gitea shares its host alias,
+    // and a microservice may declare a destination every runtime workload is granted
     private static List<String> allowedHosts(List<String> workloadHosts, ServerAddressProperties server) {
         return Stream.concat(workloadHosts.stream(), Stream.of(server.getHost())).distinct().toList();
     }

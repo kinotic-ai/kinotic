@@ -186,6 +186,39 @@ public class ProjectSbomTests extends KinoticTestBase {
     }
 
     @Test
+    public void aMicroserviceMayDeclarePublicDestinations() throws Exception {
+        String projectId = deployedProject("artifacts-public-hosts");
+        List<String> hosts = List.of("api.stripe.com", "8.8.8.8", "203.0.114.0/24");
+
+        await(runAs(syncMachine(), () -> projectArtifactService.recordArtifacts(projectId, artifactsAllowing(hosts))));
+
+        assertEquals(hosts, await(projectDeployments.findById(projectId, TEST_ORG_ID)).getArtifacts().microservices().getFirst().allowedHosts());
+    }
+
+    @Test
+    public void aMicroserviceDeclaringADestinationOffThePublicInternetIsRefused() throws Exception {
+        String projectId = deployedProject("artifacts-private-hosts");
+        Map<String, String> refusals = Map.of("10.1.2.3", "covers 10.0.0.0/8",
+                                              "0.0.0.0/0", "covers 0.0.0.0/8",
+                                              "169.254.169.254", "covers 169.254.0.0/16",
+                                              "168.63.129.16/32", "covers 168.63.129.16/32",
+                                              "172.0.0.0/8", "covers 172.16.0.0/12",
+                                              "localhost", "neither a hostname",
+                                              "metadata.google.internal", "only resolves inside a network",
+                                              "999.1.1.1", "not an IPv4 address",
+                                              "http://api.stripe.com", "neither a hostname");
+
+        for (Map.Entry<String, String> refusal : refusals.entrySet()) {
+            Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
+                    () -> projectArtifactService.recordArtifacts(projectId, artifactsAllowing(List.of(refusal.getKey()))))),
+                    refusal.getKey());
+            assertTrue(failure.getMessage().contains("'" + refusal.getKey() + "'") && failure.getMessage().contains(refusal.getValue()),
+                       failure.getMessage());
+        }
+        assertEquals(COMMIT, await(projectDeployments.findById(projectId, TEST_ORG_ID)).getArtifacts().commitSha(), "nothing was recorded");
+    }
+
+    @Test
     public void aProjectWithoutAnSbomHasNoDependencies() throws Exception {
         String projectId = deployedProject("sbom-none");
 
@@ -220,7 +253,11 @@ public class ProjectSbomTests extends KinoticTestBase {
     }
 
     private static ProjectArtifacts artifacts(String commitSha, String dependencyHash) {
-        return new ProjectArtifacts(commitSha, List.of(new MicroserviceArtifact("api", "services/api", "index.ts")), List.of(), dependencyHash);
+        return new ProjectArtifacts(commitSha, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())), List.of(), dependencyHash);
+    }
+
+    private static ProjectArtifacts artifactsAllowing(List<String> allowedHosts) {
+        return new ProjectArtifacts(NEXT_COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", allowedHosts)), List.of(), "hash-1");
     }
 
     private static OrganizationParticipant syncMachine() {
