@@ -16,15 +16,13 @@ bun add @kinotic-ai/app-api@beta @kinotic-ai/core@beta
 
 A browser cannot set WebSocket upgrade headers, so a UI signs its user in over REST at its
 application's API host, which sets the session cookie, and then opens the connection on that cookie.
-`ApplicationLogin` makes those calls, and `serverFromEnv` reads the API host from the
-`VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT` and `VITE_KINOTIC_USE_SSL` variables a deployment hands the
-UI's build:
+`ApplicationLogin` makes those calls, at the API host a deployment hands the UI's build:
 
 ```ts
-import { ApplicationLogin, LoginMethodType, serverFromEnv, SignUpStartedType } from '@kinotic-ai/app-api'
+import { ApplicationLogin, LoginMethodType, SignUpStartedType } from '@kinotic-ai/app-api'
 import { Kinotic, SessionEndType } from '@kinotic-ai/core'
 
-const login = new ApplicationLogin(serverFromEnv(import.meta.env))
+const login = new ApplicationLogin()
 
 // the login page: the password form, and a "Continue with <name>" button for each OIDC method
 const methods = await login.loginMethods()
@@ -49,8 +47,37 @@ Kinotic.session.ended.subscribe(end => {
 })
 ```
 
-A page that is not one of a tenant's sites signs in to a tenant with
-`new ApplicationLogin(server, tenantId)`.
+The build is handed the host as `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL`, under the prefix
+its build tool exposes to a page, and `ApplicationLogin` reads them under each:
+
+| Build tool | Variables |
+|---|---|
+| Vite | `VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT`, `VITE_KINOTIC_USE_SSL` |
+| Rsbuild | `PUBLIC_KINOTIC_HOST`, `PUBLIC_KINOTIC_PORT`, `PUBLIC_KINOTIC_USE_SSL` |
+
+Without a port it uses the default port of the scheme. The variables are read when a call is made,
+and the call rejects when the build was handed no host. The UI works with any framework those tools
+build: React, Vue, Svelte. A UI built with another tool has it replace
+`process.env.PUBLIC_KINOTIC_HOST`, `process.env.PUBLIC_KINOTIC_PORT` and
+`process.env.PUBLIC_KINOTIC_USE_SSL` across the bundle (webpack's `EnvironmentPlugin`), or gives the
+server itself, as the `server` option.
+
+The options hold what differs from the default:
+
+```ts
+import { SessionKeepAliveMode } from '@kinotic-ai/core'
+
+new ApplicationLogin({
+    // the API host, for a build tool whose variables ApplicationLogin does not read
+    server: { host: 'acme--orders.apps-api.kinotic.io', port: 443, useSSL: true },
+    // sign in to a tenant from a page that is not one of the tenant's sites
+    tenantId: 'north',
+    // what keeps the session alive: ACTIVITY (the default) expires it once unused for the server's
+    // session timeout; CONNECTION keeps it alive for as long as a connection is open; NONE keeps
+    // none alive
+    sessionKeepAlive: SessionKeepAliveMode.CONNECTION
+})
+```
 
 ## Publishing services in the application's zone
 
