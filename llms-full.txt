@@ -361,9 +361,7 @@ until that UI's deployment is removed.
 
 Every UI is built during the deployment with `bun run build`, and the build is handed its
 application's API host, `<organizationId>--<applicationId>` under the platform's application
-domain, as three variables. Vite exposes `VITE_*` variables to the page on its
-own, so a Vite project reads them with no configuration; a UI with another build tool must
-pass them through itself:
+domain, as three variables:
 
 <table>
 <thead>
@@ -386,7 +384,7 @@ pass them through itself:
   <tr>
     <td>
       <code>
-        VITE_KINOTIC_HOST
+        KINOTIC_HOST
       </code>
     </td>
     
@@ -404,7 +402,7 @@ pass them through itself:
   <tr>
     <td>
       <code>
-        VITE_KINOTIC_PORT
+        KINOTIC_PORT
       </code>
     </td>
     
@@ -422,7 +420,7 @@ pass them through itself:
   <tr>
     <td>
       <code>
-        VITE_KINOTIC_USE_SSL
+        KINOTIC_USE_SSL
       </code>
     </td>
     
@@ -443,17 +441,83 @@ pass them through itself:
 </tbody>
 </table>
 
+A build tool exposes a variable to the page only under its own prefix, so each of the three is
+set under both of these, and the UI may use any framework its tool builds (React, Vue,
+Svelte):
+
+<table>
+<thead>
+  <tr>
+    <th>
+      Build tool
+    </th>
+    
+    <th>
+      Prefix
+    </th>
+    
+    <th>
+      Read in the page as
+    </th>
+  </tr>
+</thead>
+
+<tbody>
+  <tr>
+    <td>
+      Vite
+    </td>
+    
+    <td>
+      <code>
+        VITE_
+      </code>
+    </td>
+    
+    <td>
+      <code>
+        import.meta.env.VITE_KINOTIC_HOST
+      </code>
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      Rsbuild
+    </td>
+    
+    <td>
+      <code>
+        PUBLIC_
+      </code>
+    </td>
+    
+    <td>
+      <code>
+        import.meta.env.PUBLIC_KINOTIC_HOST
+      </code>
+    </td>
+  </tr>
+</tbody>
+</table>
+
+`ApplicationLogin` of `@kinotic-ai/app-api` reads them under each prefix, so a UI that signs
+its users in with it names no variable and needs no configuration of its build tool:
+
 ```ts
-await Kinotic.connect({
-    server: {
-        host: import.meta.env.VITE_KINOTIC_HOST,
-        port: parseInt(import.meta.env.VITE_KINOTIC_PORT),
-        useSSL: import.meta.env.VITE_KINOTIC_USE_SSL === 'true',
-    },
-})
+const login = new ApplicationLogin()
 ```
 
-A build that does not write `dist/index.html` fails the deployment naming the UI.
+A UI with another build tool tells it to hand the variables to the page. `ApplicationLogin`
+reads `process.env.PUBLIC_KINOTIC_HOST`, `process.env.PUBLIC_KINOTIC_PORT` and
+`process.env.PUBLIC_KINOTIC_USE_SSL` by those expressions, so a tool that replaces them across
+the bundle needs nothing else, as webpack does with
+`new webpack.EnvironmentPlugin({ PUBLIC_KINOTIC_HOST: '', PUBLIC_KINOTIC_PORT: '', PUBLIC_KINOTIC_USE_SSL: '' })`.
+Where a tool replaces them only in the UI's own files, the UI reads them there and gives the
+address as `new ApplicationLogin({ server: { host, port, useSSL } })`.
+
+A build that does not write `dist/index.html` fails the deployment naming the UI. Vite and
+Rsbuild write there by default.
 
 `dist` is published as it is, from the site's root: files under `assets/` carry a content
 hash in their name and are cached for a year, everything else is never cached. Each site
@@ -4703,7 +4767,7 @@ await Kinotic.connect({
 
 The constructor is `BasicCredentialsResolver(clientId, clientSecret, organizationId?, applicationId?)`. The `clientId` is your user's email and `clientSecret` is the password — or a machine identity's id and provisioned secret. The platform looks up the user by email within your application's scope, verifies the password against a securely stored bcrypt hash, and establishes a session.
 
-Your application's users and machines connect to the app server, at your application's API host (the `VITE_KINOTIC_HOST` a UI build receives, `<organizationId>--<applicationId>` under the platform's application domain) or at the app server's own address. The app server authenticates only application identities and the runtime workloads of your organization's applications: organization and system credentials fail there as invalid, and on an application's API host so do the credentials of any other application.
+Your application's users and machines connect to the app server, at your application's API host (the `KINOTIC_HOST` variable a UI build receives, `<organizationId>--<applicationId>` under the platform's application domain) or at the app server's own address. The app server authenticates only application identities and the runtime workloads of your organization's applications: organization and system credentials fail there as invalid, and on an application's API host so do the credentials of any other application.
 
 With no `credentials` at all, `Kinotic.connect()` resolves through the default chain: the `KINOTIC_CLIENT_ID` / `KINOTIC_CLIENT_SECRET` (plus optional `KINOTIC_ORGANIZATION_ID` / `KINOTIC_APPLICATION_ID`) environment variables, then the browser session. Server settings resolve the same way — the `server` option, the `KINOTIC_SERVER_HOST/PORT/USE_SSL` variables, the page's own location in a browser, then the management server at `https://api.kinotic.ai`, so an application's client names its API host. To pin the server explicitly, pass it alongside the credentials:
 
@@ -4736,7 +4800,7 @@ The gateway answers the WebSocket upgrade with `401` when it rejects the credent
 
 ### Browser applications
 
-A browser UI does **not** supply credentials. It signs its user in, or up, over REST at its application's API host, the `VITE_KINOTIC_HOST` of [the UI build contract](https://kinotic.ai/apps/application-structure/applications-and-projects#the-ui-build-contract), which sets a session cookie for that host, then connects to the same host with no credentials — the default resolution finds the session. The host names the application, so the UI never sends its organization or application id. Every call below takes `credentials: 'include'` and is made from a page that is one of the application's own UIs; the API host refuses a sign-in or sign-up from any other page with `403`.
+A browser UI does **not** supply credentials. It signs its user in, or up, over REST at its application's API host, the `KINOTIC_HOST` variable of [the UI build contract](https://kinotic.ai/apps/application-structure/applications-and-projects#the-ui-build-contract), which sets a session cookie for that host, then connects to the same host with no credentials — the default resolution finds the session. The host names the application, so the UI never sends its organization or application id. Every call below takes `credentials: 'include'` and is made from a page that is one of the application's own UIs; the API host refuses a sign-in or sign-up from any other page with `403`.
 
 A UI that offers sign-in serves a `/login` page; one that offers sign-up also serves a `/signup` page and the `/signup/verify` page the verification email links to. Both pages start by asking the API host what the login offers:
 
@@ -4828,13 +4892,13 @@ The answer is the login's sign-in providers, in the order to show them:
 
 A login takes an email and a password only while the application has the **Email and password** provider (a `PasswordConfiguration`, below), so the list has a `PASSWORD` entry; otherwise `POST /api/auth/app/login` and a connection presenting an email and a password answer as for a wrong password.
 
-`ApplicationLogin` of `@kinotic-ai/app-api` is the client of these routes. It is built from the server the build variables name, and each sign-in it completes opens the connection through [`Kinotic.session`](#signing-in):
+`ApplicationLogin` of `@kinotic-ai/app-api` is the client of these routes. It signs in at the server the build's variables name, reading them under the prefix of Vite and of Rsbuild, and each sign-in it completes opens the connection through [`Kinotic.session`](#signing-in):
 
 ```typescript
-import { ApplicationLogin, LoginMethodType, serverFromEnv, SignUpStartedType } from '@kinotic-ai/app-api'
+import { ApplicationLogin, LoginMethodType, SignUpStartedType } from '@kinotic-ai/app-api'
 
-// VITE_KINOTIC_HOST / VITE_KINOTIC_PORT / VITE_KINOTIC_USE_SSL; throws when the build was handed no host
-const login = new ApplicationLogin(serverFromEnv(import.meta.env))
+// signs in at the server of the UI build contract; its calls reject when the build was handed no host
+const login = new ApplicationLogin()
 
 // what the login offers, for both the /login and the /signup page
 const methods = await login.loginMethods()
@@ -4860,7 +4924,72 @@ const connected = await login.completeSignUp(token, password, displayName)
 // null: the user was created but the connection could not be opened; the link is spent, so they sign in at /login
 ```
 
-A page that is not one of a tenant's sites signs in to a tenant by naming it: `new ApplicationLogin(server, tenantId)`.
+`ApplicationLogin` takes its settings as options. A page that is not one of a tenant's sites signs in to a tenant by naming it, `sessionKeepAlive` chooses what keeps the session alive while the page's connection is open, and a UI whose build tool is neither of those gives the server as `server` (`{ host, port, useSSL }`):
+
+```typescript
+import { SessionKeepAliveMode } from '@kinotic-ai/core'
+
+const login = new ApplicationLogin({
+    tenantId: 'north',
+    sessionKeepAlive: SessionKeepAliveMode.CONNECTION
+})
+```
+
+<table>
+<thead>
+  <tr>
+    <th>
+      <code>
+        sessionKeepAlive
+      </code>
+    </th>
+    
+    <th>
+      The session expires
+    </th>
+  </tr>
+</thead>
+
+<tbody>
+  <tr>
+    <td>
+      <code>
+        ACTIVITY
+      </code>
+      
+       (default)
+    </td>
+    
+    <td>
+      Once it has gone unused, by any page's requests and any connection's messages, for the server's session timeout (30 minutes by default). A tab left idle is signed out
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        CONNECTION
+      </code>
+    </td>
+    
+    <td>
+      Never while a connection is open on it: an open connection keeps it alive with no requests and no messages, so a page left open stays signed in
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        NONE
+      </code>
+    </td>
+    
+    <td>
+      Without regard to the connection, which keeps no session alive
+    </td>
+  </tr>
+</tbody>
+</table>
 
 #### Signing in
 
@@ -16575,12 +16704,13 @@ and the origin-bound login are what keep one site from reaching another's login.
 
 ## Build and upload contracts
 
-The sync step sets, per UI build, `VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT` and
-`VITE_KINOTIC_USE_SSL`, split from `KINOTIC_UI_SERVER_URL`: the application's API host,
+The sync step sets, per UI build, `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL` under
+each of the prefixes `VITE_` and `PUBLIC_`, split from `KINOTIC_UI_SERVER_URL`: the application's API host,
 `HostLabelUtil.apiUrl(kinotic.domain.appApiBaseUrl)` (`https://<org>--<app>.<apps-api domain>`),
 placed on the sync workload by the job factory. The address the workload itself dials is for
-egress and not usable by a browser. They are the variables the platform's own consoles
-connect with, and Vite exposes them to the page without configuration. A build that leaves no `dist/index.html` fails the deploy before the
+egress and not usable by a browser. The prefixes are the ones under which Vite and
+Rsbuild expose a variable to the page without configuration, and `ApplicationLogin` of
+`@kinotic-ai/app-api` reads the address under each. A build that leaves no `dist/index.html` fails the deploy before the
 sentinel. `artifacts.ts` in workload-runner is the one enumeration of the artifacts, shared
 by the sync and publish entrypoints.
 
@@ -16649,8 +16779,8 @@ identity; `findProjectMachines` lists the sync identity then one per microservic
 `DeploymentOperationsProxy`, and the portal's deployment page: a microservices table with logs, restart and remove, and the
 machines labelled by the deployment that records them.
 - **UIs built in the sync VM.** After the entity sync, `sync.ts` runs `bun run build` in
-every UI artifact with `VITE_KINOTIC_HOST`, `VITE_KINOTIC_PORT` and `VITE_KINOTIC_USE_SSL`,
-split from the `KINOTIC_UI_SERVER_URL` placed on the sync workload from
+every UI artifact with `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL` under the
+`VITE_` and `PUBLIC_` prefixes, split from the `KINOTIC_UI_SERVER_URL` placed on the sync workload from
 `HostLabelUtil.apiUrl(kinotic.domain.appApiBaseUrl)`, and fails the run naming a UI whose build leaves no
 `dist/index.html`.
 - **UI deployments and the storage credentials.** `UiDeployment` rows keyed by the site's

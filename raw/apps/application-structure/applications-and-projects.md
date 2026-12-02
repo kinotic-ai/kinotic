@@ -349,9 +349,7 @@ until that UI's deployment is removed.
 
 Every UI is built during the deployment with `bun run build`, and the build is handed its
 application's API host, `<organizationId>--<applicationId>` under the platform's application
-domain, as three variables. Vite exposes `VITE_*` variables to the page on its
-own, so a Vite project reads them with no configuration; a UI with another build tool must
-pass them through itself:
+domain, as three variables:
 
 <table>
 <thead>
@@ -374,7 +372,7 @@ pass them through itself:
   <tr>
     <td>
       <code>
-        VITE_KINOTIC_HOST
+        KINOTIC_HOST
       </code>
     </td>
     
@@ -392,7 +390,7 @@ pass them through itself:
   <tr>
     <td>
       <code>
-        VITE_KINOTIC_PORT
+        KINOTIC_PORT
       </code>
     </td>
     
@@ -410,7 +408,7 @@ pass them through itself:
   <tr>
     <td>
       <code>
-        VITE_KINOTIC_USE_SSL
+        KINOTIC_USE_SSL
       </code>
     </td>
     
@@ -431,17 +429,83 @@ pass them through itself:
 </tbody>
 </table>
 
+A build tool exposes a variable to the page only under its own prefix, so each of the three is
+set under both of these, and the UI may use any framework its tool builds (React, Vue,
+Svelte):
+
+<table>
+<thead>
+  <tr>
+    <th>
+      Build tool
+    </th>
+    
+    <th>
+      Prefix
+    </th>
+    
+    <th>
+      Read in the page as
+    </th>
+  </tr>
+</thead>
+
+<tbody>
+  <tr>
+    <td>
+      Vite
+    </td>
+    
+    <td>
+      <code>
+        VITE_
+      </code>
+    </td>
+    
+    <td>
+      <code>
+        import.meta.env.VITE_KINOTIC_HOST
+      </code>
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      Rsbuild
+    </td>
+    
+    <td>
+      <code>
+        PUBLIC_
+      </code>
+    </td>
+    
+    <td>
+      <code>
+        import.meta.env.PUBLIC_KINOTIC_HOST
+      </code>
+    </td>
+  </tr>
+</tbody>
+</table>
+
+`ApplicationLogin` of `@kinotic-ai/app-api` reads them under each prefix, so a UI that signs
+its users in with it names no variable and needs no configuration of its build tool:
+
 ```ts
-await Kinotic.connect({
-    server: {
-        host: import.meta.env.VITE_KINOTIC_HOST,
-        port: parseInt(import.meta.env.VITE_KINOTIC_PORT),
-        useSSL: import.meta.env.VITE_KINOTIC_USE_SSL === 'true',
-    },
-})
+const login = new ApplicationLogin()
 ```
 
-A build that does not write `dist/index.html` fails the deployment naming the UI.
+A UI with another build tool tells it to hand the variables to the page. `ApplicationLogin`
+reads `process.env.PUBLIC_KINOTIC_HOST`, `process.env.PUBLIC_KINOTIC_PORT` and
+`process.env.PUBLIC_KINOTIC_USE_SSL` by those expressions, so a tool that replaces them across
+the bundle needs nothing else, as webpack does with
+`new webpack.EnvironmentPlugin({ PUBLIC_KINOTIC_HOST: '', PUBLIC_KINOTIC_PORT: '', PUBLIC_KINOTIC_USE_SSL: '' })`.
+Where a tool replaces them only in the UI's own files, the UI reads them there and gives the
+address as `new ApplicationLogin({ server: { host, port, useSSL } })`.
+
+A build that does not write `dist/index.html` fails the deployment naming the UI. Vite and
+Rsbuild write there by default.
 
 `dist` is published as it is, from the site's root: files under `assets/` carry a content
 hash in their name and are cached for a year, everything else is never cached. Each site
