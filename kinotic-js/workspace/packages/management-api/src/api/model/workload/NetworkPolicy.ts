@@ -24,4 +24,16 @@ export class NetworkPolicy {
      */
     public allowedHosts: string[] = []
 
+    /**
+     * Outbound destinations the VM may reach only where they are on the public internet: the ones
+     * a tenant declared, such as a project's allowedHosts. A hostname admits only the public
+     * addresses it resolves to, so a name pointing at the node's own network reaches nothing, and an
+     * address or CIDR admits none of the private or reserved addresses it covers. Applies only when
+     * mode is ENABLED.
+     *
+     * A BOXLITE node cannot see what a hostname resolves to, so it refuses a workload naming one
+     * here.
+     */
+    public publicHosts: string[] = []
+
 }

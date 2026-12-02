@@ -66,4 +66,12 @@ export class KinoticProjectConfig {
      */
     public validate?: boolean
 
+    /**
+     * The destinations beyond the platform the project's microservices may reach: hostnames, which
+     * cover their subdomains, and public IPv4 addresses or CIDRs. A deployment refuses an entry that
+     * is not on the public internet. Every microservice's VM reaches only the platform when none is
+     * declared.
+     */
+    public allowedHosts?: string[]
+
 }

@@ -34,6 +34,23 @@ const AZURE_WIRESERVER_ADDRESS = '168.63.129.16'
  */
 const PROTECTED_ADDRESSES = [CLOUD_METADATA_ADDRESS, AZURE_WIRESERVER_ADDRESS]
 
+/**
+ * The ipset holding every IPv4 range that is not the public internet, which a destination of a
+ * workload's publicHosts is never admitted into. Named outside {@link SET_NAME_PREFIX}'s digests,
+ * and kept by {@link EgressPolicyManager.reconcile} while a rule matches it, like a name's set.
+ */
+const NON_PUBLIC_SET = 'kinotic-nonpublic'
+
+/**
+ * RFC 6890's special-purpose IPv4 ranges, and Azure's WireServer, a public address where a host
+ * hands out its own identity: every address a publicHosts destination may not reach.
+ */
+const NON_PUBLIC_RANGES = [
+    '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
+    '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15',
+    '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/3', `${AZURE_WIRESERVER_ADDRESS}/32`,
+]
+
 /** The chain Docker consults from FORWARD, which is where guest traffic is filtered. */
 const CHAIN = 'DOCKER-USER'
 
@@ -78,8 +95,8 @@ const HOSTS_FILE = '/etc/hosts'
  */
 const SET_ENTRY_TIMEOUT_SECONDS = 300
 
-// IPv4 address or CIDR
-const ADDRESS_OR_CIDR = /^(\d{1,3}\.){3}\d{1,3}(\/([0-9]|[12][0-9]|3[0-2]))?$/
+/** An IPv4 address or CIDR, as a destination of a workload's network policy. */
+export const ADDRESS_OR_CIDR: RegExp = /^(\d{1,3}\.){3}\d{1,3}(\/([0-9]|[12][0-9]|3[0-2]))?$/
 
 // A hostname as RFC 1123 has it: labels of letters, digits and inner hyphens, the last one
 // holding a letter so that a malformed address is not taken for a name
@@ -106,6 +123,10 @@ function hasCommand(command: string): boolean {
  * its pinned address is written into the set here, since dnsmasq writes only upstream replies.
  * The set is shared by every workload allowed the name and lives until {@link reconcile}
  * finds no rule matching it, so a name that keeps being allowed never has dnsmasq restarted.
+ *
+ * A destination of the policy's publicHosts, the ones a tenant declared, is enforced the same
+ * way, except that its rule also refuses every address in {@link NON_PUBLIC_RANGES}: a name whose
+ * records, or the node's own pins, point into the node's network reaches nothing there.
  *
  * Rules are matched back to their workload by an iptables comment, so nothing is persisted
  * here and {@link reconcile} can drop whatever a previous process left behind.
@@ -153,36 +174,46 @@ export class EgressPolicyManager {
      * node's default-deny to refuse the rest. Re-applying replaces the workload's rules, so a
      * recovered workload converges on the policy it should have.
      *
-     * Throws for a destination that is neither an address, a CIDR nor a hostname, and for a
-     * hostname on a node whose resolver cannot pin one to addresses — a name that cannot be
-     * enforced is refused rather than dropped from the policy.
+     * Throws for a destination that is neither an address, a CIDR nor a hostname, for a
+     * hostname on a node whose resolver cannot pin one to addresses, and for any public host on a
+     * node without ipset — a destination that cannot be enforced is refused rather than dropped
+     * from the policy.
      *
      * @param workloadId the workload the rules belong to
      * @param address the micro VM's address on the workload bridge
      * @param allowedHosts destinations from the workload's network policy, as IPv4 addresses,
      *        CIDRs, or hostnames. The api-gateway is among them: the server places it there,
      *        because only the server knows where the gateway is.
+     * @param publicHosts destinations from the workload's network policy that it may reach only
+     *        at public addresses, in the same forms as allowedHosts
      * @param hostPort a port of this host the workload is granted, opened to it alone; null
      *        when it is granted none
      */
     public apply(workloadId: string,
                  address: string,
                  allowedHosts: string[],
+                 publicHosts: string[],
                  hostPort: HostPort | null = null): void {
         if (!ADDRESS_OR_CIDR.test(address)) {
             throw new Error(`workload ${workloadId} is at '${address}', which is not an IPv4 address`)
         }
         const { names, destinations } = this.classify(workloadId, allowedHosts)
+        const publicOnly = this.classifyPublic(workloadId, publicHosts)
+        const allNames = [...names, ...publicOnly.names]
 
         // Replaced rather than added to, so re-applying cannot accumulate duplicates
         this.release(workloadId)
         // Idempotent after prepare; a caller that skipped it still gets a resolver that fills
         // the sets by the time a rule matches them
-        if (names.length > 0) {
-            this.syncResolver(names)
+        if (allNames.length > 0) {
+            this.syncResolver(allNames)
+        }
+        if (publicHosts.length > 0) {
+            this.ensureNonPublicSet()
         }
 
         const comment = ['-m', 'comment', '--comment', `${RULE_COMMENT_PREFIX}${workloadId}`]
+        const publicOnlyMatch = ['-m', 'set', '!', '--match-set', NON_PUBLIC_SET, 'dst']
         if (this.resolver !== null) {
             this.insert(this.floorPosition(), ['-s', address, '-d', this.resolver,
                                                '-p', 'udp', '--dport', '53', ...comment, '-j', 'ACCEPT'])
@@ -191,7 +222,15 @@ export class EgressPolicyManager {
             this.insert(this.floorPosition(), ['-s', address, '-m', 'set', '--match-set', this.setOf(name), 'dst',
                                                ...comment, '-j', 'ACCEPT'])
         }
-        if (names.length > 0) {
+        for (const name of publicOnly.names) {
+            this.insert(this.floorPosition(), ['-s', address, '-m', 'set', '--match-set', this.setOf(name), 'dst',
+                                               ...publicOnlyMatch, ...comment, '-j', 'ACCEPT'])
+        }
+        for (const destination of publicOnly.destinations) {
+            this.insert(this.floorPosition(), ['-s', address, '-d', destination,
+                                               ...publicOnlyMatch, ...comment, '-j', 'ACCEPT'])
+        }
+        if (allNames.length > 0) {
             // A set entry expires while a connection opened through it may still be running,
             // so a connection already admitted is carried by conntrack rather than re-matched
             // per packet. An address rule never expires, and needs no such carry-over.
@@ -222,11 +261,32 @@ export class EgressPolicyManager {
      *
      * @param workloadId the workload the policy belongs to
      * @param allowedHosts destinations from the workload's network policy
+     * @param publicHosts destinations from the workload's network policy it may reach only at
+     *        public addresses
      */
-    public prepare(workloadId: string, allowedHosts: string[]): void {
-        const { names } = this.classify(workloadId, allowedHosts)
+    public prepare(workloadId: string, allowedHosts: string[], publicHosts: string[]): void {
+        const names = [...this.classify(workloadId, allowedHosts).names,
+                       ...this.classifyPublic(workloadId, publicHosts).names]
         if (names.length > 0) {
             this.syncResolver(names)
+        }
+    }
+
+    // Classifies the destinations a workload may reach only at public addresses, which are matched
+    // against NON_PUBLIC_SET and so need ipset even where every one of them is an address
+    private classifyPublic(workloadId: string, publicHosts: string[]): { names: string[], destinations: string[] } {
+        if (publicHosts.length > 0 && !this.hasIpset) {
+            throw new Error(`Workload ${workloadId} may reach '${publicHosts[0]}' only at public addresses, but this `
+                            + 'node has no ipset to tell them apart')
+        }
+        return this.classify(workloadId, publicHosts)
+    }
+
+    // Idempotent, and fills a set a crash left half-filled
+    private ensureNonPublicSet(): void {
+        this.ipset(['create', NON_PUBLIC_SET, 'hash:net', 'family', 'inet', '-exist'])
+        for (const range of NON_PUBLIC_RANGES) {
+            this.ipset(['add', NON_PUBLIC_SET, range, '-exist'])
         }
     }
 
@@ -435,9 +495,9 @@ export class EgressPolicyManager {
         return ret
     }
 
+    // A public host's rule matches two sets: its name's, and NON_PUBLIC_SET
     private setsMatchedBy(rule: string[]): string[] {
-        const index = rule.indexOf('--match-set')
-        return index >= 0 && rule[index + 1] !== undefined ? [rule[index + 1]!] : []
+        return rule.flatMap((token, index) => token === '--match-set' && rule[index + 1] !== undefined ? [rule[index + 1]!] : [])
     }
 
     // Every rule in the chains this manager writes to, in order, as argument arrays; one

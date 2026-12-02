@@ -71,6 +71,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class DeployWorkerTests extends KinoticTestBase {
 
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
+    private static final String NEXT_COMMIT = "89abcdef0123456789abcdef0123456789abcdef";
     private static final String NODE_ID = "worker-node";
     private static final String RUN_NODE_ID = "run-node";
 
@@ -187,7 +188,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, "old"));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget("node-x", "/srv/" + projectId, null, null, null)));
         await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
-                                                 new ProjectArtifacts("old", List.of(new MicroserviceArtifact("api", "services/api", "index.ts")), List.of(), null),
+                                                 new ProjectArtifacts("old", List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())), List.of(), null),
                                                  false));
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
@@ -241,6 +242,40 @@ public class DeployWorkerTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(firstRun)).getStatus());
         assertEquals(WorkloadStatus.RUNNING, await(workloads.findById(replaced.getWorkloadId())).getStatus());
         assertEquals(4 - ProjectWorkloadSizes.RUNTIME_CPUS, await(nodes.findById(NODE_ID)).getFreeCpus(), "one VM's room is held");
+    }
+
+    @Test
+    public void aMicroserviceVmMayReachTheHostsItDeclares() throws Exception {
+        String projectId = "worker-egress";
+        deployable(projectId);
+        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+
+        assertEquals(List.of("api.stripe.com"), deployed.getAllowedHosts());
+        Workload started = vmManager.started.get(deployed.getWorkloadId());
+        assertEquals(List.of("localhost"), started.getNetwork().getAllowedHosts(), "the app server");
+        assertEquals(List.of("api.stripe.com"), started.getNetwork().getPublicHosts(), "the declared host, kept to public addresses");
+    }
+
+    @Test
+    public void aCommitThatChangesTheDeclaredHostsReplacesTheRunningVm() throws Exception {
+        String projectId = "worker-egress-change";
+        deployable(projectId);
+        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String firstRun = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        // a host added to the policy cannot be granted to the running VM, so a fresh one replaces it
+        recordApi(projectId, NEXT_COMMIT, List.of("hooks.slack.com", "api.stripe.com"));
+        microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+        MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), firstRun);
+
+        assertEquals(2, vmManager.started.size(), "a fresh VM took the place of the one started with other hosts");
+        assertEquals(List.of("hooks.slack.com", "api.stripe.com"),
+                     vmManager.started.get(replaced.getWorkloadId()).getNetwork().getPublicHosts());
+        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(firstRun)).getStatus());
     }
 
     @Test
@@ -437,7 +472,14 @@ public class DeployWorkerTests extends KinoticTestBase {
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(NODE_ID, "/srv/" + projectId, null, null, null)));
         await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
-                                                 new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts")), List.of(), null),
+                                                 new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())), List.of(), null),
+                                                 false));
+    }
+
+    /** Records the artifacts of the given commit as its one microservice, {@code api}, allowed the given hosts. */
+    private void recordApi(String projectId, String commitSha, List<String> allowedHosts) throws Exception {
+        await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
+                                                 new ProjectArtifacts(commitSha, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", allowedHosts)), List.of(), null),
                                                  false));
     }
 

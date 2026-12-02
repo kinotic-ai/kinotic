@@ -49,6 +49,12 @@ export class MicroserviceDeployment implements Reconcilable<DeploymentState> {
     public entryPoint: string | null = null
 
     /**
+     * The destinations beyond the app server the workload was started allowed to reach, as the
+     * microservice declared them. A commit that changes them replaces the workload.
+     */
+    public allowedHosts: string[] = []
+
+    /**
      * Why the microservice is not running as it should, or null when it is: the failure of its
      * last deployment, or the exit of a VM that is being started again.
      */

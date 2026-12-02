@@ -206,7 +206,7 @@ async function main(): Promise<void> {
     await syncSource(workspaceDir, cloneUrl, ref, token)
     await run('bun', ['install'], workspaceDir)
     // found before the entity sync so a commit with a bad package name fails fast
-    const artifacts = findArtifacts(workspaceDir)
+    const artifacts = await findArtifacts(workspaceDir)
     log(`[workload-runner] found ${artifacts.microservices.length} microservice(s) and ${artifacts.uis.length} UI(s)`)
     await syncEntities(workspaceDir)
 
