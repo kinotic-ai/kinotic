@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { validateLabel } from '@kinotic-ai/core'
 import type { MicroserviceArtifact, ProjectArtifacts, UiArtifact } from '@kinotic-ai/management-api'
 
@@ -117,7 +117,7 @@ async function readAllowedHosts(workspaceDir: string): Promise<string[]> {
     let ret: string[] = []
     if (configFile !== undefined) {
         // the config is a module the CLI's entity sync executes in this VM too
-        const config = (await import(join(configDir, configFile))).default as Record<string, unknown> | undefined
+        const config = (await import(resolve(configDir, configFile))).default as Record<string, unknown> | undefined
         const declared = config?.allowedHosts
         if (Array.isArray(declared) && declared.every(host => typeof host === 'string')) {
             ret = declared.map(host => host.trim())

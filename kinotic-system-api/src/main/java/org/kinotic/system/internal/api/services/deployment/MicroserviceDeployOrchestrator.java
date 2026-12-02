@@ -154,12 +154,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
             ret = answered(current, desired, new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()), null);
         } else if (open) {
+            // the replacement starts only once the VM holding the old network policy has stopped; a
+            // failed stop fails the pass, which the reconciler retries against the same workload
             ret = workloadOrchestrationService.stopWorkload(workload.getId())
-                    .recover(error -> {
-                        log.warn("Runtime workload {} of microservice {} of project {} could not be stopped: {}",
-                                 workload.getId(), current.getName(), current.getProjectId(), error.getMessage());
-                        return Future.succeededFuture();
-                    })
                     .compose(v -> deploy(current, desired, target, artifact));
         } else if (intentSeen && lastAnswerFailed) {
             // the deployment this intent asked for failed; the next push, or a restart from the console, renews it

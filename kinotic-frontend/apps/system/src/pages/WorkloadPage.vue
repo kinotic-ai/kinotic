@@ -61,7 +61,8 @@
                 <div class="p-5">
                   <div class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Allowed hosts</div>
                   <div v-if="workload.network?.mode === NetworkMode.DISABLED" class="text-sm text-muted-color">Networking is disabled for this VM.</div>
-                  <div v-else-if="allowedHosts.length === 0" class="text-sm text-muted-color">No host is allowed; the node adds the resolver and, for telemetry, its own OTLP endpoint.</div>
+                  <div v-else-if="allowedHosts.length === 0 && publicHosts.length === 0" class="text-sm text-muted-color">No host is allowed; the node adds the resolver and, for telemetry, its own OTLP endpoint.</div>
+                  <div v-else-if="allowedHosts.length === 0" class="text-sm text-muted-color">None</div>
                   <div v-else class="flex flex-wrap gap-1.5">
                     <span v-for="host in allowedHosts" :key="host" class="rounded-md bg-emphasis px-2 py-0.5 font-mono text-xs">{{ host }}</span>
                   </div>
