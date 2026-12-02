@@ -8,6 +8,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.InviteEmailTemplate;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.Tenant;
@@ -22,6 +23,7 @@ import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.TenantOidcConfiguration;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
@@ -52,25 +54,32 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies that deleting an application runs a job, listed among its organization's job runs, that deletes
  * everything kept for the application: its project; its user, machine and invitation; its sign-in providers and
  * its tenant with theirs; its named queries; its entity definitions with their data; and the record of the
- * migrations applied to its projects, one with no entity definition left among them. An application created again
- * under the same name starts with none of them.
+ * migrations applied to its projects, one deleted before the application among them. An application created again
+ * under the same name starts with none of them. An application being deleted takes nothing new and is still
+ * deleted.
  */
 @SpringBootTest
 public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private ApplicationService applicationService;
+
+    @Autowired
+    private ApplicationRepository applicationRepository;
 
     @Autowired
     private ProjectService projectService;
@@ -167,7 +176,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertTrue(migrated.success(), migrated.errorMessage());
         assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(project.getId()))));
 
-        // a project whose only entity definition is deleted keeps the record of the migration applied to it
+        // a project deleted before the application, with its only entity definition, leaves the record of the
+        // migration applied to it, which nothing but the application then names
         Project archive = await(asAdministrator(() -> projectService.createSync(project(appId, "Archive"))));
         EntityDefinition archived = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, archive.getId(), "PersonArchived"))));
         await(asAdministrator(() -> entityDefinitionService.publish(archived.getId())));
@@ -176,6 +186,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(asAdministrator(() -> entityDefinitionService.unPublish(archived.getId())));
         await(asAdministrator(() -> entityDefinitionService.deleteById(archived.getId())));
         assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(archive.getId()))));
+        await(asAdministrator(() -> projectService.deleteByIdSync(archive.getId())));
 
         await(asAdministrator(() -> applicationService.deleteById(appId)));
 
@@ -217,6 +228,40 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         } finally {
             await(asAdministrator(() -> applicationService.deleteById(appId)));
         }
+    }
+
+    @Test
+    public void anApplicationBeingDeletedTakesNothingNewAndIsStillDeleted() throws Exception {
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Closing " + suffix(), "Marked as being deleted", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+        Tenant tenant = await(asAdministrator(() -> tenantService.createTenantIfNotExist(appId, "Globex", "A customer")));
+        await(asAdministrator(() -> passwordConfigurations.save(password(appId, null))));
+
+        // what the delete job does first
+        await(applicationRepository.markDeleting(new ApplicationKey(organization.getId(), appId)));
+
+        assertBeingDeleted(() -> projectService.createSync(project(appId, "Main")));
+        assertBeingDeleted(() -> tenantService.createTenantIfNotExist(appId, "Initech", "Another customer"));
+        assertBeingDeleted(() -> machines.createMachine("API client", appId));
+        assertBeingDeleted(() -> members.addApplicationUser(new AddApplicationUserRequest().setEmail("late-" + suffix() + "@example.test")
+                                                                                             .setDisplayName("Pat Late")
+                                                                                             .setApplicationId(appId)
+                                                                                             .setTenantId(tenant.getId())
+                                                                                             .setSendInvitation(false)));
+        assertBeingDeleted(() -> oidcConfigurations.save(google(new ApplicationOidcConfiguration().setApplicationId(appId)), null));
+        assertBeingDeleted(() -> passwordConfigurations.save(password(appId, null)));
+        assertBeingDeleted(() -> applicationService.save(application.setDescription("Edited while being deleted")));
+        assertTrue(await(asAdministrator(() -> applicationService.findById(appId))).isDeleting());
+
+        await(asAdministrator(() -> applicationService.deleteById(appId)));
+        assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
+        assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
+    }
+
+    private void assertBeingDeleted(Supplier<Future<?>> call) {
+        ExecutionException refused = assertThrows(ExecutionException.class, () -> await(asAdministrator(call::get)));
+        assertInstanceOf(IllegalStateException.class, refused.getCause());
+        assertTrue(refused.getCause().getMessage().contains("is being deleted"), refused.getCause().getMessage());
     }
 
     private static long totalOf(Future<? extends Page<?>> page) throws Exception {

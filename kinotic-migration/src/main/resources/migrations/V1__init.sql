@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS kinotic_application (
     tenantManagement KEYWORD,
     primaryUiId KEYWORD,
     primaryUiUrl KEYWORD,
+    deleting BOOLEAN,
     updated DATE
 );
 

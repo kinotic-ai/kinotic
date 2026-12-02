@@ -40,13 +40,14 @@ public class ApplicationRepository extends AbstractOrganizationScopedRepository<
     }
 
     /**
-     * Loads the application, failing when it does not exist in the given organization. The
+     * Loads the application, failing when it does not exist in the given organization or is being deleted. The
      * guard for write paths that persist a reference to an application — reads are protected
      * by scope-composed queries instead, which simply miss for a foreign application.
      *
      * @param applicationId the application that must exist
      * @param organizationId the organization it must belong to
-     * @return a future emitting the application, failed when it is not in the organization
+     * @return a future emitting the application, failed with an {@link IllegalArgumentException} when it is not in
+     *         the organization and an {@link IllegalStateException} when it is being deleted
      */
     public Future<Application> requireById(String applicationId, String organizationId) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");
@@ -55,8 +56,25 @@ public class ApplicationRepository extends AbstractOrganizationScopedRepository<
                     if (app == null) {
                         throw new IllegalArgumentException("Application not found: " + applicationId);
                     }
+                    if (app.isDeleting()) {
+                        throw new IllegalStateException("Application " + applicationId + " is being deleted");
+                    }
                     return app;
                 });
+    }
+
+    /**
+     * Marks the application as being deleted, so {@link #requireById} refuses it. The mark is visible to search
+     * when the future completes, which fails when the application does not exist.
+     *
+     * @param applicationKey the application whose deletion starts
+     */
+    public Future<Void> markDeleting(ApplicationKey applicationKey) {
+        return crudServiceTemplate.partialUpdateSync(indexName,
+                                                     composeDocumentId(applicationKey.applicationId(), applicationKey.organizationId()),
+                                                     Map.of("deleting", true),
+                                                     false,
+                                                     b -> b.routing(applicationKey.organizationId()));
     }
 
     /**

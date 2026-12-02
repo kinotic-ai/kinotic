@@ -50,9 +50,10 @@ public class DefaultMigrationService implements MigrationService {
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
         log.debug("Executing {} migrations for project {}", migrationRequest.migrations().size(), projectId);
         return requireOwnedProject(projectId, participant)
-                .compose(project -> resolve(migrationRequest.migrations(), project))
-                .compose(migrations -> KinoticUtil.toFuture(migrationExecutor.executeProjectMigrations(migrations, participant.getOrganizationId(), projectId))
-                                                          .map(v -> MigrationResult.success(projectId, migrations.size())))
+                .compose(project -> resolve(migrationRequest.migrations(), project)
+                        .compose(migrations -> KinoticUtil.toFuture(migrationExecutor.executeProjectMigrations(migrations, participant.getOrganizationId(),
+                                                                                                           project.getApplicationId(), projectId))
+                                                          .map(v -> MigrationResult.success(projectId, migrations.size()))))
                 .otherwise(throwable -> {
                     log.debug("Failed to execute migrations for project {}: {}", projectId, throwable.getMessage(), throwable);
                     return MigrationResult.failure(projectId, throwable.getMessage());

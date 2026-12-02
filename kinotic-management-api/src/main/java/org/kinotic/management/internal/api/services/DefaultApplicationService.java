@@ -153,38 +153,39 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                 + " %d characters so a tenant's name fits in front; shorten the application name",
                         entity.getId(), HostLabelUtil.MAX_SITE_LABEL_LENGTH);
         entity.setUpdated(new Date());
-        return requireRoomForApplication(entity.getId()).compose(v -> resolvePrimaryUiUrl(entity, applicationKey));
+        // the mark is the delete job's alone, which a save neither sets nor, storing an application without it, clears
+        entity.setDeleting(false);
+        return findById(entity.getId()).compose(stored -> {
+            Validate.validState(stored == null || !stored.isDeleting(), "Application %s is being deleted", entity.getId());
+            return requireRoomForApplication(stored).compose(v -> resolvePrimaryUiUrl(entity, stored, applicationKey));
+        });
     }
 
-    // Only a new application counts against the cap, so an existing one can always be updated
-    private Future<Void> requireRoomForApplication(String applicationId) {
+    // Only a new application counts against the cap, so a stored one can always be updated
+    private Future<Void> requireRoomForApplication(Application stored) {
         Integer max = betaLimits.getMaxApplicationsPerOrganization();
         Future<Void> ret;
-        if (max == null) {
+        if (max == null || stored != null) {
             ret = Future.succeededFuture();
         } else {
-            ret = findById(applicationId)
-                    .compose(existing -> existing != null
-                            ? Future.succeededFuture()
-                            : count().compose(count -> count >= max
-                                    ? Future.failedFuture(new BetaLimitException(
-                                            "Your organization already has " + count + " applications, the most it can have."
-                                                    + " Build in one of its existing applications instead, or delete one it no longer needs."))
-                                    : Future.<Void>succeededFuture()));
+            ret = count().compose(count -> count >= max
+                    ? Future.failedFuture(new BetaLimitException(
+                            "Your organization already has " + count + " applications, the most it can have."
+                                    + " Build in one of its existing applications instead, or delete one it no longer needs."))
+                    : Future.<Void>succeededFuture());
         }
         return ret;
     }
 
-    private Future<Void> resolvePrimaryUiUrl(Application entity, ApplicationKey applicationKey) {
+    private Future<Void> resolvePrimaryUiUrl(Application entity, Application stored, ApplicationKey applicationKey) {
         Future<String> primaryUiUrl;
         if (entity.getPrimaryUiId() == null) {
             primaryUiUrl = Future.succeededFuture();
-        } else {
+        } else if (stored != null && entity.getPrimaryUiId().equals(stored.getPrimaryUiId())) {
             // resolved only when it changes, so removing the primary UI's deployment never fails the application's other edits
-            primaryUiUrl = findById(entity.getId())
-                    .compose(stored -> stored != null && entity.getPrimaryUiId().equals(stored.getPrimaryUiId())
-                            ? Future.succeededFuture(stored.getPrimaryUiUrl())
-                            : publishedUiUrl(applicationKey, entity.getPrimaryUiId()));
+            primaryUiUrl = Future.succeededFuture(stored.getPrimaryUiUrl());
+        } else {
+            primaryUiUrl = publishedUiUrl(applicationKey, entity.getPrimaryUiId());
         }
         return primaryUiUrl.compose(url -> {
             entity.setPrimaryUiUrl(url);

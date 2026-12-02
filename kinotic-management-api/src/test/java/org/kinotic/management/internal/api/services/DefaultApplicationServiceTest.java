@@ -1,8 +1,10 @@
 package org.kinotic.management.internal.api.services;
 
+import io.vertx.core.Future;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
@@ -13,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -21,13 +24,19 @@ import static org.mockito.Mockito.when;
  * slugified name, rejecting ids that are not lowercase letters, digits, and interior dashes,
  * rejecting the reserved {@code system} label, and rejecting ids that cannot form the
  * application's host label. An application without a primary UI reads no collaborator but the
- * caller's organization, so no other is given.
+ * caller's organization and the stored application, of which there is none, so no other is given.
  */
 class DefaultApplicationServiceTest {
 
     private static final String CALLER_ORG = "acme";
 
-    private final DefaultApplicationService service = new DefaultApplicationService(null, null, null, null, null, null, new KinoticManagementApiProperties(), callerContext(CALLER_ORG));
+    private final DefaultApplicationService service = new DefaultApplicationService(emptyRepository(), null, null, null, null, null, new KinoticManagementApiProperties(), callerContext(CALLER_ORG));
+
+    private static ApplicationRepository emptyRepository() {
+        ApplicationRepository repository = mock(ApplicationRepository.class);
+        when(repository.findById(anyString(), anyString())).thenReturn(Future.succeededFuture());
+        return repository;
+    }
 
     private static SecurityContext callerContext(String organizationId) {
         OrganizationParticipant participant = mock(OrganizationParticipant.class);
@@ -112,7 +121,7 @@ class DefaultApplicationServiceTest {
     void rejectsIdsWhoseApiHostLabelExceedsTheDnsLimit() {
         // the API host label "<org>--<app>" leaves the application the DNS limit less the organization and the separator
         String organizationId = "northwind-traders-international-holdings";
-        DefaultApplicationService longOrgService = new DefaultApplicationService(null, null, null, null, null, null, new KinoticManagementApiProperties(), callerContext(organizationId));
+        DefaultApplicationService longOrgService = new DefaultApplicationService(emptyRepository(), null, null, null, null, null, new KinoticManagementApiProperties(), callerContext(organizationId));
         int longest = HostLabelUtil.MAX_HOST_LABEL_LENGTH - organizationId.length() - HostLabelUtil.HOST_LABEL_SEPARATOR.length();
         Application fits = new Application("Orders App", "desc");
         fits.setId("a".repeat(longest));

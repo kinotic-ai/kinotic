@@ -10,6 +10,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
@@ -37,17 +38,20 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
     private final ProjectRepoProvisioner repoProvisioner;
+    private final ApplicationRepository applicationRepository;
 
     public DefaultProjectService(ProjectRepository repository,
                                  SecurityContext securityContext,
                                  ProjectDeploymentRepository projectDeploymentRepository,
                                  ProjectDependenciesRepository projectDependenciesRepository,
-                                 ProjectRepoProvisioner repoProvisioner) {
+                                 ProjectRepoProvisioner repoProvisioner,
+                                 ApplicationRepository applicationRepository) {
         super(repository, securityContext);
         this.projectRepository = repository;
         this.projectDeploymentRepository = projectDeploymentRepository;
         this.projectDependenciesRepository = projectDependenciesRepository;
         this.repoProvisioner = repoProvisioner;
+        this.applicationRepository = applicationRepository;
     }
 
     @Override
@@ -197,8 +201,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                               Function<Project, Future<Project>> write) {
         validateAndDeriveId(project);
         // Fail fast on a known duplicate before provisioning a repo; the atomic write
-        // catches the race where another create lands between this check and it.
-        return findById(project.getId())
+        // catches the race where another create lands between this check and it. The application is
+        // checked first, so no repository is provisioned for one that is missing or being deleted.
+        return applicationRepository.requireById(project.getApplicationId(), project.getOrganizationId())
+                .compose(application -> findById(project.getId()))
                 .compose(existing -> {
                     if (existing != null) {
                         return Future.failedFuture(new IllegalArgumentException(

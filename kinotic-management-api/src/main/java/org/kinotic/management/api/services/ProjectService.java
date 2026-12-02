@@ -17,7 +17,8 @@ import java.util.List;
 
 /**
  * CRUD service for {@link Project} entities, with application-scoped queries
- * inherited from {@link ApplicationScopedCrudService}.
+ * inherited from {@link ApplicationScopedCrudService}. A project is created only in an application of
+ * the caller's organization that exists and is not being deleted.
  */
 @Publish
 @McpTool

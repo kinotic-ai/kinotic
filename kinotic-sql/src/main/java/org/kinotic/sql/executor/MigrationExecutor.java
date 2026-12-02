@@ -25,7 +25,8 @@ import java.util.concurrent.CompletableFuture;
  * 
  * Each project tracks its own set of applied migrations independently, allowing for
  * isolated migration per project. A project id is unique only within its organization, so
- * history is keyed by organization and project.
+ * history is keyed by organization and project. Each record of a project's migration names the
+ * project's application, so an application's history is deleted with it.
  * 
  * Created by Navíd Mitchell 🤝 Grok on 3/31/25.
  */
@@ -48,7 +49,8 @@ public class MigrationExecutor {
 
     /**
      * Ensures that the migration tracking index exists in Elasticsearch, with history keyed by organization and
-     * project. An index from before history carried the organization gets the field mapped and its system rows
+     * project and naming the project's application. An index from before history carried the organization or the
+     * application gets the fields mapped and its system rows
      * attributed to the system organization; a project's rows name no organization, which nothing can attribute,
      * so the future fails while any remain rather than let that project's migrations read as unapplied and run
      * again: the cluster is rebuilt.
@@ -64,6 +66,7 @@ public class MigrationExecutor {
                             .mappings(m -> m
                                     .properties("version", p -> p.integer(i -> i))
                                     .properties("organizationId", p -> p.keyword(k -> k))
+                                    .properties("applicationId", p -> p.keyword(k -> k))
                                     .properties("projectId", p -> p.keyword(k -> k))
                                     .properties("appliedAt", p -> p.date(d -> d))
                                     .properties("name", p -> p.keyword(k -> k))
@@ -71,10 +74,11 @@ public class MigrationExecutor {
                             )
                     ).thenApply(response -> true);
                 }
-                // a term query on organizationId only matches once the field is mapped as a keyword; the mapping
-                // is the same whether it exists already or not, so the put is a no-op after the first
+                // a term query on organizationId or applicationId only matches once the field is mapped as a keyword;
+                // the mapping is the same whether it exists already or not, so the put is a no-op after the first
                 return client.indices().putMapping(m -> m.index(MIGRATION_INDEX)
-                                                        .properties("organizationId", p -> p.keyword(k -> k)))
+                                                        .properties("organizationId", p -> p.keyword(k -> k))
+                                                        .properties("applicationId", p -> p.keyword(k -> k)))
                         .thenCompose(mapped -> client.updateByQuery(u -> u
                                 .index(MIGRATION_INDEX)
                                 .refresh(true)
@@ -109,29 +113,37 @@ public class MigrationExecutor {
      * Executes system-level migrations that apply to the entire application
      */
     public CompletableFuture<Void> executeSystemMigrations(List<Migration> migrations) {
-        return executeMigrationsForProject(migrations, SYSTEM_ORGANIZATION, SYSTEM_PROJECT);
+        return executeMigrationsForProject(migrations, SYSTEM_ORGANIZATION, null, SYSTEM_PROJECT);
     }
 
     /**
      * Executes project-specific migrations
      * These will be executed on request for a specific project
+     *
+     * @param migrations     the migrations of the project, applied in the order of their versions
+     * @param organizationId the organization the project belongs to
+     * @param applicationId  the application the project belongs to, which the record of each migration names
+     * @param projectId      the project identifier
      */
-    public CompletableFuture<Void> executeProjectMigrations(List<Migration> migrations, String organizationId, String projectId) {
+    public CompletableFuture<Void> executeProjectMigrations(List<Migration> migrations, String organizationId, String applicationId, String projectId) {
         // FIXME: make sure migrations are not currently running for the same project
         // Was thinking we can use Apache Ignite distributed lock or ACID cache transactions for this
         if (organizationId == null || organizationId.isEmpty()) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Organization ID cannot be null or empty"));
         }
+        if (applicationId == null || applicationId.isEmpty()) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Application ID cannot be null or empty"));
+        }
         if (projectId == null || projectId.isEmpty()) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Project ID cannot be null or empty"));
         }
-        return executeMigrationsForProject(migrations, organizationId, projectId);
+        return executeMigrationsForProject(migrations, organizationId, applicationId, projectId);
     }
 
     /**
      * Executes migrations for a specific project context
      */
-    private CompletableFuture<Void> executeMigrationsForProject(List<Migration> migrations, String organizationId, String projectId) {
+    private CompletableFuture<Void> executeMigrationsForProject(List<Migration> migrations, String organizationId, String applicationId, String projectId) {
         log.info("Executing migrations for project {} of organization {}", projectId, organizationId);
 
         // Always make a copy so we don't sort the original reference
@@ -169,7 +181,8 @@ public class MigrationExecutor {
                         return statementChain.thenCompose(v2 -> {
                             long duration = System.currentTimeMillis() - start;
 
-                            return recordMigrationAsync(version, organizationId, projectId, migration.getName(), duration);
+                            return recordMigrationAsync(new MigrationRecord(version, organizationId, applicationId, projectId,
+                                                                            System.currentTimeMillis(), migration.getName(), duration));
                         });
                     } else {
                         log.debug("Migration {} already applied for project {}", version, projectId);
@@ -261,18 +274,19 @@ public class MigrationExecutor {
     }
 
     /**
-     * Deletes the record of every migration applied to a project, so each of them is applied again when the project
-     * next executes its migrations. The deletion is visible to search when the future completes.
+     * Deletes the record of every migration applied to the projects of an application, so each of them is applied
+     * again when a project of that id next executes its migrations. The deletion is visible to search when the
+     * future completes, which fails when a record was left.
      *
-     * @param organizationId the organization the project belongs to
-     * @param projectId      the project identifier
+     * @param organizationId the organization the application belongs to
+     * @param applicationId  the application identifier
      */
-    public CompletableFuture<Void> deleteProjectMigrationHistory(String organizationId, String projectId) {
+    public CompletableFuture<Void> deleteApplicationMigrationHistory(String organizationId, String applicationId) {
         if (organizationId == null || organizationId.isEmpty()) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Organization ID cannot be null or empty"));
         }
-        if (projectId == null || projectId.isEmpty()) {
-            return CompletableFuture.failedFuture(new IllegalArgumentException("Project ID cannot be null or empty"));
+        if (applicationId == null || applicationId.isEmpty()) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Application ID cannot be null or empty"));
         }
         return client.deleteByQuery(d -> d
                 .index(MIGRATION_INDEX)
@@ -280,12 +294,12 @@ public class MigrationExecutor {
                 .conflicts(Conflicts.Proceed)
                 .query(q -> q.bool(b -> b
                         .must(m -> m.term(t -> t.field("organizationId").value(organizationId)))
-                        .must(m -> m.term(t -> t.field("projectId").value(projectId)))))
+                        .must(m -> m.term(t -> t.field("applicationId").value(applicationId)))))
         ).thenApply(response -> {
             // a record left behind would keep its migration from being applied again
             long conflicts = response.versionConflicts() != null ? response.versionConflicts() : 0;
             if (Boolean.TRUE.equals(response.timedOut()) || conflicts > 0 || !response.failures().isEmpty()) {
-                throw new IllegalStateException("The migration history of project " + projectId + " was not deleted: "
+                throw new IllegalStateException("The migration history of application " + applicationId + " was not deleted: "
                                                 + response.failures().size() + " failure(s), " + conflicts
                                                 + " record(s) changed by another writer, timed out: " + response.timedOut());
             }
@@ -293,14 +307,14 @@ public class MigrationExecutor {
         });
     }
 
-    private CompletableFuture<Void> recordMigrationAsync(int version, String organizationId, String projectId, String name, long durationMs) {
+    private CompletableFuture<Void> recordMigrationAsync(MigrationRecord record) {
         return client.index(i -> i
                 .index(MIGRATION_INDEX)
-                .document(new MigrationRecord(version, organizationId, projectId, System.currentTimeMillis(), name, durationMs))
+                .document(record)
                 .refresh(Refresh.WaitFor)
         ).thenApply(response -> null);
     }
 
-    // Enhanced record to track migrations by project with timestamp
-    public record MigrationRecord(int version, String organizationId, String projectId, long appliedAt, String name, long durationMs) {}
+    // Enhanced record to track migrations by project with timestamp; applicationId is null for a system migration
+    public record MigrationRecord(int version, String organizationId, String applicationId, String projectId, long appliedAt, String name, long durationMs) {}
 }
