@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS kinotic_project_deployment (
     syncMachineIdentityId KEYWORD,
     artifacts OBJECT (
         commitSha KEYWORD,
-        microservices OBJECT (name KEYWORD, dir KEYWORD, entry KEYWORD, allowedHosts KEYWORD),
+        microservices OBJECT (name KEYWORD, dir KEYWORD, entry KEYWORD),
         uis OBJECT (name KEYWORD, dir KEYWORD),
         dependencyHash KEYWORD
     ),
@@ -169,7 +169,6 @@ CREATE TABLE IF NOT EXISTS kinotic_microservice_deployment (
     workloadId KEYWORD,
     machineIdentityId KEYWORD,
     entryPoint KEYWORD,
-    allowedHosts KEYWORD,
     failureMessage TEXT,
     restartAt DATE,
     state OBJECT (conditions OBJECT (type KEYWORD, message TEXT, since DATE), parent KEYWORD, dirty BOOLEAN, dirtyAt LONG, unrecorded JSON NOT INDEXED, desired OBJECT (phase KEYWORD, commitSha KEYWORD), observed OBJECT (phase KEYWORD, commitSha KEYWORD), generation LONG, observedGeneration LONG, desiredAt LONG, deletionRequested DATE, reconciled BOOLEAN),

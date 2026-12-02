@@ -144,15 +144,15 @@ part of the change, and asking for it is always cheaper than the workaround.
 
 While `kinoticVersion` in `gradle.properties` is a `-SNAPSHOT`, no released artifact depends on this code, so there is nothing to stay backwards-compatible with: rename fields, break APIs, and reshape wire contracts freely. Deprecation shims and compatibility fallbacks start when the first release exists — building them sooner is Speculative Generality.
 
-Migrations follow the same rule while the cluster can be rebuilt: a schema change edits the table in `V1__init.sql`, a change to seeded rows edits the environment file that seeds them (`V2__system_identities.demonstration.test.e2e.sql`, `V3__test_org.fixtures.test.e2e.sql`, `V4__e2e_app_fixtures.e2e.sql`, `V5__system_console.fixtures.sql`), and the cluster is rebuilt to take it. Append-only discipline starts with the first release, for the development server with the first peer sign-up (`website/content/04.platform/13.development-server.md`): from then on a change is a new versioned file, never an edit of one already applied, and since Elasticsearch cannot retype a mapped field, a column that changes type is a new column beside the old one, which stays mapped and unused.
+Migrations are the exception: users are onboarding onto the beta, so their data must survive every deploy. A migration that has been applied is never edited, `V1__init.sql` included. A schema change or a change to seeded rows is a new versioned file (`V<n>__<description>.sql`, with environment suffixes when it only applies to some environments). A column is added with `ALTER TABLE ... ADD COLUMN`, and a sub-field of an `OBJECT` column by adding the column again with only the new sub-field, which Elasticsearch merges into the existing mapping. Elasticsearch cannot retype a mapped field, so a column that changes type is a new column beside the old one, which stays mapped and unused.
 
 ## Keep migrations in sync with persisted entities
 
 Every entity stored through an Elasticsearch-backed Repository gets its index mapping from the
 migration DDL in `kinotic-migration/src/main/resources/migrations/`, and mappings are strict — an
 entity field missing from its CREATE TABLE fails the first save of that entity at runtime.
-Whenever you change a persisted entity's fields, update its table in the same change (the
-`CREATE TABLE` in `V1__init.sql` while the cluster can be rebuilt — see above). For DDL syntax and column
+Whenever you change a persisted entity's fields, update its table in the same change, with a new
+versioned migration (see above). For DDL syntax and column
 types, see `website/content/01.apps/09.reference/02.migration-sql-grammar.md` or the
 `kinotic-sql` module.
 
