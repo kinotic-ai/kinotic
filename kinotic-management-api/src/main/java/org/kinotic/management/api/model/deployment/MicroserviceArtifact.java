@@ -21,7 +21,7 @@ public record MicroserviceArtifact(String name, String dir, String entry, List<S
 
     public MicroserviceArtifact {
         // a stored or reported artifact without the field declares no destinations
-        allowedHosts = allowedHosts == null ? List.of() : List.copyOf(allowedHosts);
+        allowedHosts = allowedHosts == null ? List.of() : allowedHosts;
     }
 
 }

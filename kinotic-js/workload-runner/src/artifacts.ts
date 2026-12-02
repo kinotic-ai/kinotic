@@ -34,12 +34,20 @@ export async function findArtifacts(workspaceDir: string): Promise<Pick<ProjectA
     const allowedHosts = await readAllowedHosts(workspaceDir)
     const microservices: MicroserviceArtifact[] = requireUniqueNames(readManifests(workspaceDir, 'packages/microservices'))
         .map(manifest => ({ name: manifest.name, dir: manifest.dir, entry: entryOf(manifest), allowedHosts }))
-    const uis: UiArtifact[] = requireUniqueNames(readManifests(workspaceDir, 'packages/ui').filter(hasBuildScript).map(requireUiName))
-        .map(manifest => ({ name: manifest.name, dir: manifest.dir }))
     return {
         microservices: microservices.sort(byName),
-        uis: uis.sort(byName),
+        uis: findUis(workspaceDir),
     }
+}
+
+/**
+ * The UI artifacts of the checkout, by the same rules as {@link findArtifacts}, without reading the
+ * project config.
+ */
+export function findUis(workspaceDir: string): UiArtifact[] {
+    return requireUniqueNames(readManifests(workspaceDir, 'packages/ui').filter(hasBuildScript).map(requireUiName))
+        .map(manifest => ({ name: manifest.name, dir: manifest.dir }))
+        .sort(byName)
 }
 
 /** Reads the package.json of every directory directly under `parent`, skipping directories without one. */
@@ -104,7 +112,7 @@ function entryOf(manifest: PackageManifest): string {
 async function readAllowedHosts(workspaceDir: string): Promise<string[]> {
     const configDir = join(workspaceDir, '.config')
     const configFile = existsSync(configDir)
-        ? readdirSync(configDir).filter(file => file.startsWith('kinotic.config.')).sort()[0]
+        ? readdirSync(configDir).filter(file => file.startsWith('kinotic.config.'))[0]
         : undefined
     let ret: string[] = []
     if (configFile !== undefined) {

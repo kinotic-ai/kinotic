@@ -47,6 +47,10 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
             "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+(?=[a-z0-9-]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
             Pattern.CASE_INSENSITIVE);
 
+    // Every hostname new to a node restarts its resolver for every VM on it, so a project may declare
+    // only a handful
+    private static final int MAX_ALLOWED_HOSTS = 32;
+
     // Suffixes reserved for names that only resolve inside a network (RFC 6761, RFC 6762, ICANN's .internal)
     private static final List<String> INTERNAL_NAME_SUFFIXES = List.of(".localhost", ".local", ".internal");
 
@@ -143,6 +147,9 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
         for (MicroserviceArtifact microservice : artifacts.microservices()) {
             requireArtifact(microservice.name(), microservice.dir(), names);
             Validate.notBlank(microservice.entry(), "Microservice %s has no entry", microservice.name());
+            Validate.isTrue(microservice.allowedHosts().size() <= MAX_ALLOWED_HOSTS,
+                            "Microservice %s declares %d allowed hosts, more than the %d a project may declare",
+                            microservice.name(), microservice.allowedHosts().size(), MAX_ALLOWED_HOSTS);
             for (String host : microservice.allowedHosts()) {
                 requirePublicDestination(microservice.name(), host);
             }
@@ -186,7 +193,8 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
     }
 
     // The first and last address of an IPv4 address or CIDR as unsigned values, or null when an
-    // octet is out of range
+    // octet is out of range or has a leading zero: iptables reads 012 as octal 10, so 012.1.2.3
+    // would pass as 12.1.2.3 here and open 10.1.2.3 on the node
     private static long[] rangeOf(String addressOrCidr) {
         int slash = addressOrCidr.indexOf('/');
         String address = slash < 0 ? addressOrCidr : addressOrCidr.substring(0, slash);
@@ -195,7 +203,7 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
         boolean valid = true;
         for (String octet : address.split("\\.")) {
             int parsed = Integer.parseInt(octet);
-            valid &= parsed <= 255;
+            valid &= parsed <= 255 && (octet.length() == 1 || octet.charAt(0) != '0');
             value = (value << 8) | parsed;
         }
         long size = 1L << (32 - prefix);

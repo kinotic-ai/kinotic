@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -206,6 +207,7 @@ public class ProjectSbomTests extends KinoticTestBase {
                                               "localhost", "neither a hostname",
                                               "metadata.google.internal", "only resolves inside a network",
                                               "999.1.1.1", "not an IPv4 address",
+                                              "012.1.2.3", "not an IPv4 address",
                                               "http://api.stripe.com", "neither a hostname");
 
         for (Map.Entry<String, String> refusal : refusals.entrySet()) {
@@ -216,6 +218,17 @@ public class ProjectSbomTests extends KinoticTestBase {
                        failure.getMessage());
         }
         assertEquals(COMMIT, await(projectDeployments.findById(projectId, TEST_ORG_ID)).getArtifacts().commitSha(), "nothing was recorded");
+    }
+
+    @Test
+    public void aMicroserviceDeclaringMoreThan32HostsIsRefused() throws Exception {
+        String projectId = deployedProject("artifacts-too-many-hosts");
+        List<String> hosts = IntStream.range(0, 33).mapToObj(i -> "host" + i + ".example.com").toList();
+
+        Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
+                () -> projectArtifactService.recordArtifacts(projectId, artifactsAllowing(hosts)))));
+
+        assertTrue(failure.getMessage().contains("declares 33 allowed hosts"), failure.getMessage());
     }
 
     @Test

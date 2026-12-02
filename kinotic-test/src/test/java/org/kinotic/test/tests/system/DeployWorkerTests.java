@@ -267,7 +267,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String firstRun = awaitDeployed(deployment.getId(), null).getWorkloadId();
 
-        // the same hosts in another order are the same policy, and the VM reloads onto the commit
+        // a host added to the policy cannot be granted to the running VM, so a fresh one replaces it
         recordApi(projectId, NEXT_COMMIT, List.of("hooks.slack.com", "api.stripe.com"));
         microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
         MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), firstRun);

@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { findArtifacts } from './artifacts.ts'
+import { findUis } from './artifacts.ts'
 import { log, logError } from './log.ts'
 import { blobUrl, deleteFilesOfOtherCommits, parseSiteUrl, type SiteTarget } from './site-storage.ts'
 
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
     const commitSha = require_('KINOTIC_UI_COMMIT')
     const workspaceDir = process.env.KINOTIC_WORKSPACE_DIR ?? '/workspace'
 
-    const uis = (await findArtifacts(workspaceDir)).uis
+    const uis = findUis(workspaceDir)
     log(`[workload-runner] publishing ${uis.length} UI(s) of ${commitSha}`)
     for (const ui of uis) {
         const target = targets.get(ui.name)
