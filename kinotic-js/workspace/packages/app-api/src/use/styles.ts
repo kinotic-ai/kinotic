@@ -47,6 +47,8 @@ header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0
 .icon.on svg { fill: currentColor; }
 
 .messages { flex: 1; overflow-y: auto; padding: 4px 20px 12px; display: flex; flex-direction: column; gap: 18px; font-size: 14px; line-height: 1.55; }
+/* a card clips its overflow, which lets a flex column shrink it to nothing once the chat is taller than the drawer */
+.messages > * { flex-shrink: 0; }
 .empty { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
 .empty h3 { margin: 0; font: 700 30px/1.15 Figtree, Inter, system-ui, sans-serif; letter-spacing: -.02em; background: var(--headline);
   -webkit-background-clip: text; background-clip: text; color: transparent; }
