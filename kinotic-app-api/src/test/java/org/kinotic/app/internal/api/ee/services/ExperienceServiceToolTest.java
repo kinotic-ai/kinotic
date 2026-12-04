@@ -123,7 +123,12 @@ class ExperienceServiceToolTest {
     }
 
     private ExperienceServiceTool tool(McpToolAnnotations annotations) {
-        return new ExperienceServiceTool(definition(annotations), serviceDirectory, toolDispatcher, jsonMapper);
+        McpToolDefinition definition = definition(annotations);
+        return new ExperienceServiceTool(definition,
+                                         participant -> serviceDirectory.findMcpToolByName(definition.getName(),
+                                                                                          participant.getOrganizationId(),
+                                                                                          participant.getApplicationId()),
+                                         toolDispatcher, jsonMapper);
     }
 
     private McpToolDefinition definition(McpToolAnnotations annotations) {

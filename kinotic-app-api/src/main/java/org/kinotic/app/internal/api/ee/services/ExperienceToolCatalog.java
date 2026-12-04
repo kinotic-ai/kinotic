@@ -18,8 +18,8 @@ import java.util.List;
 
 /**
  * The tools the assistant may call in each application: one for every function the service directory lists as an
- * MCP tool callable by the application's users. An application's tools are built once and kept until a service of
- * the application registers a change.
+ * MCP tool callable by the application's users, and the {@link ExperienceEntityTools} every application has. An
+ * application's tools are built once and kept until a service of the application registers a change.
  */
 @Component
 @RequiredArgsConstructor
@@ -33,6 +33,7 @@ public class ExperienceToolCatalog {
     private final ServiceDirectory serviceDirectory;
     private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
+    private final ExperienceEntityTools entityTools;
 
     private final Cache<ApplicationKey, Future<List<ToolCallback>>> tools = Caffeine.newBuilder()
                                                                                     .expireAfterWrite(MAX_AGE)
@@ -57,11 +58,20 @@ public class ExperienceToolCatalog {
 
     // reads the pages from cursor on into found, until a page names no next cursor
     private Future<List<ToolCallback>> loadTools(ApplicationKey application, String cursor, List<ToolCallback> found) {
+        if (found.isEmpty()) {
+            found.addAll(entityTools.tools());
+        }
         return serviceDirectory.findMcpToolsCallableBy(application.organizationId(), application.applicationId(),
                                                        Pageable.create(cursor, PAGE_SIZE, null))
                                .compose(page -> {
-                                   page.getTools().forEach(tool -> found.add(
-                                           new ExperienceServiceTool(tool, serviceDirectory, toolDispatcher, jsonMapper)));
+                                   // a listed tool carries no CRI, and the lookup in the user's scope decides again
+                                   // that they may call it
+                                   page.getTools().forEach(tool -> found.add(new ExperienceServiceTool(
+                                           tool,
+                                           participant -> serviceDirectory.findMcpToolByName(tool.getName(),
+                                                                                            participant.getOrganizationId(),
+                                                                                            participant.getApplicationId()),
+                                           toolDispatcher, jsonMapper)));
                                    Future<List<ToolCallback>> ret;
                                    if (page.getNextCursor() == null) {
                                        ret = Future.succeededFuture(List.copyOf(found));

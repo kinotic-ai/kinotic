@@ -6,7 +6,6 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.app.api.model.experience.ExperienceApproval;
 import org.kinotic.core.api.directory.McpToolDefinition;
-import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.domain.api.model.McpToolReply;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.services.McpToolDispatcher;
@@ -21,11 +20,12 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 
 /**
  * One function of a service the application's users may call, offered to the assistant as a tool. A call is made
- * as the user of the {@link ExperienceTurn} it belongs to; a function not hinted read-only is called only once
- * that user approves it.
+ * as the user of the {@link ExperienceTurn} it belongs to, to the function {@code callable} resolves for that
+ * user; a function not hinted read-only is called only once that user approves it.
  */
 @RequiredArgsConstructor
 public class ExperienceServiceTool implements ToolCallback {
@@ -40,7 +40,7 @@ public class ExperienceServiceTool implements ToolCallback {
     private static final String DECLINED = "The user declined this action. Do not try it again unless they ask.";
 
     private final McpToolDefinition tool;
-    private final ServiceDirectory serviceDirectory;
+    private final Function<ApplicationParticipant, Future<McpToolDefinition>> callable;
     private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
 
@@ -88,12 +88,11 @@ public class ExperienceServiceTool implements ToolCallback {
     // tools run on Spring AI's boundedElastic workers, so blocking on the reply is allowed here
     private String dispatch(String toolInput, ApplicationParticipant participant, Span span) {
         ObjectNode arguments = (ObjectNode) jsonMapper.readTree(toolInput);
-        // the listed tool carries no CRI, and the lookup as the participant's scope decides again that they may call it
         Future<McpToolReply> reply =
-                serviceDirectory.findMcpToolByName(tool.getName(), participant.getOrganizationId(), participant.getApplicationId())
-                                .compose(callable -> callable != null
-                                        ? toolDispatcher.dispatch(callable, arguments, participant)
-                                        : Future.succeededFuture(new McpToolReply("This function is no longer available", true)));
+                callable.apply(participant)
+                        .compose(resolved -> resolved != null
+                                ? toolDispatcher.dispatch(resolved, arguments, participant)
+                                : Future.succeededFuture(new McpToolReply("This function is no longer available", true)));
         String ret;
         try {
             McpToolReply result = reply.toCompletionStage().toCompletableFuture().get(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
