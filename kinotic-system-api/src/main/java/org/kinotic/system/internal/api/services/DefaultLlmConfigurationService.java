@@ -8,11 +8,10 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
-import org.kinotic.domain.api.services.SecretStorageService;
-import org.kinotic.system.api.model.llm.LlmConfiguration;
+import org.kinotic.domain.api.model.llm.LlmConfiguration;
 import org.kinotic.system.api.services.LlmConfigurationService;
-import org.kinotic.domain.api.utils.DomainUtil;
-import org.kinotic.system.internal.api.repositories.LlmConfigurationRepository;
+import org.kinotic.domain.internal.api.repositories.LlmApiKeyRepository;
+import org.kinotic.domain.internal.api.repositories.LlmConfigurationRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -22,11 +21,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class DefaultLlmConfigurationService implements LlmConfigurationService {
 
-    // no organization can take the system's id, so the API keys never share a secret scope with an organization's
-    private static final String SECRET_SCOPE = DomainUtil.SYSTEM_ID;
-
     private final LlmConfigurationRepository repository;
-    private final SecretStorageService secretStorageService;
+    private final LlmApiKeyRepository apiKeyRepository;
     private final SecurityContext securityContext;
 
     @Override
@@ -78,7 +74,7 @@ public class DefaultLlmConfigurationService implements LlmConfigurationService {
                                          "A configuration named '%s' already exists", configuration.getName());
                          Future<Boolean> held;
                          if (StringUtils.isNotBlank(apiKey)) {
-                             held = secretStorageService.setSecret(SECRET_SCOPE, configuration.getId(), apiKey).map(true);
+                             held = apiKeyRepository.save(configuration.getId(), apiKey).map(true);
                          } else {
                              held = Future.succeededFuture(existing != null && existing.isApiKeyHeld());
                          }
@@ -96,7 +92,7 @@ public class DefaultLlmConfigurationService implements LlmConfigurationService {
             throw new AuthorizationException("Access denied");
         }
         return findById(id).compose(configuration -> configuration != null && configuration.isApiKeyHeld()
-                ? secretStorageService.getSecret(SECRET_SCOPE, id)
+                ? apiKeyRepository.findById(id)
                 : Future.succeededFuture());
     }
 
@@ -108,7 +104,7 @@ public class DefaultLlmConfigurationService implements LlmConfigurationService {
                 ret = Future.succeededFuture();
             } else {
                 Future<Void> keyDeleted = configuration.isApiKeyHeld()
-                        ? secretStorageService.deleteSecret(SECRET_SCOPE, id)
+                        ? apiKeyRepository.deleteById(id)
                         : Future.succeededFuture();
                 ret = keyDeleted.compose(v -> repository.deleteByIdSync(id));
             }
