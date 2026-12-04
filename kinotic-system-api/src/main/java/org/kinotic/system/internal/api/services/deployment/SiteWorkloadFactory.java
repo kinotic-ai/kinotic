@@ -4,6 +4,7 @@ import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.WatchedParent;
+import org.kinotic.domain.api.model.experience.ExperienceView;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.UiDeployment;
@@ -20,8 +21,8 @@ import java.util.stream.Stream;
 
 /**
  * Builds the one-shot workloads that act on a site's files in the sites account, which the
- * server itself never touches: the publish that uploads a deploy's built UIs, and the removal
- * that deletes a site. Each carries nothing but the URLs issued for its run, holds no Kinotic
+ * server itself never touches: the publish that uploads a deploy's built UIs, the removal
+ * that deletes a site, and the build that stores the bundle of a user's view. Each carries nothing but the URLs issued for its run, holds no Kinotic
  * credentials and no machine identity, and may reach the sites account's host alone.
  */
 @Component
@@ -61,6 +62,20 @@ public class SiteWorkloadFactory {
                                          null, new ApplicationKey(deployment.getOrganizationId(), deployment.getApplicationId()), "src/remove-ui.ts");
         workload.getSecrets().put("KINOTIC_UI_REMOVAL_URL", removalUrl);
         allowSitesAccount(workload, removalUrl);
+        return workload;
+    }
+
+    /**
+     * The build workload of one version of a user's view: bundles the view's source and stores the bundle through
+     * an upload URL scoped to that version's folder of the site.
+     */
+    public Workload viewBuild(ExperienceView view, String uploadUrl) {
+        Workload workload = siteWorkload("experience-view-build-" + view.getId(), "Build of view " + view.getId(),
+                                         new WatchedParent(WatchedType.EXPERIENCE_VIEW, view.getOrganizationId(), view.getId()),
+                                         null, view.applicationKey(), "src/build-view.ts");
+        workload.getEnvironment().put("KINOTIC_VIEW_SOURCE", view.getSource());
+        workload.getSecrets().put("KINOTIC_VIEW_UPLOAD_URL", uploadUrl);
+        allowSitesAccount(workload, uploadUrl);
         return workload;
     }
 
