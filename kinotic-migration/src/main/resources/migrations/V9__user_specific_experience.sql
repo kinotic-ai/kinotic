@@ -1,9 +1,9 @@
 -- Whether an application offers its users the User Specific Experience.
-ALTER TABLE kinotic_application ADD COLUMN userExperienceEnabled BOOLEAN;
+ALTER TABLE kinotic_application ADD COLUMN useEnabled BOOLEAN;
 
 -- The conversations an application's users hold with the Kinotic assistant of the User Specific Experience, each
 -- read and continued only by the user who started it (ownerId).
-CREATE TABLE IF NOT EXISTS kinotic_experience_conversation (
+CREATE TABLE IF NOT EXISTS kinotic_use_conversation (
     id KEYWORD,
     organizationId KEYWORD,
     applicationId KEYWORD,
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS kinotic_experience_conversation (
 
 -- The views an application's users had the assistant of the User Specific Experience write for them, each seen
 -- and changed only by the user who owns it (ownerId): the source of the latest version, and the bundle built from it.
-CREATE TABLE IF NOT EXISTS kinotic_experience_view (
+CREATE TABLE IF NOT EXISTS kinotic_use_view (
     id KEYWORD,
     organizationId KEYWORD,
     applicationId KEYWORD,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS kinotic_experience_view (
 );
 
 -- The most recent saved versions of each view, kept so its owner can go back to an earlier one. The id is the view's id.
-CREATE TABLE IF NOT EXISTS kinotic_experience_view_history (
+CREATE TABLE IF NOT EXISTS kinotic_use_view_history (
     id KEYWORD,
     organizationId KEYWORD,
     applicationId KEYWORD,
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS kinotic_experience_view_history (
 
 -- What an application's users asked the assistant of the User Specific Experience to remember, each read and
 -- removed only by the user who stated it (ownerId).
-CREATE TABLE IF NOT EXISTS kinotic_experience_preference (
+CREATE TABLE IF NOT EXISTS kinotic_use_preference (
     id KEYWORD,
     organizationId KEYWORD,
     applicationId KEYWORD,

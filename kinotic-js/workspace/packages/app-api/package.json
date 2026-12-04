@@ -19,14 +19,14 @@
         "default": "./dist/index.cjs"
       }
     },
-    "./experience": {
+    "./use": {
       "import": {
-        "types": "./dist/experience/index.d.ts",
-        "default": "./dist/experience/index.js"
+        "types": "./dist/use/index.d.ts",
+        "default": "./dist/use/index.js"
       },
       "require": {
-        "types": "./dist/experience/index.d.cts",
-        "default": "./dist/experience/index.cjs"
+        "types": "./dist/use/index.d.cts",
+        "default": "./dist/use/index.cjs"
       }
     },
     "./package.json": "./package.json"

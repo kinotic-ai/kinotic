@@ -8,5 +8,5 @@ export enum WatchedType {
     UI_DEPLOYMENT = 'UI_DEPLOYMENT',
     VM_NODE = 'VM_NODE',
     JOB_RUN = 'JOB_RUN',
-    EXPERIENCE_VIEW = 'EXPERIENCE_VIEW'
+    USE_VIEW = 'USE_VIEW'
 }

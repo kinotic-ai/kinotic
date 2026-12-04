@@ -137,35 +137,35 @@ class DefaultApplicationServiceTest {
     }
 
     @Test
-    void turnsTheUserExperienceOnUnderALicenseThatAllowsIt() {
-        assertDoesNotThrow(() -> licensedService(true, null).beforeSave(userExperienceApplication()).await());
+    void turnsUseOnUnderALicenseThatAllowsIt() {
+        assertDoesNotThrow(() -> licensedService(true, null).beforeSave(useApplication()).await());
     }
 
     @Test
-    void refusesToTurnTheUserExperienceOnWithoutTheLicense() {
+    void refusesToTurnUseOnWithoutTheLicense() {
         DefaultApplicationService unlicensed = licensedService(false, new Application("Orders App", "desc"));
 
-        assertThrows(IllegalStateException.class, () -> unlicensed.beforeSave(userExperienceApplication()).await());
+        assertThrows(IllegalStateException.class, () -> unlicensed.beforeSave(useApplication()).await());
     }
 
     @Test
-    void refusesToCreateAnApplicationWithTheUserExperienceOnWithoutTheLicense() {
+    void refusesToCreateAnApplicationWithUseOnWithoutTheLicense() {
         DefaultApplicationService unlicensed = licensedService(false, null);
 
-        assertThrows(IllegalStateException.class, () -> unlicensed.beforeSave(userExperienceApplication()).await());
+        assertThrows(IllegalStateException.class, () -> unlicensed.beforeSave(useApplication()).await());
     }
 
     @Test
-    void savesAnApplicationWhoseUserExperienceIsAlreadyOnWithoutTheLicense() {
-        DefaultApplicationService unlicensed = licensedService(false, userExperienceApplication());
+    void savesAnApplicationWhoseUseIsAlreadyOnWithoutTheLicense() {
+        DefaultApplicationService unlicensed = licensedService(false, useApplication());
 
-        assertDoesNotThrow(() -> unlicensed.beforeSave(userExperienceApplication()).await());
+        assertDoesNotThrow(() -> unlicensed.beforeSave(useApplication()).await());
     }
 
-    private static Application userExperienceApplication() {
+    private static Application useApplication() {
         Application ret = new Application("Orders App", "desc");
         ret.setId("orders-app");
-        ret.setUserExperienceEnabled(true);
+        ret.setUseEnabled(true);
         return ret;
     }
 

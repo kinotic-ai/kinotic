@@ -4,7 +4,7 @@ import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.WatchedParent;
-import org.kinotic.domain.api.model.experience.ExperienceView;
+import org.kinotic.domain.api.model.use.UseView;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.UiDeployment;
@@ -69,9 +69,9 @@ public class SiteWorkloadFactory {
      * The build workload of one version of a user's view: bundles the view's source and stores the bundle through
      * an upload URL scoped to that version's folder of the site.
      */
-    public Workload viewBuild(ExperienceView view, String uploadUrl) {
-        Workload workload = siteWorkload("experience-view-build-" + view.getId(), "Build of view " + view.getId(),
-                                         new WatchedParent(WatchedType.EXPERIENCE_VIEW, view.getOrganizationId(), view.getId()),
+    public Workload viewBuild(UseView view, String uploadUrl) {
+        Workload workload = siteWorkload("use-view-build-" + view.getId(), "Build of view " + view.getId(),
+                                         new WatchedParent(WatchedType.USE_VIEW, view.getOrganizationId(), view.getId()),
                                          null, view.applicationKey(), "src/build-view.ts");
         workload.getEnvironment().put("KINOTIC_VIEW_SOURCE", view.getSource());
         workload.getSecrets().put("KINOTIC_VIEW_UPLOAD_URL", uploadUrl);

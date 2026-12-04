@@ -52,7 +52,7 @@ public class Application implements OrganizationScoped<String> {
      * Whether the application offers its users the User Specific Experience. Turning it on takes a license that
      * turns {@link EnterpriseFeature#USER_SPECIFIC_EXPERIENCE} on.
      */
-    private boolean userExperienceEnabled;
+    private boolean useEnabled;
 
     private Date updated = null;
 

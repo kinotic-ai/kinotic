@@ -1,0 +1,526 @@
+import { Kinotic, Pageable } from '@kinotic-ai/core'
+import type { Subscription } from 'rxjs'
+import type { UseApproval } from '@/api/model/use/UseApproval'
+import type { UseConversation } from '@/api/model/use/UseConversation'
+import type { UseEvent } from '@/api/model/use/UseEvent'
+import { UseEventType } from '@/api/model/use/UseEventType'
+import { UseMessageRole } from '@/api/model/use/UseMessageRole'
+import type { UseViewInfo } from '@/api/model/use/UseViewInfo'
+import { UseViewStatusType } from '@/api/model/use/UseViewStatusType'
+import { type IUseService, UseService } from '@/api/services/IUseService'
+import { KINOTIC_GRADIENTS, kinoticIntro, kinoticMark } from '@/use/KinoticMark'
+import { USE_STYLES } from '@/use/styles'
+
+const ICON_MENU: string = 'M4 6h16M4 12h16M4 18h16'
+const ICON_PLUS: string = 'M12 5v14M5 12h14'
+const ICON_EXPAND: string = 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'
+const ICON_CLOSE: string = 'M18 6 6 18M6 6l12 12'
+const ICON_SEND: string = 'M5 12h14M12 5l7 7-7 7'
+const ICON_CHECK: string = 'M20 6 9 17l-5-5'
+const ICON_CHAT: string = 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'
+const ICON_VIEW: string = 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'
+const ICON_PIN: string = 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9'
+                         + 'A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'
+const ICON_UNDO: string = 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'
+const ICON_DELETE: string = 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
+
+// a line icon drawn from one path
+
+// the arguments an approval's card lists; arguments the model did not write as a JSON object are listed as they came
+function argumentsOf(approval: UseApproval): Record<string, unknown> {
+    let ret: Record<string, unknown> = { arguments: approval.arguments }
+    try {
+        const parsed: unknown = JSON.parse(approval.arguments)
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            ret = parsed as Record<string, unknown>
+        }
+    } catch {
+        // listed as they came
+    }
+    return ret
+}
+
+function icon(path: string, size: number = 16): string {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" `
+           + `stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
+}
+
+// the assistant's text as markup, with **bold** and `code` spans
+function format(text: string): string {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+               .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+               .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+}
+
+function element(tag: string, className: string, text: string = ''): HTMLElement {
+    const ret = document.createElement(tag)
+    ret.className = className
+    ret.textContent = text
+    return ret
+}
+
+function button(className: string, label: string, onClick: () => void): HTMLButtonElement {
+    const ret = element('button', className, label) as HTMLButtonElement
+    ret.type = 'button'
+    ret.addEventListener('click', onClick)
+    return ret
+}
+
+function iconButton(path: string, label: string, onClick: () => void): HTMLButtonElement {
+    const ret = button('icon', '', onClick)
+    ret.innerHTML = icon(path, 15)
+    ret.title = label
+    ret.setAttribute('aria-label', label)
+    return ret
+}
+
+/**
+ * The kinotic-use element: an "Ask Kinotic" button where the tag is placed, which opens the
+ * Kinotic assistant's chat in a drawer that slides out over the page. The drawer opens on the right, or on
+ * the left with side="left". The element talks to the application's User Specific Experience through the
+ * Kinotic connection the page has already made, as the signed-in user, and shows the views the assistant
+ * builds for the user inside the chat.
+ */
+export class KinoticUseElement extends HTMLElement {
+
+    private readonly root: ShadowRoot
+    private readonly service: IUseService = new UseService(Kinotic)
+    private readonly drawer: HTMLElement
+    private readonly menu: HTMLElement
+    private readonly menuToggle: HTMLElement
+    private readonly messages: HTMLElement
+    private readonly input: HTMLTextAreaElement
+    private readonly send: HTMLButtonElement
+    private conversation: UseConversation | null = null
+    private loaded: boolean = false
+    // counts the conversations shown and messages sent, so a load that returns after one of them is told apart
+    private selections: number = 0
+    private busy: boolean = false
+    private turn: Subscription | null = null
+    // the element the reply's chunks are shown in, until something else is shown after it
+    private reply: HTMLElement | null = null
+    private replyText: string = ''
+    private working: HTMLElement | null = null
+    // what each shown view's mount returned to take it down again
+    private viewDisposers: (() => void)[] = []
+
+    constructor() {
+        super()
+        this.root = this.attachShadow({ mode: 'open' })
+        this.root.innerHTML = `<style>${USE_STYLES}</style>
+<button class="open" type="button" aria-haspopup="dialog">${kinoticMark(22, false)}Ask Kinotic</button>
+<section class="drawer" role="dialog" aria-label="Kinotic assistant" aria-hidden="true">${KINOTIC_GRADIENTS}
+  <header>
+    <button class="icon menu-toggle" type="button" aria-label="Chats, views and preferences" title="Chats, views and preferences" aria-expanded="false">${icon(ICON_MENU)}</button>
+    <h2>${kinoticMark(20, true)}Kinotic</h2>
+    <button class="icon expand" type="button" aria-label="Expand" title="Expand" aria-pressed="false">${icon(ICON_EXPAND, 15)}</button>
+    <button class="icon close" type="button" aria-label="Close" title="Close">${icon(ICON_CLOSE, 14)}</button>
+  </header>
+  <nav class="menu" aria-label="Chats, views and preferences" hidden></nav>
+  <div class="messages" role="log" aria-live="polite"></div>
+  <div class="composer">
+    <form><textarea rows="1" placeholder="Ask Kinotic" aria-label="Message Kinotic"></textarea>
+      <button class="send" type="submit" aria-label="Send" disabled>${icon(ICON_SEND)}</button></form>
+    <p class="note">Kinotic can make mistakes. Review changes it applies.</p>
+  </div>
+</section>`
+        this.drawer = this.root.querySelector('.drawer')!
+        this.menu = this.root.querySelector('.menu')!
+        this.menuToggle = this.root.querySelector('.menu-toggle')!
+        this.messages = this.root.querySelector('.messages')!
+        this.input = this.root.querySelector('textarea')!
+        this.send = this.root.querySelector('.send')!
+        this.root.querySelector('.open')!.addEventListener('click', () => this.open())
+        this.root.querySelector('.close')!.addEventListener('click', () => this.close())
+        this.menuToggle.addEventListener('click', () => this.showMenu(this.menu.hidden))
+        this.root.querySelector('.expand')!.addEventListener('click', event => {
+            const expanded = this.drawer.classList.toggle('expanded');
+            (event.currentTarget as HTMLElement).setAttribute('aria-pressed', String(expanded))
+        })
+        this.root.querySelector('form')!.addEventListener('submit', event => {
+            event.preventDefault()
+            this.sendInput()
+        })
+        this.input.addEventListener('input', () => this.updateSend())
+        this.input.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                this.sendInput()
+            }
+        })
+        this.drawer.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                if (this.menu.hidden) {
+                    this.close()
+                } else {
+                    this.showMenu(false)
+                }
+            }
+        })
+    }
+
+    disconnectedCallback(): void {
+        this.turn?.unsubscribe()
+        this.turn = null
+        this.disposeViews()
+    }
+
+    /**
+     * Slides the drawer out over the page and, the first time, shows the user's most recent conversation.
+     */
+    public open(): void {
+        this.drawer.classList.add('shown')
+        this.drawer.setAttribute('aria-hidden', 'false')
+        this.input.focus()
+        if (!this.loaded) {
+            this.loaded = true
+            void this.loadLatestConversation()
+        }
+    }
+
+    /**
+     * Slides the drawer away. A running turn carries on, and shows where it is when the drawer opens again.
+     */
+    public close(): void {
+        this.showMenu(false)
+        this.drawer.classList.remove('shown')
+        this.drawer.setAttribute('aria-hidden', 'true');
+        (this.root.querySelector('.open') as HTMLElement).focus()
+    }
+
+    private async loadLatestConversation(): Promise<void> {
+        const requested = this.selections
+        try {
+            const page = await this.service.findConversations(Pageable.create(0, 1))
+            // what the user sent or selected while the load ran stays shown
+            if (requested === this.selections) {
+                this.showConversation(page.content?.[0] ?? null)
+            }
+        } catch (error) {
+            if (requested === this.selections) {
+                this.showConversation(null)
+                this.showError(error, () => {
+                    this.loaded = false
+                    this.open()
+                })
+            }
+        }
+    }
+
+    // shows the conversation from its first message, or the new chat state for null, then a turn of it that is running
+    private showConversation(conversation: UseConversation | null): void {
+        this.selections++
+        this.turn?.unsubscribe()
+        this.turn = null
+        this.disposeViews()
+        this.conversation = conversation
+        this.messages.replaceChildren()
+        this.setBusy(false)
+        const messages = conversation?.messages ?? []
+        if (messages.length === 0) {
+            this.showNewChat()
+        }
+        for (const message of messages) {
+            if (message.role === UseMessageRole.USER) {
+                this.add(element('div', 'message user', message.text))
+            } else {
+                this.add(element('div', 'message assistant')).innerHTML = format(message.text)
+            }
+        }
+        if (conversation) {
+            this.follow(this.service.followRunningTurn(conversation.id), false)
+        }
+    }
+
+    private showNewChat(): void {
+        const empty = element('div', 'empty')
+        empty.innerHTML = `${kinoticIntro()}<h3>What can I help you with?</h3>`
+                          + `<p>Kinotic can read your data, make changes for you and build views that are yours alone.</p>`
+        // a click plays the entrance again, which a new copy of its markup starts
+        empty.addEventListener('click', event => {
+            const intro = (event.target as Element).closest('.intro')
+            if (intro) {
+                intro.outerHTML = kinoticIntro()
+            }
+        })
+        this.messages.append(empty)
+    }
+
+    private sendInput(): void {
+        const message = this.input.value.trim()
+        if (message.length > 0 && !this.busy) {
+            this.selections++
+            this.input.value = ''
+            this.root.querySelector('.empty')?.remove()
+            this.add(element('div', 'message user', message))
+            void this.sendMessage(message)
+        }
+    }
+
+    private async sendMessage(message: string): Promise<void> {
+        this.setBusy(true)
+        try {
+            if (!this.conversation) {
+                this.conversation = await this.service.createConversation()
+            }
+            this.follow(this.service.chat(this.conversation.id, message), true, () => void this.sendMessage(message))
+        } catch (error) {
+            this.setBusy(false)
+            this.showError(error, () => void this.sendMessage(message))
+        }
+    }
+
+    // shows the turn's events as they arrive; a followed turn that sends none was not running
+    private follow(events: ReturnType<IUseService['chat']>, started: boolean, retry?: () => void): void {
+        this.turn?.unsubscribe()
+        // busy until the stream ends, so nothing is sent while a running turn's events are still on their way
+        this.setBusy(true)
+        this.turn = events.subscribe({
+            next: event => this.show(event, retry),
+            error: error => {
+                this.setBusy(false)
+                this.showError(error, retry)
+            },
+            complete: () => this.setBusy(false)
+        })
+        if (!started && this.turn.closed) {
+            this.setBusy(false)
+        }
+    }
+
+    private show(event: UseEvent, retry?: () => void): void {
+        if (event.type === UseEventType.TEXT) {
+            if (!this.reply) {
+                this.reply = this.add(element('div', 'message assistant'))
+                this.replyText = ''
+            }
+            this.replyText += event.text ?? ''
+            this.reply.innerHTML = format(this.replyText) + '<span class="caret"></span>'
+        } else {
+            this.endReply()
+            if (event.type === UseEventType.PROGRESS) {
+                this.add(element('div', 'progress', event.text ?? '')).insertAdjacentHTML('afterbegin', kinoticMark(15, true))
+            } else if (event.type === UseEventType.APPROVAL_REQUIRED && event.approval) {
+                this.showApproval(event.approval)
+            } else if (event.type === UseEventType.VIEW && event.view) {
+                this.showView(event.view)
+            } else if (event.type === UseEventType.ERROR) {
+                this.showError(event.text ?? '', retry)
+            }
+        }
+    }
+
+    private showApproval(approval: UseApproval): void {
+        const card = element('div', 'card approval' + (approval.destructive ? ' destructive' : ''))
+        card.setAttribute('role', 'group')
+        card.setAttribute('aria-label', 'Approve ' + approval.title)
+        const head = element('div', 'head')
+        head.append(element('span', 'title', approval.title))
+        const details = element('div', 'details')
+        for (const [name, value] of Object.entries(argumentsOf(approval))) {
+            details.append(element('span', 'name', name),
+                           element('span', 'value', typeof value === 'string' ? value : JSON.stringify(value)))
+        }
+        const actions = element('div', 'actions')
+        const decide = async (approved: boolean): Promise<void> => {
+            const result = element('div', 'result' + (approved ? ' approved' : ''))
+            try {
+                await this.service.decideApproval(this.conversation!.id, approval.id, approved)
+                if (approved) {
+                    result.innerHTML = icon(ICON_CHECK, 14)
+                    result.append('Approved')
+                } else {
+                    result.textContent = 'Declined. Nothing was changed.'
+                }
+            } catch (error) {
+                result.className = 'result'
+                result.textContent = 'Kinotic is no longer waiting on this decision.'
+            }
+            actions.replaceWith(result)
+        }
+        actions.append(button(approval.destructive ? 'danger' : 'primary', 'Approve', () => void decide(true)),
+                       button('', 'Cancel', () => void decide(false)))
+        card.append(head, details, actions)
+        this.add(card)
+    }
+
+    // shows the view the assistant built: its bundle is loaded into the page and mounted in a shadow root of its own
+    private showView(view: UseViewInfo): void {
+        const card = element('div', 'card view')
+        const head = element('div', 'head')
+        head.append(element('span', 'title', view.name))
+        const body = element('div', 'body')
+        if (view.version > 1) {
+            // the earlier version becomes the view's next version, which is shown in place of this one once it is built
+            const undo = iconButton(ICON_UNDO, 'Undo the last change to this view', () => {
+                undo.disabled = true
+                const status = element('div', 'status', 'Putting the earlier version back.')
+                card.replaceChild(status, card.lastElementChild!)
+                this.service.restoreViewVersion(view.id, view.version - 1)
+                    .then(restored => {
+                        card.remove()
+                        this.showView(restored)
+                    })
+                    .catch(error => status.textContent = 'The earlier version could not be put back: ' + this.describe(error))
+            })
+            head.append(undo)
+        }
+        head.append(this.pinButton(view))
+        card.append(head, body)
+        this.add(card)
+        if (view.status !== UseViewStatusType.BUILT) {
+            card.append(element('div', 'status', view.status === UseViewStatusType.FAILED
+                ? 'This view could not be built: ' + (view.failure ?? '')
+                : 'This view is still being built.'))
+        }
+        // the url is of the last version that built, which stays the one shown while a later version has not
+        if (view.url) {
+            const target = document.createElement('div')
+            body.attachShadow({ mode: 'open' }).append(target)
+            import(new URL(view.url, document.baseURI).href)
+                .then(module => {
+                    const dispose: unknown = module.mount(target, { kinotic: Kinotic })
+                    if (typeof dispose === 'function') {
+                        this.viewDisposers.push(dispose as () => void)
+                    }
+                })
+                .catch(error => body.replaceWith(element('div', 'status', 'This view could not be shown: ' + this.describe(error))))
+        } else {
+            body.remove()
+        }
+    }
+
+    // a toggle that records whether the user keeps the view
+    private pinButton(view: UseViewInfo): HTMLElement {
+        const show = (pinned: boolean): void => {
+            ret.classList.toggle('on', pinned)
+            ret.setAttribute('aria-pressed', String(pinned))
+        }
+        const ret = iconButton(ICON_PIN, 'Keep this view', () => {
+            const pinned = ret.getAttribute('aria-pressed') !== 'true'
+            void this.service.pinView(view.id, pinned).then(() => show(pinned))
+        })
+        show(view.pinned)
+        return ret
+    }
+
+    private disposeViews(): void {
+        for (const dispose of this.viewDisposers) {
+            dispose()
+        }
+        this.viewDisposers = []
+    }
+
+    private showError(error: unknown, retry?: () => void): void {
+        const card = element('div', 'card error')
+        card.setAttribute('role', 'alert')
+        card.append(element('div', 'title', "Kinotic couldn't finish that"), element('div', 'body', this.describe(error)))
+        if (retry) {
+            const actions = element('div', 'actions')
+            actions.append(button('outlined', 'Retry', () => {
+                card.remove()
+                retry()
+            }))
+            card.append(actions)
+        }
+        this.add(card)
+    }
+
+    private describe(error: unknown): string {
+        return error instanceof Error ? error.message : String(error)
+    }
+
+    // opens or closes the list of the user's chats, views and preferences, which is read each time it opens
+    private showMenu(shown: boolean): void {
+        this.menu.hidden = !shown
+        this.menuToggle.setAttribute('aria-expanded', String(shown))
+        if (shown) {
+            this.menu.replaceChildren(this.menuItem(ICON_PLUS, 'New chat', () => this.showConversation(null)))
+            void this.loadMenu()
+        }
+    }
+
+    private async loadMenu(): Promise<void> {
+        try {
+            const [conversations, views, preferences] = await Promise.all([this.service.findConversations(Pageable.create(0, 20)),
+                                                                           this.service.findViews(Pageable.create(0, 20)),
+                                                                           this.service.findPreferences()])
+            this.menu.append(element('h3', '', 'Chats'))
+            for (const conversation of conversations.content ?? []) {
+                this.menu.append(this.menuItem(ICON_CHAT, conversation.title ?? 'New chat', () => this.showConversation(conversation)))
+            }
+            this.menu.append(element('h3', '', 'Views'))
+            for (const view of views.content ?? []) {
+                this.menu.append(this.viewRow(view))
+            }
+            if ((views.content ?? []).length === 0) {
+                this.menu.append(element('div', 'none', 'Ask Kinotic to build a view, and it shows up here.'))
+            }
+            this.menu.append(element('h3', '', 'Preferences'))
+            for (const preference of preferences) {
+                const row = element('div', 'row')
+                row.append(element('span', 'text', preference.text),
+                           iconButton(ICON_DELETE, 'Forget this preference',
+                                      () => void this.service.deletePreference(preference.id).then(() => row.remove())))
+                this.menu.append(row)
+            }
+            if (preferences.length === 0) {
+                this.menu.append(element('div', 'none', 'Ask Kinotic to remember how you like things, and it shows up here.'))
+            }
+        } catch (error) {
+            this.menu.append(element('div', 'none', this.describe(error)))
+        }
+    }
+
+    private menuItem(path: string, label: string, onClick: () => void): HTMLElement {
+        const ret = button('item', label, () => {
+            this.showMenu(false)
+            onClick()
+            this.input.focus()
+        })
+        ret.insertAdjacentHTML('afterbegin', icon(path, 14))
+        return ret
+    }
+
+    private viewRow(view: UseViewInfo): HTMLElement {
+        const row = element('div', 'row')
+        row.append(this.menuItem(ICON_VIEW, view.name, () => {
+                       this.root.querySelector('.empty')?.remove()
+                       this.showView(view)
+                   }),
+                   this.pinButton(view),
+                   iconButton(ICON_DELETE, 'Delete this view', () => void this.service.deleteView(view.id).then(() => row.remove())))
+        return row
+    }
+
+    private setBusy(busy: boolean): void {
+        this.busy = busy
+        this.updateSend()
+        this.working?.remove()
+        this.working = null
+        if (busy) {
+            this.working = element('div', 'progress', 'Kinotic is working')
+            this.working.insertAdjacentHTML('afterbegin', kinoticMark(15, true))
+            this.messages.append(this.working)
+            this.messages.scrollTop = this.messages.scrollHeight
+        } else {
+            this.endReply()
+        }
+    }
+
+    private endReply(): void {
+        this.reply?.querySelector('.caret')?.remove()
+        this.reply = null
+    }
+
+    private updateSend(): void {
+        this.send.disabled = this.busy || this.input.value.trim().length === 0
+    }
+
+    // adds to the end of the chat, above the line that says the assistant is working
+    private add<T extends HTMLElement>(added: T): T {
+        this.messages.insertBefore(added, this.working)
+        this.messages.scrollTop = this.messages.scrollHeight
+        return added
+    }
+}

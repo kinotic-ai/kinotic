@@ -77,10 +77,10 @@
               <div class="divide-y divide-surface-200 dark:divide-surface-700">
                 <div :class="ROW_CLASS">
                   <div>
-                    <label for="app-user-experience" :class="LABEL_CLASS">Offer the User Specific Experience</label>
+                    <label for="app-use" :class="LABEL_CLASS">Offer the User Specific Experience</label>
                     <p :class="HELP_CLASS">Lets each user of the application build views of their own with the Kinotic assistant. Turning it on takes a Kinotic Enterprise License.</p>
                   </div>
-                  <ToggleSwitch input-id="app-user-experience" v-model="userExperienceEnabled" />
+                  <ToggleSwitch input-id="app-use" v-model="useEnabled" />
                 </div>
               </div>
             </DashboardSection>
@@ -155,7 +155,7 @@ const TENANT_MANAGEMENT_OPTIONS = [
   { label: 'System, one per user', value: TenantManagement.SYSTEM }
 ]
 const primaryUiId = ref<string | null>(null)
-const userExperienceEnabled = ref(false)
+const useEnabled = ref(false)
 const publishedUiNames = ref<string[]>([])
 const loading = ref(false)
 
@@ -165,11 +165,11 @@ const LABEL_CLASS = 'block text-sm font-medium text-surface-950 dark:text-surfac
 const HELP_CLASS = 'mt-1 text-xs leading-5 text-muted-color'
 
 /** The values last loaded or saved, which the form compares against to know it has changes. */
-const saved = ref({ description: '', tenantManagement: TenantManagement.TENANT_ADMINISTRATORS, primaryUiId: null as string | null, userExperienceEnabled: false })
+const saved = ref({ description: '', tenantManagement: TenantManagement.TENANT_ADMINISTRATORS, primaryUiId: null as string | null, useEnabled: false })
 const dirty = computed(() => appDescription.value !== saved.value.description
     || tenantManagement.value !== saved.value.tenantManagement
     || primaryUiId.value !== saved.value.primaryUiId
-    || userExperienceEnabled.value !== saved.value.userExperienceEnabled)
+    || useEnabled.value !== saved.value.useEnabled)
 
 // a primary UI whose deployment was removed stays designated, so it stays selectable
 const uiOptions = computed(() => primaryUiId.value && !publishedUiNames.value.includes(primaryUiId.value)
@@ -181,9 +181,9 @@ watch(() => APPLICATION_STATE.currentApplication, (newApp) => {
     appDescription.value = newApp.description || ''
     tenantManagement.value = newApp.tenantManagement ?? TenantManagement.TENANT_ADMINISTRATORS
     primaryUiId.value = newApp.primaryUiId ?? null
-    userExperienceEnabled.value = newApp.userExperienceEnabled ?? false
+    useEnabled.value = newApp.useEnabled ?? false
     saved.value = { description: appDescription.value, tenantManagement: tenantManagement.value, primaryUiId: primaryUiId.value,
-                    userExperienceEnabled: userExperienceEnabled.value }
+                    useEnabled: useEnabled.value }
   }
 }, { immediate: true })
 
@@ -210,7 +210,7 @@ function discard(): void {
   appDescription.value = saved.value.description
   tenantManagement.value = saved.value.tenantManagement
   primaryUiId.value = saved.value.primaryUiId
-  userExperienceEnabled.value = saved.value.userExperienceEnabled
+  useEnabled.value = saved.value.useEnabled
 }
 
 function selectTab(value: string | number): void {
@@ -236,7 +236,7 @@ const saveSettings = async () => {
       description: appDescription.value,
       tenantManagement: tenantManagement.value,
       primaryUiId: primaryUiId.value,
-      userExperienceEnabled: userExperienceEnabled.value
+      useEnabled: useEnabled.value
     }
 
     await Kinotic.applications.save(updatedApplication)

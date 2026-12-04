@@ -138,18 +138,18 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                         entity.getId(), HostLabelUtil.MAX_SITE_LABEL_LENGTH);
         entity.setUpdated(new Date());
         return requireRoomForApplication(entity.getId())
-                .compose(v -> requireUserExperienceEntitlement(entity))
+                .compose(v -> requireUseEntitlement(entity))
                 .compose(v -> resolvePrimaryUiUrl(entity, applicationKey));
     }
 
     // Only turning it on needs the license, so an application that already has it on can still be edited once the license lapses
-    private Future<Void> requireUserExperienceEntitlement(Application entity) {
+    private Future<Void> requireUseEntitlement(Application entity) {
         Future<Void> ret;
-        if (!entity.isUserExperienceEnabled() || entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE)) {
+        if (!entity.isUseEnabled() || entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE)) {
             ret = Future.succeededFuture();
         } else {
             ret = findById(entity.getId())
-                    .compose(stored -> stored != null && stored.isUserExperienceEnabled()
+                    .compose(stored -> stored != null && stored.isUseEnabled()
                             ? Future.succeededFuture()
                             : Future.failedFuture(new IllegalStateException(
                                     "Turning on the User Specific Experience needs a Kinotic Enterprise License that turns on "

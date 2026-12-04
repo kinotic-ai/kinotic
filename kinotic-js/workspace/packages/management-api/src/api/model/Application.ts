@@ -44,7 +44,7 @@ export class Application implements Identifiable<string> {
      * Whether the application offers its users the User Specific Experience. Turning it on takes a
      * license that turns the USER_SPECIFIC_EXPERIENCE Enterprise Feature on.
      */
-    public userExperienceEnabled: boolean = false
+    public useEnabled: boolean = false
 
     public updated: string | null = null
 
