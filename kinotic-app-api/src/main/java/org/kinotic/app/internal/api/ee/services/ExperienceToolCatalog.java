@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.services.McpToolDispatcher;
@@ -65,7 +66,7 @@ public class ExperienceToolCatalog {
             found.addAll(viewTools.tools());
         }
         return serviceDirectory.findMcpToolsCallableBy(application.organizationId(), application.applicationId(),
-                                                       Pageable.create(cursor, PAGE_SIZE, null))
+                                                       Pageable.create(cursor, PAGE_SIZE, Sort.by("id")))
                                .compose(page -> {
                                    // a listed tool carries no CRI, and the lookup in the user's scope decides again
                                    // that they may call it
