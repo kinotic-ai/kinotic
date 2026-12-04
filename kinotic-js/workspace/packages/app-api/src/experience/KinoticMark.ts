@@ -9,22 +9,92 @@ const BODY: string[] = [
     'M233.695 77.4418H209.135C208.657 77.4361 208.186 77.5535 207.767 77.7828C207.347 78.0121 206.994 78.3455 206.74 78.7509L168.147 138.021C167.826 138.446 167.635 138.954 167.594 139.485C167.553 140.016 167.666 140.547 167.918 141.016C168.17 141.485 168.551 141.872 169.016 142.131C169.481 142.39 170.01 142.51 170.541 142.477H195.101C195.579 142.483 196.05 142.365 196.47 142.136C196.889 141.907 197.243 141.574 197.496 141.168L236.229 81.8704C236.551 81.4356 236.74 80.9161 236.772 80.3758C236.804 79.8354 236.678 79.2974 236.409 78.8276C236.14 78.3578 235.74 77.9765 235.258 77.7304C234.776 77.4843 234.233 77.3839 233.695 77.4418Z'
 ]
 
+const ASTROID: string = 'M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 '
+                        + '10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203'
+
+const GRADIENT_STOPS: string = '<stop offset="0" stop-color="#28FEB4"/><stop offset="0.5" stop-color="#3B82F6"/><stop offset="1" stop-color="#EC1F52"/>'
+
+const GRADIENT_COLORS: string[] = ['#28FEB4', '#3B82F6', '#EC1F52']
+
+/**
+ * The definitions of the Kinotic gradients the marks, sparks and intro fill and stroke with, as the markup
+ * of an svg element that takes no room. Place it once in the tree that shows them.
+ */
+export const KINOTIC_GRADIENTS: string =
+    `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>`
+    + `<linearGradient id="kinotic-gradient" x1="0" y1="0" x2="1" y2="1">${GRADIENT_STOPS}</linearGradient>`
+    + `<linearGradient id="kinotic-gradient-turning" x1="0" y1="0" x2="1" y2="1">${GRADIENT_STOPS}`
+    + `<animateTransform attributeName="gradientTransform" type="rotate" from="0 .5 .5" to="360 .5 .5" dur="3s" repeatCount="indefinite"/></linearGradient>`
+    + `<linearGradient id="kinotic-mark-gradient" gradientUnits="userSpaceOnUse" x1="56" y1="49" x2="263" y2="234">${GRADIENT_STOPS}`
+    + `<animateTransform attributeName="gradientTransform" type="rotate" from="0 159 141" to="360 159 141" dur="3s" repeatCount="indefinite"/></linearGradient>`
+    + `</defs></svg>`
+
 /**
  * The Kinotic mark as SVG markup, whose eyes blink and look around.
  * @param width the mark's width in pixels
- * @param gradient true to fill the mark with the turning Kinotic gradient, false for the mint fill
+ * @param gradient true to fill the mark with the turning Kinotic gradient, which needs KINOTIC_GRADIENTS in
+ * the same tree, false for the mint fill
  * @return the svg element's markup
  */
 export function kinoticMark(width: number, gradient: boolean): string {
     const fill = gradient ? 'url(#kinotic-mark-gradient)' : '#28FEB4'
-    const defs = gradient
-        ? `<defs><linearGradient id="kinotic-mark-gradient" gradientUnits="userSpaceOnUse" x1="56" y1="49" x2="263" y2="234">`
-          + `<stop offset="0" stop-color="#28FEB4"/><stop offset="0.5" stop-color="#3B82F6"/><stop offset="1" stop-color="#EC1F52"/>`
-          + `<animateTransform attributeName="gradientTransform" type="rotate" from="0 159 141" to="360 159 141" dur="3s" repeatCount="indefinite"/>`
-          + `</linearGradient></defs>`
-        : ''
     const eyes = EYES.map((d, i) => `<g class="eye" style="animation-delay:${i * 0.06}s"><path d="${d}" fill="${fill}"/></g>`).join('')
     const body = BODY.map(d => `<path d="${d}" fill="${fill}"/>`).join('')
     return `<svg class="mark" width="${width}" height="${width * 196 / 218}" viewBox="50 44 218 196" fill="none" aria-hidden="true">`
-           + `${defs}<g class="gaze">${eyes}</g>${body}</svg>`
+           + `<g class="gaze">${eyes}</g>${body}</svg>`
+}
+
+/**
+ * The four-pointed Kinotic spark as SVG markup, filled with the Kinotic gradient, which needs
+ * KINOTIC_GRADIENTS in the same tree.
+ * @param size the spark's width and height in pixels
+ * @return the svg element's markup
+ */
+export function kinoticSpark(size: number): string {
+    return `<svg class="spark" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">`
+           + `<path d="${ASTROID}" fill="url(#kinotic-gradient)"/></svg>`
+}
+
+// one half of the tilted ring that circles the mark: the back half passes behind it, the front half over it
+function orbit(front: boolean): string {
+    const side = front ? 'front' : 'back'
+    return `<svg class="orbit ${side}" width="100" height="84" viewBox="0 0 100 84"><defs><clipPath id="kinotic-orbit-${side}">`
+           + `<rect x="-20" y="${front ? 42 : -20}" width="140" height="${front ? 60 : 62}" transform="rotate(-18 50 42)"/></clipPath></defs>`
+           + `<g clip-path="url(#kinotic-orbit-${side})"><ellipse cx="50" cy="44" rx="40" ry="12" pathLength="100" transform="rotate(-18 50 42)" `
+           + `fill="none" stroke="url(#kinotic-gradient-turning)" stroke-width="${front ? 3.5 : 2.5}" stroke-linecap="round" `
+           + `stroke-dasharray="38 62" opacity="${front ? 1 : 0.5}"/></g></svg>`
+}
+
+// one stroke of the burst, drawn outward from the mark's centre along an angle
+function ray(angle: number, from: number, to: number, color: number, width: number, className: string, dash: string): string {
+    const x = Math.cos(angle)
+    const y = Math.sin(angle)
+    return `<line class="${className}" x1="${40 + x * from}" y1="${42 + y * from}" x2="${40 + x * to}" y2="${42 + y * to}" pathLength="1" `
+           + `stroke="${GRADIENT_COLORS[color % 3]}" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${dash}" stroke-dashoffset=".6"/>`
+}
+
+function burst(): string {
+    const rays: string[] = []
+    for (let i = 0; i < 16; i++) {
+        const long = i % 2 === 0
+        const angle = (i / 16) * Math.PI * 2 - Math.PI / 2 + (long ? 0 : 0.12)
+        rays.push(ray(angle, long ? 20 : 22, long ? 50 : 38, i, long ? 2.5 : 2, long ? 'long' : 'short', '.42 2.5'))
+    }
+    for (let i = 0; i < 8; i++) {
+        rays.push(ray((i / 8) * Math.PI * 2 + Math.PI / 8 - Math.PI / 2, 38, 46, i + 1, 3, 'short', '.01 3'))
+    }
+    return `<svg class="burst" width="80" height="84" viewBox="0 0 80 84">${rays.join('')}</svg>`
+}
+
+/**
+ * The Kinotic assistant's entrance as markup: a spark spins up inside a ring and bursts, and the Kinotic
+ * mark lands in its place, filled with the turning gradient that settles to mint and returns from time to
+ * time. Needs KINOTIC_GRADIENTS in the same tree.
+ * @return the markup of the 80 by 84 pixel intro
+ */
+export function kinoticIntro(): string {
+    return `<div class="intro" aria-hidden="true">${orbit(false)}${burst()}`
+           + `<svg class="astroid" width="68" height="68" viewBox="0 0 24 24"><path d="${ASTROID}" fill="url(#kinotic-gradient)"/></svg>`
+           + `<div class="intro-mark">${kinoticMark(58, false)}<div class="intro-gradient">${kinoticMark(58, true)}</div></div>`
+           + `${orbit(true)}</div>`
 }

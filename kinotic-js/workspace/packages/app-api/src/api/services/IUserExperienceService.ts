@@ -2,6 +2,7 @@ import type { IKinotic, IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
 import type { Observable } from 'rxjs'
 import type { ExperienceConversation } from '@/api/model/experience/ExperienceConversation'
 import type { ExperienceEvent } from '@/api/model/experience/ExperienceEvent'
+import type { ExperienceViewInfo } from '@/api/model/experience/ExperienceViewInfo'
 
 /**
  * The User Specific Experience of an application: the conversations a signed-in user of the application
@@ -67,6 +68,25 @@ export interface IUserExperienceService {
      * @param approved whether the assistant may take the action
      */
     decideApproval(conversationId: string, approvalId: string, approved: boolean): Promise<void>
+
+    /**
+     * @return the views the assistant wrote for the calling user in the application, the most recently
+     * changed first
+     */
+    findViews(pageable: Pageable): Promise<Page<ExperienceViewInfo>>
+
+    /**
+     * Records whether the calling user keeps one of their views among their saved views.
+     * @param viewId the view's id
+     * @param pinned whether the user keeps it
+     */
+    pinView(viewId: string, pinned: boolean): Promise<void>
+
+    /**
+     * Removes one of the calling user's views.
+     * @param viewId the view's id
+     */
+    deleteView(viewId: string): Promise<void>
 }
 
 export class UserExperienceService implements IUserExperienceService {
@@ -103,5 +123,17 @@ export class UserExperienceService implements IUserExperienceService {
 
     public decideApproval(conversationId: string, approvalId: string, approved: boolean): Promise<void> {
         return this.serviceProxy.invoke('decideApproval', [conversationId, approvalId, approved])
+    }
+
+    public findViews(pageable: Pageable): Promise<Page<ExperienceViewInfo>> {
+        return this.serviceProxy.invoke('findViews', [pageable])
+    }
+
+    public pinView(viewId: string, pinned: boolean): Promise<void> {
+        return this.serviceProxy.invoke('pinView', [viewId, pinned])
+    }
+
+    public deleteView(viewId: string): Promise<void> {
+        return this.serviceProxy.invoke('deleteView', [viewId])
     }
 }
