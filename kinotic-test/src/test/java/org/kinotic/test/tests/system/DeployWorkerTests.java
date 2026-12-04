@@ -201,7 +201,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void anOrphanedMicroserviceAnswersTheIntentAndIsLeftAsItIs() throws Exception {
+    public void anOrphanedMicroserviceWithoutAVmAnswersTheIntent() throws Exception {
         DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT);
         MicroserviceDeployment deployment = microservice("worker-orphaned", "api", orphaned);
 
@@ -211,6 +211,25 @@ public class DeployWorkerTests extends KinoticTestBase {
         MicroserviceDeployment answered = await(microservices.findById(deployment.getId()));
         assertEquals(orphaned, answered.getState().getObserved());
         assertTrue(answered.getState().isReconciled());
+    }
+
+    @Test
+    public void aCommitThatDropsAMicroserviceStopsItsVm() throws Exception {
+        String projectId = "worker-orphan-stop";
+        deployable(projectId);
+        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String run = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, NEXT_COMMIT);
+        microservice(projectId, "api", orphaned);
+        MicroserviceDeployment answered = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                     found -> orphaned.equals(found.getState().getObserved()));
+        assertEquals(orphaned, answered.getState().getObserved(), "the worker never answered the orphan intent");
+
+        // the VM started with the dropped commit's hosts holds none of them once orphaned
+        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(run)).getStatus());
+        assertEquals(run, answered.getWorkloadId(), "the record keeps the run it stopped");
     }
 
     @Test
