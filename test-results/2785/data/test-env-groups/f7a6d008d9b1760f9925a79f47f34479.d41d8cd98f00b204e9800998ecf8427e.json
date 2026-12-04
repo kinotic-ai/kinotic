@@ -1,0 +1,1 @@
+{"id":"f7a6d008d9b1760f9925a79f47f34479.d41d8cd98f00b204e9800998ecf8427e","fullName":"@kinotic-ai/core:test/Session.test.ts#session reports CONNECTION_LOST when the gateway gives no answer about the login","name":"reports CONNECTION_LOST when the gateway gives no answer about the login","status":"passed","testResultsByEnv":{"default":"5437e0acf5ed84427f8512dd3bb221ec"}}

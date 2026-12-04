@@ -1,0 +1,1 @@
+{"id":"4d35f8caa8727d79bd4186e57515c99f.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.CompositeTypeTest.whenUnionHasConflictingFieldTypes_thenExceptionThrown","name":"whenUnionHasConflictingFieldTypes_thenExceptionThrown()","status":"passed","testResultsByEnv":{"default":"987b985de1e88e0d9b5f4d4543b39b2a"}}
