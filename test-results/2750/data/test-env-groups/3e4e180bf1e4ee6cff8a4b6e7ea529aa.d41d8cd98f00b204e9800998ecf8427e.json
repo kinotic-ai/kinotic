@@ -1,1 +1,0 @@
-{"id":"3e4e180bf1e4ee6cff8a4b6e7ea529aa.d41d8cd98f00b204e9800998ecf8427e","fullName":"@kinotic-ai/core:test/Session.test.ts#session runs overlapping resume() and logout() calls one at a time","name":"runs overlapping resume() and logout() calls one at a time","status":"passed","testResultsByEnv":{"default":"51a876c24552fec2dd72617db2f9fd8b"}}
