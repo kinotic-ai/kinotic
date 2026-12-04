@@ -4,15 +4,20 @@ import type { UseApproval } from '@/api/model/use/UseApproval'
 import type { UseConversation } from '@/api/model/use/UseConversation'
 import type { UseEvent } from '@/api/model/use/UseEvent'
 import { UseEventType } from '@/api/model/use/UseEventType'
+import type { UseMessage } from '@/api/model/use/UseMessage'
 import { UseMessageRole } from '@/api/model/use/UseMessageRole'
 import type { UseViewInfo } from '@/api/model/use/UseViewInfo'
 import { UseViewStatusType } from '@/api/model/use/UseViewStatusType'
 import { type IUseService, UseService } from '@/api/services/IUseService'
+import { formatReply } from '@/use/formatReply'
 import { KINOTIC_GRADIENTS, kinoticIntro, kinoticMark } from '@/use/KinoticMark'
 import { USE_STYLES } from '@/use/styles'
 
+// how many of the user's latest chats the new chat state lists
+const RECENT_CHATS: number = 4
 const ICON_MENU: string = 'M4 6h16M4 12h16M4 18h16'
-const ICON_PLUS: string = 'M12 5v14M5 12h14'
+const ICON_NEW_CHAT: string = 'M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z'
+const ICON_COPY: string = 'M9 9h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'
 const ICON_EXPAND: string = 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'
 const ICON_CLOSE: string = 'M18 6 6 18M6 6l12 12'
 const ICON_SEND: string = 'M5 12h14M12 5l7 7-7 7'
@@ -44,13 +49,6 @@ function argumentsOf(approval: UseApproval): Record<string, unknown> {
 function icon(path: string, size: number = 16): string {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" `
            + `stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
-}
-
-// the assistant's text as markup, with **bold** and `code` spans
-function format(text: string): string {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-               .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-               .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
 }
 
 function element(tag: string, className: string, text: string = ''): HTMLElement {
@@ -116,6 +114,7 @@ export class KinoticUseElement extends HTMLElement {
   <header>
     <button class="icon menu-toggle" type="button" aria-label="Chats, views and preferences" title="Chats, views and preferences" aria-expanded="false">${icon(ICON_MENU)}</button>
     <h2>${kinoticMark(20, true)}Kinotic</h2>
+    <button class="icon new-chat" type="button" aria-label="New chat" title="New chat">${icon(ICON_NEW_CHAT, 15)}</button>
     <button class="icon expand" type="button" aria-label="Expand" title="Expand" aria-pressed="false">${icon(ICON_EXPAND, 15)}</button>
     <button class="icon close" type="button" aria-label="Close" title="Close">${icon(ICON_CLOSE, 14)}</button>
   </header>
@@ -136,6 +135,11 @@ export class KinoticUseElement extends HTMLElement {
         this.root.querySelector('.open')!.addEventListener('click', () => this.open())
         this.root.querySelector('.close')!.addEventListener('click', () => this.close())
         this.menuToggle.addEventListener('click', () => this.showMenu(this.menu.hidden))
+        this.root.querySelector('.new-chat')!.addEventListener('click', () => {
+            this.showMenu(false)
+            this.showConversation(null)
+            this.input.focus()
+        })
         this.root.querySelector('.expand')!.addEventListener('click', event => {
             const expanded = this.drawer.classList.toggle('expanded');
             (event.currentTarget as HTMLElement).setAttribute('aria-pressed', String(expanded))
@@ -223,16 +227,51 @@ export class KinoticUseElement extends HTMLElement {
         if (messages.length === 0) {
             this.showNewChat()
         }
+        // a view the conversation changed in several replies is shown once, under the last of them
+        const lastShownIn = new Map<string, UseMessage>()
+        for (const message of messages) {
+            message.viewIds?.forEach(viewId => lastShownIn.set(viewId, message))
+        }
         for (const message of messages) {
             if (message.role === UseMessageRole.USER) {
                 this.add(element('div', 'message user', message.text))
             } else {
-                this.add(element('div', 'message assistant')).innerHTML = format(message.text)
+                const reply = this.add(element('div', 'message assistant'))
+                reply.innerHTML = formatReply(message.text)
+                this.addCopy(reply)
+                for (const viewId of message.viewIds ?? []) {
+                    if (lastShownIn.get(viewId) === message) {
+                        void this.showSavedView(viewId, this.add(element('div', 'slot')))
+                    }
+                }
             }
         }
         if (conversation) {
             this.follow(this.service.followRunningTurn(conversation.id), false)
         }
+    }
+
+    // puts the view in the place the conversation kept for it, or leaves the place out when the view is gone
+    private async showSavedView(viewId: string, slot: HTMLElement): Promise<void> {
+        const view = await this.service.findView(viewId).catch(() => null)
+        // a conversation selected since has taken the place out of the chat
+        if (view && slot.isConnected) {
+            this.showView(view, slot)
+        } else {
+            slot.remove()
+        }
+    }
+
+    // a button under the reply that copies what it says
+    private addCopy(reply: HTMLElement): void {
+        const copy = iconButton(ICON_COPY, 'Copy', () => {
+            void navigator.clipboard.writeText(reply.innerText.trim()).then(() => {
+                copy.innerHTML = icon(ICON_CHECK, 15)
+                setTimeout(() => copy.innerHTML = icon(ICON_COPY, 15), 1500)
+            })
+        })
+        copy.classList.add('copy')
+        reply.after(copy)
     }
 
     private showNewChat(): void {
@@ -247,6 +286,24 @@ export class KinoticUseElement extends HTMLElement {
             }
         })
         this.messages.append(empty)
+        void this.showRecentChats(empty)
+    }
+
+    // lists the user's latest chats under the greeting, each a way back into it
+    private async showRecentChats(empty: HTMLElement): Promise<void> {
+        const page = await this.service.findConversations(Pageable.create(0, RECENT_CHATS)).catch(() => null)
+        const recent = (page?.content ?? []).filter(conversation => conversation.messages.length > 0)
+        if (recent.length > 0 && empty.isConnected) {
+            const list = element('div', 'recent')
+            list.append(element('h4', '', 'Recent chats'))
+            for (const conversation of recent) {
+                const item = button('', '', () => this.showConversation(conversation))
+                item.innerHTML = icon(ICON_CHAT, 14)
+                item.append(element('span', '', conversation.title ?? 'New chat'))
+                list.append(item)
+            }
+            empty.append(list)
+        }
     }
 
     private sendInput(): void {
@@ -299,7 +356,11 @@ export class KinoticUseElement extends HTMLElement {
                 this.replyText = ''
             }
             this.replyText += event.text ?? ''
-            this.reply.innerHTML = format(this.replyText) + '<span class="caret"></span>'
+            this.reply.innerHTML = formatReply(this.replyText)
+            // the caret follows the last of the reply's text, inside the block that holds it
+            const blocks = this.reply.querySelectorAll('p, li > span:last-child, h3, h4, h5, h6')
+            const caret = element('span', 'caret');
+            (blocks[blocks.length - 1] ?? this.reply).append(caret)
         } else {
             this.endReply()
             if (event.type === UseEventType.PROGRESS) {
@@ -374,7 +435,8 @@ export class KinoticUseElement extends HTMLElement {
     }
 
     // shows the view the assistant built: its bundle is loaded into the page and mounted in a shadow root of its own
-    private showView(view: UseViewInfo): void {
+    // in the place given, or at the end of the chat
+    private showView(view: UseViewInfo, slot?: HTMLElement): void {
         const card = element('div', 'card view')
         const head = element('div', 'head')
         head.append(element('span', 'title', view.name))
@@ -387,8 +449,9 @@ export class KinoticUseElement extends HTMLElement {
                 card.replaceChild(status, card.lastElementChild!)
                 this.service.restoreViewVersion(view.id, view.version - 1)
                     .then(restored => {
-                        card.remove()
-                        this.showView(restored)
+                        const place = element('div', 'slot')
+                        card.replaceWith(place)
+                        this.showView(restored, place)
                     })
                     .catch(error => status.textContent = 'The earlier version could not be put back: ' + this.describe(error))
             })
@@ -396,7 +459,11 @@ export class KinoticUseElement extends HTMLElement {
         }
         head.append(this.pinButton(view))
         card.append(head, body)
-        this.add(card)
+        if (slot) {
+            slot.replaceWith(card)
+        } else {
+            this.add(card)
+        }
         if (view.status !== UseViewStatusType.BUILT) {
             card.append(element('div', 'status', view.status === UseViewStatusType.FAILED
                 ? 'This view could not be built: ' + (view.failure ?? '')
@@ -464,7 +531,7 @@ export class KinoticUseElement extends HTMLElement {
         this.menu.hidden = !shown
         this.menuToggle.setAttribute('aria-expanded', String(shown))
         if (shown) {
-            this.menu.replaceChildren(this.menuItem(ICON_PLUS, 'New chat', () => this.showConversation(null)))
+            this.menu.replaceChildren()
             void this.loadMenu()
         }
     }
@@ -539,8 +606,11 @@ export class KinoticUseElement extends HTMLElement {
     }
 
     private endReply(): void {
-        this.reply?.querySelector('.caret')?.remove()
-        this.reply = null
+        if (this.reply) {
+            this.reply.querySelector('.caret')?.remove()
+            this.addCopy(this.reply)
+            this.reply = null
+        }
     }
 
     private updateSend(): void {

@@ -45,7 +45,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -140,6 +142,13 @@ public class DefaultUseService implements UseService {
     public Future<Page<UseViewInfo>> findViews(Pageable pageable) {
         ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
         return requireOffered(participant).compose(application -> viewService.findViews(participant, pageable));
+    }
+
+    @Override
+    public Future<UseViewInfo> findView(String viewId) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> viewService.findOwned(participant, viewId))
+                                          .map(view -> view != null ? UseViewService.describe(view) : null);
     }
 
     @Override
@@ -259,12 +268,14 @@ public class DefaultUseService implements UseService {
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
         if (last == null || last.getRole() != UseMessageRole.USER || !message.equals(last.getText())) {
-            messages.add(new UseMessage(UseMessageRole.USER, message));
+            messages.add(new UseMessage(UseMessageRole.USER, message, List.of()));
         }
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
         StringBuilder reply = new StringBuilder();
+        // a view the turn changed more than once is shown once, where it was first shown
+        Set<String> viewIds = new LinkedHashSet<>();
         AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
         UseTurn turn = new UseTurn(participant, conversation.getId(), tracer, vertx);
@@ -296,6 +307,9 @@ public class DefaultUseService implements UseService {
                         // text resumed after a tool call starts a new paragraph, as the chat shows it apart
                         if (event.getType() != UseEventType.TEXT) {
                             stepSinceText.set(true);
+                            if (event.getType() == UseEventType.VIEW) {
+                                viewIds.add(event.getView().id());
+                            }
                         } else {
                             if (stepSinceText.getAndSet(false) && !reply.isEmpty()) {
                                 reply.append("\n\n");
@@ -305,7 +319,7 @@ public class DefaultUseService implements UseService {
                     })
                     // the reply is saved before the stream completes, so a client that reads the conversation or sends
                     // its next message on completion finds the reply recorded and the turn over
-                    .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString())))
+                    .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString(), List.copyOf(viewIds))))
                     .doOnTerminate(() -> runningTurns.remove(key))
                     .replay();
         turn.setEvents(events);
@@ -321,12 +335,12 @@ public class DefaultUseService implements UseService {
 
     // completes once the reply, when the turn produced one, is saved as the conversation's next message; a reply that
     // could not be saved after its retries ends the turn with an error event
-    private Mono<UseEvent> recordReply(UseConversation conversation, String reply) {
+    private Mono<UseEvent> recordReply(UseConversation conversation, String reply, List<String> viewIds) {
         Mono<UseEvent> ret;
         if (reply.isEmpty()) {
             ret = Mono.empty();
         } else {
-            conversation.getMessages().add(new UseMessage(UseMessageRole.ASSISTANT, reply));
+            conversation.getMessages().add(new UseMessage(UseMessageRole.ASSISTANT, reply, viewIds));
             ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage())
                       .retryWhen(Retry.backoff(REPLY_SAVE_RETRIES, REPLY_SAVE_FIRST_BACKOFF))
                       .then(Mono.<UseEvent>empty())

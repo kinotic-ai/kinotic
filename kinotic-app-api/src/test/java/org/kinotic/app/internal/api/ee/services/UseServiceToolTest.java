@@ -147,7 +147,7 @@ class UseServiceToolTest {
         when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
                 .thenReturn(Future.succeededFuture(definition(annotations).setCri("srv://app.acme.orders~OrderService/deleteOrder")));
         return new UseServiceTool(definition,
-                                         participant -> serviceDirectory.findMcpToolByName(definition.getName(),
+                                         (participant, toolInput) -> serviceDirectory.findMcpToolByName(definition.getName(),
                                                                                           participant.getOrganizationId(),
                                                                                           participant.getApplicationId()),
                                          toolDispatcher, jsonMapper);

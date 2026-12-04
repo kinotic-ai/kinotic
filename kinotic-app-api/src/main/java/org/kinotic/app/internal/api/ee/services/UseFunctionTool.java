@@ -21,8 +21,8 @@ public class UseFunctionTool implements UseTool {
 
     /** The name the model calls the tool by. */
     private final String name;
-    /** The status line a call shows the user. */
-    private final String title;
+    /** Answers the status line a call shows the user, from the call's input and its turn. */
+    private final BiFunction<Map<String, Object>, UseTurn, Future<String>> title;
     /** What the tool does, for the model. */
     private final String description;
     /** The JSON schema of the tool's input, an object. */
@@ -32,6 +32,14 @@ public class UseFunctionTool implements UseTool {
     /** Answers a call from its input and its turn; a failure is answered to the model as text. */
     private final BiFunction<Map<String, Object>, UseTurn, Future<String>> function;
 
+    /**
+     * A tool whose every call shows the user the same status line.
+     */
+    public UseFunctionTool(String name, String title, String description, String inputSchema, Duration timeout,
+                           BiFunction<Map<String, Object>, UseTurn, Future<String>> function) {
+        this(name, (input, turn) -> Future.succeededFuture(title), description, inputSchema, timeout, function);
+    }
+
     @Override
     public ToolDefinition getToolDefinition() {
         return ToolDefinition.builder().name(name).description(description).inputSchema(inputSchema).build();
@@ -40,10 +48,13 @@ public class UseFunctionTool implements UseTool {
     @Override
     public Future<String> call(String toolInput, UseTurn turn) {
         Span span = turn.startToolSpan(name);
-        turn.reportProgress(title);
         Future<String> answer;
         try {
-            answer = function.apply(new JsonObject(toolInput).getMap(), turn);
+            Map<String, Object> input = new JsonObject(toolInput).getMap();
+            answer = title.apply(input, turn).compose(statusLine -> {
+                turn.reportProgress(statusLine);
+                return function.apply(input, turn);
+            });
         } catch (RuntimeException e) {
             answer = Future.failedFuture(e);
         }

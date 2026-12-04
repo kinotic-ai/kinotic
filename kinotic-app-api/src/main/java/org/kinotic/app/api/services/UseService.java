@@ -98,6 +98,14 @@ public interface UseService {
     Future<Page<UseViewInfo>> findViews(Pageable pageable);
 
     /**
+     * Returns one of the calling user's views, as a conversation that showed it needs it to show it again.
+     *
+     * @param viewId the view
+     * @return the view, or null when the user has no view with the id
+     */
+    Future<UseViewInfo> findView(String viewId);
+
+    /**
      * Records whether the calling user keeps one of their views among their saved views.
      *
      * @param viewId the view
