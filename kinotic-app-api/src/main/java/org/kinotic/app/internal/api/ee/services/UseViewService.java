@@ -58,16 +58,26 @@ public class UseViewService {
     }
 
     /**
+     * @return the view, or null unless the user owns it in the application they are signed in to
+     */
+    public Future<UseView> findOwned(ApplicationParticipant participant, String viewId) {
+        Validate.notBlank(viewId, "viewId is required");
+        return viewRepository.findById(viewId).map(view -> {
+            boolean owned = view != null
+                    && view.getState().getDeletionRequested() == null
+                    && participant.getOrganizationId().equals(view.getOrganizationId())
+                    && participant.getApplicationId().equals(view.getApplicationId())
+                    && participant.getId().equals(view.getOwnerId());
+            return owned ? view : null;
+        });
+    }
+
+    /**
      * @return the view, failing unless the user owns it in the application they are signed in to
      */
     public Future<UseView> requireOwned(ApplicationParticipant participant, String viewId) {
-        Validate.notBlank(viewId, "viewId is required");
-        return viewRepository.findById(viewId).map(view -> {
-            if (view == null
-                    || view.getState().getDeletionRequested() != null
-                    || !participant.getOrganizationId().equals(view.getOrganizationId())
-                    || !participant.getApplicationId().equals(view.getApplicationId())
-                    || !participant.getId().equals(view.getOwnerId())) {
+        return findOwned(participant, viewId).map(view -> {
+            if (view == null) {
                 throw new UseUnavailableException(NO_VIEW);
             }
             return view;

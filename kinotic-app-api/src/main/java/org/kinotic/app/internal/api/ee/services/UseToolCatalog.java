@@ -73,7 +73,7 @@ public class UseToolCatalog {
                                    // that they may call it
                                    page.getTools().forEach(tool -> found.add(new UseServiceTool(
                                            tool,
-                                           participant -> serviceDirectory.findMcpToolByName(tool.getName(),
+                                           (participant, toolInput) -> serviceDirectory.findMcpToolByName(tool.getName(),
                                                                                             participant.getOrganizationId(),
                                                                                             participant.getApplicationId()),
                                            toolDispatcher, jsonMapper)));

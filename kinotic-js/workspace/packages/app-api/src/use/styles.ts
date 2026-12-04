@@ -25,7 +25,7 @@ button:focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; }
 :host([side="left"]) .drawer { right: auto; left: 8px; transform: translateX(calc(-100% - 16px)); }
 .drawer.shown, :host([side="left"]) .drawer.shown { transform: none; visibility: visible; }
 .drawer.expanded { width: calc(100vw - 16px); }
-.drawer.expanded .messages > :not(.view):not(.user) { max-width: 760px; }
+.drawer.expanded .messages, .drawer.expanded .composer { padding-inline: clamp(24px, 7%, 140px); }
 
 header { display: flex; align-items: center; gap: 4px; padding: 14px 14px 10px 16px; }
 header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0 4px; font: 600 15px Figtree, Inter, system-ui, sans-serif; }
@@ -53,6 +53,13 @@ header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0
 .empty h3 { margin: 0; font: 700 30px/1.15 Figtree, Inter, system-ui, sans-serif; letter-spacing: -.02em; background: var(--headline);
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .empty p { margin: 0; color: var(--s600); }
+.recent { display: flex; flex-direction: column; gap: 2px; margin: 10px -8px 0; }
+.recent h4 { margin: 0 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--s500); }
+.recent button { display: flex; align-items: center; gap: 8px; padding: 8px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--s700); font-size: 13px; text-align: left; }
+.recent button:hover { background: var(--s50); }
+.recent svg { flex: none; color: var(--s500); }
+.recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .intro { position: relative; width: 80px; height: 84px; cursor: pointer; }
 .intro svg { overflow: visible; }
@@ -66,12 +73,43 @@ header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0
 .intro-gradient { position: absolute; inset: 0; animation: kKinGradIntro 30s linear 1 both, kKinGradCycle 5s ease-in-out 30s infinite; }
 
 .message { overflow-wrap: anywhere; white-space: pre-wrap; animation: kFadeUp .2s ease-out; }
+.message.assistant { white-space: normal; display: flex; flex-direction: column; gap: 10px; }
+.message.assistant > * { margin: 0; }
+.message h3 { font: 600 17px/1.3 Figtree, Inter, system-ui, sans-serif; }
+.message h4 { font: 600 15px/1.35 Figtree, Inter, system-ui, sans-serif; }
+.message h5, .message h6 { font-size: 14px; font-weight: 600; }
+.message h3:not(:first-child), .message h4:not(:first-child) { margin-top: 6px; }
+.message ul { padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.message li { display: flex; gap: 8px; }
+.message li.level1 { margin-left: 18px; } .message li.level2 { margin-left: 36px; } .message li.level3 { margin-left: 54px; }
+.message .marker { flex: none; min-width: 12px; color: var(--s500); font-variant-numeric: tabular-nums; }
+.message a { color: #2563EB; text-underline-offset: 2px; }
+.message pre { padding: 10px 12px; border-radius: 8px; background: var(--s50); border: 1px solid var(--s200); overflow-x: auto; }
+.message pre code { padding: 0; background: transparent; white-space: pre; }
+.message .table { overflow-x: auto; border: 1px solid var(--s200); border-radius: 8px; }
+.message table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.message th, .message td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--s200); }
+.message th { background: var(--s50); font-weight: 600; white-space: nowrap; }
+.message tr:last-child td { border-bottom: 0; }
+/* sits in the gap under its reply, and shows while the reply or the button itself is pointed at or focused */
+.copy { align-self: flex-start; margin: -14px 0 -12px -6px; width: 26px; height: 26px; opacity: 0; transition: opacity .15s; }
+.message.assistant:hover + .copy, .copy:hover, .copy:focus-visible { opacity: 1; }
+.slot { display: none; }
 .message.user { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: 12px 12px 4px 12px; background: var(--s100); }
 code { font: 13px "Fira Code", ui-monospace, monospace; background: var(--s100); padding: 1px 5px; border-radius: 4px; }
 .caret { display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px; border-radius: 2px;
   background: linear-gradient(180deg, #28FEB4, #3B82F6); animation: kCaret 1s steps(1) infinite; }
 .progress { display: flex; align-items: center; gap: 8px; color: var(--s500); font-size: 12px; }
 .progress .mark { flex: none; }
+.work summary { list-style: none; cursor: pointer; width: fit-content; max-width: 100%; }
+.work summary::-webkit-details-marker { display: none; }
+.work summary svg:last-child { flex: none; transition: transform .15s; }
+.work[open] summary svg:last-child { transform: rotate(90deg); }
+.work .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work ol { margin: 8px 0 0 7px; padding: 0 0 0 16px; border-left: 1px solid var(--s200); list-style: none;
+  display: flex; flex-direction: column; gap: 6px; color: var(--s500); font-size: 12px; }
+/* the line that names the step being taken stands in for the line that says the assistant is working */
+.work.live + .progress { display: none; }
 .result { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--s500); }
 .result.approved { color: var(--green700); font-weight: 500; }
 

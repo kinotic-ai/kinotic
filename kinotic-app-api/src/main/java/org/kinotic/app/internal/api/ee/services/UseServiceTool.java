@@ -16,12 +16,12 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * One function of a service the application's users may call, offered to the assistant as a tool. A call is made
  * as the user of the {@link UseTurn} it belongs to, to the function {@code callable} resolves for that
- * user; a function not hinted read-only is called only once that user approves it.
+ * user and the call's arguments; a function not hinted read-only is called only once that user approves it.
  */
 @RequiredArgsConstructor
 public class UseServiceTool implements UseTool {
@@ -31,7 +31,7 @@ public class UseServiceTool implements UseTool {
     private static final String DECLINED = "The user declined this action. Do not try it again unless they ask.";
 
     private final McpToolDefinition tool;
-    private final Function<ApplicationParticipant, Future<McpToolDefinition>> callable;
+    private final BiFunction<ApplicationParticipant, String, Future<McpToolDefinition>> callable;
     private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
 
@@ -49,7 +49,7 @@ public class UseServiceTool implements UseTool {
         Span span = turn.startToolSpan(tool.getName());
         // the function is resolved before the approval is decided, so the hints that decide it are those of the
         // function that is then called, whatever the listed tool said of an earlier registration
-        return callable.apply(turn.getParticipant())
+        return callable.apply(turn.getParticipant(), toolInput)
                        .compose(resolved -> {
                            Future<String> ret;
                            if (resolved == null) {

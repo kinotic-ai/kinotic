@@ -77,6 +77,13 @@ export interface IUseService {
     findViews(pageable: Pageable): Promise<Page<UseViewInfo>>
 
     /**
+     * Returns one of the calling user's views, as a conversation that showed it needs it to show it again.
+     * @param viewId the view's id
+     * @return the view, or null when the user has no view with the id
+     */
+    findView(viewId: string): Promise<UseViewInfo | null>
+
+    /**
      * Records whether the calling user keeps one of their views among their saved views.
      * @param viewId the view's id
      * @param pinned whether the user keeps it
@@ -155,6 +162,10 @@ export class UseService implements IUseService {
 
     public findViews(pageable: Pageable): Promise<Page<UseViewInfo>> {
         return this.serviceProxy.invoke('findViews', [pageable])
+    }
+
+    public findView(viewId: string): Promise<UseViewInfo | null> {
+        return this.serviceProxy.invoke('findView', [viewId])
     }
 
     public pinView(viewId: string, pinned: boolean): Promise<void> {
