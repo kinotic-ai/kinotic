@@ -2,6 +2,7 @@ import type { IKinotic, IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
 import type { Observable } from 'rxjs'
 import type { ExperienceConversation } from '@/api/model/experience/ExperienceConversation'
 import type { ExperienceEvent } from '@/api/model/experience/ExperienceEvent'
+import type { ExperiencePreference } from '@/api/model/experience/ExperiencePreference'
 import type { ExperienceViewInfo } from '@/api/model/experience/ExperienceViewInfo'
 
 /**
@@ -87,6 +88,33 @@ export interface IUserExperienceService {
      * @param viewId the view's id
      */
     deleteView(viewId: string): Promise<void>
+
+    /**
+     * Puts one of the calling user's views back to an earlier version, by saving that version again as the
+     * view's next version and waiting for its build.
+     * @param viewId the view's id
+     * @param version the number of the version to go back to, among the 20 most recent
+     * @return the view once the build ended, built or failed; fails when the view keeps no such version
+     */
+    restoreViewVersion(viewId: string, version: number): Promise<ExperienceViewInfo>
+
+    /**
+     * @return what the calling user asked the assistant to remember in the application, the oldest first
+     */
+    findPreferences(): Promise<ExperiencePreference[]>
+
+    /**
+     * Remembers a preference of the calling user, which the assistant follows in every turn.
+     * @param text the preference, at most 500 characters
+     * @return the stored preference; fails when the user already has 50
+     */
+    savePreference(text: string): Promise<ExperiencePreference>
+
+    /**
+     * Forgets one of the calling user's preferences.
+     * @param preferenceId the preference's id
+     */
+    deletePreference(preferenceId: string): Promise<void>
 }
 
 export class UserExperienceService implements IUserExperienceService {
@@ -135,5 +163,21 @@ export class UserExperienceService implements IUserExperienceService {
 
     public deleteView(viewId: string): Promise<void> {
         return this.serviceProxy.invoke('deleteView', [viewId])
+    }
+
+    public restoreViewVersion(viewId: string, version: number): Promise<ExperienceViewInfo> {
+        return this.serviceProxy.invoke('restoreViewVersion', [viewId, version])
+    }
+
+    public findPreferences(): Promise<ExperiencePreference[]> {
+        return this.serviceProxy.invoke('findPreferences')
+    }
+
+    public savePreference(text: string): Promise<ExperiencePreference> {
+        return this.serviceProxy.invoke('savePreference', [text])
+    }
+
+    public deletePreference(preferenceId: string): Promise<void> {
+        return this.serviceProxy.invoke('deletePreference', [preferenceId])
     }
 }

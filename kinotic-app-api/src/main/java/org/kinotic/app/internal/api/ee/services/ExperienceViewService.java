@@ -5,6 +5,9 @@ import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.app.api.model.experience.ExperienceViewInfo;
+import org.kinotic.app.internal.api.ee.model.ExperienceViewHistory;
+import org.kinotic.app.internal.api.ee.model.ExperienceViewVersion;
+import org.kinotic.app.internal.api.ee.repositories.ExperienceViewHistoryRepository;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.ApplicationKey;
@@ -17,7 +20,9 @@ import org.kinotic.domain.api.repositories.ExperienceViewRepository;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -33,8 +38,11 @@ public class ExperienceViewService {
     /** Longer than placing and booting the build workload and bundling a view takes. */
     private static final Duration BUILD_TIMEOUT = Duration.ofMinutes(3);
     private static final Duration BUILD_POLL_INTERVAL = Duration.ofSeconds(1);
+    // the versions of a view its owner can go back to
+    private static final int MAX_VERSIONS_KEPT = 20;
 
     private final ExperienceViewRepository viewRepository;
+    private final ExperienceViewHistoryRepository historyRepository;
     private final Vertx vertx;
 
     /**
@@ -88,8 +96,33 @@ public class ExperienceViewService {
         }
         return existing.compose(view -> viewRepository.saveVersion(view.setName(name).setDescription(description).setSource(source),
                                                                    "version saved by " + participant.getId()))
+                       .compose(saved -> recordVersion(saved, name, description, source))
                        .compose(saved -> awaitBuild(saved.getId(), saved.getState().getGeneration(),
                                                     System.currentTimeMillis() + BUILD_TIMEOUT.toMillis()));
+    }
+
+    // the versions of the user's view that it can be restored to, the oldest first
+    private Future<List<ExperienceViewVersion>> findVersions(ApplicationParticipant participant, String viewId) {
+        return requireOwned(participant, viewId)
+                .compose(view -> historyRepository.findById(view.getId(), view.getOrganizationId()))
+                .map(history -> history != null ? history.getVersions() : List.<ExperienceViewVersion>of());
+    }
+
+    /**
+     * Saves an earlier version of the user's view again as its next version, and waits for that version's build.
+     *
+     * @return the view once the build ended, as {@link #saveVersion} returns it; fails when the view keeps no
+     * such version
+     */
+    public Future<ExperienceView> restoreVersion(ApplicationParticipant participant, String viewId, long version) {
+        return findVersions(participant, viewId).compose(versions -> {
+            ExperienceViewVersion restored = versions.stream()
+                                                     .filter(kept -> kept.version() == version)
+                                                     .findFirst()
+                                                     .orElseThrow(() -> new ExperienceUnavailableException(
+                                                             "The view keeps no version " + version));
+            return saveVersion(participant, viewId, restored.name(), restored.description(), restored.source());
+        });
     }
 
     /**
@@ -104,7 +137,9 @@ public class ExperienceViewService {
      */
     public Future<Void> deleteView(ApplicationParticipant participant, String viewId) {
         return requireOwned(participant, viewId)
-                .compose(view -> viewRepository.requestDeletion(view.getId(), "deleted by " + participant.getId()));
+                .compose(view -> historyRepository.deleteById(view.getId(), view.getOrganizationId())
+                                                  .compose(v -> viewRepository.requestDeletion(view.getId(),
+                                                                                               "deleted by " + participant.getId())));
     }
 
     /**
@@ -113,8 +148,24 @@ public class ExperienceViewService {
     public static ExperienceViewInfo describe(ExperienceView view) {
         ExperienceViewState observed = view.getState().getObserved();
         return new ExperienceViewInfo(view.getId(), view.getName(), view.getDescription(), view.isPinned(), view.getUrl(),
+                                      ExperienceViewState.versionOf(view.getState().getDesired()),
                                       observed != null ? observed.phase() : ExperienceViewStatusType.BUILDING,
                                       view.getFailure(), view.getUpdated());
+    }
+
+    // adds the version just saved to the view's history, which keeps the most recent MAX_VERSIONS_KEPT
+    private Future<ExperienceView> recordVersion(ExperienceView saved, String name, String description, String source) {
+        return historyRepository.findById(saved.getId(), saved.getOrganizationId()).compose(existing -> {
+            ExperienceViewHistory history = existing != null ? existing : new ExperienceViewHistory()
+                    .setId(saved.getId())
+                    .setOrganizationId(saved.getOrganizationId())
+                    .setApplicationId(saved.getApplicationId());
+            List<ExperienceViewVersion> versions = new ArrayList<>(history.getVersions());
+            versions.add(new ExperienceViewVersion(ExperienceViewState.versionOf(saved.getState().getDesired()),
+                                                   name, description, source, new Date()));
+            history.setVersions(versions.subList(Math.max(0, versions.size() - MAX_VERSIONS_KEPT), versions.size()));
+            return historyRepository.save(history, saved.getOrganizationId());
+        }).map(saved);
     }
 
     // The worker answers a saved version by reporting the generation of intent it built or failed to build

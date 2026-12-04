@@ -26,6 +26,11 @@ export interface ExperienceViewInfo {
     url: string | null
 
     /**
+     * The number of the view's latest saved version, counted from 1.
+     */
+    version: number
+
+    /**
      * The phase the build of the view's latest version is in.
      */
     status: ExperienceViewStatusType

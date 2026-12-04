@@ -21,6 +21,7 @@ const ICON_CHAT: string = 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 
 const ICON_VIEW: string = 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'
 const ICON_PIN: string = 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9'
                          + 'A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'
+const ICON_UNDO: string = 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'
 const ICON_DELETE: string = 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
 
 // a line icon drawn from one path
@@ -93,12 +94,12 @@ export class KinoticExperienceElement extends HTMLElement {
 <button class="open" type="button" aria-haspopup="dialog">${kinoticMark(22, false)}Ask Kinotic</button>
 <section class="drawer" role="dialog" aria-label="Kinotic assistant" aria-hidden="true">${KINOTIC_GRADIENTS}
   <header>
-    <button class="icon menu-toggle" type="button" aria-label="Chats and views" title="Chats and views" aria-expanded="false">${icon(ICON_MENU)}</button>
+    <button class="icon menu-toggle" type="button" aria-label="Chats, views and preferences" title="Chats, views and preferences" aria-expanded="false">${icon(ICON_MENU)}</button>
     <h2>${kinoticMark(20, true)}Kinotic</h2>
     <button class="icon expand" type="button" aria-label="Expand" title="Expand" aria-pressed="false">${icon(ICON_EXPAND, 15)}</button>
     <button class="icon close" type="button" aria-label="Close" title="Close">${icon(ICON_CLOSE, 14)}</button>
   </header>
-  <nav class="menu" aria-label="Chats and views" hidden></nav>
+  <nav class="menu" aria-label="Chats, views and preferences" hidden></nav>
   <div class="messages" role="log" aria-live="polite"></div>
   <div class="composer">
     <form><textarea rows="1" placeholder="Ask Kinotic" aria-label="Message Kinotic"></textarea>
@@ -323,8 +324,24 @@ export class KinoticExperienceElement extends HTMLElement {
     private showView(view: ExperienceViewInfo): void {
         const card = element('div', 'card view')
         const head = element('div', 'head')
-        head.append(element('span', 'title', view.name), this.pinButton(view))
+        head.append(element('span', 'title', view.name))
         const body = element('div', 'body')
+        if (view.version > 1) {
+            // the earlier version becomes the view's next version, which is shown in place of this one once it is built
+            const undo = iconButton(ICON_UNDO, 'Undo the last change to this view', () => {
+                undo.disabled = true
+                const status = element('div', 'status', 'Putting the earlier version back.')
+                card.replaceChild(status, card.lastElementChild!)
+                this.service.restoreViewVersion(view.id, view.version - 1)
+                    .then(restored => {
+                        card.remove()
+                        this.showView(restored)
+                    })
+                    .catch(error => status.textContent = 'The earlier version could not be put back: ' + this.describe(error))
+            })
+            head.append(undo)
+        }
+        head.append(this.pinButton(view))
         card.append(head, body)
         this.add(card)
         if (view.status === ExperienceViewStatusType.BUILT && view.url) {
@@ -384,7 +401,7 @@ export class KinoticExperienceElement extends HTMLElement {
         return error instanceof Error ? error.message : String(error)
     }
 
-    // opens or closes the list of the user's chats and views, which is read each time it opens
+    // opens or closes the list of the user's chats, views and preferences, which is read each time it opens
     private showMenu(shown: boolean): void {
         this.menu.hidden = !shown
         this.menuToggle.setAttribute('aria-expanded', String(shown))
@@ -396,8 +413,9 @@ export class KinoticExperienceElement extends HTMLElement {
 
     private async loadMenu(): Promise<void> {
         try {
-            const [conversations, views] = await Promise.all([this.service.findConversations(Pageable.create(0, 20)),
-                                                              this.service.findViews(Pageable.create(0, 20))])
+            const [conversations, views, preferences] = await Promise.all([this.service.findConversations(Pageable.create(0, 20)),
+                                                                           this.service.findViews(Pageable.create(0, 20)),
+                                                                           this.service.findPreferences()])
             this.menu.append(element('h3', '', 'Chats'))
             for (const conversation of conversations.content ?? []) {
                 this.menu.append(this.menuItem(ICON_CHAT, conversation.title ?? 'New chat', () => this.showConversation(conversation)))
@@ -408,6 +426,17 @@ export class KinoticExperienceElement extends HTMLElement {
             }
             if ((views.content ?? []).length === 0) {
                 this.menu.append(element('div', 'none', 'Ask Kinotic to build a view, and it shows up here.'))
+            }
+            this.menu.append(element('h3', '', 'Preferences'))
+            for (const preference of preferences) {
+                const row = element('div', 'row')
+                row.append(element('span', 'text', preference.text),
+                           iconButton(ICON_DELETE, 'Forget this preference',
+                                      () => void this.service.deletePreference(preference.id).then(() => row.remove())))
+                this.menu.append(row)
+            }
+            if (preferences.length === 0) {
+                this.menu.append(element('div', 'none', 'Ask Kinotic to remember how you like things, and it shows up here.'))
             }
         } catch (error) {
             this.menu.append(element('div', 'none', this.describe(error)))

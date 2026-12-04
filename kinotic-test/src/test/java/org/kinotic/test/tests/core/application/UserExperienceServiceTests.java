@@ -10,6 +10,7 @@ import org.kinotic.app.api.model.experience.ExperienceEvent;
 import org.kinotic.app.api.model.experience.ExperienceEventType;
 import org.kinotic.app.api.model.experience.ExperienceMessage;
 import org.kinotic.app.api.model.experience.ExperienceMessageRole;
+import org.kinotic.app.api.model.experience.ExperiencePreference;
 import org.kinotic.app.api.services.UserExperienceService;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
@@ -118,6 +119,24 @@ public class UserExperienceServiceTests extends KinoticTestBase {
                              .getContent().stream().map(ExperienceConversation::getId).toList());
         // the owner's conversation took no message from the other user
         assertTrue(await(runAs(owner, () -> userExperienceService.findConversation(conversation.getId()))).getMessages().isEmpty());
+    }
+
+    @Test
+    public void aPreferenceIsItsOwnersAlone() throws Exception {
+        String applicationId = application(true);
+        ApplicationParticipant owner = user(applicationId, "owner-" + suffix());
+        ApplicationParticipant other = user(applicationId, "other-" + suffix());
+
+        ExperiencePreference saved = await(runAs(owner, () -> userExperienceService.savePreference(" Show dates as day, month, year ")));
+
+        assertEquals("Show dates as day, month, year", saved.getText());
+        assertEquals(List.of(saved.getId()),
+                     await(runAs(owner, userExperienceService::findPreferences)).stream().map(ExperiencePreference::getId).toList());
+        assertTrue(await(runAs(other, userExperienceService::findPreferences)).isEmpty());
+        assertThrows(ExecutionException.class,
+                     () -> await(runAs(other, () -> userExperienceService.deletePreference(saved.getId()))));
+        await(runAs(owner, () -> userExperienceService.deletePreference(saved.getId())));
+        assertTrue(await(runAs(owner, userExperienceService::findPreferences)).isEmpty());
     }
 
     @Test

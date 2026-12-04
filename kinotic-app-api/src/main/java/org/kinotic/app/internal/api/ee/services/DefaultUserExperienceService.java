@@ -14,6 +14,7 @@ import org.kinotic.app.api.model.experience.ExperienceViewInfo;
 import org.kinotic.app.api.model.experience.ExperienceEventType;
 import org.kinotic.app.api.model.experience.ExperienceMessage;
 import org.kinotic.app.api.model.experience.ExperienceMessageRole;
+import org.kinotic.app.api.model.experience.ExperiencePreference;
 import org.kinotic.app.api.services.UserExperienceService;
 import org.kinotic.app.internal.api.ee.repositories.ExperienceConversationRepository;
 import org.kinotic.core.api.crud.Page;
@@ -48,6 +49,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -61,6 +63,8 @@ public class DefaultUserExperienceService implements UserExperienceService {
     // the most recent messages of the conversation a turn sends the model
     private static final int MAX_HISTORY_MESSAGES = 40;
     private static final int MAX_TITLE_LENGTH = 80;
+    private static final String PREFERENCES_INTRODUCTION =
+            "The user asked you to remember these preferences. Follow them unless this conversation says otherwise:\n";
 
     private final SecurityContext securityContext;
     private final ApplicationRepository applicationRepository;
@@ -69,6 +73,7 @@ public class DefaultUserExperienceService implements UserExperienceService {
     private final ExperienceChatClientFactory chatClientFactory;
     private final ExperienceToolCatalog toolCatalog;
     private final ExperienceViewService viewService;
+    private final ExperiencePreferenceService preferenceService;
     private final OpenTelemetry openTelemetry;
 
     private final SystemMessage systemMessage = new SystemMessage(loadSystemPrompt());
@@ -143,6 +148,31 @@ public class DefaultUserExperienceService implements UserExperienceService {
     public Future<Void> deleteView(String viewId) {
         ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
         return requireOffered(participant).compose(application -> viewService.deleteView(participant, viewId));
+    }
+
+    @Override
+    public Future<ExperienceViewInfo> restoreViewVersion(String viewId, long version) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> viewService.restoreVersion(participant, viewId, version))
+                                          .map(ExperienceViewService::describe);
+    }
+
+    @Override
+    public Future<List<ExperiencePreference>> findPreferences() {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> preferenceService.findPreferences(participant));
+    }
+
+    @Override
+    public Future<ExperiencePreference> savePreference(String text) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> preferenceService.savePreference(participant, text));
+    }
+
+    @Override
+    public Future<Void> deletePreference(String preferenceId) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> preferenceService.deletePreference(participant, preferenceId));
     }
 
     @Override
@@ -232,11 +262,12 @@ public class DefaultUserExperienceService implements UserExperienceService {
         ApplicationKey application = new ApplicationKey(participant.getOrganizationId(), participant.getApplicationId());
         Flux<ExperienceEvent> answer =
                 Mono.fromCompletionStage(() -> save(conversation)
-                            .compose(saved -> Future.all(chatClientFactory.chatClient(), toolCatalog.findTools(application)))
+                            .compose(saved -> Future.all(chatClientFactory.chatClient(), toolCatalog.findTools(application),
+                                                          preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> found.<ChatClient>resultAt(0)
                                                .prompt()
-                                               .messages(promptFor(conversation))
+                                               .messages(promptFor(conversation, found.resultAt(2)))
                                                .tools(found.<List<ToolCallback>>resultAt(1).toArray())
                                                .toolContext(Map.of(ExperienceServiceTool.TURN, turn))
                                                .stream()
@@ -288,9 +319,9 @@ public class DefaultUserExperienceService implements UserExperienceService {
         return conversationRepository.save(conversation.setUpdated(new Date()), conversation.getOrganizationId());
     }
 
-    // the system prompt and the most recent of the messages, which end with the one to answer; tool calls of earlier
-    // answers are not kept, so the assistant calls a function again when it needs its result
-    private List<Message> promptFor(ExperienceConversation conversation) {
+    // the system prompt, the user's preferences and the most recent of the messages, which end with the one to answer;
+    // tool calls of earlier answers are not kept, so the assistant calls a function again when it needs its result
+    private List<Message> promptFor(ExperienceConversation conversation, List<ExperiencePreference> preferences) {
         List<ExperienceMessage> messages = conversation.getMessages();
         int from = Math.max(0, messages.size() - MAX_HISTORY_MESSAGES);
         // a window that cuts an exchange in two drops the reply whose message it cut off
@@ -299,6 +330,11 @@ public class DefaultUserExperienceService implements UserExperienceService {
         }
         List<Message> ret = new ArrayList<>();
         ret.add(systemMessage);
+        if (!preferences.isEmpty()) {
+            ret.add(new SystemMessage(PREFERENCES_INTRODUCTION + preferences.stream()
+                    .map(preference -> "- " + preference.getText() + " (preference " + preference.getId() + ")")
+                    .collect(Collectors.joining("\n"))));
+        }
         for (ExperienceMessage message : messages.subList(from, messages.size())) {
             ret.add(message.getRole() == ExperienceMessageRole.USER
                             ? new UserMessage(message.getText())

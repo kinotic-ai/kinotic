@@ -32,3 +32,22 @@ CREATE TABLE IF NOT EXISTS kinotic_experience_view (
     created DATE,
     updated DATE
 );
+
+-- The most recent saved versions of each view, kept so its owner can go back to an earlier one. The id is the view's id.
+CREATE TABLE IF NOT EXISTS kinotic_experience_view_history (
+    id KEYWORD,
+    organizationId KEYWORD,
+    applicationId KEYWORD,
+    versions OBJECT (version LONG, name TEXT, description TEXT, source KEYWORD NOT INDEXED, created DATE)
+);
+
+-- What an application's users asked the assistant of the User Specific Experience to remember, each read and
+-- removed only by the user who stated it (ownerId).
+CREATE TABLE IF NOT EXISTS kinotic_experience_preference (
+    id KEYWORD,
+    organizationId KEYWORD,
+    applicationId KEYWORD,
+    ownerId KEYWORD,
+    text TEXT,
+    created DATE
+);

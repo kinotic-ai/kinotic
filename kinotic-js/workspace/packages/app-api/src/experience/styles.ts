@@ -40,6 +40,7 @@ header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0
 .menu .item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px; border: 0; border-radius: 8px; background: transparent;
   color: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu .item:hover { background: var(--s50); }
+.menu .text { flex: 1; padding: 8px; overflow-wrap: anywhere; }
 .menu .none { padding: 6px 8px; color: var(--s500); }
 .icon.on { color: var(--s950); }
 .icon.on svg { fill: currentColor; }

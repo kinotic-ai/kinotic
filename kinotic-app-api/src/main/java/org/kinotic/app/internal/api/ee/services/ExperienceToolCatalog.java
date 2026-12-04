@@ -37,6 +37,7 @@ public class ExperienceToolCatalog {
     private final JsonMapper jsonMapper;
     private final ExperienceEntityTools entityTools;
     private final ExperienceViewTools viewTools;
+    private final ExperiencePreferenceTools preferenceTools;
 
     private final Cache<ApplicationKey, Future<List<ToolCallback>>> tools = Caffeine.newBuilder()
                                                                                     .expireAfterWrite(MAX_AGE)
@@ -64,6 +65,7 @@ public class ExperienceToolCatalog {
         if (found.isEmpty()) {
             found.addAll(entityTools.tools());
             found.addAll(viewTools.tools());
+            found.addAll(preferenceTools.tools());
         }
         return serviceDirectory.findMcpToolsCallableBy(application.organizationId(), application.applicationId(),
                                                        Pageable.create(cursor, PAGE_SIZE, Sort.by("id")))

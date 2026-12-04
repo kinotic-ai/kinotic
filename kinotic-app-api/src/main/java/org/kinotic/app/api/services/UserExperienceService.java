@@ -1,8 +1,10 @@
 package org.kinotic.app.api.services;
 
+import java.util.List;
 import io.vertx.core.Future;
 import org.kinotic.app.api.model.experience.ExperienceConversation;
 import org.kinotic.app.api.model.experience.ExperienceEvent;
+import org.kinotic.app.api.model.experience.ExperiencePreference;
 import org.kinotic.app.api.model.experience.ExperienceViewInfo;
 import org.kinotic.app.api.model.experience.ExperienceEventType;
 import org.kinotic.core.api.annotations.Publish;
@@ -111,4 +113,38 @@ public interface UserExperienceService {
      * @return a future that completes once the removal is asked for
      */
     Future<Void> deleteView(String viewId);
+
+    /**
+     * Puts one of the calling user's views back to an earlier version, by saving that version again as the
+     * view's next version and waiting for its build.
+     *
+     * @param viewId  the view
+     * @param version the number of the version to go back to, among the 20 most recent
+     * @return the view once the build ended, built or failed; fails when the view keeps no such version
+     */
+    Future<ExperienceViewInfo> restoreViewVersion(String viewId, long version);
+
+    /**
+     * Lists what the calling user asked the assistant to remember in the application, which the assistant
+     * follows in every turn.
+     *
+     * @return the user's preferences, the oldest first
+     */
+    Future<List<ExperiencePreference>> findPreferences();
+
+    /**
+     * Remembers a preference of the calling user.
+     *
+     * @param text the preference, at most 500 characters
+     * @return the stored preference; fails when the user already has 50
+     */
+    Future<ExperiencePreference> savePreference(String text);
+
+    /**
+     * Forgets one of the calling user's preferences.
+     *
+     * @param preferenceId the preference
+     * @return a future that completes once it is forgotten
+     */
+    Future<Void> deletePreference(String preferenceId);
 }
