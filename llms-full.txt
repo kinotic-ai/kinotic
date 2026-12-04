@@ -5954,8 +5954,8 @@ taken while the assistant works, counts the steps once it answers, and expands t
 button, and a conversation opened again shows the views its replies built.
 
 The header's new chat button starts a conversation, and the new chat state lists the user's most recent chats.
-The drawer's menu lists the user's chats, views and preferences, where a view is opened, pinned or deleted
-and a preference is removed. The drawer is
+The drawer's menu lists the user's chats, views and preferences, where a chat is opened or deleted, a view is
+opened, pinned or deleted and a preference is removed. The drawer is
 set in Figtree, Inter and Fira Code when the page loads those fonts, and in the system's fonts otherwise.
 
 ## What the assistant can do
