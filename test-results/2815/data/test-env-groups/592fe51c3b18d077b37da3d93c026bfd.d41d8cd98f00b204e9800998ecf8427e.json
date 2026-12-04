@@ -1,0 +1,1 @@
+{"id":"592fe51c3b18d077b37da3d93c026bfd.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.management.internal.api.services.DefaultApplicationServiceTest.rejectsIdsWhoseApiHostLabelExceedsTheDnsLimit","name":"rejectsIdsWhoseApiHostLabelExceedsTheDnsLimit()","status":"passed","testResultsByEnv":{"default":"a00d360f4a3d25b4e3d2cb078b5bfd9e"}}
