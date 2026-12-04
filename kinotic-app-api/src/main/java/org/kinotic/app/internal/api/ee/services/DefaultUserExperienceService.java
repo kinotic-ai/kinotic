@@ -21,10 +21,12 @@ import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.services.EntitlementService;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.ConnectableFlux;
@@ -37,9 +39,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Component
@@ -59,10 +63,11 @@ public class DefaultUserExperienceService implements UserExperienceService {
     private final EntitlementService entitlementService;
     private final ExperienceConversationRepository conversationRepository;
     private final ExperienceChatClientFactory chatClientFactory;
+    private final ExperienceToolCatalog toolCatalog;
 
     private final SystemMessage systemMessage = new SystemMessage(loadSystemPrompt());
-    // the events of each conversation's running turn from its start, replayed to each subscriber, by conversationKey
-    private final ConcurrentMap<String, Flux<ExperienceEvent>> runningTurns = new ConcurrentHashMap<>();
+    // each conversation's running turn, by conversationKey
+    private final ConcurrentMap<String, ExperienceTurn> runningTurns = new ConcurrentHashMap<>();
 
     @Override
     public Future<ExperienceConversation> createConversation() {
@@ -121,7 +126,7 @@ public class DefaultUserExperienceService implements UserExperienceService {
             ret = Mono.fromCompletionStage(() -> requireOffered(participant)
                               .compose(application -> requireOwned(participant, conversationId))
                               .toCompletionStage())
-                      .flatMapMany(conversation -> startTurn(conversation, message))
+                      .flatMapMany(conversation -> startTurn(participant, conversation, message))
                       .onErrorResume(e -> failure(conversationId, e));
         }
         return ret;
@@ -133,8 +138,25 @@ public class DefaultUserExperienceService implements UserExperienceService {
         return Mono.fromCompletionStage(() -> requireOffered(participant)
                            .compose(application -> requireOwned(participant, conversationId))
                            .toCompletionStage())
-                   .flatMapMany(conversation -> runningTurns.getOrDefault(conversationKey(conversation), Flux.empty()))
+                   .flatMapMany(conversation -> {
+                       ExperienceTurn turn = runningTurns.get(conversationKey(conversation));
+                       return turn != null ? turn.getEvents() : Flux.<ExperienceEvent>empty();
+                   })
                    .onErrorResume(e -> failure(conversationId, e));
+    }
+
+    @Override
+    public Future<Void> decideApproval(String conversationId, String approvalId, boolean approved) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        Validate.notBlank(approvalId, "approvalId is required");
+        return requireOffered(participant)
+                .compose(application -> requireOwned(participant, conversationId))
+                .map(conversation -> {
+                    ExperienceTurn turn = runningTurns.get(conversationKey(conversation));
+                    Validate.validState(turn != null && turn.decide(approvalId, approved),
+                                        "Kinotic is no longer waiting on this decision");
+                    return null;
+                });
     }
 
     // the participant's application, failing unless it offers the User Specific Experience and the license turns it on now
@@ -168,26 +190,43 @@ public class DefaultUserExperienceService implements UserExperienceService {
                                      });
     }
 
-    private Flux<ExperienceEvent> startTurn(ExperienceConversation conversation, String message) {
+    private Flux<ExperienceEvent> startTurn(ApplicationParticipant participant, ExperienceConversation conversation, String message) {
         conversation.getMessages().add(new ExperienceMessage(ExperienceMessageRole.USER, message));
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
         StringBuilder reply = new StringBuilder();
+        AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
+        ExperienceTurn turn = new ExperienceTurn(participant);
+        ApplicationKey application = new ApplicationKey(participant.getOrganizationId(), participant.getApplicationId());
+        Flux<ExperienceEvent> answer =
+                Mono.fromCompletionStage(() -> save(conversation)
+                            .compose(saved -> Future.all(chatClientFactory.chatClient(), toolCatalog.findTools(application)))
+                            .toCompletionStage())
+                    .flatMapMany(found -> found.<ChatClient>resultAt(0)
+                                               .prompt()
+                                               .messages(promptFor(conversation))
+                                               .tools(found.<List<ToolCallback>>resultAt(1).toArray())
+                                               .toolContext(Map.of(ExperienceServiceTool.TURN, turn))
+                                               .stream()
+                                               .content())
+                    .map(ExperienceEvent::text)
+                    .onErrorResume(e -> failure(conversation.getId(), e))
+                    // the tool events end with the answer, so the merged turn completes with it
+                    .doFinally(signal -> turn.end());
         // connected here rather than by a subscriber, so the turn runs to its end when the chat that started it goes
         // away, and a chat that comes back follows it from its first event through followRunningTurn
         ConnectableFlux<ExperienceEvent> events =
-                Mono.fromCompletionStage(() -> save(conversation).compose(saved -> chatClientFactory.chatClient())
-                                                                 .toCompletionStage())
-                    .flatMapMany(client -> client.prompt()
-                                                 .messages(promptFor(conversation))
-                                                 .stream()
-                                                 .content())
-                    .map(ExperienceEvent::text)
-                    .onErrorResume(e -> failure(conversation.getId(), e))
+                Flux.merge(answer, turn.toolEvents())
                     .doOnNext(event -> {
-                        if (event.getType() == ExperienceEventType.TEXT) {
+                        // text resumed after a tool call starts a new paragraph, as the chat shows it apart
+                        if (event.getType() != ExperienceEventType.TEXT) {
+                            stepSinceText.set(true);
+                        } else {
+                            if (stepSinceText.getAndSet(false) && !reply.isEmpty()) {
+                                reply.append("\n\n");
+                            }
                             reply.append(event.getText());
                         }
                     })
@@ -201,8 +240,9 @@ public class DefaultUserExperienceService implements UserExperienceService {
                         runningTurns.remove(key);
                     })
                     .replay();
+        turn.setEvents(events);
         Flux<ExperienceEvent> ret;
-        if (runningTurns.putIfAbsent(key, events) == null) {
+        if (runningTurns.putIfAbsent(key, turn) == null) {
             events.connect();
             ret = events;
         } else {
@@ -215,7 +255,8 @@ public class DefaultUserExperienceService implements UserExperienceService {
         return conversationRepository.save(conversation.setUpdated(new Date()), conversation.getOrganizationId());
     }
 
-    // the system prompt and the most recent of the messages, which end with the one to answer
+    // the system prompt and the most recent of the messages, which end with the one to answer; tool calls of earlier
+    // answers are not kept, so the assistant calls a function again when it needs its result
     private List<Message> promptFor(ExperienceConversation conversation) {
         List<ExperienceMessage> messages = conversation.getMessages();
         int from = Math.max(0, messages.size() - MAX_HISTORY_MESSAGES);

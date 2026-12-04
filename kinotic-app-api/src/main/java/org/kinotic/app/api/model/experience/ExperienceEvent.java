@@ -17,9 +17,14 @@ public class ExperienceEvent {
     private ExperienceEventType type;
 
     /**
-     * The reply chunk or the error message.
+     * The reply chunk, status line or error message, or null for {@link ExperienceEventType#APPROVAL_REQUIRED}.
      */
     private String text;
+
+    /**
+     * The action waiting for the user's decision for {@link ExperienceEventType#APPROVAL_REQUIRED}, otherwise null.
+     */
+    private ExperienceApproval approval;
 
     /**
      * When the event happened, in epoch milliseconds.
@@ -27,10 +32,18 @@ public class ExperienceEvent {
     private long timestamp;
 
     public static ExperienceEvent text(String text) {
-        return new ExperienceEvent(ExperienceEventType.TEXT, text, System.currentTimeMillis());
+        return new ExperienceEvent(ExperienceEventType.TEXT, text, null, System.currentTimeMillis());
+    }
+
+    public static ExperienceEvent progress(String text) {
+        return new ExperienceEvent(ExperienceEventType.PROGRESS, text, null, System.currentTimeMillis());
+    }
+
+    public static ExperienceEvent approvalRequired(ExperienceApproval approval) {
+        return new ExperienceEvent(ExperienceEventType.APPROVAL_REQUIRED, null, approval, System.currentTimeMillis());
     }
 
     public static ExperienceEvent error(String text) {
-        return new ExperienceEvent(ExperienceEventType.ERROR, text, System.currentTimeMillis());
+        return new ExperienceEvent(ExperienceEventType.ERROR, text, null, System.currentTimeMillis());
     }
 }

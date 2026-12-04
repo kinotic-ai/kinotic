@@ -1,0 +1,139 @@
+package org.kinotic.domain.internal.api.services;
+
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.kinotic.core.api.directory.McpToolDefinition;
+import org.kinotic.core.api.directory.ServiceDirectory;
+import org.kinotic.core.api.event.*;
+import org.kinotic.core.api.exceptions.RpcMissingServiceException;
+import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
+import org.kinotic.core.api.security.Participant;
+import org.kinotic.core.api.service.RequestLivenessWatcher;
+import org.kinotic.core.api.utils.KinoticUtil;
+import org.kinotic.domain.api.model.McpToolReply;
+import org.kinotic.domain.api.services.McpToolDispatcher;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class DefaultMcpToolDispatcher implements McpToolDispatcher {
+
+    private final EventBusService eventBusService;
+    private final JsonMapper jsonMapper;
+    private final ConcurrentHashMap<String, Promise<McpToolReply>> pendingCalls = new ConcurrentHashMap<>();
+    private final CRI replyCri = CRI.create(EventConstants.REPLY_DESTINATION_SCHEME,
+                                            UUID.randomUUID().toString(),
+                                            "org.kinotic.domain.McpToolDispatcher");
+    private final ServiceDirectory serviceDirectory;
+    private final RequestLivenessWatcher requestLivenessWatcher;
+    private final ZonePartitioningService zonePartitioningService;
+    private final ZoneRulesResolver zoneRulesResolver;
+    private volatile boolean ready = false;
+    private EventConsumer replyConsumer;
+
+    @PostConstruct
+    void init() {
+        replyConsumer = eventBusService.listen(replyCri);
+        replyConsumer.handler(replyEvent -> {
+            String correlationId = replyEvent.metadata().get(EventConstants.CORRELATION_ID_HEADER);
+            Promise<McpToolReply> pending = correlationId != null ? pendingCalls.remove(correlationId) : null;
+            if (correlationId != null) {
+                requestLivenessWatcher.unwatch(correlationId);
+            }
+            if (pending == null) {
+                // a reply whose pending entry is gone (its send already failed) has no caller to complete
+                log.debug("Discarding MCP reply with correlation id {}", correlationId);
+            } else if (replyEvent.metadata().contains(EventConstants.ERROR_HEADER)) {
+                pending.complete(new McpToolReply(replyEvent.metadata().get(EventConstants.ERROR_HEADER), true));
+            } else {
+                byte[] data = replyEvent.data();
+                pending.complete(new McpToolReply(data != null ? new String(data, StandardCharsets.UTF_8) : "null", false));
+            }
+        });
+        replyConsumer.completion()
+                     .onSuccess(v -> ready = true)
+                     .onFailure(throwable -> log.error("MCP reply consumer registration failed, tool calls are disabled", throwable));
+    }
+
+    @PreDestroy
+    void shutdown() {
+        replyConsumer.unregister();
+    }
+
+    @Override
+    public Future<McpToolReply> dispatch(McpToolDefinition tool, ObjectNode arguments, Participant participant) {
+        CRI requestCri = CRI.create(tool.getCri());
+        // defense in depth over the zone visibility filter of the directory's tool queries: the CRI must pass
+        // the same zone send rules StompAuthorizer enforces, so a directory or query defect can never
+        // dispatch across zones — logged as a server fault, answered as an unknown tool
+        if (!zoneRulesResolver.resolve(participant).restrictedTo(zonePartitioningService).sendAllowed(requestCri)) {
+            log.error("MCP tool '{}' resolved to CRI {} which participant {} may not address",
+                      tool.getName(), tool.getCri(), participant.getId());
+            return Future.failedFuture(new IllegalArgumentException("Unknown tool: " + tool.getName()));
+        }
+
+        if (!ready) {
+            return Future.succeededFuture(new McpToolReply("Tool calls are not ready yet", true));
+        }
+        String correlationId = UUID.randomUUID().toString();
+        Promise<McpToolReply> ret = Promise.promise();
+        pendingCalls.put(correlationId, ret);
+
+        Metadata metadata = Metadata.create();
+        metadata.put(EventConstants.REPLY_TO_HEADER, replyCri.raw());
+        metadata.put(EventConstants.CORRELATION_ID_HEADER, correlationId);
+        metadata.put(EventConstants.CONTENT_TYPE_HEADER, EventConstants.CONTENT_TYPE_NAMED_JSON);
+        Event<byte[]> event = Event.create(requestCri,
+                                           metadata,
+                                           jsonMapper.writeValueAsBytes(arguments),
+                                           participant);
+        eventBusService.sendWithAck(event)
+                       .onComplete(ar -> {
+                           if (ar.failed()) {
+                               // only the party that removes the entry completes it: a reply can land before an
+                               // acknowledgement times out
+                               Promise<McpToolReply> unsent = pendingCalls.remove(correlationId);
+                               if (unsent != null) {
+                                   // mapSendFailure also reports unreachability to the directory on NO_HANDLERS
+                                   Throwable mapped = KinoticUtil.mapSendFailure(ar.cause(), requestCri, serviceDirectory);
+                                   if (mapped instanceof RpcMissingServiceException) {
+                                       unsent.complete(new McpToolReply("Service is offline: " + tool.getCri(), true));
+                                   } else if (mapped instanceof RpcServiceUnavailableException) {
+                                       unsent.complete(new McpToolReply("Service became unavailable: " + tool.getCri(), true));
+                                   } else {
+                                       log.warn("MCP tool '{}' dispatch to {} failed", tool.getName(), tool.getCri(), ar.cause());
+                                       unsent.complete(new McpToolReply(ar.cause().getMessage(), true));
+                                   }
+                               }
+                           } else {
+                               // computeIfPresent serializes with the reply handler's remove, so a reply that
+                               // lands before the acknowledgement is processed leaves nothing watched
+                               pendingCalls.computeIfPresent(correlationId, (_, pending) -> {
+                                   requestLivenessWatcher.watch(correlationId, ar.result(), () -> {
+                                       // only the party that removes the entry completes it
+                                       Promise<McpToolReply> lost = pendingCalls.remove(correlationId);
+                                       if (lost != null) {
+                                           lost.complete(new McpToolReply("Service became unavailable: " + tool.getCri(), true));
+                                       }
+                                   });
+                                   return pending;
+                               });
+                           }
+                       });
+
+        return ret.future();
+    }
+
+
+}

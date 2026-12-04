@@ -1,0 +1,74 @@
+package org.kinotic.app.internal.api.ee.services;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import io.vertx.core.Future;
+import lombok.RequiredArgsConstructor;
+import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.directory.ServiceDirectory;
+import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.services.McpToolDispatcher;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The tools the assistant may call in each application: one for every function the service directory lists as an
+ * MCP tool callable by the application's users. An application's tools are built once and kept until a service of
+ * the application registers a change.
+ */
+@Component
+@RequiredArgsConstructor
+public class ExperienceToolCatalog {
+
+    private static final int PAGE_SIZE = 100;
+    // a registration on another node of the cluster is not seen here, so this bounds how long this node offers
+    // that application's earlier tools
+    private static final Duration MAX_AGE = Duration.ofMinutes(5);
+
+    private final ServiceDirectory serviceDirectory;
+    private final McpToolDispatcher toolDispatcher;
+    private final JsonMapper jsonMapper;
+
+    private final Cache<ApplicationKey, Future<List<ToolCallback>>> tools = Caffeine.newBuilder()
+                                                                                    .expireAfterWrite(MAX_AGE)
+                                                                                    .build();
+
+    /**
+     * @return the application's tools, which hold no user: each call takes its user from its chat turn
+     */
+    public Future<List<ToolCallback>> findTools(ApplicationKey application) {
+        Future<List<ToolCallback>> ret = tools.get(application, key -> loadTools(key, null, new ArrayList<>()));
+        // a failed load is not kept, so the next turn loads the tools again
+        ret.onFailure(e -> tools.asMap().remove(application, ret));
+        return ret;
+    }
+
+    /**
+     * Forgets the application's tools, so its next chat turn builds them from the directory as it is then.
+     */
+    public void invalidate(ApplicationKey application) {
+        tools.invalidate(application);
+    }
+
+    // reads the pages from cursor on into found, until a page names no next cursor
+    private Future<List<ToolCallback>> loadTools(ApplicationKey application, String cursor, List<ToolCallback> found) {
+        return serviceDirectory.findMcpToolsCallableBy(application.organizationId(), application.applicationId(),
+                                                       Pageable.create(cursor, PAGE_SIZE, null))
+                               .compose(page -> {
+                                   page.getTools().forEach(tool -> found.add(
+                                           new ExperienceServiceTool(tool, serviceDirectory, toolDispatcher, jsonMapper)));
+                                   Future<List<ToolCallback>> ret;
+                                   if (page.getNextCursor() == null) {
+                                       ret = Future.succeededFuture(List.copyOf(found));
+                                   } else {
+                                       ret = loadTools(application, page.getNextCursor(), found);
+                                   }
+                                   return ret;
+                               });
+    }
+}

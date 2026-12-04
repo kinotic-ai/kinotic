@@ -51,7 +51,10 @@ public interface UserExperienceService {
 
     /**
      * Sends the user's message and streams the assistant's turn: its reply as {@link ExperienceEventType#TEXT}
-     * chunks. The turn runs to its end whether or not the stream is still subscribed, and records its reply in the
+     * chunks, interleaved with what it is doing. The assistant calls the functions the application's services
+     * offer as tools, as the calling user. A function that only reads runs at once; before any other, the stream
+     * carries an {@link ExperienceEventType#APPROVAL_REQUIRED} event and the turn waits, up to ten minutes, for
+     * {@link #decideApproval}. The turn runs to its end whether or not the stream is still subscribed, and records its reply in the
      * conversation. The stream completes when the turn is over, and ends with an {@link ExperienceEventType#ERROR}
      * event when the turn fails or a turn of the conversation is already running.
      *
@@ -70,4 +73,15 @@ public interface UserExperienceService {
      * @return the running turn's events
      */
     Flux<ExperienceEvent> followRunningTurn(String conversationId);
+
+    /**
+     * Approves or declines an action a running turn of the conversation waits on. A declined action is not taken,
+     * and the assistant is told the user declined it.
+     *
+     * @param conversationId the id of a conversation of the calling user
+     * @param approvalId     the id of the approval, from its {@link ExperienceEventType#APPROVAL_REQUIRED} event
+     * @param approved       whether the assistant may take the action
+     * @return a future that fails when no running turn of the conversation waits on the approval
+     */
+    Future<Void> decideApproval(String conversationId, String approvalId, boolean approved);
 }
