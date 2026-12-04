@@ -105,7 +105,10 @@ const searchText = ref('')
 
 // The filter lives in the URL so a link can open the page on the MCP-exposed services
 const statusFilter = computed<string | null>({
-  get: () => (route.query.status as string) in FILTERS ? route.query.status as string : null,
+  get: () => {
+    const status = route.query.status
+    return typeof status === 'string' && Object.hasOwn(FILTERS, status) ? status : null
+  },
   set: value => { router.replace({ query: { ...route.query, status: value ?? undefined } }) }
 })
 

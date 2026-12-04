@@ -18,9 +18,6 @@ export interface McpToolDefinition {
     /** The tool's input schema, a JSON Schema object. */
     inputSchema: Record<string, unknown>
 
-    /** The CRI of the function a call is dispatched to. */
-    cri?: string | null
-
     /** The behavior hints served as the MCP tool annotations. */
     annotations: McpToolAnnotations
 }

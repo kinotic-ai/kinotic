@@ -34,7 +34,6 @@
             </div>
             <div class="mt-0.5 font-mono text-xs text-muted-color">{{ tool.name }}</div>
             <p class="mt-2 whitespace-pre-line text-sm text-surface-800 dark:text-surface-100">{{ tool.description }}</p>
-            <div v-if="tool.cri" class="mt-2 break-all font-mono text-xs text-muted-color">{{ tool.cri }}</div>
             <details class="mt-2">
               <summary class="cursor-pointer text-xs text-primary">Input schema</summary>
               <pre class="mt-2 max-h-80 overflow-auto rounded-md bg-surface-100 p-3 font-mono text-xs dark:bg-surface-800">{{ JSON.stringify(tool.inputSchema, null, 2) }}</pre>

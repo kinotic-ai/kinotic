@@ -16,7 +16,8 @@ import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 public interface SystemServiceDirectoryService {
 
     /**
-     * Returns every entry in the service directory, a page at a time, whatever scope the service belongs to.
+     * Returns every entry in the service directory, a page at a time, whatever scope the service belongs to. Each
+     * entry's MCP tools are listed without their CRI.
      *
      * @param pageable the page settings to use
      * @return a page of {@link ServiceDirectoryEntry}s

@@ -18,7 +18,16 @@ public class DefaultSystemServiceDirectoryService implements SystemServiceDirect
     @Override
     public Future<Page<ServiceDirectoryEntry>> findAll(Pageable pageable) {
         // the system scope, both ids null, spans every entry
-        return serviceDirectory.findEntriesScopedTo(null, null, pageable);
+        return serviceDirectory.findEntriesScopedTo(null, null, pageable)
+                               .map(page -> page.map(DefaultSystemServiceDirectoryService::withoutCris));
+    }
+
+    // a tool's CRI is only for dispatching calls and is never served in a listing
+    private static ServiceDirectoryEntry withoutCris(ServiceDirectoryEntry entry) {
+        if (entry.getMcpTools() != null) {
+            entry.getMcpTools().forEach(tool -> tool.setCri(null));
+        }
+        return entry;
     }
 
 }
