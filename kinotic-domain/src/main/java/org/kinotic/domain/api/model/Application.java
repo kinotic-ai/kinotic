@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 
 import java.util.Date;
@@ -46,6 +47,12 @@ public class Application implements OrganizationScoped<String> {
      * domain; a value a caller saves is replaced.
      */
     private String primaryUiUrl;
+
+    /**
+     * Whether the application offers its users the User Specific Experience. Turning it on takes a license that
+     * turns {@link EnterpriseFeature#USER_SPECIFIC_EXPERIENCE} on.
+     */
+    private boolean userExperienceEnabled;
 
     private Date updated = null;
 

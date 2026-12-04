@@ -8,6 +8,7 @@ import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
 import org.kinotic.domain.api.model.security.LoginScope;
@@ -20,6 +21,7 @@ import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.springframework.stereotype.Component;
@@ -37,6 +39,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     private final ApplicationSignUpService applicationSignUpService;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final PasswordConfigurationService passwordConfigurationService;
+    private final EntitlementService entitlementService;
     private final BetaLimitsProperties betaLimits;
 
     public DefaultApplicationService(ApplicationRepository repository,
@@ -44,6 +47,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                      ApplicationSignUpService applicationSignUpService,
                                      UiDeploymentRepository uiDeploymentRepository,
                                      PasswordConfigurationService passwordConfigurationService,
+                                     EntitlementService entitlementService,
                                      KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
         super(repository, securityContext);
@@ -51,6 +55,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         this.applicationSignUpService = applicationSignUpService;
         this.uiDeploymentRepository = uiDeploymentRepository;
         this.passwordConfigurationService = passwordConfigurationService;
+        this.entitlementService = entitlementService;
         this.betaLimits = properties.getManagementApi().getBetaLimits();
     }
 
@@ -132,7 +137,25 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                 + " %d characters so a tenant's name fits in front; shorten the application name",
                         entity.getId(), HostLabelUtil.MAX_SITE_LABEL_LENGTH);
         entity.setUpdated(new Date());
-        return requireRoomForApplication(entity.getId()).compose(v -> resolvePrimaryUiUrl(entity, applicationKey));
+        return requireRoomForApplication(entity.getId())
+                .compose(v -> requireUserExperienceEntitlement(entity))
+                .compose(v -> resolvePrimaryUiUrl(entity, applicationKey));
+    }
+
+    // Only turning it on needs the license, so an application that already has it on can still be edited once the license lapses
+    private Future<Void> requireUserExperienceEntitlement(Application entity) {
+        Future<Void> ret;
+        if (!entity.isUserExperienceEnabled() || entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE)) {
+            ret = Future.succeededFuture();
+        } else {
+            ret = findById(entity.getId())
+                    .compose(stored -> stored != null && stored.isUserExperienceEnabled()
+                            ? Future.succeededFuture()
+                            : Future.failedFuture(new IllegalStateException(
+                                    "Turning on the User Specific Experience needs a Kinotic Enterprise License that turns on "
+                                            + EnterpriseFeature.USER_SPECIFIC_EXPERIENCE)));
+        }
+        return ret;
     }
 
     // Only a new application counts against the cap, so an existing one can always be updated

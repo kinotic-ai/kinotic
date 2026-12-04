@@ -1,7 +1,7 @@
 <template>
   <div>
     <PageHeader title="Settings"
-                description="Name, description, tenancy, primary UI, sign-in providers, and the emails this application sends." />
+                description="Name, description, tenancy, primary UI, the User Specific Experience, sign-in providers, and the emails this application sends." />
 
     <Tabs lazy :value="activeTab" @update:value="selectTab">
       <TabList>
@@ -72,6 +72,19 @@
               </div>
             </DashboardSection>
 
+            <DashboardSection :icon="Sparkles" :tint="TINTS.blue" title="User Specific Experience"
+                              description="Whether the application's users can shape it to what they are doing.">
+              <div class="divide-y divide-surface-200 dark:divide-surface-700">
+                <div :class="ROW_CLASS">
+                  <div>
+                    <label for="app-user-experience" :class="LABEL_CLASS">Offer the User Specific Experience</label>
+                    <p :class="HELP_CLASS">Lets each user of the application build views of their own with the Kinotic assistant. Turning it on takes a Kinotic Enterprise License.</p>
+                  </div>
+                  <ToggleSwitch input-id="app-user-experience" v-model="userExperienceEnabled" />
+                </div>
+              </div>
+            </DashboardSection>
+
             <!-- the bar appears only while there is something to save, and stays in reach at the bottom -->
             <div v-if="dirty"
                  class="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-0/95 px-4 py-3 shadow-lg backdrop-blur dark:border-surface-700 dark:bg-surface-900/95">
@@ -103,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { Info, KeyRound, Lock, Mail, SlidersHorizontal, UsersRound } from '@lucide/vue'
+import { Info, KeyRound, Lock, Mail, SlidersHorizontal, Sparkles, UsersRound } from '@lucide/vue'
 import { ref, computed, watch } from 'vue'
 import { showErrorToast } from '@kinotic-ai/frontend-common'
 import { Textarea, Button } from 'primevue'
@@ -114,6 +127,7 @@ import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
+import ToggleSwitch from 'primevue/toggleswitch'
 import { DashboardSection, PageHeader, TINTS } from '@kinotic-ai/frontend-common'
 import InviteEmailTemplateEditor from '@/components/InviteEmailTemplateEditor.vue'
 import { SignInProvidersPanel } from '@kinotic-ai/frontend-common/management'
@@ -141,6 +155,7 @@ const TENANT_MANAGEMENT_OPTIONS = [
   { label: 'System, one per user', value: TenantManagement.SYSTEM }
 ]
 const primaryUiId = ref<string | null>(null)
+const userExperienceEnabled = ref(false)
 const publishedUiNames = ref<string[]>([])
 const loading = ref(false)
 
@@ -150,10 +165,11 @@ const LABEL_CLASS = 'block text-sm font-medium text-surface-950 dark:text-surfac
 const HELP_CLASS = 'mt-1 text-xs leading-5 text-muted-color'
 
 /** The values last loaded or saved, which the form compares against to know it has changes. */
-const saved = ref({ description: '', tenantManagement: TenantManagement.TENANT_ADMINISTRATORS, primaryUiId: null as string | null })
+const saved = ref({ description: '', tenantManagement: TenantManagement.TENANT_ADMINISTRATORS, primaryUiId: null as string | null, userExperienceEnabled: false })
 const dirty = computed(() => appDescription.value !== saved.value.description
     || tenantManagement.value !== saved.value.tenantManagement
-    || primaryUiId.value !== saved.value.primaryUiId)
+    || primaryUiId.value !== saved.value.primaryUiId
+    || userExperienceEnabled.value !== saved.value.userExperienceEnabled)
 
 // a primary UI whose deployment was removed stays designated, so it stays selectable
 const uiOptions = computed(() => primaryUiId.value && !publishedUiNames.value.includes(primaryUiId.value)
@@ -165,7 +181,9 @@ watch(() => APPLICATION_STATE.currentApplication, (newApp) => {
     appDescription.value = newApp.description || ''
     tenantManagement.value = newApp.tenantManagement ?? TenantManagement.TENANT_ADMINISTRATORS
     primaryUiId.value = newApp.primaryUiId ?? null
-    saved.value = { description: appDescription.value, tenantManagement: tenantManagement.value, primaryUiId: primaryUiId.value }
+    userExperienceEnabled.value = newApp.userExperienceEnabled ?? false
+    saved.value = { description: appDescription.value, tenantManagement: tenantManagement.value, primaryUiId: primaryUiId.value,
+                    userExperienceEnabled: userExperienceEnabled.value }
   }
 }, { immediate: true })
 
@@ -192,6 +210,7 @@ function discard(): void {
   appDescription.value = saved.value.description
   tenantManagement.value = saved.value.tenantManagement
   primaryUiId.value = saved.value.primaryUiId
+  userExperienceEnabled.value = saved.value.userExperienceEnabled
 }
 
 function selectTab(value: string | number): void {
@@ -216,7 +235,8 @@ const saveSettings = async () => {
       organizationId: USER_STATE.getOrganizationId(),
       description: appDescription.value,
       tenantManagement: tenantManagement.value,
-      primaryUiId: primaryUiId.value
+      primaryUiId: primaryUiId.value,
+      userExperienceEnabled: userExperienceEnabled.value
     }
 
     await Kinotic.applications.save(updatedApplication)
