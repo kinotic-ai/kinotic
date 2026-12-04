@@ -261,6 +261,13 @@ with a commit other than the current one, listing its own directory through the 
 endpoint. A removal deletes the directory through the account's Data Lake endpoint in one
 request.
 
+The folder `_kinotic/` of every site is reserved for what Kinotic stores beside the UI. A publish
+fails when `dist` ships a file under it, and leaves the blobs under it in place. The
+[User Specific Experience](https://kinotic.ai/apps/user-specific-experience#views) keeps each user's view bundles
+there, under `_kinotic/views/<userId>/<viewId>/<version>/`, written by a view build workload
+(entrypoint `bun src/build-view.ts`) through an upload URL scoped to that one folder
+(`SiteStorageService.issueFolderUploadUrl`).
+
 ## Serving
 
 Nothing at the edge changes when a UI is published. Terraform's `modules/cloudflare-sites`

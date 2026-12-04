@@ -26,6 +26,7 @@
 - [Publishing Services](https://kinotic.ai/raw/apps/services/publishing-services.md)
 - [Service Proxies](https://kinotic.ai/raw/apps/services/service-proxies.md)
 - [Streaming](https://kinotic.ai/raw/apps/services/streaming.md)
+- [User Specific Experience](https://kinotic.ai/raw/apps/user-specific-experience.md)
 
 ## Getting started
 

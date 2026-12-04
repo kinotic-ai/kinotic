@@ -266,6 +266,22 @@ development and testing only. The published server images carry no key.
       Saving or editing an Okta or Microsoft Entra ID configuration that uses an organization's own client is refused. Configurations already saved keep signing people in
     </td>
   </tr>
+  
+  <tr>
+    <td>
+      <code>
+        USER_SPECIFIC_EXPERIENCE
+      </code>
+    </td>
+    
+    <td>
+      Turning the User Specific Experience on for an application is refused. An application that already has it on keeps the setting and can still be saved, and every call to its <code>
+        UseService
+      </code>
+      
+       fails
+    </td>
+  </tr>
 </tbody>
 </table>
 

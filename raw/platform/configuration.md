@@ -1755,6 +1755,8 @@ The large language models the system's services call are configured at runtime r
 property file: a system user adds them on the system console's **System → LLM configurations**
 page, and a service selects one by its name through `LlmConfigurationService.findByName`, published
 in the `system-api` zone.
+The app server reads the configuration named `user-specific-experience` and its key for the
+[User Specific Experience](https://kinotic.ai/apps/user-specific-experience).
 
 <table>
 <thead>
