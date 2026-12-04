@@ -5,8 +5,15 @@ import { defineWorkspace } from 'bunup'
 export default defineWorkspace(
 	[
 		{
+			// CommonJS has no import.meta, which the build's variables are read from for Vite, so the
+			// CommonJS output reads them from the process environment. Its package.json exports are
+			// kept by hand, since bunup writes them from one config at a time.
 			name: 'app-api',
-			root: 'packages/app-api'
+			root: 'packages/app-api',
+			config: [
+				{ format: 'esm', exports: false },
+				{ format: 'cjs', exports: false, clean: false, define: { 'import.meta.env': 'process.env' } }
+			]
 		},
 		{
 			// Library (".") plus the Node adapter ("./node") that installs a header-capable WebSocket.

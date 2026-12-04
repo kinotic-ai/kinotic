@@ -1,4 +1,6 @@
 import { buildServerUrl, type ConnectedInfo, Kinotic, type ServerInfo } from '@kinotic-ai/core'
+import type { ApplicationLoginOptions } from '@/api/ApplicationLoginOptions'
+import { serverFromBuild } from '@/internal/api/BuildVariables'
 import type { LoginMethod } from '@/api/model/LoginMethod'
 import type { SignUpStarted } from '@/api/model/SignUpStarted'
 import { SignUpStartedType } from '@/api/model/SignUpStartedType'
@@ -13,12 +15,10 @@ import { SignUpStartedType } from '@/api/model/SignUpStartedType'
 export class ApplicationLogin {
 
     /**
-     * @param server the application's API host, see {@link serverFromEnv}
-     * @param tenantId the tenant to sign in to from a page that is not one of the tenant's sites; a page
-     *                 served at a tenant's site signs in to that tenant without it
+     * @param options the server, the tenant to sign in to and what keeps the session alive; each has a
+     *                default, so a UI the deployment builds passes none
      */
-    constructor(private readonly server: ServerInfo,
-                private readonly tenantId?: string) {
+    constructor(private readonly options: ApplicationLoginOptions = {}) {
     }
 
     /**
@@ -40,7 +40,7 @@ export class ApplicationLogin {
      *         login and "Could not sign in" for any other failure
      */
     public async login(email: string, password: string): Promise<ConnectedInfo> {
-        const response = await this.post('/api/auth/app/login', { email, password, tenantId: this.tenantId })
+        const response = await this.post('/api/auth/app/login', { email, password, tenantId: this.options.tenantId })
         if (!response.ok) {
             throw new Error(await errorMessage(response, response.status === 401 ? 'Invalid credentials' : 'Could not sign in'))
         }
@@ -68,9 +68,10 @@ export class ApplicationLogin {
      * attempts to, which {@code Kinotic.session.ended} reports.
      * @return the {@link ConnectedInfo} of the connection
      */
-    public resume(): Promise<ConnectedInfo> {
+    public async resume(): Promise<ConnectedInfo> {
         return Kinotic.session.resume({
-            server: this.server,
+            server: this.server(),
+            sessionKeepAlive: this.options.sessionKeepAlive,
             // bounded so a gateway that cannot be reached fails the sign-in instead of leaving the
             // login button waiting for as long as the page is open
             maxConnectionAttempts: 3
@@ -137,11 +138,16 @@ export class ApplicationLogin {
     }
 
     private url(path: string): string {
-        return buildServerUrl(this.server, 'http') + path
+        return buildServerUrl(this.server(), 'http') + path
+    }
+
+    private server(): ServerInfo {
+        // read at each call, so a UI whose pages are rendered while it builds needs no address then
+        return this.options.server ?? serverFromBuild()
     }
 
     private tenantQuery(): string {
-        return this.tenantId ? '?tenantId=' + encodeURIComponent(this.tenantId) : ''
+        return this.options.tenantId ? '?tenantId=' + encodeURIComponent(this.options.tenantId) : ''
     }
 }
 
