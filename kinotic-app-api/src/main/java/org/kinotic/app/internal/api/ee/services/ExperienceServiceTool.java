@@ -1,5 +1,7 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.app.api.model.experience.ExperienceApproval;
@@ -34,6 +36,7 @@ public class ExperienceServiceTool implements ToolCallback {
     public static final String TURN = "turn";
 
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(90);
+    private static final String APPROVAL_ATTRIBUTE = "kinotic.tool.approval";
     private static final String DECLINED = "The user declined this action. Do not try it again unless they ask.";
 
     private final McpToolDefinition tool;
@@ -59,20 +62,31 @@ public class ExperienceServiceTool implements ToolCallback {
     public String call(String toolInput, ToolContext toolContext) {
         ExperienceTurn turn = (ExperienceTurn) toolContext.getContext().get(TURN);
         String title = tool.getTitle() != null ? tool.getTitle() : tool.getName();
+        Span span = turn.startToolSpan(tool.getName());
+        span.setAttribute("kinotic.tool.title", title);
         String ret;
-        if (!tool.getAnnotations().isReadOnlyHint()
-            && !turn.awaitApproval(new ExperienceApproval(UUID.randomUUID().toString(), title, toolInput,
-                                                          tool.getAnnotations().isDestructiveHint()))) {
-            ret = DECLINED;
-        } else {
-            turn.reportProgress(title);
-            ret = dispatch(toolInput, turn.getParticipant());
+        try {
+            if (tool.getAnnotations().isReadOnlyHint()) {
+                span.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
+                turn.reportProgress(title);
+                ret = dispatch(toolInput, turn.getParticipant(), span);
+            } else if (turn.awaitApproval(new ExperienceApproval(UUID.randomUUID().toString(), title, toolInput,
+                                                                 tool.getAnnotations().isDestructiveHint()))) {
+                span.setAttribute(APPROVAL_ATTRIBUTE, "approved");
+                turn.reportProgress(title);
+                ret = dispatch(toolInput, turn.getParticipant(), span);
+            } else {
+                span.setAttribute(APPROVAL_ATTRIBUTE, "declined");
+                ret = DECLINED;
+            }
+        } finally {
+            span.end();
         }
         return ret;
     }
 
     // tools run on Spring AI's boundedElastic workers, so blocking on the reply is allowed here
-    private String dispatch(String toolInput, ApplicationParticipant participant) {
+    private String dispatch(String toolInput, ApplicationParticipant participant, Span span) {
         ObjectNode arguments = (ObjectNode) jsonMapper.readTree(toolInput);
         // the listed tool carries no CRI, and the lookup as the participant's scope decides again that they may call it
         Future<McpToolReply> reply =
@@ -83,13 +97,20 @@ public class ExperienceServiceTool implements ToolCallback {
         String ret;
         try {
             McpToolReply result = reply.toCompletionStage().toCompletableFuture().get(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-            ret = result.error() ? "The function failed: " + result.text() : result.text();
+            if (result.error()) {
+                span.setStatus(StatusCode.ERROR, result.text());
+                ret = "The function failed: " + result.text();
+            } else {
+                ret = result.text();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             ret = "The call was interrupted";
         } catch (ExecutionException e) {
+            span.recordException(e.getCause()).setStatus(StatusCode.ERROR);
             ret = "The function failed: " + e.getCause().getMessage();
         } catch (TimeoutException e) {
+            span.setStatus(StatusCode.ERROR, "timeout");
             ret = "The function did not answer within " + CALL_TIMEOUT.toSeconds() + " seconds";
         }
         return ret;

@@ -1,5 +1,6 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import io.opentelemetry.api.OpenTelemetry;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.Test;
 import org.kinotic.app.api.model.experience.ExperienceApproval;
@@ -45,7 +46,7 @@ class ExperienceServiceToolTest {
     private final ServiceDirectory serviceDirectory = mock(ServiceDirectory.class);
     private final McpToolDispatcher toolDispatcher = mock(McpToolDispatcher.class);
     private final ApplicationParticipant participant = participant();
-    private final ExperienceTurn turn = new ExperienceTurn(participant);
+    private final ExperienceTurn turn = new ExperienceTurn(participant, "conversation1", OpenTelemetry.noop().getTracer("test"));
     private final List<ExperienceEvent> events = new CopyOnWriteArrayList<>();
 
     ExperienceServiceToolTest() {

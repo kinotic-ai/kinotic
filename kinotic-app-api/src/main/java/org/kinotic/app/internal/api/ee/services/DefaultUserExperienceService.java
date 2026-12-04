@@ -1,6 +1,9 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Tracer;
 import io.vertx.core.Future;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -64,10 +67,17 @@ public class DefaultUserExperienceService implements UserExperienceService {
     private final ExperienceConversationRepository conversationRepository;
     private final ExperienceChatClientFactory chatClientFactory;
     private final ExperienceToolCatalog toolCatalog;
+    private final OpenTelemetry openTelemetry;
 
     private final SystemMessage systemMessage = new SystemMessage(loadSystemPrompt());
+    private Tracer tracer;
     // each conversation's running turn, by conversationKey
     private final ConcurrentMap<String, ExperienceTurn> runningTurns = new ConcurrentHashMap<>();
+
+    @PostConstruct
+    void init() {
+        tracer = openTelemetry.getTracer("org.kinotic.app.experience");
+    }
 
     @Override
     public Future<ExperienceConversation> createConversation() {
@@ -198,7 +208,7 @@ public class DefaultUserExperienceService implements UserExperienceService {
         StringBuilder reply = new StringBuilder();
         AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
-        ExperienceTurn turn = new ExperienceTurn(participant);
+        ExperienceTurn turn = new ExperienceTurn(participant, conversation.getId(), tracer);
         ApplicationKey application = new ApplicationKey(participant.getOrganizationId(), participant.getApplicationId());
         Flux<ExperienceEvent> answer =
                 Mono.fromCompletionStage(() -> save(conversation)
@@ -212,7 +222,10 @@ public class DefaultUserExperienceService implements UserExperienceService {
                                                .stream()
                                                .content())
                     .map(ExperienceEvent::text)
-                    .onErrorResume(e -> failure(conversation.getId(), e))
+                    .onErrorResume(e -> {
+                        turn.recordFailure(e.getClass().getSimpleName());
+                        return failure(conversation.getId(), e);
+                    })
                     // the tool events end with the answer, so the merged turn completes with it
                     .doFinally(signal -> turn.end());
         // connected here rather than by a subscriber, so the turn runs to its end when the chat that started it goes
