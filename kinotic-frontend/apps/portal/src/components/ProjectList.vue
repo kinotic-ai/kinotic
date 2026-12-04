@@ -194,6 +194,8 @@ async function retryRepoInit(project: Project): Promise<void> {
         <span class="flex min-w-0 items-center gap-2.5">
           <InitialsTile :name="item.name || item.id" :index="index" />
           <span class="truncate" v-tooltip.top="item.name">{{ item.name }}</span>
+          <Tag v-if="item.deleting" value="Deleting" severity="warn" class="shrink-0"
+               v-tooltip.top="'Being deleted: it takes no changes. If the delete failed, its run under Jobs shows why; delete it again to finish.'" />
         </span>
       </template>
       <template #item.id="{ item }">
