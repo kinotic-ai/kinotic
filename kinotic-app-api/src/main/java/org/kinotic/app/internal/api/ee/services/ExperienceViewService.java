@@ -100,7 +100,9 @@ public class ExperienceViewService {
                                                     System.currentTimeMillis() + BUILD_TIMEOUT.toMillis())
                                .compose(ended -> {
                                    Future<ExperienceView> ret;
-                                   if (ended.getState().getObserved().phase() == ExperienceViewStatusType.BUILT) {
+                                   // a later save can end the wait, and what it built is that save's source
+                                   if (ended.getState().getObservedGeneration() == saved.getState().getGeneration()
+                                           && ended.getState().getObserved().phase() == ExperienceViewStatusType.BUILT) {
                                        ret = recordVersion(saved, name, description, source).map(ended);
                                    } else {
                                        ret = Future.succeededFuture(ended);

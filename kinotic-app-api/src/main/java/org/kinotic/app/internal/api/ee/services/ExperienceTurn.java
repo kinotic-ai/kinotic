@@ -31,9 +31,7 @@ public class ExperienceTurn {
 
     private static final String AGENT_NAME = "Kinotic";
     private static final Duration APPROVAL_TIMEOUT = Duration.ofMinutes(10);
-    // a tool's event and the answer's completion can be emitted at the same moment; the sink serializes them by
-    // retrying briefly
-    private static final Sinks.EmitFailureHandler RETRY_CONCURRENT_EMIT = Sinks.EmitFailureHandler.busyLooping(Duration.ofSeconds(1));
+    private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
 
     /**
      * The participant of the chat call, whom every tool call is made as.
@@ -112,14 +110,14 @@ public class ExperienceTurn {
      * Streams a one-line status of what a tool is doing.
      */
     public void reportProgress(String text) {
-        toolEvents.emitNext(ExperienceEvent.progress(text), RETRY_CONCURRENT_EMIT);
+        toolEvents.emitNext(ExperienceEvent.progress(text), retryConcurrentEmit());
     }
 
     /**
      * Streams a view the assistant built, for the page to load.
      */
     public void reportView(ExperienceViewInfo view) {
-        toolEvents.emitNext(ExperienceEvent.view(view), RETRY_CONCURRENT_EMIT);
+        toolEvents.emitNext(ExperienceEvent.view(view), retryConcurrentEmit());
     }
 
     /**
@@ -131,7 +129,7 @@ public class ExperienceTurn {
     public Future<Boolean> awaitApproval(ExperienceApproval approval) {
         Promise<Boolean> decision = Promise.promise();
         approvals.put(approval.getId(), decision);
-        toolEvents.emitNext(ExperienceEvent.approvalRequired(approval), RETRY_CONCURRENT_EMIT);
+        toolEvents.emitNext(ExperienceEvent.approvalRequired(approval), retryConcurrentEmit());
         long expiry = vertx.setTimer(APPROVAL_TIMEOUT.toMillis(), timer -> decision.tryComplete(false));
         return decision.future().onComplete(decided -> {
             vertx.cancelTimer(expiry);
@@ -166,12 +164,18 @@ public class ExperienceTurn {
         return ret.future();
     }
 
+    // a tool's event and the answer's completion can be emitted at the same moment, and the sink serializes them by
+    // retrying briefly. The handler's deadline runs from its creation, so each emission gets its own.
+    private static Sinks.EmitFailureHandler retryConcurrentEmit() {
+        return Sinks.EmitFailureHandler.busyLooping(CONCURRENT_EMIT_RETRY);
+    }
+
     /**
      * Ends the turn's tool events and its span, and declines every approval still waiting.
      */
     public void end() {
         approvals.values().forEach(decision -> decision.tryComplete(false));
-        toolEvents.emitComplete(RETRY_CONCURRENT_EMIT);
+        toolEvents.emitComplete(retryConcurrentEmit());
         span.end();
     }
 }

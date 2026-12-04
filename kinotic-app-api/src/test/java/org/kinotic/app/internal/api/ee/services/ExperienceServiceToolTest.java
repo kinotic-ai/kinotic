@@ -52,8 +52,6 @@ class ExperienceServiceToolTest {
 
     ExperienceServiceToolTest() {
         turn.toolEvents().subscribe(events::add);
-        McpToolDefinition callable = definition(new McpToolAnnotations()).setCri("srv://app.acme.orders~OrderService/deleteOrder");
-        when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION)).thenReturn(Future.succeededFuture(callable));
         when(toolDispatcher.dispatch(any(), any(), any())).thenReturn(Future.succeededFuture(new McpToolReply("\"done\"", false)));
     }
 
@@ -102,6 +100,20 @@ class ExperienceServiceToolTest {
     }
 
     @Test
+    void asksBeforeAFunctionThatStoppedBeingReadOnlySinceItWasListed() throws Exception {
+        ExperienceServiceTool tool = tool(new McpToolAnnotations().setReadOnlyHint(true));
+        when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
+                .thenReturn(Future.succeededFuture(definition(new McpToolAnnotations().setDestructiveHint(true))));
+
+        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
+
+        assertTrue(awaitApproval().isDestructive());
+        verify(toolDispatcher, never()).dispatch(any(), any(), any());
+        turn.decide(events.getFirst().getApproval().getId(), false);
+        assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
+    }
+
+    @Test
     void neverCallsAFunctionTheUserDeclines() throws Exception {
         ExperienceServiceTool tool = tool(new McpToolAnnotations());
 
@@ -129,8 +141,11 @@ class ExperienceServiceToolTest {
         assertFalse(turn.decide("unknown", true));
     }
 
+    // a tool whose function the directory resolves, at call time, with the annotations
     private ExperienceServiceTool tool(McpToolAnnotations annotations) {
         McpToolDefinition definition = definition(annotations);
+        when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
+                .thenReturn(Future.succeededFuture(definition(annotations).setCri("srv://app.acme.orders~OrderService/deleteOrder")));
         return new ExperienceServiceTool(definition,
                                          participant -> serviceDirectory.findMcpToolByName(definition.getName(),
                                                                                           participant.getOrganizationId(),

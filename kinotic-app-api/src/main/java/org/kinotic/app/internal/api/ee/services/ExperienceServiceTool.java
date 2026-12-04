@@ -46,23 +46,44 @@ public class ExperienceServiceTool implements ExperienceTool {
 
     @Override
     public Future<String> call(String toolInput, ExperienceTurn turn) {
-        String title = tool.getTitle() != null ? tool.getTitle() : tool.getName();
         Span span = turn.startToolSpan(tool.getName());
+        // the function is resolved before the approval is decided, so the hints that decide it are those of the
+        // function that is then called, whatever the listed tool said of an earlier registration
+        return callable.apply(turn.getParticipant())
+                       .compose(resolved -> {
+                           Future<String> ret;
+                           if (resolved == null) {
+                               span.setStatus(StatusCode.ERROR, "unavailable");
+                               ret = Future.succeededFuture("The function failed: This function is no longer available");
+                           } else {
+                               ret = callResolved(resolved, toolInput, turn, span);
+                           }
+                           return ret;
+                       })
+                       .recover(e -> {
+                           span.recordException(e).setStatus(StatusCode.ERROR);
+                           return Future.succeededFuture("The function failed: " + e.getMessage());
+                       })
+                       .onComplete(done -> span.end());
+    }
+
+    private Future<String> callResolved(McpToolDefinition resolved, String toolInput, ExperienceTurn turn, Span span) {
+        String title = resolved.getTitle() != null ? resolved.getTitle() : resolved.getName();
         span.setAttribute("kinotic.tool.title", title);
         Future<String> ret;
-        if (tool.getAnnotations().isReadOnlyHint()) {
+        if (resolved.getAnnotations().isReadOnlyHint()) {
             span.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
             turn.reportProgress(title);
-            ret = dispatch(toolInput, turn, span);
+            ret = dispatch(resolved, toolInput, turn, span);
         } else {
             ret = turn.awaitApproval(new ExperienceApproval(UUID.randomUUID().toString(), title, toolInput,
-                                                            tool.getAnnotations().isDestructiveHint()))
+                                                            resolved.getAnnotations().isDestructiveHint()))
                       .compose(approved -> {
                           Future<String> answer;
                           if (approved) {
                               span.setAttribute(APPROVAL_ATTRIBUTE, "approved");
                               turn.reportProgress(title);
-                              answer = dispatch(toolInput, turn, span);
+                              answer = dispatch(resolved, toolInput, turn, span);
                           } else {
                               span.setAttribute(APPROVAL_ATTRIBUTE, "declined");
                               answer = Future.succeededFuture(DECLINED);
@@ -70,18 +91,13 @@ public class ExperienceServiceTool implements ExperienceTool {
                           return answer;
                       });
         }
-        return ret.onComplete(done -> span.end());
+        return ret;
     }
 
-    private Future<String> dispatch(String toolInput, ExperienceTurn turn, Span span) {
-        ApplicationParticipant participant = turn.getParticipant();
+    private Future<String> dispatch(McpToolDefinition resolved, String toolInput, ExperienceTurn turn, Span span) {
         Future<McpToolReply> reply;
         try {
-            ObjectNode arguments = (ObjectNode) jsonMapper.readTree(toolInput);
-            reply = callable.apply(participant)
-                            .compose(resolved -> resolved != null
-                                    ? toolDispatcher.dispatch(resolved, arguments, participant)
-                                    : Future.succeededFuture(new McpToolReply("This function is no longer available", true)));
+            reply = toolDispatcher.dispatch(resolved, (ObjectNode) jsonMapper.readTree(toolInput), turn.getParticipant());
         } catch (RuntimeException e) {
             reply = Future.failedFuture(e);
         }

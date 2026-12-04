@@ -25,6 +25,21 @@ const ICON_UNDO: string = 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 
 const ICON_DELETE: string = 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
 
 // a line icon drawn from one path
+
+// the arguments an approval's card lists; arguments the model did not write as a JSON object are listed as they came
+function argumentsOf(approval: ExperienceApproval): Record<string, unknown> {
+    let ret: Record<string, unknown> = { arguments: approval.arguments }
+    try {
+        const parsed: unknown = JSON.parse(approval.arguments)
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            ret = parsed as Record<string, unknown>
+        }
+    } catch {
+        // listed as they came
+    }
+    return ret
+}
+
 function icon(path: string, size: number = 16): string {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" `
            + `stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
@@ -78,6 +93,8 @@ export class KinoticExperienceElement extends HTMLElement {
     private readonly send: HTMLButtonElement
     private conversation: ExperienceConversation | null = null
     private loaded: boolean = false
+    // counts the conversations shown and messages sent, so a load that returns after one of them is told apart
+    private selections: number = 0
     private busy: boolean = false
     private turn: Subscription | null = null
     // the element the reply's chunks are shown in, until something else is shown after it
@@ -172,20 +189,27 @@ export class KinoticExperienceElement extends HTMLElement {
     }
 
     private async loadLatestConversation(): Promise<void> {
+        const requested = this.selections
         try {
             const page = await this.service.findConversations(Pageable.create(0, 1))
-            this.showConversation(page.content?.[0] ?? null)
+            // what the user sent or selected while the load ran stays shown
+            if (requested === this.selections) {
+                this.showConversation(page.content?.[0] ?? null)
+            }
         } catch (error) {
-            this.showConversation(null)
-            this.showError(error, () => {
-                this.loaded = false
-                this.open()
-            })
+            if (requested === this.selections) {
+                this.showConversation(null)
+                this.showError(error, () => {
+                    this.loaded = false
+                    this.open()
+                })
+            }
         }
     }
 
     // shows the conversation from its first message, or the new chat state for null, then a turn of it that is running
     private showConversation(conversation: ExperienceConversation | null): void {
+        this.selections++
         this.turn?.unsubscribe()
         this.turn = null
         this.disposeViews()
@@ -225,6 +249,7 @@ export class KinoticExperienceElement extends HTMLElement {
     private sendInput(): void {
         const message = this.input.value.trim()
         if (message.length > 0 && !this.busy) {
+            this.selections++
             this.input.value = ''
             this.root.querySelector('.empty')?.remove()
             this.add(element('div', 'message user', message))
@@ -248,11 +273,10 @@ export class KinoticExperienceElement extends HTMLElement {
     // shows the turn's events as they arrive; a followed turn that sends none was not running
     private follow(events: ReturnType<IUserExperienceService['chat']>, started: boolean, retry?: () => void): void {
         this.turn?.unsubscribe()
+        // busy until the stream ends, so nothing is sent while a running turn's events are still on their way
+        this.setBusy(true)
         this.turn = events.subscribe({
-            next: event => {
-                this.setBusy(true)
-                this.show(event, retry)
-            },
+            next: event => this.show(event, retry),
             error: error => {
                 this.setBusy(false)
                 this.showError(error, retry)
@@ -293,7 +317,7 @@ export class KinoticExperienceElement extends HTMLElement {
         const head = element('div', 'head')
         head.append(element('span', 'title', approval.title))
         const details = element('div', 'details')
-        for (const [name, value] of Object.entries(JSON.parse(approval.arguments) as Record<string, unknown>)) {
+        for (const [name, value] of Object.entries(argumentsOf(approval))) {
             details.append(element('span', 'name', name),
                            element('span', 'value', typeof value === 'string' ? value : JSON.stringify(value)))
         }

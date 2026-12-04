@@ -315,7 +315,8 @@ public class DefaultUserExperienceService implements UserExperienceService {
         return ret;
     }
 
-    // completes once the reply, when the turn produced one, is saved as the conversation's next message
+    // completes once the reply, when the turn produced one, is saved as the conversation's next message; a reply that
+    // could not be saved ends the turn with an error event
     private Mono<ExperienceEvent> recordReply(ExperienceConversation conversation, String reply) {
         Mono<ExperienceEvent> ret;
         if (reply.isEmpty()) {
@@ -323,9 +324,11 @@ public class DefaultUserExperienceService implements UserExperienceService {
         } else {
             conversation.getMessages().add(new ExperienceMessage(ExperienceMessageRole.ASSISTANT, reply));
             ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage())
-                      .doOnError(e -> log.error("The conversation {} could not be saved", conversationKey(conversation), e))
-                      .onErrorComplete()
-                      .then(Mono.empty());
+                      .then(Mono.<ExperienceEvent>empty())
+                      .onErrorResume(e -> {
+                          log.error("The conversation {} could not be saved", conversationKey(conversation), e);
+                          return Mono.just(ExperienceEvent.error("Kinotic answered, but the answer could not be saved to this chat"));
+                      });
         }
         return ret;
     }
