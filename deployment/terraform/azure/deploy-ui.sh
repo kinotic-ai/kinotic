@@ -2,7 +2,7 @@
 # Builds the portal and the system console for an environment and uploads them into its sites
 # account, where the sites Worker serves each from sites/<hostname>/ exactly as it serves a
 # published site: the cluster's at portal.<zone> and console.<zone>, the development server's at
-# dev-portal.<zone> and dev-console.<zone>. Run after the root's `terraform apply`, and again
+# portal.<zone> and console.<zone>, and its stage stack's at stage-portal.<zone> and stage-console.<zone>. Run after the root's `terraform apply`, and again
 # whenever kinotic-frontend changes; the account's blob role comes from the root, and the edge
 # keeps a site's index for a minute and its hashed assets by name, so a new build shows within
 # the minute.
@@ -11,11 +11,15 @@
 #   deploy-ui.sh <root> <mode> --deploy-only   # upload the existing dist/ directories
 #
 #   deploy-ui.sh cluster azure                 # the cluster: .env.azure names its API hosts
-#   deploy-ui.sh dev-server dev-server         # the development server: .env.dev-server
+#   deploy-ui.sh dev-server dev-server         # the development server's production: .env.dev-server
+#   TF_WORKSPACE=stage deploy-ui.sh dev-server stage   # its stage stack: .env.stage
+#
+# KINOTIC_FRONTEND builds another checkout's kinotic-frontend, such as a worktree of the commit a
+# release names (proxmox/redeploy.sh); this checkout's by default.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FRONTEND="$HERE/../../../kinotic-frontend"
+FRONTEND="${KINOTIC_FRONTEND:-$HERE/../../../kinotic-frontend}"
 ROOT="$HERE/${1:?usage: deploy-ui.sh <root> <mode> [--deploy-only]}"
 MODE="${2:?usage: deploy-ui.sh <root> <mode> [--deploy-only]}"
 DEPLOY_ONLY=false

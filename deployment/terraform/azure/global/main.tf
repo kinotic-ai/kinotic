@@ -76,9 +76,9 @@ variable "cloudflare_api_token" {
   sensitive   = true
 }
 
-variable "apps_api_domain" {
-  description = "The cluster root's apps_api_domain output, apps-api.<cloudflare zone>: the app server answers the system's social registrations' callbacks at it, so an Entra sign-in fails with a redirect URI mismatch when the two differ"
-  type        = string
+variable "apps_api_domains" {
+  description = "Every environment's apps_api_domain output, apps-api.<cloudflare zone> for production and apps-api.stage.<cloudflare zone> for stage: each app server answers the system's social registrations' callbacks at it, so an Entra sign-in fails with a redirect URI mismatch where one is missing"
+  type        = list(string)
 }
 
 # Operator-supplied: the OAuth client_secret issued by Google Cloud Console for the
@@ -113,16 +113,6 @@ variable "github_client_secret" {
 # on the resources stops terraform from clobbering rotations.
 variable "github_app_private_key" {
   description = "Private key PEM of the kinotic-ai GitHub App, which the org and system servers sign App JWTs with"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-# Operator-supplied: the private key PEM of the kinotic-internal GitHub App, which files the feedback
-# organizations send as issues on kinotic-ai/kinotic. Provide via `TF_VAR_github_internal_app_private_key`
-# at apply time, managed afterwards like github_app_private_key.
-variable "github_internal_app_private_key" {
-  description = "Private key PEM of the kinotic-internal GitHub App, which the org and system servers file feedback issues with"
   type        = string
   sensitive   = true
   default     = ""
@@ -170,8 +160,8 @@ resource "azurerm_resource_group" "global" {
 # ── The platform zone ─────────────────────────────────────────────────────────
 # kinotic.ai on Cloudflare DNS, which the registrar's nameservers point at (dns_nameservers): the
 # servers' API hosts (the cluster and dev-server roots), the platform's own UIs, which the sites
-# Worker serves from the sites accounts at portal and console (the cluster root) and dev-portal
-# and dev-console (the dev-server root), and the email records below. The customers' sites are on
+# Worker serves from the sites account at portal and console (the cluster root or the dev-server
+# root, whichever serves them), and the email records below. The customers' sites are on
 # their own zone, kinotic.io, so no site is ever same-site with the platform.
 
 resource "cloudflare_zone" "main" {
@@ -226,13 +216,13 @@ resource "azuread_application" "kinotic_platform" {
   # system's APP_SOCIAL row "entra-platform" (V1__init.sql), offered at application logins
   # only, so every flow through it returns to the app server's shared host, the one redirect
   # URI the registration needs per environment (ApplicationSocialLoginHandler). Microsoft
-  # permits http://localhost:* for dev without HTTPS: the second URI is a developer's app
+  # permits http://localhost:* for dev without HTTPS: the last URI is a developer's app
   # server on its api-gateway port.
   web {
-    redirect_uris = [
-      "https://${var.apps_api_domain}/api/auth/app/login/social/callback/entra-platform",
-      "http://localhost:58505/api/auth/app/login/social/callback/entra-platform",
-    ]
+    redirect_uris = concat(
+      [for domain in var.apps_api_domains : "https://${domain}/api/auth/app/login/social/callback/entra-platform"],
+      ["http://localhost:58505/api/auth/app/login/social/callback/entra-platform"],
+    )
     implicit_grant {
       access_token_issuance_enabled = false
       id_token_issuance_enabled     = true

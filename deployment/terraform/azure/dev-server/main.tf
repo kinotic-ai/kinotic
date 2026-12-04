@@ -1,15 +1,20 @@
 # ── The development server's Azure side ──────────────────────────────────────
 # What the shared development server (a Proxmox host, deployment/terraform/proxmox) needs from
 # Azure and Cloudflare: the dev-environment module — a resource group, the sites storage
-# account, the sites Worker and domain <environment>.<cloudflare zone> with the app server's
+# account, the sites Worker and the sites domain, the Cloudflare zone itself, with the app server's
 # hosts under it, a service principal with the roles the servers need — plus three things a
 # developer's machine does without: a key vault the servers store secrets in, a storage account
 # Elasticsearch snapshots go to, and in the platform zone the portal and the system console,
 # which the sites Worker serves from the sites account, and the records that put the management
 # and system servers' APIs on a hostname.
 #
+# One workspace per stack the server runs: default is production, the dev environment, and stage
+# is the stage workspace, whose names carry a stage- prefix and whose sites are under
+# stage.<cloudflare zone>. The workspace selects the environment, so a workspace is never applied
+# with another's settings.
+#
 # State is local, like dev/: one server, applied from one machine. The proxmox root reads
-# this root's outputs from that state file.
+# each workspace's outputs from its state file.
 
 terraform {
   required_version = ">= 1.9"
@@ -64,19 +69,40 @@ data "terraform_remote_state" "global" {
 data "azurerm_client_config" "current" {}
 
 locals {
-  name_prefix         = "${var.project}-${var.environment}"
+  environment = terraform.workspace == "default" ? "dev" : terraform.workspace
+
+  # Each environment's own settings: the prefix of its hostnames in the platform zone, the label its
+  # sites domain is under, and whether it runs the license key server and Summit 42, which
+  # production alone does
+  environments = {
+    dev = {
+      label_prefix    = ""
+      sites_subdomain = ""
+      license_server  = true
+      summit42        = true
+    }
+    stage = {
+      label_prefix    = "stage-"
+      sites_subdomain = "stage"
+      license_server  = false
+      summit42        = false
+    }
+  }
+  settings = local.environments[local.environment]
+
+  name_prefix         = "${var.project}-${local.environment}"
   global              = data.terraform_remote_state.global.outputs
-  api_hostname        = "${var.api_label}.${local.global.dns_zone_name}"
-  system_api_hostname = "${var.system_api_label}.${local.global.dns_zone_name}"
-  portal_hostname     = "${var.portal_label}.${local.global.dns_zone_name}"
-  console_hostname    = "${var.console_label}.${local.global.dns_zone_name}"
+  api_hostname        = "${local.settings.label_prefix}${var.api_label}.${local.global.dns_zone_name}"
+  system_api_hostname = "${local.settings.label_prefix}${var.system_api_label}.${local.global.dns_zone_name}"
+  portal_hostname     = "${local.settings.label_prefix}${var.portal_label}.${local.global.dns_zone_name}"
+  console_hostname    = "${local.settings.label_prefix}${var.console_label}.${local.global.dns_zone_name}"
   # Summit 42's UI, on the sites Worker, and its server, behind the edge
-  summit42_hostname     = var.summit42_enabled ? "dev-summit42.${local.global.dns_zone_name}" : null
-  summit42_api_hostname = var.summit42_enabled ? "dev-summit42-api.${local.global.dns_zone_name}" : null
+  summit42_hostname     = local.settings.summit42 ? "dev-summit42.${local.global.dns_zone_name}" : null
+  summit42_api_hostname = local.settings.summit42 ? "dev-summit42-api.${local.global.dns_zone_name}" : null
   apps_api_domain       = module.environment.apps_api_domain
 
   common_tags = {
-    environment = var.environment
+    environment = local.environment
     project     = var.project
     managed_by  = "terraform"
   }
@@ -88,7 +114,7 @@ module "environment" {
   source = "../modules/dev-environment"
 
   project     = var.project
-  environment = var.environment
+  environment = local.environment
   location    = var.location
   tags        = local.common_tags
 
@@ -96,6 +122,7 @@ module "environment" {
   platform_zone_id               = local.global.dns_zone_id
 
   cloudflare_zone_name  = var.cloudflare_zone_name
+  sites_subdomain       = local.settings.sites_subdomain
   cloudflare_zone_id    = var.cloudflare_zone_id
   cloudflare_account_id = var.cloudflare_account_id
   # the app server's hosts, proxied to the router; the host's certificate must cover them
@@ -150,7 +177,7 @@ resource "azurerm_role_assignment" "operator_key_vault_secrets" {
 # cluster authenticates with the account key from its keystore, so no role is needed.
 
 resource "azurerm_storage_account" "snapshots" {
-  name                     = "st${var.project}${var.environment}snapshots"
+  name                     = "st${var.project}${local.environment}snapshots"
   resource_group_name      = module.environment.resource_group_name
   location                 = var.location
   account_tier             = "Standard"
@@ -172,14 +199,18 @@ resource "azurerm_storage_container" "snapshots" {
 # uploads are refused from then until a new one is issued.
 
 resource "azurerm_storage_container" "licenses_db_backups" {
+  count = local.settings.license_server ? 1 : 0
+
   name                  = "licenses-db-backups"
   storage_account_id    = azurerm_storage_account.snapshots.id
   container_access_type = "private"
 }
 
 data "azurerm_storage_account_blob_container_sas" "licenses_db_backups" {
+  count = local.settings.license_server ? 1 : 0
+
   connection_string = azurerm_storage_account.snapshots.primary_connection_string
-  container_name    = azurerm_storage_container.licenses_db_backups.name
+  container_name    = azurerm_storage_container.licenses_db_backups[0].name
   https_only        = true
   start             = "2026-11-20T00:00:00Z"
   expiry            = "2031-11-20T00:00:00Z"
@@ -197,6 +228,8 @@ data "azurerm_storage_account_blob_container_sas" "licenses_db_backups" {
 # A license is renewed yearly at the longest, so 90 days of nightly dumps reach well past any
 # mistake someone would notice
 resource "azurerm_storage_management_policy" "snapshots" {
+  count = local.settings.license_server ? 1 : 0
+
   storage_account_id = azurerm_storage_account.snapshots.id
 
   rule {
@@ -204,7 +237,7 @@ resource "azurerm_storage_management_policy" "snapshots" {
     enabled = true
     filters {
       blob_types   = ["blockBlob"]
-      prefix_match = ["${azurerm_storage_container.licenses_db_backups.name}/"]
+      prefix_match = ["${azurerm_storage_container.licenses_db_backups[0].name}/"]
     }
     actions {
       base_blob {
@@ -212,6 +245,16 @@ resource "azurerm_storage_management_policy" "snapshots" {
       }
     }
   }
+}
+
+moved {
+  from = azurerm_storage_container.licenses_db_backups
+  to   = azurerm_storage_container.licenses_db_backups[0]
+}
+
+moved {
+  from = azurerm_storage_management_policy.snapshots
+  to   = azurerm_storage_management_policy.snapshots[0]
 }
 
 # ── The servers' hostnames ────────────────────────────────────────────────────
@@ -227,8 +270,8 @@ locals {
     system_api = local.system_api_hostname
     summit42   = local.summit42_api_hostname
     # the license key server's (license-server.tf)
-    licenses         = local.licenses_hostname
-    licenses_console = local.licenses_console_hostname
+    licenses         = local.settings.license_server ? local.licenses_hostname : null
+    licenses_console = local.settings.license_server ? local.licenses_console_hostname : null
   } : name => hostname if hostname != null }
 }
 

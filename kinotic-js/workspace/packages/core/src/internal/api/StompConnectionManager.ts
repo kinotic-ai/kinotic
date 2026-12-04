@@ -1,4 +1,4 @@
-import {buildBrokerUrl, buildServerUrl, type ConnectOptions, type IWebSocket, type ServerInfo, SessionKeepAliveMode} from '@/api/ConnectOptions'
+import {buildBrokerUrl, type ConnectOptions, type IWebSocket, type ServerInfo, SessionKeepAliveMode} from '@/api/ConnectOptions'
 import type {CredentialsResolver} from '@/api/security/CredentialsResolver'
 import {EventConstants} from '@/api/event/IEventBus'
 import {ConnectedInfo} from '@/api/security/ConnectedInfo'
@@ -8,10 +8,8 @@ import debug from 'debug'
 import {Observable, Subject} from 'rxjs'
 import {skip} from 'rxjs/operators'
 import {v4 as uuidv4} from 'uuid'
+import {holdsLogin} from './SessionRoutes'
 import {StompActivation} from './StompActivation'
-
-/** Fixed REST route the cookie-session pre-flight probes; identical in every environment. */
-const SESSION_CHECK_PATH = '/api/auth/me'
 
 /**
  * Owns the process's single RxStomp client and manages its connection lifecycle.
@@ -316,21 +314,17 @@ export class StompConnectionManager {
         const url = buildBrokerUrl(server)
 
         // Cookie-auth clients (browser, headerless credentials) can't read a rejected WS
-        // upgrade, so probe the session over a readable REST status first — same host as
-        // the socket, at the fixed SESSION_CHECK_PATH. A 401 means the cookie isn't (or is
-        // no longer) valid — not retriable, so fail fast: this rejects the initial connect
-        // and ends the connection on a later reconnect, instead of looping on an
-        // unauthenticated socket. Other statuses (incl. a server without the route) proceed.
+        // upgrade, so the session is checked over a readable REST status first, on the same
+        // host as the socket. A gateway holding no login for the cookie is not retriable, so
+        // fail fast: this rejects the initial connect and ends the connection on a later
+        // reconnect, instead of looping on an unauthenticated socket. Any other answer
+        // (incl. a server without the route) proceeds.
         if(!usesPreparedSocket){
-            const sessionCheckUrl = buildServerUrl(server, 'http') + SESSION_CHECK_PATH
             try {
                 // bounded like the socket attempt, since stompjs starts its connectionTimeout only after this
                 // attempt, and the teardown of a deactivate() waits for the attempt to settle
-                const res = await fetch(sessionCheckUrl, {
-                    credentials: 'include',
-                    signal: AbortSignal.any([activation.signal, AbortSignal.timeout(this.CONNECTION_TIMEOUT)])
-                })
-                if(res.status === 401){
+                const signedIn = await holdsLogin(server, AbortSignal.any([activation.signal, AbortSignal.timeout(this.CONNECTION_TIMEOUT)]))
+                if(!signedIn){
                     // Not signed in (or the session expired) — an expected outcome, not a
                     // failure; fail the connect and the app routes to /login from here.
                     this.failConnection(activation, new Error('Authentication required'))
@@ -340,7 +334,7 @@ export class StompConnectionManager {
                 // Couldn't reach the check in time (network, CORS, no answer) — treat as transient and let the
                 // socket try; the connection attempt that follows reports the real outcome. One the activation's
                 // end aborted stops at the ended check below.
-                this.debugLogger('Session check at %s failed: %O', sessionCheckUrl, e)
+                this.debugLogger('Session check of %s failed: %O', server.host, e)
             }
         }
 

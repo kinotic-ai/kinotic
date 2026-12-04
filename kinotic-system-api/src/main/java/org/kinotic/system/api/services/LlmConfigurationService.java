@@ -4,7 +4,7 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.system.api.model.llm.LlmConfiguration;
+import org.kinotic.domain.api.model.llm.LlmConfiguration;
 
 /**
  * The large language models the system's services call, each an {@link LlmConfiguration} that system users

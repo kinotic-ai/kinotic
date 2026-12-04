@@ -17,4 +17,10 @@ export interface MicroserviceArtifact {
      * when it declares none.
      */
     entry: string
+    /**
+     * The destinations beyond the app server the microservice's VM may reach, the allowedHosts
+     * of the project's .config/kinotic.config.*: hostnames, which cover their subdomains, and
+     * public IPv4 addresses or CIDRs. Empty when the project declares none.
+     */
+    allowedHosts: string[]
 }

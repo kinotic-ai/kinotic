@@ -1,4 +1,4 @@
-import type { KinoticProjectConfig } from '@kinotic-ai/management-api'
+import type { KinoticProjectConfig } from '@kinotic-ai/app-api'
 import { loadConfig } from 'c12'
 import path from 'path'
 import fs from 'fs'

@@ -9,6 +9,16 @@
       </template>
     </PageHeader>
 
+    <DeploymentFailureBanner v-for="project in failedProjects" :key="project.id ?? ''" class="mb-4"
+                             :project-name="project.name"
+                             :message="deploymentFailures[project.id ?? '']">
+      <template #action>
+        <RouterLink :to="`${basePath}/project/${encodeURIComponent(project.id ?? '')}/deployment`" class="flex items-center gap-1 hover:underline">
+          Open deployment <ChevronRight :size="14" :stroke-width="1.75" aria-hidden="true" />
+        </RouterLink>
+      </template>
+    </DeploymentFailureBanner>
+
     <div class="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
       <StatCard v-for="tile in tiles" :key="tile.label" :icon="tile.icon" :tint="tile.tint" :label="tile.label"
                 :value="tile.value" :loading="tile.value === null" :detail="tile.detail" :to="tile.to" />
@@ -129,7 +139,7 @@
               <div class="flex items-center gap-1.5 text-xs">
                 <RouterLink :to="`${basePath}/project/${encodeURIComponent(ui.projectId)}`" class="truncate text-muted-color hover:underline">{{ ui.projectId }}</RouterLink>
                 <span class="text-muted-color" aria-hidden="true">·</span>
-                <a :href="ui.url" target="_blank" rel="noopener" class="inline-flex shrink-0 items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-300">
+                <a :href="ui.url" target="_blank" rel="noopener" class="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline">
                   Open site <ArrowUpRight :size="12" :stroke-width="1.75" aria-hidden="true" />
                 </a>
               </div>
@@ -154,6 +164,7 @@ import { type Project, DeploymentStatusType, RepositoryConnectionStatus, TenantM
 import { createDebug, DatetimeUtil, FactList, InitialsTile, PageHeader, ProjectsIcon, StatCard, TINTS,
          EmptyChartCharacter } from '@kinotic-ai/frontend-common'
 import { deploymentStatusSeverity, observedPhase, observedPhaseSeverity } from '@kinotic-ai/frontend-common/management'
+import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
 import { APPLICATION_STATE } from '@/states/IApplicationState'
 import { USER_STATE } from '@/states/IUserState'
 
@@ -179,7 +190,7 @@ const cardClass = 'rounded-xl border border-surface-200 bg-surface-0 p-5 dark:bo
 // The health bar's buckets, in the order they stack, keyed by the Tag severity a phase maps to
 const HEALTH_BUCKETS = [
   { severity: 'success', label: 'Running', bar: 'bg-green-500' },
-  { severity: 'info', label: 'In progress', bar: 'bg-sky-500' },
+  { severity: 'info', label: 'In progress', bar: 'bg-primary-500' },
   { severity: 'warn', label: 'Needs attention', bar: 'bg-amber-500' },
   { severity: 'danger', label: 'Failed', bar: 'bg-red-500' },
   { severity: 'none', label: 'Not deployed', bar: 'bg-surface-300 dark:bg-surface-600' }
@@ -199,6 +210,9 @@ const application = computed(() => {
 const projects = ref<Project[]>([])
 const loadingProjects = ref(true)
 const deploymentStatus = ref<Record<string, DeploymentStatusType>>({})
+// Why each listed project's last deployment failed, for the projects whose last deployment failed
+const deploymentFailures = ref<Record<string, string>>({})
+const failedProjects = computed(() => projects.value.filter(project => deploymentFailures.value[project.id ?? '']))
 const uis = ref<UiDeployment[]>([])
 const loadingUis = ref(true)
 // A count reads '—' once it fails to load, rather than loading for ever
@@ -262,6 +276,7 @@ async function load(): Promise<void> {
   loadingProjects.value = true
   projects.value = []
   deploymentStatus.value = {}
+  deploymentFailures.value = {}
   uis.value = []
   usersCount.value = null
   machinesCount.value = null
@@ -289,6 +304,9 @@ async function loadDeploymentStatus(project: Project): Promise<void> {
     const deployment = await Kinotic.projects.findDeployment(project.id)
     if (deployment?.state.observed) {
       deploymentStatus.value[project.id] = deployment.state.observed.phase
+      if (deployment.state.observed.phase === DeploymentStatusType.FAILED && deployment.failureMessage) {
+        deploymentFailures.value[project.id] = deployment.failureMessage
+      }
     }
   } catch (error) {
     debug('Failed to load deployment for %s: %O', project.id, error)

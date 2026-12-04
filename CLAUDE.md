@@ -30,10 +30,12 @@ This flag has no effect on normal builds — omitting it uses the default Java 2
 ## Branch and pull request workflow
 
 A merged pull request is finished — never stack new commits onto its history, and never reuse
-it to track follow-up work. When your PR merges, restart your working branch from the latest
-`develop` (keeping the same branch name, force-with-lease push) and open a **new** pull
-request for the next unit of work. If the branch carries unmerged commits, rebase them onto
-the new base instead of discarding them.
+it to track follow-up work. A merge leaves the working branch as it is: don't reset, push or
+recreate it then, since the maintainer may have deleted it. Only once there is new work to
+commit on it, restart the branch from the latest `develop` (keeping the same branch name, with
+a force-with-lease push if it still exists on the remote) and open a **new** pull request for
+that work. If the branch carries unmerged commits, rebase them onto the new base instead of
+discarding them.
 
 A pull request description never mentions Claude or any AI tool: no "Generated with Claude Code"
 line, no `Co-Authored-By` trailer, no session link, and no other attribution to an assistant.
@@ -142,15 +144,15 @@ part of the change, and asking for it is always cheaper than the workaround.
 
 While `kinoticVersion` in `gradle.properties` is a `-SNAPSHOT`, no released artifact depends on this code, so there is nothing to stay backwards-compatible with: rename fields, break APIs, and reshape wire contracts freely. Deprecation shims and compatibility fallbacks start when the first release exists — building them sooner is Speculative Generality.
 
-Migrations follow the same rule while the cluster can be rebuilt: a schema change edits the table in `V1__init.sql`, a change to seeded rows edits the environment file that seeds them (`V2__system_identities.demonstration.test.e2e.sql`, `V3__test_org.fixtures.test.e2e.sql`, `V4__e2e_app_fixtures.e2e.sql`, `V5__system_console.fixtures.sql`), and the cluster is rebuilt to take it. Append-only discipline starts with the first release, for the development server with the first peer sign-up (`website/content/04.platform/13.development-server.md`): from then on a change is a new versioned file, never an edit of one already applied, and since Elasticsearch cannot retype a mapped field, a column that changes type is a new column beside the old one, which stays mapped and unused.
+Migrations are the exception: users are onboarding onto the beta, so their data must survive every deploy. A migration that has been applied is never edited, `V1__init.sql` included. A schema change or a change to seeded rows is a new versioned file (`V<n>__<description>.sql`, with environment suffixes when it only applies to some environments). A column is added with `ALTER TABLE ... ADD COLUMN`, and a sub-field of an `OBJECT` column by adding the column again with only the new sub-field, which Elasticsearch merges into the existing mapping. Elasticsearch cannot retype a mapped field, so a column that changes type is a new column beside the old one. The change that adds it carries the existing rows' values into the new column, and the old column then stays mapped and unused.
 
 ## Keep migrations in sync with persisted entities
 
 Every entity stored through an Elasticsearch-backed Repository gets its index mapping from the
 migration DDL in `kinotic-migration/src/main/resources/migrations/`, and mappings are strict — an
 entity field missing from its CREATE TABLE fails the first save of that entity at runtime.
-Whenever you change a persisted entity's fields, update its table in the same change (the
-`CREATE TABLE` in `V1__init.sql` while the cluster can be rebuilt — see above). For DDL syntax and column
+Whenever you change a persisted entity's fields, update its table in the same change, with a new
+versioned migration (see above). For DDL syntax and column
 types, see `website/content/01.apps/09.reference/02.migration-sql-grammar.md` or the
 `kinotic-sql` module.
 

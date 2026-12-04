@@ -76,7 +76,7 @@ function addressOf(id: string): string {
 /** Creates the containers, waits for all of them, then applies each policy. */
 function launchAll(egress: EgressPolicyManager,
                    tracker: string[],
-                   specs: Array<{ name: string, allowed: string[] }>): string[] {
+                   specs: Array<{ name: string, allowed: string[], publicOnly?: string[] }>): string[] {
     const ids = specs.map(spec => `reach-${RUN}-${spec.name}`)
     // Started before any is awaited, so ten guests boot concurrently rather than in series
     ids.forEach(id => {
@@ -86,7 +86,7 @@ function launchAll(egress: EgressPolicyManager,
         tracker.push(id)
     })
     ids.forEach(waitUntilUp)
-    ids.forEach((id, index) => egress.apply(id, addressOf(id), specs[index]!.allowed))
+    ids.forEach((id, index) => egress.apply(id, addressOf(id), specs[index]!.allowed, specs[index]!.publicOnly ?? []))
     return ids
 }
 
@@ -274,6 +274,22 @@ describe.skipIf(!resolvesNames)('a workload allowed a hostname reaches what the 
         // Resolving a name is not being allowed it: the answer is the same, the rule is not
         expect(resolves(unnamed!, 'example.com')).toBe(true)
         expect(reaches(unnamed!, 'example.com', HTTPS_PORT)).toBe(false)
+    }, 300_000)
+
+    it('reaches a name it may reach only at public addresses, and never a private answer for it', () => {
+        const [declared] = launchAll(egress, started, [
+            { name: 'declared', allowed: [], publicOnly: ['example.com'] },
+        ])
+
+        expect(fetches(declared!, 'https://example.com')).toBe(true)
+        // The name's rule admits an answer only outside the ranges that are not public, so a
+        // record or a node pin pointing into the node's network admits nothing there
+        const rules = sh('iptables -S DOCKER-USER').split('\n').filter(rule => rule.includes(`kinotic:${declared}`))
+        expect(rules.filter(rule => rule.includes('--match-set') && rule.includes('ACCEPT'))
+                    .every(rule => rule.includes('! --match-set kinotic-nonpublic dst'))).toBe(true)
+        expect(sh('ipset test kinotic-nonpublic 10.1.2.3 2>/dev/null && echo yes')).toBe('yes')
+        expect(sh('ipset test kinotic-nonpublic 169.254.169.254 2>/dev/null && echo yes')).toBe('yes')
+        expect(sh(`ipset test kinotic-nonpublic ${ALPHA} 2>/dev/null && echo yes`)).toBe('')
     }, 300_000)
 
     it('leaves no set or directive behind once no workload is allowed the name', () => {
