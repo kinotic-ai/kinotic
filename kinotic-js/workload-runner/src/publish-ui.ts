@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { findUis } from './artifacts.ts'
 import { log, logError } from './log.ts'
-import { blobUrl, deleteFilesOfOtherCommits, parseSiteUrl, type SiteTarget } from './site-storage.ts'
+import { blobUrl, deleteFilesOfOtherCommits, parseSiteUrl, RESERVED_DIR, type SiteTarget } from './site-storage.ts'
 
 /**
  * One-shot entrypoint of the UI publish workload: uploads every built UI of the checkout to
@@ -112,6 +112,9 @@ async function publishUi(target: SiteTarget, workspaceDir: string, name: string,
     const files = walk(dist)
     if (!files.includes(INDEX_FILE)) {
         throw new Error(`UI ${name} (${dir}) has no dist/${INDEX_FILE}; was it built?`)
+    }
+    if (files.some(file => file.startsWith(RESERVED_DIR))) {
+        throw new Error(`UI ${name} (${dir}) has files under dist/${RESERVED_DIR}, which a site keeps for Kinotic`)
     }
     const assets = files.filter(file => file.startsWith(ASSETS_DIR))
     const others = files.filter(file => !file.startsWith(ASSETS_DIR) && file !== INDEX_FILE && file !== VERSION_FILE)
