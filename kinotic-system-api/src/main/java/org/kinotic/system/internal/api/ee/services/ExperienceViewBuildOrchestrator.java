@@ -2,6 +2,8 @@ package org.kinotic.system.internal.api.ee.services;
 
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonArray;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
@@ -32,12 +34,18 @@ import org.kinotic.management.api.model.TaskViews;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadLog;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.services.telemetry.LokiClient;
+import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.system.api.services.deployment.SiteStorageService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.internal.api.services.deployment.SiteWorkloadFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 /**
@@ -63,6 +71,9 @@ public class ExperienceViewBuildOrchestrator implements Reconciler<ExperienceVie
     /** Longer than a build takes, and short enough that a leaked URL is soon worthless. */
     private static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(15);
 
+    /** The most lines of a failed build's log a view's failure carries. */
+    private static final int LOG_LINES = 60;
+
     /** An owner id that is one path segment as it stands, in a blob's name and in a URL. */
     private static final Pattern PATH_SAFE = Pattern.compile("[A-Za-z0-9._-]+");
 
@@ -74,6 +85,7 @@ public class ExperienceViewBuildOrchestrator implements Reconciler<ExperienceVie
     private final SiteWorkloadFactory siteWorkloadFactory;
     private final WorkloadOrchestrationService workloadOrchestrationService;
     private final KinoticDomainProperties domainProperties;
+    private final LokiClient lokiClient;
     private final Vertx vertx;
 
     @Override
@@ -201,14 +213,36 @@ public class ExperienceViewBuildOrchestrator implements Reconciler<ExperienceVie
         return "_kinotic/views/" + view.getOwnerId() + "/" + view.getId() + "/" + version;
     }
 
-    private static Future<Void> requireSucceeded(Workload finished) {
+    // The build writes what is wrong with the source to its log, which is what the next version is corrected from
+    private Future<Void> requireSucceeded(Workload finished) {
         Future<Void> ret;
         if (finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode())) {
             ret = Future.succeededFuture();
         } else {
-            ret = Future.failedFuture(new IllegalStateException("Build workload " + finished.getId() + " ended "
-                    + finished.getStatus() + " with exit code " + finished.getExitCode()));
+            String ended = "Build workload " + finished.getId() + " ended " + finished.getStatus()
+                    + " with exit code " + finished.getExitCode();
+            ret = lokiClient.queryRange(TelemetryTenant.of(finished.getOrganizationId()),
+                                        TelemetryTenant.workloadLogSelector(finished.getId()),
+                                        finished.getCreated().getTime(), System.currentTimeMillis(), LOG_LINES)
+                            .map(ExperienceViewBuildOrchestrator::logLines)
+                            // the log store is not what failed the build
+                            .recover(error -> Future.succeededFuture(""))
+                            .compose(lines -> Future.failedFuture(new IllegalStateException(lines.isEmpty() ? ended : ended + ":\n" + lines)));
         }
         return ret;
+    }
+
+    // Loki answers one array of [timestamp, line] per stream, so the lines are put back in the order written
+    private static String logLines(Buffer queryRange) {
+        List<JsonArray> entries = new ArrayList<>();
+        JsonArray streams = queryRange.toJsonObject().getJsonObject("data").getJsonArray("result");
+        for (int i = 0; i < streams.size(); i++) {
+            JsonArray values = streams.getJsonObject(i).getJsonArray("values");
+            for (int j = 0; j < values.size(); j++) {
+                entries.add(values.getJsonArray(j));
+            }
+        }
+        entries.sort(Comparator.comparing(entry -> Long.parseLong(entry.getString(0))));
+        return entries.stream().map(entry -> entry.getString(1)).collect(Collectors.joining("\n"));
     }
 }
