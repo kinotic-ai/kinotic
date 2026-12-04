@@ -22,6 +22,7 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.domain.internal.api.services.AbstractApplicationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.services.ProjectRepoProvisioner;
 import org.kinotic.management.api.services.ProjectService;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,11 @@ import java.util.function.Function;
 
 @Component
 public class DefaultProjectService extends AbstractApplicationScopedService<Project> implements ProjectService {
+
+    private static final String DELETE_DESCRIPTION = "Deletes the project and everything kept for it: its deployment,"
+            + " with its microservices and published UIs, its named queries, its entity definitions with all the data"
+            + " stored under them, and its migration history. The project's repository is kept. Runs as a job listed"
+            + " among the organization's job runs and completes when the job does. The data cannot be recovered.";
 
     final Slugify slg = Slugify.builder().build();
 
@@ -112,7 +118,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         project.setUpdated(new Date());
         // The repository binding is the provisioner's: a save keeps what is stored, so a member cannot
         // point a project at another repository and have that repository's credentials issued
+        // the mark is the delete job's alone, which a save neither sets nor, storing a project without it, clears
+        project.setDeleting(false);
         return findById(project.getId()).map(stored -> {
+            Validate.validState(stored == null || !stored.isDeleting(), "Project %s is being deleted", project.getId());
             if (stored != null) {
                 project.setRepoFullName(stored.getRepoFullName());
                 project.setRepoId(stored.getRepoId());
@@ -135,11 +144,15 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return projectRepository.findByRepoFullName(repoFullName, requireOrganizationId());
     }
 
+    // The description CrudService gives its delete says nothing of what goes with a project, and the hints are
+    // restated because a method's own @McpTool is the declaration that describes it
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
     public Future<Void> deleteById(String projectId) {
         return runDeleteJob(projectId);
     }
 
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
     public Future<Void> deleteByIdSync(String projectId) {
         return runDeleteJob(projectId);

@@ -73,10 +73,9 @@ public class DeleteJobRunner {
     /**
      * Runs the job that deletes {@code application}, owned by the application. It first marks the application as
      * being deleted, so requests to make something new for it are refused, then deletes: its projects, each as
-     * {@link #deleteProject}
-     * deletes one; the users, machines and delegates scoped to it; its invitations, sign-ups and invitation email;
+     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; its invitations, sign-ups and invitation email;
      * its sign-in providers and those of its tenants; its tenants; the named queries and the entity definitions,
-     * with their data, that projects deleted before it left with it; and last the application itself.
+     * with their data, of projects that no longer exist; and last the application itself.
      *
      * @param application the application to delete
      * @param participant the member of the application's organization who asked for the deletion, whom every
@@ -90,10 +89,10 @@ public class DeleteJobRunner {
     }
 
     /**
-     * Runs the job that deletes {@code project}, owned by the project's application for the project. It asks for the
-     * removal of the project's deployment, which the deployment's worker carries out, then deletes the project's
-     * named queries, the history of the migrations applied to it, its entity definitions with their data, and last
-     * the project itself.
+     * Runs the job that deletes {@code project}, owned by the project's application for the project. It first marks
+     * the project as being deleted, so writes for it are refused, and asks for the removal of its deployment, which
+     * the deployment's worker carries out. It then deletes the project's named queries, the history of the
+     * migrations applied to it, its entity definitions with their data, and last the project itself.
      *
      * @param project     the project to delete
      * @param participant the member of the project's organization who asked for the deletion, whom every task
@@ -143,9 +142,9 @@ public class DeleteJobRunner {
                            () -> deleteNamedQueries(pageable -> namedQueriesDefinitionService.findAllForApplication(applicationId, pageable))))
                 .task(task("Delete entity definitions and their data", "database", participant,
                            () -> forEachPage(pageable -> entityDefinitionService.findAllForApplication(applicationId, pageable),
-                                             // what is left belonged to projects deleted while a project's deletion kept its
-                                             // entity definitions; those projects' migrations acted on this data, so the
-                                             // record of them goes first
+                                             // what is left names projects that no longer exist; their migrations acted
+                                             // on this data, so the record of them goes first, while the definitions
+                                             // that name them are still there to find them by
                                              definitions -> Future.all(definitions.stream()
                                                                                   .map(EntityDefinition::getProjectId)
                                                                                   .distinct()
@@ -164,13 +163,14 @@ public class DeleteJobRunner {
                 .name("project-delete")
                 .version("1")
                 .exclusive()
+                .task(task("Close the project", "lock", participant,
+                           () -> projectRepository.markDeleting(projectId, organizationId)))
                 .task(task("Remove the deployment", "rocket", participant,
                            () -> requestDeploymentRemoval(projectId, organizationId)))
                 .task(task("Delete named queries", "file-search", participant,
                            () -> deleteNamedQueries(pageable -> namedQueriesDefinitionService.findAllForProject(projectId, pageable))))
                 .task(task("Delete entity definitions and their data", "database", participant,
-                           // the project's migrations act on this data, so the record of them goes first: a run that
-                           // fails between the two leaves data whose migrations a later run applies again
+                           // the project's migrations act on this data, so the record of them goes with it
                            () -> deleteMigrationHistory(organizationId, projectId)
                                    .compose(v -> forEachPage(pageable -> entityDefinitionService.findAllForProject(projectId, pageable),
                                                              this::deleteEntityDefinitions))))
@@ -233,10 +233,20 @@ public class DeleteJobRunner {
     }
 
     private Future<Void> deleteEntityDefinition(EntityDefinition entityDefinition) {
+        String id = entityDefinition.getId();
         // unpublishing removes the index or data stream holding the definition's data, which the definition's delete requires
         Future<Void> unpublished = entityDefinition.isPublished()
-                ? entityDefinitionService.unPublish(entityDefinition.getId())
+                ? entityDefinitionService.unPublish(id).recover(error -> requireUnpublished(id, error))
                 : Future.succeededFuture();
-        return unpublished.compose(v -> entityDefinitionService.deleteByIdSync(entityDefinition.getId()));
+        return unpublished.compose(v -> entityDefinitionService.deleteByIdSync(id));
+    }
+
+    // Another delete can reach the definition first, a project's alongside its application's, and an unpublish of
+    // a definition that is gone or unpublished fails although the state this step asks for holds
+    private Future<Void> requireUnpublished(String entityDefinitionId, Throwable error) {
+        return entityDefinitionService.findById(entityDefinitionId)
+                                      .compose(current -> current == null || !current.isPublished()
+                                              ? Future.succeededFuture()
+                                              : Future.failedFuture(error));
     }
 }

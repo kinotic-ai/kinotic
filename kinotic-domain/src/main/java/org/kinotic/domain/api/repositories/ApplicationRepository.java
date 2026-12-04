@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.repositories;
 
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.Application;
@@ -75,6 +76,12 @@ public class ApplicationRepository extends AbstractOrganizationScopedRepository<
                                                      Map.of("deleting", true),
                                                      false,
                                                      b -> b.routing(applicationKey.organizationId()));
+    }
+
+    /** How many applications organization {@code orgId} has that are not being deleted. */
+    public Future<Long> countNotDeleting(String orgId) {
+        return count(b -> b.routing(orgId).query(Query.of(q -> q.bool(bool -> bool.filter(composeOrgFilter(orgId))
+                                                                               .mustNot(termFilter("deleting", true))))));
     }
 
     /**

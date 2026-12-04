@@ -15,6 +15,7 @@ import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
@@ -31,6 +32,13 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     // every site label, <app>--<ui>, must leave room for at least this long a UI name
     private static final int MIN_UI_NAME_LENGTH = 1;
 
+    private static final String DELETE_DESCRIPTION = "Deletes the application and everything kept for it: its projects,"
+            + " with their deployments, entity definitions and all the data stored under them; its users, machines"
+            + " and delegates; its invitations, sign-in providers and tenants. The projects' repositories are kept."
+            + " Runs as a job listed among the organization's job runs and completes when the job does. The data"
+            + " cannot be recovered.";
+
+    private final ApplicationRepository applicationRepository;
     private final ApplicationSignUpService applicationSignUpService;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final DeleteJobRunner deleteJobRunner;
@@ -43,6 +51,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                      KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
         super(repository, securityContext);
+        this.applicationRepository = repository;
         this.applicationSignUpService = applicationSignUpService;
         this.uiDeploymentRepository = uiDeploymentRepository;
         this.deleteJobRunner = deleteJobRunner;
@@ -95,11 +104,15 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                 : Future.failedFuture(ex));
     }
 
+    // The description CrudService gives its delete says nothing of what goes with an application, and the hints
+    // are restated because a method's own @McpTool is the declaration that describes it
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
     public Future<Void> deleteById(String id) {
         return runDeleteJob(id);
     }
 
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return runDeleteJob(id);
@@ -147,7 +160,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         if (max == null || stored != null) {
             ret = Future.succeededFuture();
         } else {
-            ret = count().compose(count -> count >= max
+            // an application being deleted is not counted
+            ret = applicationRepository.countNotDeleting(requireOrganizationId()).compose(count -> count >= max
                     ? Future.failedFuture(new BetaLimitException(
                             "Your organization already has " + count + " applications, the most it can have."
                                     + " Build in one of its existing applications instead, or delete one it no longer needs."))

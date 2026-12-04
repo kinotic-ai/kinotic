@@ -11,6 +11,7 @@ import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.persistence.internal.api.services.EntitiesService;
 import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.persistence.internal.api.model.DefaultEntityContext;
 import org.kinotic.test.support.sample.TestDataService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -31,6 +32,8 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 	private EntitiesService entitiesService;
 	@Autowired
 	private CrudServiceTemplate crudServiceTemplate;
+	@Autowired
+	private NamedQueriesDefinitionService namedQueriesDefinitionService;
 
 	@Test
 	public void createPublishAndDeleteStructure() throws Exception {
@@ -91,6 +94,9 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 		await(runAsOrganization(() -> entityDefinitionService.unPublish(published.getId())));
 		Assertions.assertFalse(await(runAsOrganization(() -> entityDefinitionService.findById(published.getId()))).isPublished());
 		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
+		// a delete of one that is already gone, as two deletes of its project or application reaching it make, completes
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
+		await(runAsOrganization(() -> namedQueriesDefinitionService.deleteById(published.getId())));
 	}
 
 	@Test

@@ -37,7 +37,10 @@ import org.kinotic.management.api.model.AddApplicationUserRequest;
 import org.kinotic.management.api.model.MigrationDefinition;
 import org.kinotic.management.api.model.MigrationRequest;
 import org.kinotic.management.api.model.MigrationResult;
+import org.kinotic.management.api.config.BetaLimitsProperties;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
@@ -71,8 +74,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
  * left by a project that no longer exists among them; and the record of the migrations applied to its project. An
  * application created again under the same name starts with none of them. An application being deleted takes
- * nothing new and is still deleted. Deleting a project on its own runs a job that deletes its named queries, its
- * entity definitions with their data and the record of its migrations, and leaves its application.
+ * nothing new, holds no place against the organization's limit of applications, and is still deleted. Deleting a
+ * project on its own runs a job that deletes its named queries, its entity definitions with their data and the
+ * record of its migrations, and leaves its application; a project being deleted takes no writes and no migrations
+ * and is still deleted; and a project is created only in an application that exists.
  */
 @SpringBootTest
 public class ApplicationDeleteTests extends KinoticTestBase {
@@ -82,6 +87,12 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private ApplicationRepository applicationRepository;
+
+    @Autowired
+    private ProjectRepository projectRepository;
+
+    @Autowired
+    private KinoticManagementApiProperties properties;
 
     @Autowired
     private ProjectService projectService;
@@ -293,9 +304,55 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertBeingDeleted(() -> applicationService.save(application.setDescription("Edited while being deleted")));
         assertTrue(await(asAdministrator(() -> applicationService.findById(appId))).isDeleting());
 
+        // the organization's only application is being deleted, so a limit of one leaves room for another
+        betaLimits().setMaxApplicationsPerOrganization(1);
+        try {
+            Application replacement = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Replacement " + suffix(), "Made while the other is deleted", null)));
+            await(asAdministrator(() -> applicationService.deleteById(replacement.getId())));
+        } finally {
+            betaLimits().setMaxApplicationsPerOrganization(null);
+        }
+
         await(asAdministrator(() -> applicationService.deleteById(appId)));
         assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
+    }
+
+    @Test
+    public void aProjectBeingDeletedTakesNoWritesAndIsStillDeleted() throws Exception {
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Host " + suffix(), "Keeps a project being deleted", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+        try {
+            ExecutionException noApplication = assertThrows(ExecutionException.class,
+                                                            () -> await(asAdministrator(() -> projectService.createSync(project("no-such-app-" + suffix(), "Main")))));
+            assertInstanceOf(IllegalArgumentException.class, noApplication.getCause());
+
+            Project project = await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
+            EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
+            await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
+            EntityDefinition draft = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonDraft"))));
+
+            // what the delete job does first
+            await(projectRepository.markDeleting(project.getId(), organization.getId()));
+
+            assertBeingDeleted(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonLate")));
+            assertBeingDeleted(() -> entityDefinitionService.save(published.setDescription("Edited while being deleted")));
+            assertBeingDeleted(() -> entityDefinitionService.publish(draft.getId()));
+            assertBeingDeleted(() -> namedQueriesDefinitionService.create(countQuery(published)));
+            assertBeingDeleted(() -> projectService.save(project));
+            MigrationResult refused = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
+            assertTrue(!refused.success() && refused.errorMessage().contains("is being deleted"), refused.errorMessage());
+
+            await(asAdministrator(() -> projectService.deleteById(project.getId())));
+            assertNull(await(asAdministrator(() -> projectService.findById(project.getId()))));
+            assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForProject(project.getId()))));
+        } finally {
+            await(asAdministrator(() -> applicationService.deleteById(appId)));
+        }
+    }
+
+    private BetaLimitsProperties betaLimits() {
+        return properties.getManagementApi().getBetaLimits();
     }
 
     private void assertBeingDeleted(Supplier<Future<?>> call) {
