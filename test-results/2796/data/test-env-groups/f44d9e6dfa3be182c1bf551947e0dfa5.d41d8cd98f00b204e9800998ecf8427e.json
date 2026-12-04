@@ -1,0 +1,1 @@
+{"id":"f44d9e6dfa3be182c1bf551947e0dfa5.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.common.api.oidc.OidcClientServiceTest.providerWithNoIdTokenSignsInWithItsProfileAndBestEmail","name":"providerWithNoIdTokenSignsInWithItsProfileAndBestEmail()","status":"passed","testResultsByEnv":{"default":"e7271e1b4d6c527565ab4a2e5b77d597"}}
