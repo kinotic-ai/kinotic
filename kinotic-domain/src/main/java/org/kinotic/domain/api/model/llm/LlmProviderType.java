@@ -1,4 +1,4 @@
-package org.kinotic.system.api.model.llm;
+package org.kinotic.domain.api.model.llm;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
