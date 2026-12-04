@@ -19,6 +19,13 @@ import java.util.List;
  * CRUD service for {@link Project} entities, with application-scoped queries
  * inherited from {@link ApplicationScopedCrudService}. A project is created only in an application of
  * the caller's organization that exists and is not being deleted.
+ * <p>
+ * Deleting a project runs a job owned by the project's application, listed among its organization's job
+ * runs, that deletes everything kept for the project: its deployment, removed in the background; its
+ * named queries; its entity definitions with the data stored under them; and the history of the
+ * migrations applied to it. The project's repository is kept. The delete completes when the job does and
+ * fails with the job's failure, which leaves the project with whatever the job had not yet deleted;
+ * deleting it again continues. A delete made while the job runs for the project is refused.
  */
 @Publish
 @McpTool

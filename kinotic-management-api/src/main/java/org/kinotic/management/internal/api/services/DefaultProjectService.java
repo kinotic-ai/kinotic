@@ -10,6 +10,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
@@ -39,19 +40,22 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final ProjectDependenciesRepository projectDependenciesRepository;
     private final ProjectRepoProvisioner repoProvisioner;
     private final ApplicationRepository applicationRepository;
+    private final DeleteJobRunner deleteJobRunner;
 
     public DefaultProjectService(ProjectRepository repository,
                                  SecurityContext securityContext,
                                  ProjectDeploymentRepository projectDeploymentRepository,
                                  ProjectDependenciesRepository projectDependenciesRepository,
                                  ProjectRepoProvisioner repoProvisioner,
-                                 ApplicationRepository applicationRepository) {
+                                 ApplicationRepository applicationRepository,
+                                 DeleteJobRunner deleteJobRunner) {
         super(repository, securityContext);
         this.projectRepository = repository;
         this.projectDeploymentRepository = projectDeploymentRepository;
         this.projectDependenciesRepository = projectDependenciesRepository;
         this.repoProvisioner = repoProvisioner;
         this.applicationRepository = applicationRepository;
+        this.deleteJobRunner = deleteJobRunner;
     }
 
     @Override
@@ -131,16 +135,21 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return projectRepository.findByRepoFullName(repoFullName, requireOrganizationId());
     }
 
-    // The deployment's removal is intent: its worker, in the system plane, asks for the removal of
-    // the microservice and UI deployments, stops the workloads, removes the machines and deletes
-    // the records, which this management-plane delete cannot reach itself
     @Override
-    protected Future<Void> beforeDelete(String projectId) {
-        String organizationId = requireOrganizationId();
-        return projectDeploymentRepository.findById(projectId, organizationId)
-                .compose(deployment -> deployment == null
-                        ? Future.succeededFuture()
-                        : projectDeploymentRepository.requestDeletion(projectId, organizationId, "deletion of project " + projectId));
+    public Future<Void> deleteById(String projectId) {
+        return runDeleteJob(projectId);
+    }
+
+    @Override
+    public Future<Void> deleteByIdSync(String projectId) {
+        return runDeleteJob(projectId);
+    }
+
+    private Future<Void> runDeleteJob(String projectId) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return findById(projectId).compose(project -> project == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.deleteProject(project, participant));
     }
 
     @Override

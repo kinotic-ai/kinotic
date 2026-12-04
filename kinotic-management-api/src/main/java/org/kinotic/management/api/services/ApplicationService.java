@@ -17,9 +17,9 @@ import java.util.List;
  * Deleting an application runs a job owned by the application, listed among its organization's job runs.
  * The job first marks the application as {@link Application#isDeleting() being deleted}, from when nothing
  * new is made for it, its login admits no one and saving it fails, then deletes everything kept for it: its
- * projects, whose deployments are removed in the background; the users, machines and delegates scoped to
- * it; its invitations and sign-ups; its sign-in providers and tenants; its named queries; and its entity
- * definitions with the data stored under them and the history of the migrations applied to its projects.
+ * projects, each as {@link ProjectService} deletes a project; the users, machines and delegates scoped to
+ * it; its invitations and sign-ups; its sign-in providers and tenants; and the named queries and entity
+ * definitions, with their data, that a project deleted before it left with it.
  * The delete completes when the job does and fails with the job's failure, which leaves the application
  * marked, with whatever the job had not yet deleted; deleting it again continues. A delete made while the
  * job runs for the application is refused.

@@ -31,6 +31,7 @@ import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
+import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.management.api.model.AddApplicationUserRequest;
 import org.kinotic.management.api.model.MigrationDefinition;
@@ -66,11 +67,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies that deleting an application runs a job, listed among its organization's job runs, that deletes
- * everything kept for the application: its project; its user, machine and invitation; its sign-in providers and
- * its tenant with theirs; its named queries; its entity definitions with their data; and the record of the
- * migrations applied to its projects, one deleted before the application among them. An application created again
- * under the same name starts with none of them. An application being deleted takes nothing new and is still
- * deleted.
+ * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
+ * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
+ * left by a project that no longer exists among them; and the record of the migrations applied to its project. An
+ * application created again under the same name starts with none of them. An application being deleted takes
+ * nothing new and is still deleted. Deleting a project on its own runs a job that deletes its named queries, its
+ * entity definitions with their data and the record of its migrations, and leaves its application.
  */
 @SpringBootTest
 public class ApplicationDeleteTests extends KinoticTestBase {
@@ -176,17 +178,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertTrue(migrated.success(), migrated.errorMessage());
         assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(project.getId()))));
 
-        // a project deleted before the application, with its only entity definition, leaves the record of the
-        // migration applied to it, which nothing but the application then names
-        Project archive = await(asAdministrator(() -> projectService.createSync(project(appId, "Archive"))));
-        EntityDefinition archived = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, archive.getId(), "PersonArchived"))));
-        await(asAdministrator(() -> entityDefinitionService.publish(archived.getId())));
-        MigrationResult archiveMigrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(archive.getId(), "PersonArchived"))));
-        assertTrue(archiveMigrated.success(), archiveMigrated.errorMessage());
-        await(asAdministrator(() -> entityDefinitionService.unPublish(archived.getId())));
-        await(asAdministrator(() -> entityDefinitionService.deleteById(archived.getId())));
-        assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(archive.getId()))));
-        await(asAdministrator(() -> projectService.deleteByIdSync(archive.getId())));
+        // an entity definition of a project that no longer exists stays with the application
+        EntityDefinition stray = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
+        await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
 
         await(asAdministrator(() -> applicationService.deleteById(appId)));
 
@@ -211,6 +205,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(appId, run.getApplicationId());
         assertEquals(organization.getId(), run.getOrganizationId());
         assertEquals(ExecutionStatus.COMPLETED, run.getStatus());
+        // the project is deleted by steps of the application's run, which is why the run above is the only one
+        List<String> tasks = await(asAdministrator(() -> jobMonitoring.findTasks(run.getId(), Pageable.ofSize(100))))
+                .getContent().stream().map(TaskRecord::getDescription).toList();
+        assertTrue(tasks.contains("Delete project Main"), tasks.toString());
 
         // publishing creates the definition's index, which succeeds only where the deleted application's index is
         // gone, and the project's migrations are applied again only where the record of them is
@@ -222,9 +220,51 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             EntityDefinition republished = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, projectAgain.getId(), "PersonPublished"))));
             await(asAdministrator(() -> entityDefinitionService.publish(republished.getId())));
             assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(projectAgain.getId()))));
-            Project archiveAgain = await(asAdministrator(() -> projectService.createSync(project(appId, "Archive"))));
-            assertEquals(archive.getId(), archiveAgain.getId());
-            assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(archiveAgain.getId()))));
+            EntityDefinition strayAgain = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
+            await(asAdministrator(() -> entityDefinitionService.publish(strayAgain.getId())));
+        } finally {
+            await(asAdministrator(() -> applicationService.deleteById(appId)));
+        }
+    }
+
+    @Test
+    public void deletingAProjectDeletesEverythingKeptForItAndLeavesItsApplication() throws Exception {
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Keeper " + suffix(), "Outlives its project", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+        try {
+            Project project = await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
+            Project other = await(asAdministrator(() -> projectService.createSync(project(appId, "Other"))));
+            EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
+            await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
+            await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonDraft"))));
+            await(asAdministrator(() -> namedQueriesDefinitionService.create(countQuery(published))));
+            MigrationResult migrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
+            assertTrue(migrated.success(), migrated.errorMessage());
+            EntityDefinition kept = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, other.getId(), "PersonKept"))));
+
+            await(asAdministrator(() -> projectService.deleteById(project.getId())));
+
+            assertNull(await(asAdministrator(() -> projectService.findById(project.getId()))));
+            assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForProject(project.getId()))));
+            assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForProject(project.getId()))));
+            // the application and its other project keep what is theirs
+            assertNotNull(await(asAdministrator(() -> applicationService.findById(appId))));
+            assertNotNull(await(asAdministrator(() -> projectService.findById(other.getId()))));
+            assertNotNull(await(asAdministrator(() -> entityDefinitionService.findById(kept.getId()))));
+
+            Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setProjectId(project.getId()), Pageable.ofSize(10))));
+            assertEquals(1, runs.getContent().size());
+            assertEquals("project-delete", runs.getContent().getFirst().getName());
+            assertEquals(appId, runs.getContent().getFirst().getApplicationId());
+            assertEquals(ExecutionStatus.COMPLETED, runs.getContent().getFirst().getStatus());
+
+            // publishing creates the definition's index, which succeeds only where the deleted project's index is
+            // gone, and the project's migrations are applied again only where the record of them is
+            Project projectAgain = await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
+            assertEquals(project.getId(), projectAgain.getId());
+            EntityDefinition republished = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, projectAgain.getId(), "PersonPublished"))));
+            await(asAdministrator(() -> entityDefinitionService.publish(republished.getId())));
+            assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(projectAgain.getId()))));
         } finally {
             await(asAdministrator(() -> applicationService.deleteById(appId)));
         }

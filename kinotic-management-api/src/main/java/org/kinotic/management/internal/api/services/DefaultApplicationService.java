@@ -1,8 +1,6 @@
 package org.kinotic.management.internal.api.services;
 
-import io.vertx.core.Context;
 import io.vertx.core.Future;
-import io.vertx.core.Vertx;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.security.SecurityContext;
@@ -17,9 +15,6 @@ import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
-import org.kinotic.grind.api.model.JobOwner;
-import org.kinotic.grind.api.model.JobRunHandle;
-import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
@@ -38,25 +33,19 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
 
     private final ApplicationSignUpService applicationSignUpService;
     private final UiDeploymentRepository uiDeploymentRepository;
-    private final ApplicationDeleteJobDefinitionFactory deleteJobDefinitionFactory;
-    private final JobService jobService;
-    private final Vertx vertx;
+    private final DeleteJobRunner deleteJobRunner;
     private final BetaLimitsProperties betaLimits;
 
     public DefaultApplicationService(ApplicationRepository repository,
                                      ApplicationSignUpService applicationSignUpService,
                                      UiDeploymentRepository uiDeploymentRepository,
-                                     ApplicationDeleteJobDefinitionFactory deleteJobDefinitionFactory,
-                                     JobService jobService,
-                                     Vertx vertx,
+                                     DeleteJobRunner deleteJobRunner,
                                      KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
         super(repository, securityContext);
         this.applicationSignUpService = applicationSignUpService;
         this.uiDeploymentRepository = uiDeploymentRepository;
-        this.deleteJobDefinitionFactory = deleteJobDefinitionFactory;
-        this.jobService = jobService;
-        this.vertx = vertx;
+        this.deleteJobRunner = deleteJobRunner;
         this.betaLimits = properties.getManagementApi().getBetaLimits();
     }
 
@@ -118,19 +107,9 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
 
     private Future<Void> runDeleteJob(String id) {
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
-        Context context = vertx.getOrCreateContext();
-        return findById(id).compose(application -> {
-            Future<Void> ret;
-            if (application == null) {
-                ret = Future.succeededFuture();
-            } else {
-                JobRunHandle run = jobService.run(deleteJobDefinitionFactory.createJobDefinition(application, participant),
-                                                  JobOwner.ofApplication(participant.getOrganizationId(), id, null));
-                // the run completes on its own thread
-                ret = Future.fromCompletionStage(run.completion().toCompletionStage(), context);
-            }
-            return ret;
-        });
+        return findById(id).compose(application -> application == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.deleteApplication(application, participant));
     }
 
     @Override
