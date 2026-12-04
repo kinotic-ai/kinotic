@@ -18,7 +18,8 @@ import java.util.List;
 
 /**
  * The tools the assistant may call in each application: one for every function the service directory lists as an
- * MCP tool callable by the application's users, and the {@link ExperienceEntityTools} every application has. An
+ * MCP tool callable by the application's users, and the {@link ExperienceEntityTools} and
+ * {@link ExperienceViewTools} every application has. An
  * application's tools are built once and kept until a service of the application registers a change.
  */
 @Component
@@ -34,6 +35,7 @@ public class ExperienceToolCatalog {
     private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
     private final ExperienceEntityTools entityTools;
+    private final ExperienceViewTools viewTools;
 
     private final Cache<ApplicationKey, Future<List<ToolCallback>>> tools = Caffeine.newBuilder()
                                                                                     .expireAfterWrite(MAX_AGE)
@@ -60,6 +62,7 @@ public class ExperienceToolCatalog {
     private Future<List<ToolCallback>> loadTools(ApplicationKey application, String cursor, List<ToolCallback> found) {
         if (found.isEmpty()) {
             found.addAll(entityTools.tools());
+            found.addAll(viewTools.tools());
         }
         return serviceDirectory.findMcpToolsCallableBy(application.organizationId(), application.applicationId(),
                                                        Pageable.create(cursor, PAGE_SIZE, null))

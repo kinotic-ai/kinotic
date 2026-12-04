@@ -3,6 +3,7 @@ package org.kinotic.app.api.services;
 import io.vertx.core.Future;
 import org.kinotic.app.api.model.experience.ExperienceConversation;
 import org.kinotic.app.api.model.experience.ExperienceEvent;
+import org.kinotic.app.api.model.experience.ExperienceViewInfo;
 import org.kinotic.app.api.model.experience.ExperienceEventType;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.annotations.Version;
@@ -84,4 +85,30 @@ public interface UserExperienceService {
      * @return a future that fails when no running turn of the conversation waits on the approval
      */
     Future<Void> decideApproval(String conversationId, String approvalId, boolean approved);
+
+    /**
+     * Lists the views the assistant wrote for the calling user in the application, the most recently changed
+     * first.
+     *
+     * @param pageable the page to return
+     * @return a page of the user's views
+     */
+    Future<Page<ExperienceViewInfo>> findViews(Pageable pageable);
+
+    /**
+     * Records whether the calling user keeps one of their views among their saved views.
+     *
+     * @param viewId the view
+     * @param pinned whether the user keeps it
+     * @return a future that completes once it is recorded
+     */
+    Future<Void> pinView(String viewId, boolean pinned);
+
+    /**
+     * Removes one of the calling user's views.
+     *
+     * @param viewId the view
+     * @return a future that completes once the removal is asked for
+     */
+    Future<Void> deleteView(String viewId);
 }

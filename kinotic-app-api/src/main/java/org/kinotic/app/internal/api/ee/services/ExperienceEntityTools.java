@@ -1,7 +1,5 @@
 package org.kinotic.app.internal.api.ee.services;
 
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.StatusCode;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Pageable;
@@ -16,9 +14,7 @@ import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.NamedQueriesDefinitionRepository;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.kinotic.domain.api.utils.DomainUtil;
-import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
-import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -26,11 +22,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.function.BiFunction;
 
 /**
  * The tools the assistant works on an application's entities with: two that tell it which entities the
@@ -70,16 +61,16 @@ public class ExperienceEntityTools {
      */
     public List<ToolCallback> tools() {
         return List.of(
-                lookup("findEntities", "Find entities",
+                ExperienceFunctionTool.create("findEntities", "Find entities",
                        "Lists the entities the application stores records in: the id, name and description of each. "
                                + "Call this before any other entity tool, to learn the ids they take.",
-                       "{\"type\": \"object\", \"properties\": {}}",
-                       (input, participant) -> findEntities(participant)),
-                lookup("readEntityDefinition", "Read entity definition",
+                       "{\"type\": \"object\", \"properties\": {}}", LOOKUP_TIMEOUT,
+                       (input, turn) -> findEntities(turn.getParticipant())),
+                ExperienceFunctionTool.create("readEntityDefinition", "Read entity definition",
                        "Returns what one entity's records hold: its fields with their types, and its named queries. "
                                + "Call this before searching or saving records of an entity.",
-                       "{\"type\": \"object\", \"properties\": {" + ENTITY_ID + "}, \"required\": [\"entityDefinitionId\"]}",
-                       (input, participant) -> readEntityDefinition((String) input.get("entityDefinitionId"), participant)),
+                       "{\"type\": \"object\", \"properties\": {" + ENTITY_ID + "}, \"required\": [\"entityDefinitionId\"]}", LOOKUP_TIMEOUT,
+                       (input, turn) -> readEntityDefinition((String) input.get("entityDefinitionId"), turn.getParticipant())),
                 entityFunction("searchEntities", "search", "Search records",
                                "Returns a page of an entity's records that match a search text in Lucene query string "
                                        + "syntax, such as status:open AND total:>100. Use * to match every record.",
@@ -118,38 +109,6 @@ public class ExperienceEntityTools {
                                                         .setDestructiveHint(destructive)
                                                         .setIdempotentHint(true));
         return new ExperienceServiceTool(definition, participant -> Future.succeededFuture(definition), toolDispatcher, jsonMapper);
-    }
-
-    private ToolCallback lookup(String name, String title, String description, String inputSchema,
-                                BiFunction<Map<String, Object>, ApplicationParticipant, Future<String>> function) {
-        BiFunction<Map<String, Object>, ToolContext, String> call = (input, toolContext) -> {
-            ExperienceTurn turn = (ExperienceTurn) toolContext.getContext().get(ExperienceServiceTool.TURN);
-            Span span = turn.startToolSpan(name);
-            turn.reportProgress(title);
-            String ret;
-            try {
-                // tools run on Spring AI's boundedElastic workers, so blocking on the answer is allowed here
-                ret = function.apply(input, turn.getParticipant()).toCompletionStage().toCompletableFuture()
-                              .get(LOOKUP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                ret = "The call was interrupted";
-            } catch (ExecutionException e) {
-                span.recordException(e.getCause()).setStatus(StatusCode.ERROR);
-                ret = "The lookup failed: " + e.getCause().getMessage();
-            } catch (TimeoutException e) {
-                span.setStatus(StatusCode.ERROR, "timeout");
-                ret = "The lookup did not answer within " + LOOKUP_TIMEOUT.toSeconds() + " seconds";
-            } finally {
-                span.end();
-            }
-            return ret;
-        };
-        return FunctionToolCallback.builder(name, call)
-                                   .description(description)
-                                   .inputSchema(inputSchema)
-                                   .inputType(Map.class)
-                                   .build();
     }
 
     private Future<String> findEntities(ApplicationParticipant participant) {

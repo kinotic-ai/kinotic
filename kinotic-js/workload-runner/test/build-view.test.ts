@@ -14,10 +14,9 @@ describe.skipIf(!azurite)('build-view entrypoint (against Azurite)', () => {
         encoding: 'utf-8',
     })
 
-    it('stores the bundle of a source that exports mount in the version\'s folder, leaving its imports to the page', async () => {
+    it('stores the bundle of a source that exports mount in the version\'s folder', async () => {
         const folder = 'views.apps.kinotic.test/_kinotic/views/user/view/1'
-        const result = build(folder, `import { ref } from 'vue'
-            export function mount(element: HTMLElement): void { element.textContent = String(ref(1).value) }`)
+        const result = build(folder, 'export function mount(element: HTMLElement): void { element.textContent = "built" }')
 
         expect(result.stderr).toBe('')
         expect(result.status).toBe(0)
@@ -26,9 +25,17 @@ describe.skipIf(!azurite)('build-view entrypoint (against Azurite)', () => {
         expect(bundle.status).toBe(200)
         expect(bundle.headers.get('content-type')).toContain('text/javascript')
         expect(bundle.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
-        const code = await bundle.text()
-        expect(code).toContain('from"vue"')
-        expect(code).toContain('mount')
+        expect(await bundle.text()).toContain('mount')
+    }, 60_000)
+
+    it('fails when the source imports a package', async () => {
+        const folder = 'views.apps.kinotic.test/_kinotic/views/user/view/4'
+        const result = build(folder, `import { ref } from 'vue'
+            export function mount(element: HTMLElement): void { element.textContent = String(ref(1).value) }`)
+
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain('vue')
+        expect((await readBlob(`${folder}/view.js`)).status).toBe(404)
     }, 60_000)
 
     it('fails with every message of a source that does not build, and stores nothing', async () => {

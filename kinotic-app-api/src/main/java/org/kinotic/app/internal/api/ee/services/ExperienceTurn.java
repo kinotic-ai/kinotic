@@ -8,6 +8,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.kinotic.app.api.model.experience.ExperienceApproval;
 import org.kinotic.app.api.model.experience.ExperienceEvent;
+import org.kinotic.app.api.model.experience.ExperienceViewInfo;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -109,6 +110,13 @@ public class ExperienceTurn {
      */
     public void reportProgress(String text) {
         toolEvents.emitNext(ExperienceEvent.progress(text), RETRY_CONCURRENT_EMIT);
+    }
+
+    /**
+     * Streams a view the assistant built, for the page to load.
+     */
+    public void reportView(ExperienceViewInfo view) {
+        toolEvents.emitNext(ExperienceEvent.view(view), RETRY_CONCURRENT_EMIT);
     }
 
     /**

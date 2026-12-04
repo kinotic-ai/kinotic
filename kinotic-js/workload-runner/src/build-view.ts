@@ -8,7 +8,7 @@ import { blobUrl, parseSiteUrl } from './site-storage.ts'
  * One-shot entrypoint of the view build workload: bundles the source of one version of a view a user
  * had written, and stores the bundle in that version's folder of the application's site, through the
  * upload URL issued for the folder. The source is one TypeScript ES module that exports
- * {@code mount}; every package it imports is left for the page that loads the bundle to supply.
+ * {@code mount} and imports nothing: what a view needs of the page is handed to {@code mount}.
  * What is wrong with a source that does not build is written to the log, one message per line.
  *
  * Environment:
@@ -41,8 +41,7 @@ async function bundle(source: string): Promise<string> {
         const entry = join(dir, 'view.ts')
         writeFileSync(entry, source)
         // throw: false, so every message of a failed build is reported, not the first alone
-        const result = await Bun.build({ entrypoints: [entry], target: 'browser', format: 'esm', packages: 'external',
-                                         minify: true, throw: false })
+        const result = await Bun.build({ entrypoints: [entry], target: 'browser', format: 'esm', minify: true, throw: false })
         if (!result.success) {
             const messages = result.logs.map(message => {
                 const at = message.position ? ` (line ${message.position.line}, column ${message.position.column})` : ''

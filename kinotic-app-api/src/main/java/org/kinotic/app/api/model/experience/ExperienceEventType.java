@@ -18,6 +18,10 @@ public enum ExperienceEventType {
      */
     APPROVAL_REQUIRED,
     /**
+     * The assistant built a view for the user; the event's view is what the page loads.
+     */
+    VIEW,
+    /**
      * The turn failed; the event's text says why.
      */
     ERROR

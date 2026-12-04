@@ -102,7 +102,7 @@ under it, through the removal URL issued for the site.
 assistant of the User Specific Experience wrote for a user, and stores the bundle as `view.js` in
 that version's folder of the application's site, `_kinotic/views/<ownerId>/<viewId>/<version>/`,
 through an upload URL for that folder alone. The source is one TypeScript ES module that exports
-`mount`; the packages it imports are left for the page that loads the bundle. A source that does
+`mount` and imports nothing. A source that does
 not build fails the run with one log line per message.
 
 | Variable | Meaning | Default |

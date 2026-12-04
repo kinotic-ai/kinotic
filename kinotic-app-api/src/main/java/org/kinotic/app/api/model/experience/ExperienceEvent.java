@@ -17,7 +17,8 @@ public class ExperienceEvent {
     private ExperienceEventType type;
 
     /**
-     * The reply chunk, status line or error message, or null for {@link ExperienceEventType#APPROVAL_REQUIRED}.
+     * The reply chunk, status line or error message, or null for {@link ExperienceEventType#APPROVAL_REQUIRED}
+     * and {@link ExperienceEventType#VIEW}.
      */
     private String text;
 
@@ -27,23 +28,32 @@ public class ExperienceEvent {
     private ExperienceApproval approval;
 
     /**
+     * The view the assistant built for {@link ExperienceEventType#VIEW}, otherwise null.
+     */
+    private ExperienceViewInfo view;
+
+    /**
      * When the event happened, in epoch milliseconds.
      */
     private long timestamp;
 
     public static ExperienceEvent text(String text) {
-        return new ExperienceEvent(ExperienceEventType.TEXT, text, null, System.currentTimeMillis());
+        return new ExperienceEvent(ExperienceEventType.TEXT, text, null, null, System.currentTimeMillis());
     }
 
     public static ExperienceEvent progress(String text) {
-        return new ExperienceEvent(ExperienceEventType.PROGRESS, text, null, System.currentTimeMillis());
+        return new ExperienceEvent(ExperienceEventType.PROGRESS, text, null, null, System.currentTimeMillis());
     }
 
     public static ExperienceEvent approvalRequired(ExperienceApproval approval) {
-        return new ExperienceEvent(ExperienceEventType.APPROVAL_REQUIRED, null, approval, System.currentTimeMillis());
+        return new ExperienceEvent(ExperienceEventType.APPROVAL_REQUIRED, null, approval, null, System.currentTimeMillis());
+    }
+
+    public static ExperienceEvent view(ExperienceViewInfo view) {
+        return new ExperienceEvent(ExperienceEventType.VIEW, null, null, view, System.currentTimeMillis());
     }
 
     public static ExperienceEvent error(String text) {
-        return new ExperienceEvent(ExperienceEventType.ERROR, text, null, System.currentTimeMillis());
+        return new ExperienceEvent(ExperienceEventType.ERROR, text, null, null, System.currentTimeMillis());
     }
 }

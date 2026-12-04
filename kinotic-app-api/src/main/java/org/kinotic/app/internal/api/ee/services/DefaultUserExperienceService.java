@@ -10,6 +10,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.app.api.model.experience.ExperienceConversation;
 import org.kinotic.app.api.model.experience.ExperienceEvent;
+import org.kinotic.app.api.model.experience.ExperienceViewInfo;
 import org.kinotic.app.api.model.experience.ExperienceEventType;
 import org.kinotic.app.api.model.experience.ExperienceMessage;
 import org.kinotic.app.api.model.experience.ExperienceMessageRole;
@@ -67,6 +68,7 @@ public class DefaultUserExperienceService implements UserExperienceService {
     private final ExperienceConversationRepository conversationRepository;
     private final ExperienceChatClientFactory chatClientFactory;
     private final ExperienceToolCatalog toolCatalog;
+    private final ExperienceViewService viewService;
     private final OpenTelemetry openTelemetry;
 
     private final SystemMessage systemMessage = new SystemMessage(loadSystemPrompt());
@@ -123,6 +125,24 @@ public class DefaultUserExperienceService implements UserExperienceService {
                     }
                     return conversationRepository.deleteByIdSync(conversation.getId(), conversation.getOrganizationId());
                 });
+    }
+
+    @Override
+    public Future<Page<ExperienceViewInfo>> findViews(Pageable pageable) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> viewService.findViews(participant, pageable));
+    }
+
+    @Override
+    public Future<Void> pinView(String viewId, boolean pinned) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> viewService.pinView(participant, viewId, pinned));
+    }
+
+    @Override
+    public Future<Void> deleteView(String viewId) {
+        ApplicationParticipant participant = securityContext.requireParticipant(ApplicationParticipant.class);
+        return requireOffered(participant).compose(application -> viewService.deleteView(participant, viewId));
     }
 
     @Override

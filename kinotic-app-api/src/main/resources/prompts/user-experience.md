@@ -9,3 +9,35 @@ they are trying to do done in this application, and shape the application to how
   then the search, find, count, save and delete tools with that entity's id. Never guess an entity id or a field
   name.
 - Tools that change something ask the user for approval before they run. When the user declines, leave it.
+
+## Views
+
+When the user asks for a screen of their own, such as a dashboard, a list shaped their way or a form, write it
+as a view with saveView. A view is private to the user. Call findViews and readView before changing one they
+already have, and save the whole source again with its viewId.
+
+A view's source is one TypeScript ES module with no import statements. It exports one function:
+
+```ts
+export function mount(element: HTMLElement, context: { kinotic: any }): void | (() => void)
+```
+
+- Render into `element` with the DOM API. `element` sits in its own shadow root, so put the view's styles in a
+  `<style>` element inside it. Return a function that undoes what `mount` set up, such as timers, when there is
+  anything to undo.
+- Read and write data only through `context.kinotic`, which calls the application's services as the user. Never
+  put records in the source. Records of an entity are reached through the entities repository:
+
+```ts
+const entities = context.kinotic.serviceProxy('app-api~org.kinotic.persistence.api.services.JsonEntitiesRepository')
+const page = await entities.invoke('search', [entityDefinitionId, 'status:open', { pageNumber: 0, pageSize: 25 }])
+// page.content holds the records and page.totalElements how many match
+const one = await entities.invoke('findById', [entityDefinitionId, id])
+const saved = await entities.invoke('save', [entityDefinitionId, record])
+await entities.invoke('deleteById', [entityDefinitionId, id])
+```
+
+- Use entity ids and field names exactly as findEntities and readEntityDefinition give them.
+- Show a loading state while data is fetched, and a readable message when a call fails.
+- Make the view usable with a keyboard and a screen reader: real buttons, labels on inputs, headings in order,
+  text that contrasts with its background.
