@@ -687,14 +687,17 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_PASSWORD }}
 
-      # Each tag names both platforms, so Docker on an amd64 or an arm64 machine pulls its own build
+      # Each tag names both platforms, so Docker on an amd64 or an arm64 machine pulls its own build.
+      # The version tag moves to each validated build; the sha-<commit> tag stays on it, so a
+      # deployment can pin the build it tested and promote exactly that one
+      # (deployment/terraform/proxmox/redeploy.sh).
       - name: Promote validated images to Docker Hub
         if: ${{ env.PROMOTE == 'true' }}
         run: |
           version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
           for image in kinotic-migration kinotic-server-management kinotic-server-system kinotic-server-app kinotic-sites-edge kinotic-ui; do
             staged="ghcr.io/${{ github.repository_owner }}/${image}:sha-${{ github.sha }}"
-            docker buildx imagetools create -t "kinoticai/${image}:${version}" "$staged" "${staged}-arm64"
+            docker buildx imagetools create -t "kinoticai/${image}:${version}" -t "kinoticai/${image}:sha-${{ github.sha }}" "$staged" "${staged}-arm64"
           done
 
       # `skipped` is a pass: the publish job is skipped on every develop push by design, and the server
