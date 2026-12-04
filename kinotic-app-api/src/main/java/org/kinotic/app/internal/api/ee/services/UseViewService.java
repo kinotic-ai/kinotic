@@ -34,6 +34,9 @@ import java.util.UUID;
 public class UseViewService {
 
     private static final String NO_VIEW = "That view does not exist";
+    private static final String SAVE_RUNNING = "That view is still being saved. Try again once it is built.";
+    private static final String SAVE_LOCK_PREFIX = "use.view.save:";
+    private static final Duration SAVE_LOCK_TIMEOUT = Duration.ofSeconds(2);
 
     /** Longer than placing and booting the build workload and bundling a view takes. */
     private static final Duration BUILD_TIMEOUT = Duration.ofMinutes(3);
@@ -82,33 +85,48 @@ public class UseViewService {
                                               String description, String source) {
         Validate.notBlank(name, "name is required");
         Validate.notBlank(source, "source is required");
-        Future<UseView> existing;
+        Future<UseView> ret;
         if (viewId == null) {
             Date now = new Date();
-            existing = Future.succeededFuture(new UseView().setId(UUID.randomUUID().toString())
-                                                                  .setOrganizationId(participant.getOrganizationId())
-                                                                  .setApplicationId(participant.getApplicationId())
-                                                                  .setOwnerId(participant.getId())
-                                                                  .setCreated(now)
-                                                                  .setUpdated(now));
+            ret = buildVersion(participant, new UseView().setId(UUID.randomUUID().toString())
+                                                         .setOrganizationId(participant.getOrganizationId())
+                                                         .setApplicationId(participant.getApplicationId())
+                                                         .setOwnerId(participant.getId())
+                                                         .setCreated(now)
+                                                         .setUpdated(now),
+                               name, description, source);
         } else {
-            existing = requireOwned(participant, viewId);
+            // two saves that both read the view at one version would store their sources under the same next
+            // version, so a view takes one save at a time across the cluster and the view is read under the lock
+            ret = vertx.sharedData()
+                       .getLockWithTimeout(SAVE_LOCK_PREFIX + viewId, SAVE_LOCK_TIMEOUT.toMillis())
+                       .recover(e -> Future.failedFuture(new UseUnavailableException(SAVE_RUNNING)))
+                       .compose(lock -> requireOwned(participant, viewId)
+                               .compose(view -> buildVersion(participant, view, name, description, source))
+                               .onComplete(saved -> lock.release()));
         }
-        return existing.compose(view -> viewRepository.saveVersion(view.setName(name).setDescription(description).setSource(source),
-                                                                   "version saved by " + participant.getId()))
-                       .compose(saved -> awaitBuild(saved.getId(), saved.getState().getGeneration(),
-                                                    System.currentTimeMillis() + BUILD_TIMEOUT.toMillis())
-                               .compose(ended -> {
-                                   Future<UseView> ret;
-                                   // a later save can end the wait, and what it built is that save's source
-                                   if (ended.getState().getObservedGeneration() == saved.getState().getGeneration()
-                                           && ended.getState().getObserved().phase() == UseViewStatusType.BUILT) {
-                                       ret = recordVersion(saved, name, description, source).map(ended);
-                                   } else {
-                                       ret = Future.succeededFuture(ended);
-                                   }
-                                   return ret;
-                               }));
+        return ret;
+    }
+
+    // stores the source as the view's next version, waits for its build, and keeps the version for undo when it built
+    private Future<UseView> buildVersion(ApplicationParticipant participant, UseView view, String name,
+                                         String description, String source) {
+        return viewRepository.saveVersion(view.setName(name).setDescription(description).setSource(source),
+                                          "version saved by " + participant.getId())
+                             .compose(saved -> awaitBuild(saved.getId(), saved.getState().getGeneration(),
+                                                          System.currentTimeMillis() + BUILD_TIMEOUT.toMillis())
+                                     .compose(ended -> {
+                                         Future<UseView> ret;
+                                         // a save made after this one's wait timed out can end a later wait, and
+                                         // what it built is that save's source
+                                         if (ended.getState().getObservedGeneration() == saved.getState().getGeneration()
+                                                 && ended.getState().getObserved().phase() == UseViewStatusType.BUILT) {
+                                             ret = recordVersion(saved, name, description, source).map(ended);
+                                         } else {
+                                             ret = Future.succeededFuture(ended);
+                                         }
+                                         return ret;
+                                     }));
     }
 
     // the versions of the user's view that it can be restored to, which are the ones that built, the oldest first

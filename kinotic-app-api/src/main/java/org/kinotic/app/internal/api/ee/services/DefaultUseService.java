@@ -37,10 +37,12 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.ConnectableFlux;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -62,6 +64,8 @@ public class DefaultUseService implements UseService {
     // the most recent messages of the conversation a turn sends the model
     private static final int MAX_HISTORY_MESSAGES = 40;
     private static final int MAX_TITLE_LENGTH = 80;
+    private static final int REPLY_SAVE_RETRIES = 4;
+    private static final Duration REPLY_SAVE_FIRST_BACKOFF = Duration.ofMillis(500);
     private static final String PREFERENCES_INTRODUCTION =
             "The user asked you to remember these preferences. Follow them unless this conversation says otherwise:\n";
 
@@ -316,7 +320,7 @@ public class DefaultUseService implements UseService {
     }
 
     // completes once the reply, when the turn produced one, is saved as the conversation's next message; a reply that
-    // could not be saved ends the turn with an error event
+    // could not be saved after its retries ends the turn with an error event
     private Mono<UseEvent> recordReply(UseConversation conversation, String reply) {
         Mono<UseEvent> ret;
         if (reply.isEmpty()) {
@@ -324,6 +328,7 @@ public class DefaultUseService implements UseService {
         } else {
             conversation.getMessages().add(new UseMessage(UseMessageRole.ASSISTANT, reply));
             ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage())
+                      .retryWhen(Retry.backoff(REPLY_SAVE_RETRIES, REPLY_SAVE_FIRST_BACKOFF))
                       .then(Mono.<UseEvent>empty())
                       .onErrorResume(e -> {
                           log.error("The conversation {} could not be saved", conversationKey(conversation), e);
