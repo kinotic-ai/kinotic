@@ -13,6 +13,7 @@ import { WatchEventService, type IWatchEventService } from '@/api/services/IWatc
 import { LlmConfigurationService, type ILlmConfigurationService } from '@/api/services/ILlmConfigurationService'
 import { SystemJobService, type ISystemJobService } from '@/api/services/ISystemJobService'
 import { LicenseService, type ILicenseService } from '@/api/services/ILicenseService'
+import { SystemServiceDirectoryService, type ISystemServiceDirectoryService } from '@/api/services/ISystemServiceDirectoryService'
 
 export interface ISystemApiExtension {
     vmNodes: IVmNodeService
@@ -28,6 +29,7 @@ export interface ISystemApiExtension {
     llmConfigurations: ILlmConfigurationService
     systemJobs: ISystemJobService
     licenses: ILicenseService
+    serviceDirectory: ISystemServiceDirectoryService
 }
 
 export const SystemApiPlugin: KinoticPlugin<ISystemApiExtension> = {
@@ -46,6 +48,7 @@ export const SystemApiPlugin: KinoticPlugin<ISystemApiExtension> = {
             llmConfigurations: new LlmConfigurationService(kinotic),
             systemJobs: new SystemJobService(kinotic),
             licenses: new LicenseService(kinotic),
+            serviceDirectory: new SystemServiceDirectoryService(kinotic),
         }
     }
 }
