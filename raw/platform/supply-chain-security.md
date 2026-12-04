@@ -366,10 +366,10 @@ Every Kinotic service image is inventoried and scanned for known vulnerabilities
     
     <td>
       The system console's <strong>
-        Advisories
+        Advisory database
       </strong>
       
-       page shows, for npm and Maven, how far the advisories have been read from OSV and how many are stored. It looks an advisory up by its OSV id, an alias such as its CVE, or a package URL, and lists what it affects: the projects of every organization whose SBOM holds an affected version, paged up to the first 10,000, and the running server builds whose libraries do.
+       page shows Kinotic's copy of the OSV database: for npm and Maven, how many advisories are synced, whether or not anything running uses the packages they name, and the time through which the copy is up to date with OSV. It looks an advisory up by its OSV id, an alias such as its CVE, or a package URL, and lists what it affects: the projects of every organization whose SBOM holds an affected version, paged up to the first 10,000, and the running server builds whose libraries do.
     </td>
   </tr>
   
@@ -393,7 +393,7 @@ Every Kinotic service image is inventoried and scanned for known vulnerabilities
     </td>
     
     <td>
-      The Advisories page, and the runs of the <code>
+      The Advisory database page, and the runs of the <code>
         osv-import
       </code>
       
