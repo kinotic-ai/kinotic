@@ -13,3 +13,22 @@ CREATE TABLE IF NOT EXISTS kinotic_experience_conversation (
     created DATE,
     updated DATE
 );
+
+-- The views an application's users had the assistant of the User Specific Experience write for them, each seen
+-- and changed only by the user who owns it (ownerId): the source of the latest version, and the bundle built from it.
+CREATE TABLE IF NOT EXISTS kinotic_experience_view (
+    id KEYWORD,
+    organizationId KEYWORD,
+    applicationId KEYWORD,
+    ownerId KEYWORD,
+    name TEXT,
+    description TEXT,
+    pinned BOOLEAN,
+    source TEXT NOT INDEXED,
+    url KEYWORD,
+    lastJobRunId KEYWORD,
+    failure TEXT,
+    state OBJECT (conditions OBJECT (type KEYWORD, message TEXT, since DATE), parent KEYWORD, dirty BOOLEAN, dirtyAt LONG, unrecorded JSON NOT INDEXED, desired OBJECT (phase KEYWORD, version LONG), observed OBJECT (phase KEYWORD, version LONG), generation LONG, observedGeneration LONG, desiredAt LONG, deletionRequested DATE, reconciled BOOLEAN),
+    created DATE,
+    updated DATE
+);

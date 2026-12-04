@@ -166,7 +166,8 @@ const RECORD_LABELS: Record<string, string> = {
   [WatchedType.MICROSERVICE_DEPLOYMENT]: 'Microservice deployment',
   [WatchedType.UI_DEPLOYMENT]: 'UI deployment',
   [WatchedType.VM_NODE]: 'Node',
-  [WatchedType.JOB_RUN]: 'Job run'
+  [WatchedType.JOB_RUN]: 'Job run',
+  [WatchedType.EXPERIENCE_VIEW]: 'User view'
 }
 
 // The words of a phase or run status, by the outcome they mean
