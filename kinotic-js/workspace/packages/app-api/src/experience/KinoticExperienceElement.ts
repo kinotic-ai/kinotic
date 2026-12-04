@@ -8,7 +8,7 @@ import { ExperienceMessageRole } from '@/api/model/experience/ExperienceMessageR
 import type { ExperienceViewInfo } from '@/api/model/experience/ExperienceViewInfo'
 import { ExperienceViewStatusType } from '@/api/model/experience/ExperienceViewStatusType'
 import { type IUserExperienceService, UserExperienceService } from '@/api/services/IUserExperienceService'
-import { KINOTIC_GRADIENTS, kinoticIntro, kinoticMark, kinoticSpark } from '@/experience/KinoticMark'
+import { KINOTIC_GRADIENTS, kinoticIntro, kinoticMark } from '@/experience/KinoticMark'
 import { EXPERIENCE_STYLES } from '@/experience/styles'
 
 const ICON_MENU: string = 'M4 6h16M4 12h16M4 18h16'
@@ -94,7 +94,7 @@ export class KinoticExperienceElement extends HTMLElement {
 <section class="drawer" role="dialog" aria-label="Kinotic assistant" aria-hidden="true">${KINOTIC_GRADIENTS}
   <header>
     <button class="icon menu-toggle" type="button" aria-label="Chats and views" title="Chats and views" aria-expanded="false">${icon(ICON_MENU)}</button>
-    <h2>${kinoticSpark(16)}Kinotic</h2>
+    <h2>${kinoticMark(20, true)}Kinotic</h2>
     <button class="icon expand" type="button" aria-label="Expand" title="Expand" aria-pressed="false">${icon(ICON_EXPAND, 15)}</button>
     <button class="icon close" type="button" aria-label="Close" title="Close">${icon(ICON_CLOSE, 14)}</button>
   </header>
@@ -274,7 +274,7 @@ export class KinoticExperienceElement extends HTMLElement {
         } else {
             this.endReply()
             if (event.type === ExperienceEventType.PROGRESS) {
-                this.add(element('div', 'progress', event.text ?? '')).insertAdjacentHTML('afterbegin', kinoticSpark(13))
+                this.add(element('div', 'progress', event.text ?? '')).insertAdjacentHTML('afterbegin', kinoticMark(15, true))
             } else if (event.type === ExperienceEventType.APPROVAL_REQUIRED && event.approval) {
                 this.showApproval(event.approval)
             } else if (event.type === ExperienceEventType.VIEW && event.view) {
@@ -441,8 +441,8 @@ export class KinoticExperienceElement extends HTMLElement {
         this.working?.remove()
         this.working = null
         if (busy) {
-            this.working = element('div', 'progress working', 'Kinotic is working')
-            this.working.insertAdjacentHTML('afterbegin', kinoticSpark(13))
+            this.working = element('div', 'progress', 'Kinotic is working')
+            this.working.insertAdjacentHTML('afterbegin', kinoticMark(15, true))
             this.messages.append(this.working)
             this.messages.scrollTop = this.messages.scrollHeight
         } else {

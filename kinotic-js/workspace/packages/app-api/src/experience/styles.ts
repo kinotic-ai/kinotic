@@ -57,7 +57,7 @@ header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0
 .orbit ellipse { animation: kDash 30s linear 1 both; }
 .burst { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
 .burst .long { animation: kSpark 30s linear 1 both; } .burst .short { animation: kSpark2 30s linear 1 both; }
-.astroid { position: absolute; left: 6px; top: 8px; z-index: 2; animation: kAstroOut ${INTRO}; }
+.seed { position: absolute; left: 6px; top: 8px; z-index: 2; animation: kSeedOut ${INTRO}; }
 .intro-mark { position: absolute; left: 8px; top: 16px; z-index: 2; opacity: 0; transform-origin: 50% 100%; animation: kMarkIn ${INTRO}; }
 .intro-gradient { position: absolute; inset: 0; animation: kKinGradIntro 30s linear 1 both, kKinGradCycle 5s ease-in-out 30s infinite; }
 
@@ -67,8 +67,7 @@ code { font: 13px "Fira Code", ui-monospace, monospace; background: var(--s100);
 .caret { display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px; border-radius: 2px;
   background: linear-gradient(180deg, #28FEB4, #3B82F6); animation: kCaret 1s steps(1) infinite; }
 .progress { display: flex; align-items: center; gap: 8px; color: var(--s500); font-size: 12px; }
-.progress .spark { flex: none; }
-.progress.working .spark { animation: kTurn 2.4s linear infinite; }
+.progress .mark { flex: none; }
 .result { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--s500); }
 .result.approved { color: var(--green700); font-weight: 500; }
 
@@ -115,8 +114,7 @@ textarea::placeholder { color: var(--s500); }
 @keyframes kBlink { 0%,44%,48%,86%,90%,100% { transform: scaleY(1) } 46%,88% { transform: scaleY(.08) } }
 @keyframes kFadeUp { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
 @keyframes kCaret { 0%,100% { opacity: 1 } 50% { opacity: 0 } }
-@keyframes kTurn { to { transform: rotate(360deg) } }
-@keyframes kAstroOut { 0% { opacity: 0; transform: scale(.3) rotate(-120deg); animation-timing-function: cubic-bezier(.34,1.56,.64,1) }
+@keyframes kSeedOut { 0% { opacity: 0; transform: scale(.3) rotate(-120deg); animation-timing-function: cubic-bezier(.34,1.56,.64,1) }
   1.4% { opacity: 1; transform: scale(1) rotate(0); animation-timing-function: cubic-bezier(.2,0,0,1) }
   2.4% { opacity: 1; transform: scale(1.06) rotate(25deg); animation-timing-function: cubic-bezier(.3,0,.8,.15) }
   3.5% { opacity: 1; transform: scale(0) rotate(120deg) } 3.6%,100% { opacity: 0; transform: scale(0) rotate(120deg) } }
@@ -140,9 +138,9 @@ textarea::placeholder { color: var(--s500); }
     --headline: linear-gradient(100deg, #fafafa 30%, #0FB98A 80%, #28FEB4 100%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gaze, .eye, .message, .card, .caret, .progress.working .spark, .intro-mark { animation: none; }
+  .gaze, .eye, .message, .card, .caret, .intro-mark { animation: none; }
   .intro-mark { opacity: 1; }
-  .orbit, .burst, .astroid, .intro-gradient { display: none; }
+  .orbit, .burst, .seed, .intro-gradient { display: none; }
   .drawer { transition: none; }
 }
 `

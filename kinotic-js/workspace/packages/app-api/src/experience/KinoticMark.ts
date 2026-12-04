@@ -9,15 +9,12 @@ const BODY: string[] = [
     'M233.695 77.4418H209.135C208.657 77.4361 208.186 77.5535 207.767 77.7828C207.347 78.0121 206.994 78.3455 206.74 78.7509L168.147 138.021C167.826 138.446 167.635 138.954 167.594 139.485C167.553 140.016 167.666 140.547 167.918 141.016C168.17 141.485 168.551 141.872 169.016 142.131C169.481 142.39 170.01 142.51 170.541 142.477H195.101C195.579 142.483 196.05 142.365 196.47 142.136C196.889 141.907 197.243 141.574 197.496 141.168L236.229 81.8704C236.551 81.4356 236.74 80.9161 236.772 80.3758C236.804 79.8354 236.678 79.2974 236.409 78.8276C236.14 78.3578 235.74 77.9765 235.258 77.7304C234.776 77.4843 234.233 77.3839 233.695 77.4418Z'
 ]
 
-const ASTROID: string = 'M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 '
-                        + '10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203'
-
 const GRADIENT_STOPS: string = '<stop offset="0" stop-color="#28FEB4"/><stop offset="0.5" stop-color="#3B82F6"/><stop offset="1" stop-color="#EC1F52"/>'
 
 const GRADIENT_COLORS: string[] = ['#28FEB4', '#3B82F6', '#EC1F52']
 
 /**
- * The definitions of the Kinotic gradients the marks, sparks and intro fill and stroke with, as the markup
+ * The definitions of the Kinotic gradients the marks and the intro fill and stroke with, as the markup
  * of an svg element that takes no room. Place it once in the tree that shows them.
  */
 export const KINOTIC_GRADIENTS: string =
@@ -42,17 +39,6 @@ export function kinoticMark(width: number, gradient: boolean): string {
     const body = BODY.map(d => `<path d="${d}" fill="${fill}"/>`).join('')
     return `<svg class="mark" width="${width}" height="${width * 196 / 218}" viewBox="50 44 218 196" fill="none" aria-hidden="true">`
            + `<g class="gaze">${eyes}</g>${body}</svg>`
-}
-
-/**
- * The four-pointed Kinotic spark as SVG markup, filled with the Kinotic gradient, which needs
- * KINOTIC_GRADIENTS in the same tree.
- * @param size the spark's width and height in pixels
- * @return the svg element's markup
- */
-export function kinoticSpark(size: number): string {
-    return `<svg class="spark" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">`
-           + `<path d="${ASTROID}" fill="url(#kinotic-gradient)"/></svg>`
 }
 
 // one half of the tilted ring that circles the mark: the back half passes behind it, the front half over it
@@ -87,14 +73,14 @@ function burst(): string {
 }
 
 /**
- * The Kinotic assistant's entrance as markup: a spark spins up inside a ring and bursts, and the Kinotic
- * mark lands in its place, filled with the turning gradient that settles to mint and returns from time to
+ * The Kinotic assistant's entrance as markup: one of the mark's eyes spins up inside a ring and bursts, and the
+ * Kinotic mark lands in its place, filled with the turning gradient that settles to mint and returns from time to
  * time. Needs KINOTIC_GRADIENTS in the same tree.
  * @return the markup of the 80 by 84 pixel intro
  */
 export function kinoticIntro(): string {
     return `<div class="intro" aria-hidden="true">${orbit(false)}${burst()}`
-           + `<svg class="astroid" width="68" height="68" viewBox="0 0 24 24"><path d="${ASTROID}" fill="url(#kinotic-gradient)"/></svg>`
+           + `<svg class="seed" width="68" height="68" viewBox="0 0 24 24"><rect x="5" y="6.5" width="14" height="11" rx="1.2" fill="url(#kinotic-gradient)"/></svg>`
            + `<div class="intro-mark">${kinoticMark(58, false)}<div class="intro-gradient">${kinoticMark(58, true)}</div></div>`
            + `${orbit(true)}</div>`
 }
