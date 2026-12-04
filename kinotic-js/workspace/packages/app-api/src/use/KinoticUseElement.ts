@@ -16,6 +16,7 @@ const ICON_PLUS: string = 'M12 5v14M5 12h14'
 const ICON_EXPAND: string = 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'
 const ICON_CLOSE: string = 'M18 6 6 18M6 6l12 12'
 const ICON_SEND: string = 'M5 12h14M12 5l7 7-7 7'
+const ICON_CHEVRON: string = 'm9 18 6-6-6-6'
 const ICON_CHECK: string = 'M20 6 9 17l-5-5'
 const ICON_CHAT: string = 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'
 const ICON_VIEW: string = 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'
@@ -101,6 +102,8 @@ export class KinoticUseElement extends HTMLElement {
     private reply: HTMLElement | null = null
     private replyText: string = ''
     private working: HTMLElement | null = null
+    // the collapsed list the turn's steps are added to, until something else is shown after it
+    private work: HTMLDetailsElement | null = null
     // what each shown view's mount returned to take it down again
     private viewDisposers: (() => void)[] = []
 
@@ -290,6 +293,7 @@ export class KinoticUseElement extends HTMLElement {
 
     private show(event: UseEvent, retry?: () => void): void {
         if (event.type === UseEventType.TEXT) {
+            this.endWork()
             if (!this.reply) {
                 this.reply = this.add(element('div', 'message assistant'))
                 this.replyText = ''
@@ -299,14 +303,39 @@ export class KinoticUseElement extends HTMLElement {
         } else {
             this.endReply()
             if (event.type === UseEventType.PROGRESS) {
-                this.add(element('div', 'progress', event.text ?? '')).insertAdjacentHTML('afterbegin', kinoticMark(15, true))
-            } else if (event.type === UseEventType.APPROVAL_REQUIRED && event.approval) {
-                this.showApproval(event.approval)
-            } else if (event.type === UseEventType.VIEW && event.view) {
-                this.showView(event.view)
-            } else if (event.type === UseEventType.ERROR) {
-                this.showError(event.text ?? '', retry)
+                this.showStep(event.text ?? '')
+            } else {
+                this.endWork()
+                if (event.type === UseEventType.APPROVAL_REQUIRED && event.approval) {
+                    this.showApproval(event.approval)
+                } else if (event.type === UseEventType.VIEW && event.view) {
+                    this.showView(event.view)
+                } else if (event.type === UseEventType.ERROR) {
+                    this.showError(event.text ?? '', retry)
+                }
             }
+        }
+    }
+
+    // adds a step to the collapsed list of the work under way, whose one line names the step being taken
+    private showStep(text: string): void {
+        if (!this.work) {
+            this.work = this.add(element('details', 'work live') as HTMLDetailsElement)
+            this.work.innerHTML = `<summary class="progress">${kinoticMark(15, true)}<span class="label"></span>`
+                                  + `${icon(ICON_CHEVRON, 12)}</summary><ol></ol>`
+        }
+        this.work.querySelector('.label')!.textContent = text
+        this.work.querySelector('ol')!.append(element('li', '', text))
+        this.messages.scrollTop = this.messages.scrollHeight
+    }
+
+    // leaves the list of steps collapsed under a line that counts them
+    private endWork(): void {
+        if (this.work) {
+            const steps = this.work.querySelectorAll('li').length
+            this.work.classList.remove('live')
+            this.work.querySelector('.label')!.textContent = steps === 1 ? '1 step' : steps + ' steps'
+            this.work = null
         }
     }
 
@@ -505,6 +534,7 @@ export class KinoticUseElement extends HTMLElement {
             this.messages.scrollTop = this.messages.scrollHeight
         } else {
             this.endReply()
+            this.endWork()
         }
     }
 

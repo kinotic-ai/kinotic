@@ -72,6 +72,15 @@ code { font: 13px "Fira Code", ui-monospace, monospace; background: var(--s100);
   background: linear-gradient(180deg, #28FEB4, #3B82F6); animation: kCaret 1s steps(1) infinite; }
 .progress { display: flex; align-items: center; gap: 8px; color: var(--s500); font-size: 12px; }
 .progress .mark { flex: none; }
+.work summary { list-style: none; cursor: pointer; width: fit-content; max-width: 100%; }
+.work summary::-webkit-details-marker { display: none; }
+.work summary svg:last-child { flex: none; transition: transform .15s; }
+.work[open] summary svg:last-child { transform: rotate(90deg); }
+.work .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work ol { margin: 8px 0 0 7px; padding: 0 0 0 16px; border-left: 1px solid var(--s200); list-style: none;
+  display: flex; flex-direction: column; gap: 6px; color: var(--s500); font-size: 12px; }
+/* the line that names the step being taken stands in for the line that says the assistant is working */
+.work.live + .progress { display: none; }
 .result { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--s500); }
 .result.approved { color: var(--green700); font-weight: 500; }
 
