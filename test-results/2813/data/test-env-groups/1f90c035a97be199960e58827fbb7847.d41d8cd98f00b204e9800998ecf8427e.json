@@ -1,0 +1,1 @@
+{"id":"1f90c035a97be199960e58827fbb7847.d41d8cd98f00b204e9800998ecf8427e","fullName":"@kinotic-ai/core:test/Session.test.ts#session routes of the RPC test server answers the sign-out of a client that holds no login","name":"answers the sign-out of a client that holds no login","status":"passed","testResultsByEnv":{"default":"9017bb15e8cc25925249194e437356b3"}}
