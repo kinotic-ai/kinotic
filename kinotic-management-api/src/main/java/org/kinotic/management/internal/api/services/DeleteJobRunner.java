@@ -72,7 +72,8 @@ public class DeleteJobRunner {
 
     /**
      * Runs the job that deletes {@code application}, owned by the application. It first marks the application as
-     * being deleted, so nothing new is made for it, then deletes: its projects, each as {@link #deleteProject}
+     * being deleted, so requests to make something new for it are refused, then deletes: its projects, each as
+     * {@link #deleteProject}
      * deletes one; the users, machines and delegates scoped to it; its invitations, sign-ups and invitation email;
      * its sign-in providers and those of its tenants; its tenants; the named queries and the entity definitions,
      * with their data, that projects deleted before it left with it; and last the application itself.

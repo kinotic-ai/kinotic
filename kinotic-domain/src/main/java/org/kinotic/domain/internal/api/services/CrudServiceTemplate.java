@@ -99,8 +99,9 @@ public class CrudServiceTemplate {
     }
 
     /**
-     * True when {@code throwable} or one of its causes is an Elasticsearch 404 — i.e. an update or a get by id
-     * that named a document the index does not hold.
+     * True when {@code throwable} or one of its causes is an Elasticsearch 404: an update or a get by id that
+     * named a document the index does not hold, or a request that named an index, data stream or template that
+     * does not exist.
      */
     public static boolean isMissingDocument(Throwable throwable) {
         boolean ret = false;
@@ -506,33 +507,35 @@ public class CrudServiceTemplate {
     }
 
     /**
-     * Deletes a data stream
+     * Deletes a data stream. Completes once the data stream is gone, whether or not it existed.
      */
     public Future<Void> deleteDataStream(String dataStreamName) {
-        return KinoticUtil.toFuture(esAsyncClient.indices()
-                                                 .deleteDataStream(builder -> builder.name(dataStreamName))
-                                                 .thenApply(response -> null));
+        return removed(esAsyncClient.indices().deleteDataStream(builder -> builder.name(dataStreamName)));
     }
 
     /**
      * Deletes an index.
      *
      * @param indexName name of the index to delete
-     * @return a {@link Future} that will complete when the index has been deleted
+     * @return a {@link Future} that will complete once the index is gone, whether or not it existed
      */
     public Future<Void> deleteIndex(String indexName) {
-        return KinoticUtil.toFuture(esAsyncClient.indices()
-                                                 .delete(builder -> builder.index(indexName))
-                                                 .thenApply(response -> null));
+        return removed(esAsyncClient.indices().delete(builder -> builder.index(indexName)));
     }
 
     /**
-     * Deletes an index template
+     * Deletes an index template. Completes once the template is gone, whether or not it existed.
      */
     public Future<Void> deleteIndexTemplate(String templateName) {
-        return KinoticUtil.toFuture(esAsyncClient.indices()
-                                                 .deleteIndexTemplate(builder -> builder.name(templateName))
-                                                 .thenApply(response -> null));
+        return removed(esAsyncClient.indices().deleteIndexTemplate(builder -> builder.name(templateName)));
+    }
+
+    // Elasticsearch answers 404 for an index, data stream or template that does not exist, which is the state the
+    // removal asks for, so a removal repeated after a failure that followed it completes
+    private static Future<Void> removed(CompletableFuture<?> removal) {
+        return KinoticUtil.toFuture(removal)
+                          .<Void>mapEmpty()
+                          .recover(error -> isMissingDocument(error) ? Future.succeededFuture() : Future.failedFuture(error));
     }
 
     /** Matches documents where {@code field} is present (the inverse of {@link #missingFilter}). */

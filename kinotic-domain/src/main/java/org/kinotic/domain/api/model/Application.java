@@ -48,8 +48,9 @@ public class Application implements OrganizationScoped<String> {
     private String primaryUiUrl;
 
     /**
-     * Whether the application is being deleted: set by the platform when its deletion starts, after which nothing
-     * new is made for the application and its login admits no one. A value a caller saves is replaced.
+     * Whether the application is being deleted: set by the platform when its deletion starts, after which a request
+     * to make something new for the application is refused and its login admits no one. A value a caller saves is
+     * replaced.
      */
     private boolean deleting = false;
 

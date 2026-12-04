@@ -15,8 +15,9 @@ import java.util.List;
  * creation: lowercase letters, digits, and interior dashes.
  * <p>
  * Deleting an application runs a job owned by the application, listed among its organization's job runs.
- * The job first marks the application as {@link Application#isDeleting() being deleted}, from when nothing
- * new is made for it, its login admits no one and saving it fails, then deletes everything kept for it: its
+ * The job first marks the application as {@link Application#isDeleting() being deleted}, from when a request
+ * to make something new for it is refused, its login admits no one and saving it fails, then deletes everything
+ * kept for it: its
  * projects, each as {@link ProjectService} deletes a project; the users, machines and delegates scoped to
  * it; its invitations and sign-ups; its sign-in providers and tenants; and the named queries and entity
  * definitions, with their data, that a project deleted before it left with it.

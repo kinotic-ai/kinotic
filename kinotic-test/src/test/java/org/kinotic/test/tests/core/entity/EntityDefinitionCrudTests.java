@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.idl.api.converter.C3ConversionException;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.persistence.internal.api.services.EntitiesService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.persistence.internal.api.model.DefaultEntityContext;
@@ -28,6 +29,8 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 	private TestDataService testDataService;
 	@Autowired
 	private EntitiesService entitiesService;
+	@Autowired
+	private CrudServiceTemplate crudServiceTemplate;
 
 	@Test
 	public void createPublishAndDeleteStructure() throws Exception {
@@ -68,6 +71,26 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 		StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entityDefinitionService.deleteById(future.await().getId())).toCompletionStage()))
 					.expectComplete()
 					.verify();
+	}
+
+	@Test
+	public void unPublishCompletesWhenTheIndexIsAlreadyGone() throws Exception {
+		EntityDefinition entityDefinition = new EntityDefinition();
+		entityDefinition.setName("PersonGone")
+						.setOrganizationId(TEST_ORG_ID)
+						.setApplicationId(TEST_APP_ID)
+						.setProjectId(TestDataService.SAMPLE_PROJECT_ID)
+						.setDescription("Defines a Person")
+						.setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+		EntityDefinition published = await(runAsOrganization(() -> entityDefinitionService.create(entityDefinition)));
+		await(runAsOrganization(() -> entityDefinitionService.publish(published.getId())));
+
+		// what an unpublish leaves when it fails after removing the index: a published definition with no index
+		await(crudServiceTemplate.deleteIndex(published.getItemIndex()));
+
+		await(runAsOrganization(() -> entityDefinitionService.unPublish(published.getId())));
+		Assertions.assertFalse(await(runAsOrganization(() -> entityDefinitionService.findById(published.getId()))).isPublished());
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
 	}
 
 	@Test

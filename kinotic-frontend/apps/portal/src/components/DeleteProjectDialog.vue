@@ -68,10 +68,14 @@ async function loadImpact(project: Project | null): Promise<void> {
   }
 
   const rows = teardownRows([teardown])
-  const entityRows: DeleteImpactRow[] = entityCount > 0
-    ? [{ icon: markRaw(Database), label: `${count(entityCount, 'entity definition')} with all stored data, migration history and named queries` }]
-    : []
-  removes.value = [{ icon: markRaw(ProjectsIcon), label: 'The project', items: [project.name] }, ...rows.removes, ...entityRows]
+  // its migration history and named queries go whether or not it has entity definitions
+  const dataRow: DeleteImpactRow = {
+    icon: markRaw(Database),
+    label: entityCount > 0
+      ? `${count(entityCount, 'entity definition')} with all stored data, and its migration history and named queries`
+      : 'Its migration history and named queries'
+  }
+  removes.value = [{ icon: markRaw(ProjectsIcon), label: 'The project', items: [project.name] }, ...rows.removes, dataRow]
   kept.value = rows.kept
   note.value = teardown.deployed
     ? 'The delete runs as a job you can follow under Jobs. The deployment is torn down in the background.'

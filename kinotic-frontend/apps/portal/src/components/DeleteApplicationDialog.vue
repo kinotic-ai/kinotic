@@ -93,10 +93,14 @@ async function loadImpact(application: Application | null): Promise<void> {
     const tenantRows: DeleteImpactRow[] = tenantCount > 0
       ? [{ icon: markRaw(Building2), label: count(tenantCount, 'tenant') }]
       : []
-    const entityRows: DeleteImpactRow[] = entityCount > 0
-      ? [{ icon: markRaw(Database), label: `${count(entityCount, 'entity definition')} with all stored data, migration history and named queries` }]
-      : []
-    removes.value = [applicationRow, ...projectRows, ...userRows, ...tenantRows, signInRow, ...entityRows]
+    // its projects' migration history and named queries go whether or not it has entity definitions
+    const dataRow: DeleteImpactRow = {
+      icon: markRaw(Database),
+      label: entityCount > 0
+        ? `${count(entityCount, 'entity definition')} with all stored data, and its projects' migration history and named queries`
+        : "Its projects' migration history and named queries"
+    }
+    removes.value = [applicationRow, ...projectRows, ...userRows, ...tenantRows, signInRow, dataRow]
     kept.value = rows.kept
     note.value = JOB_NOTE
   } catch (error) {
