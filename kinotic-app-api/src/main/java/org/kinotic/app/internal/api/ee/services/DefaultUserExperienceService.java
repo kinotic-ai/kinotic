@@ -251,7 +251,12 @@ public class DefaultUserExperienceService implements UserExperienceService {
     }
 
     private Flux<ExperienceEvent> startTurn(ApplicationParticipant participant, ExperienceConversation conversation, String message) {
-        conversation.getMessages().add(new ExperienceMessage(ExperienceMessageRole.USER, message));
+        List<ExperienceMessage> messages = conversation.getMessages();
+        ExperienceMessage last = messages.isEmpty() ? null : messages.getLast();
+        // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
+        if (last == null || last.getRole() != ExperienceMessageRole.USER || !message.equals(last.getText())) {
+            messages.add(new ExperienceMessage(ExperienceMessageRole.USER, message));
+        }
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
@@ -294,15 +299,10 @@ public class DefaultUserExperienceService implements UserExperienceService {
                             reply.append(event.getText());
                         }
                     })
-                    // runs before the stream's completion reaches a subscriber, so a client that reads the conversation
-                    // or sends its next message on completion finds the reply recorded and the turn over
-                    .doOnTerminate(() -> {
-                        if (!reply.isEmpty()) {
-                            conversation.getMessages().add(new ExperienceMessage(ExperienceMessageRole.ASSISTANT, reply.toString()));
-                            save(conversation).onFailure(e -> log.error("The conversation {} could not be saved", key, e));
-                        }
-                        runningTurns.remove(key);
-                    })
+                    // the reply is saved before the stream completes, so a client that reads the conversation or sends
+                    // its next message on completion finds the reply recorded and the turn over
+                    .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString())))
+                    .doOnTerminate(() -> runningTurns.remove(key))
                     .replay();
         turn.setEvents(events);
         Flux<ExperienceEvent> ret;
@@ -311,6 +311,21 @@ public class DefaultUserExperienceService implements UserExperienceService {
             ret = events;
         } else {
             ret = Flux.just(ExperienceEvent.error(TURN_RUNNING));
+        }
+        return ret;
+    }
+
+    // completes once the reply, when the turn produced one, is saved as the conversation's next message
+    private Mono<ExperienceEvent> recordReply(ExperienceConversation conversation, String reply) {
+        Mono<ExperienceEvent> ret;
+        if (reply.isEmpty()) {
+            ret = Mono.empty();
+        } else {
+            conversation.getMessages().add(new ExperienceMessage(ExperienceMessageRole.ASSISTANT, reply));
+            ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage())
+                      .doOnError(e -> log.error("The conversation {} could not be saved", conversationKey(conversation), e))
+                      .onErrorComplete()
+                      .then(Mono.empty());
         }
         return ret;
     }

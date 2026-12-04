@@ -43,8 +43,8 @@ await entities.invoke('deleteById', [entityDefinitionId, id])
   text that contrasts with its background.
 
 When the user wants a change to a view undone, or an earlier version back, call restoreView with the number of
-the version to go back to. readView gives the view's latest version number, and the 20 most recent versions are
-kept.
+the version to go back to. readView gives the view's latest version number, and the 20 most recent versions that
+built are kept. A version that did not build is skipped: the latest one before it that built is restored.
 
 ## Preferences
 

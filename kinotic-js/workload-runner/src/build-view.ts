@@ -8,7 +8,8 @@ import { blobUrl, parseSiteUrl } from './site-storage.ts'
  * One-shot entrypoint of the view build workload: bundles the source of one version of a view a user
  * had written, and stores the bundle in that version's folder of the application's site, through the
  * upload URL issued for the folder. The source is one TypeScript ES module that exports
- * {@code mount} and imports nothing: what a view needs of the page is handed to {@code mount}.
+ * {@code mount} and imports nothing: what a view needs of the page is handed to {@code mount}, and a
+ * source that imports anything is refused before it is bundled.
  * What is wrong with a source that does not build is written to the log, one message per line.
  *
  * Environment:
@@ -36,6 +37,13 @@ function require_(name: string): string {
 }
 
 async function bundle(source: string): Promise<string> {
+    // Bundling resolves a source's imports and runs the ones marked as macros, so an import is code of the
+    // source's choosing running in this workload, with the upload URL in its environment. scanImports reads
+    // the imports without running macros, which scan runs as the bundler does.
+    const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(source)
+    if (imports.length > 0) {
+        throw new Error(`the view's source imports ${imports.map(found => found.path).join(', ')}, and a view imports nothing`)
+    }
     const dir = mkdtempSync(join(tmpdir(), 'view-build-'))
     try {
         const entry = join(dir, 'view.ts')

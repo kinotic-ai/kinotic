@@ -57,7 +57,8 @@ public class ExperienceViewTools {
                 ExperienceFunctionTool.create("restoreView", "Restore view",
                      "Puts one of the user's views back to an earlier version, builds it and shows it to the user. The "
                              + "restored view becomes the view's next version. Use this when the user wants a change "
-                             + "to a view undone: the version before the latest is the latest version minus one.",
+                             + "to a view undone: give the latest version minus one, and the latest version before it that built "
+                             + "is the one restored.",
                      "{\"type\": \"object\", \"properties\": {" + VIEW_ID + ", "
                              + "\"version\": {\"type\": \"integer\", \"description\": \"The number of the version to go back to\"}}, "
                              + "\"required\": [\"viewId\", \"version\"]}",

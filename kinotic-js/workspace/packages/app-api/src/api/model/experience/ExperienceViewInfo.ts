@@ -41,7 +41,7 @@ export interface ExperienceViewInfo {
     failure: string | null
 
     /**
-     * When the view was last changed, in epoch milliseconds.
+     * When the view was last changed, as an ISO-8601 timestamp.
      */
-    updated: number
+    updated: string
 }

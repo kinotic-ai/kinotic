@@ -96,12 +96,20 @@ public class ExperienceViewService {
         }
         return existing.compose(view -> viewRepository.saveVersion(view.setName(name).setDescription(description).setSource(source),
                                                                    "version saved by " + participant.getId()))
-                       .compose(saved -> recordVersion(saved, name, description, source))
                        .compose(saved -> awaitBuild(saved.getId(), saved.getState().getGeneration(),
-                                                    System.currentTimeMillis() + BUILD_TIMEOUT.toMillis()));
+                                                    System.currentTimeMillis() + BUILD_TIMEOUT.toMillis())
+                               .compose(ended -> {
+                                   Future<ExperienceView> ret;
+                                   if (ended.getState().getObserved().phase() == ExperienceViewStatusType.BUILT) {
+                                       ret = recordVersion(saved, name, description, source).map(ended);
+                                   } else {
+                                       ret = Future.succeededFuture(ended);
+                                   }
+                                   return ret;
+                               }));
     }
 
-    // the versions of the user's view that it can be restored to, the oldest first
+    // the versions of the user's view that it can be restored to, which are the ones that built, the oldest first
     private Future<List<ExperienceViewVersion>> findVersions(ApplicationParticipant participant, String viewId) {
         return requireOwned(participant, viewId)
                 .compose(view -> historyRepository.findById(view.getId(), view.getOrganizationId()))
@@ -110,17 +118,19 @@ public class ExperienceViewService {
 
     /**
      * Saves an earlier version of the user's view again as its next version, and waits for that version's build.
+     * The version saved again is {@code version}, or the latest one before it where {@code version} did not build
+     * or is no longer kept.
      *
      * @return the view once the build ended, as {@link #saveVersion} returns it; fails when the view keeps no
-     * such version
+     * version that early
      */
     public Future<ExperienceView> restoreVersion(ApplicationParticipant participant, String viewId, long version) {
         return findVersions(participant, viewId).compose(versions -> {
             ExperienceViewVersion restored = versions.stream()
-                                                     .filter(kept -> kept.version() == version)
-                                                     .findFirst()
+                                                     .filter(kept -> kept.version() <= version)
+                                                     .reduce((earlier, later) -> later)
                                                      .orElseThrow(() -> new ExperienceUnavailableException(
-                                                             "The view keeps no version " + version));
+                                                             "The view keeps no version " + version + " or earlier"));
             return saveVersion(participant, viewId, restored.name(), restored.description(), restored.source());
         });
     }
@@ -153,7 +163,7 @@ public class ExperienceViewService {
                                       view.getFailure(), view.getUpdated());
     }
 
-    // adds the version just saved to the view's history, which keeps the most recent MAX_VERSIONS_KEPT
+    // adds the version just built to the view's history, which keeps the most recent MAX_VERSIONS_KEPT
     private Future<ExperienceView> recordVersion(ExperienceView saved, String name, String description, String source) {
         return historyRepository.findById(saved.getId(), saved.getOrganizationId()).compose(existing -> {
             ExperienceViewHistory history = existing != null ? existing : new ExperienceViewHistory()

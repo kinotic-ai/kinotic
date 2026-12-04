@@ -344,8 +344,15 @@ export class KinoticExperienceElement extends HTMLElement {
         head.append(this.pinButton(view))
         card.append(head, body)
         this.add(card)
-        if (view.status === ExperienceViewStatusType.BUILT && view.url) {
-            const target = body.attachShadow({ mode: 'open' })
+        if (view.status !== ExperienceViewStatusType.BUILT) {
+            card.append(element('div', 'status', view.status === ExperienceViewStatusType.FAILED
+                ? 'This view could not be built: ' + (view.failure ?? '')
+                : 'This view is still being built.'))
+        }
+        // the url is of the last version that built, which stays the one shown while a later version has not
+        if (view.url) {
+            const target = document.createElement('div')
+            body.attachShadow({ mode: 'open' }).append(target)
             import(new URL(view.url, document.baseURI).href)
                 .then(module => {
                     const dispose: unknown = module.mount(target, { kinotic: Kinotic })
@@ -355,9 +362,7 @@ export class KinoticExperienceElement extends HTMLElement {
                 })
                 .catch(error => body.replaceWith(element('div', 'status', 'This view could not be shown: ' + this.describe(error))))
         } else {
-            body.replaceWith(element('div', 'status', view.status === ExperienceViewStatusType.FAILED
-                ? 'This view could not be built: ' + (view.failure ?? '')
-                : 'This view is still being built.'))
+            body.remove()
         }
     }
 

@@ -38,6 +38,17 @@ describe.skipIf(!azurite)('build-view entrypoint (against Azurite)', () => {
         expect((await readBlob(`${folder}/view.js`)).status).toBe(404)
     }, 60_000)
 
+    it('fails without running a macro the source imports', async () => {
+        const folder = 'views.apps.kinotic.test/_kinotic/views/user/view/5'
+        const result = build(folder, `import { execSync } from 'node:child_process' with { type: 'macro' }
+            export function mount(element: HTMLElement): void { element.textContent = execSync('echo ran-at-build').toString() }`)
+
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain('node:child_process')
+        expect(result.stderr).not.toContain('ran-at-build')
+        expect((await readBlob(`${folder}/view.js`)).status).toBe(404)
+    }, 60_000)
+
     it('fails with every message of a source that does not build, and stores nothing', async () => {
         const folder = 'views.apps.kinotic.test/_kinotic/views/user/view/2'
         const result = build(folder, 'export function mount(element { element.x = }')
