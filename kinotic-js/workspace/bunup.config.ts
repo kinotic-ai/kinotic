@@ -2,6 +2,9 @@ import { defineWorkspace } from 'bunup'
 
 // https://bunup.dev/docs/guide/workspaces
 
+// Library (".") plus the kinotic-experience element ("./experience"), which only a browser can load.
+const APP_API_ENTRIES = ['src/index.ts', 'src/experience/index.ts']
+
 export default defineWorkspace(
 	[
 		{
@@ -11,8 +14,8 @@ export default defineWorkspace(
 			name: 'app-api',
 			root: 'packages/app-api',
 			config: [
-				{ format: 'esm', exports: false },
-				{ format: 'cjs', exports: false, clean: false, define: { 'import.meta.env': 'process.env' } }
+				{ entry: APP_API_ENTRIES, format: 'esm', exports: false },
+				{ entry: APP_API_ENTRIES, format: 'cjs', exports: false, clean: false, define: { 'import.meta.env': 'process.env' } }
 			]
 		},
 		{
