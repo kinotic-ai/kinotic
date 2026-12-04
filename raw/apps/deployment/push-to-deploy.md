@@ -55,8 +55,8 @@ the reload signal and restarts the service onto the new commit. A VM whose entry
 commit moved, or whose [allowed hosts](#network-access) it changed, is stopped and replaced
 by a fresh one, and so is one whose run has ended —
 never started again with the state that may have failed it. A microservice the commit no
-longer contains keeps its VM running but its deployment is marked orphaned, and a commit
-that brings it back adopts the VM; the deployment is only ever removed on request. A
+longer contains has its VM stopped and its deployment marked orphaned, and a commit that
+brings it back starts a fresh VM for it; the deployment is only ever removed on request. A
 microservice that cannot be left running is recorded failed with the reason, the others
 still deploy, and the step fails naming it, or naming the ones whose worker gave no answer
 within ten minutes.
@@ -108,9 +108,9 @@ On a server that caps microservices per application
 (`kinotic.managementApi.betaLimits.maxMicroservicesPerApplication`, set on the Kinotic beta
 cloud to one), a deployment whose commit would give its application more microservices than
 the cap fails once its artifacts are resolved; its `failureMessage` names the limit and the
-beta. Every microservice of the application whose deployment has not been removed counts,
-including the other projects' and an orphaned one, which keeps running until its deployment is
-removed. The failure comes before any new runtime VM is asked for or UI published, but after the
+beta. The commit's microservices count, together with the running microservices of the
+application's other projects; an orphaned one, whose VM is stopped, and one whose removal was
+asked for do not. The failure comes before any new runtime VM is asked for or UI published, but after the
 sync, so a microservice already running picks the commit up through the reload sentinel (see [Beta limits](https://kinotic.ai/apps/application-structure/applications-and-projects#beta-limits)).
 
 ## Network access
@@ -252,7 +252,7 @@ is mainly how an orphaned microservice, one a commit dropped, is finally retired
     </td>
     
     <td>
-      The last deployed commit no longer contains the microservice; the VM keeps running until removed
+      The last deployed commit no longer contains the microservice; its VM is stopped, and the record stays until removed or until a commit brings the microservice back
     </td>
   </tr>
 </tbody>

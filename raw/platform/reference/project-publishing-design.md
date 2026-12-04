@@ -169,6 +169,8 @@ records it on `ProjectDeployment` and applies the same name rule to what it is t
       one VM per microservice artifact with one machine identity each; running ones restart on the sentinel, ended ones are replaced, missing ones created, vanished ones marked <code>
         ORPHANED
       </code>
+      
+       with their VMs stopped
     </td>
   </tr>
   
@@ -344,9 +346,10 @@ on 5xx, non-zero exit on failure.
 
 ## Orphans and removal
 
-An artifact missing from a deploy marks its deployment `ORPHANED`; it keeps running or serving
-and nothing is deleted. An artifact that returns is adopted (status back to `DEPLOYED` or
-`READY`), never re-provisioned. `MicroserviceDeploymentService.remove` destroys the VM,
+An artifact missing from a deploy marks its deployment `ORPHANED` and nothing is deleted: a
+microservice's VM is stopped, and a UI's site keeps serving. An artifact that returns is adopted
+(status back to `DEPLOYED` or `READY`): a microservice gets a fresh VM under its existing
+identity, and a UI is not re-provisioned. `MicroserviceDeploymentService.remove` destroys the VM,
 removes the identity, and deletes the row. `UiDeploymentService.remove` runs a removal
 workload (`remove-ui.ts`, on any node with room, holding nothing but a removal URL for the
 site's directory) that deletes the directory, then deletes the row; a project never deployed
