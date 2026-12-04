@@ -25,8 +25,6 @@ button:focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; }
 :host([side="left"]) .drawer { right: auto; left: 8px; transform: translateX(calc(-100% - 16px)); }
 .drawer.shown, :host([side="left"]) .drawer.shown { transform: none; visibility: visible; }
 .drawer.expanded { width: calc(100vw - 16px); }
-/* the conversation, its views and the composer keep one column in the middle of the window */
-.drawer.expanded .messages, .drawer.expanded .composer { padding-inline: max(20px, calc((100% - 920px) / 2)); }
 
 header { display: flex; align-items: center; gap: 4px; padding: 14px 14px 10px 16px; }
 header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0 4px; font: 600 15px Figtree, Inter, system-ui, sans-serif; }
