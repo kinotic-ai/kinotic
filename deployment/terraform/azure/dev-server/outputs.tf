@@ -9,12 +9,12 @@ output "system_api_hostname" {
 }
 
 output "summit42_hostname" {
-  description = "Summit 42's UI, served by the sites Worker from sites/<hostname>/ in the sites account, or null when summit42_enabled is false; redeploy.sh in the proxmox root uploads it"
+  description = "Summit 42's UI, served by the sites Worker from sites/<hostname>/ in the sites account, or null where Summit 42 does not run; redeploy.sh in the proxmox root uploads it"
   value       = local.summit42_hostname
 }
 
 output "summit42_api_hostname" {
-  description = "The Summit 42 server's hostname, on the router's public address, or null when summit42_enabled is false"
+  description = "The Summit 42 server's hostname, on the router's public address, or null where Summit 42 does not run"
   value       = local.summit42_api_hostname
 }
 
@@ -78,8 +78,8 @@ output "snapshots_container" {
 }
 
 output "licenses_db_backup_env" {
-  description = "The license database backup's destination, for the keychain's licenses-db-backup.env (dev-server-secret-file.sh)"
-  value       = "LICENSES_DB_BACKUP_CONTAINER_URL=${azurerm_storage_account.snapshots.primary_blob_endpoint}${azurerm_storage_container.licenses_db_backups.name}\nLICENSES_DB_BACKUP_SAS=${trimprefix(data.azurerm_storage_account_blob_container_sas.licenses_db_backups.sas, "?")}"
+  description = "The license database backup's destination, for the keychain's licenses-db-backup.env (dev-server-secret-file.sh), or null where the license key server does not run"
+  value       = local.settings.license_server ? "LICENSES_DB_BACKUP_CONTAINER_URL=${azurerm_storage_account.snapshots.primary_blob_endpoint}${azurerm_storage_container.licenses_db_backups[0].name}\nLICENSES_DB_BACKUP_SAS=${trimprefix(data.azurerm_storage_account_blob_container_sas.licenses_db_backups[0].sas, "?")}" : null
   sensitive   = true
 }
 
