@@ -38,10 +38,16 @@ import '@kinotic-ai/app-api/use'
 
 The element renders an **Ask Kinotic** button where the tag is placed. The button opens a drawer that slides out
 over the page, without moving the page's content. The drawer opens on the right; `side="left"` opens it on the
-left. Its expand button widens the drawer to the whole window, where a view takes the full width and the
-assistant's text keeps a readable line length. The element keeps its markup and styles in a shadow root, so the page's
+left. Its expand button widens the drawer to the whole window, where the conversation and its views
+take the full width between a margin on each side. The element keeps its markup and styles in a shadow root, so the page's
 styles do not reach it.
 
+The assistant's replies are shown with their Markdown formatted: headings, lists, tables, code, bold, italic
+and links. The functions the assistant calls in a turn are kept in one collapsed line, which names the step being
+taken while the assistant works, counts the steps once it answers, and expands to list them. A reply has a copy
+button, and a conversation opened again shows the views its replies built.
+
+The header's new chat button starts a conversation, and the new chat state lists the user's most recent chats.
 The drawer's menu lists the user's chats, views and preferences, where a view is opened, pinned or deleted
 and a preference is removed. The drawer is
 set in Figtree, Inter and Fira Code when the page loads those fonts, and in the system's fonts otherwise.
@@ -539,6 +545,22 @@ function acts for the calling application user alone.
   <tr>
     <td>
       <code>
+        findView(viewId)
+      </code>
+    </td>
+    
+    <td>
+      One of the user's views as <code>
+        UseViewInfo
+      </code>
+      
+      , or null when the user has no view with the id
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
         pinView(viewId, pinned)
       </code>
     </td>
@@ -611,7 +633,8 @@ function acts for the calling application user alone.
 </table>
 
 A conversation belongs to the user who started it: another user of the same application cannot read, continue
-or delete it. A turn runs to its end when the browser goes away, and its reply is recorded in the conversation.
+or delete it. A turn runs to its end when the browser goes away, and its reply is recorded in the conversation,
+with the ids of the views it built or changed in the message's `viewIds`.
 A running turn and the approvals it waits on are held by the server node that started it, so
 `followRunningTurn` and `decideApproval` reach the turn only through that node. A tool call that waits, on
 the user's approval or on a view's build, holds no thread while it waits, so the number of turns waiting at once is
@@ -658,6 +681,8 @@ bounded by memory alone. A model that calls tools 25 times in a row without answ
       The function the assistant is calling, in <code>
         text
       </code>
+      
+      ; a call on an entity names the entity, as "Search Service Request records"
     </td>
   </tr>
   
