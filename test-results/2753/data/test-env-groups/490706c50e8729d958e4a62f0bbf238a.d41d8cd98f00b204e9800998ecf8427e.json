@@ -1,1 +1,0 @@
-{"id":"490706c50e8729d958e4a62f0bbf238a.d41d8cd98f00b204e9800998ecf8427e","fullName":"@kinotic-ai/core:test/Session.test.ts#session rejects resume() when the gateway holds no login for the cookie","name":"rejects resume() when the gateway holds no login for the cookie","status":"passed","testResultsByEnv":{"default":"582749feb8faffedaf43d34448cbe7ef"}}
