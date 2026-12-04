@@ -1,0 +1,73 @@
+package org.kinotic.app.api.services;
+
+import io.vertx.core.Future;
+import org.kinotic.app.api.model.experience.ExperienceConversation;
+import org.kinotic.app.api.model.experience.ExperienceEvent;
+import org.kinotic.app.api.model.experience.ExperienceEventType;
+import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.core.api.annotations.Version;
+import org.kinotic.core.api.annotations.Zone;
+import org.kinotic.core.api.crud.Page;
+import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.utils.DomainUtil;
+import reactor.core.publisher.Flux;
+
+/**
+ * The User Specific Experience of an application: the conversations a signed-in user of the application holds with
+ * the Kinotic assistant. Every call acts for the calling user alone, who reads and continues only the conversations
+ * they started. Every call fails while the application does not offer the User Specific Experience, or no installed
+ * Kinotic Enterprise License turns it on.
+ */
+@Publish
+@Version("1.0.0")
+@Zone(DomainUtil.APP_API_ZONE)
+public interface UserExperienceService {
+
+    /**
+     * Starts a conversation of the calling user.
+     *
+     * @return the new conversation, which holds no messages
+     */
+    Future<ExperienceConversation> createConversation();
+
+    /**
+     * @return the calling user's conversations, the most recently updated first
+     */
+    Future<Page<ExperienceConversation>> findConversations(Pageable pageable);
+
+    /**
+     * @param conversationId the conversation's id
+     * @return the conversation; fails for an id that names no conversation of the calling user
+     */
+    Future<ExperienceConversation> findConversation(String conversationId);
+
+    /**
+     * Deletes a conversation of the calling user. Fails while a turn of the conversation is running, and for an id
+     * that names no conversation of the calling user.
+     *
+     * @param conversationId the conversation's id
+     */
+    Future<Void> deleteConversation(String conversationId);
+
+    /**
+     * Sends the user's message and streams the assistant's turn: its reply as {@link ExperienceEventType#TEXT}
+     * chunks. The turn runs to its end whether or not the stream is still subscribed, and records its reply in the
+     * conversation. The stream completes when the turn is over, and ends with an {@link ExperienceEventType#ERROR}
+     * event when the turn fails or a turn of the conversation is already running.
+     *
+     * @param conversationId the id of a conversation of the calling user
+     * @param message        what the user asked for
+     * @return the turn's events
+     */
+    Flux<ExperienceEvent> chat(String conversationId, String message);
+
+    /**
+     * Streams the conversation's running turn as {@link #chat} does, from the turn's first event: the events it has
+     * sent so far, then the rest as they happen. Completes at once when no turn of the conversation is running, as
+     * when the turn ended before the call, whose reply the conversation then holds.
+     *
+     * @param conversationId the id of a conversation of the calling user
+     * @return the running turn's events
+     */
+    Flux<ExperienceEvent> followRunningTurn(String conversationId);
+}
