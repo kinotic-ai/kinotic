@@ -19,12 +19,15 @@ button:focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; }
   --red600: rgb(220,38,38); --red700: rgb(185,28,28); --green700: rgb(21,128,61);
   --headline: linear-gradient(100deg, #1F1F1F 30%, #0FB98A 80%, #28FEB4 100%);
   position: fixed; top: 8px; bottom: 8px; right: 8px; width: min(444px, calc(100vw - 16px)); z-index: 2147483000; display: flex;
-  flex-direction: column; background: var(--s0); color: var(--s950); border: 1px solid var(--s200); border-radius: 12px;
+  container-type: inline-size; flex-direction: column; background: var(--s0); color: var(--s950); border: 1px solid var(--s200); border-radius: 12px;
   box-shadow: 0 12px 48px rgba(0,0,0,.16); transform: translateX(calc(100% + 16px)); visibility: hidden;
   transition: transform .5s cubic-bezier(.32,.72,0,1), visibility .5s, width .3s; }
 :host([side="left"]) .drawer { right: auto; left: 8px; transform: translateX(calc(-100% - 16px)); }
 .drawer.shown, :host([side="left"]) .drawer.shown { transform: none; visibility: visible; }
-.drawer.expanded { width: min(880px, calc(100vw - 16px)); }
+.drawer.expanded { width: calc(100vw - 16px); }
+.drawer.expanded .messages { padding-inline: max(20px, calc(50cqw - 380px)); }
+.drawer.expanded .view { margin-inline: calc(20px - max(20px, calc(50cqw - 380px))); }
+.drawer.expanded .composer { padding-inline: max(14px, calc(50cqw - 386px)); }
 
 header { display: flex; align-items: center; gap: 4px; padding: 14px 14px 10px 16px; }
 header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0 4px; font: 600 15px Figtree, Inter, system-ui, sans-serif; }
@@ -32,7 +35,7 @@ header h2 { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 0
   background: transparent; color: var(--s600); }
 .icon:hover, .icon[aria-pressed="true"], .icon[aria-expanded="true"] { background: var(--s100); }
 
-.menu { position: absolute; top: 52px; left: 12px; right: 12px; max-height: 70%; overflow-y: auto; z-index: 4; padding: 6px;
+.menu { position: absolute; top: 52px; left: 12px; right: 12px; max-width: 420px; max-height: 70%; overflow-y: auto; z-index: 4; padding: 6px;
   background: var(--s0); border: 1px solid var(--s200); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.14); font-size: 13px; }
 .menu[hidden] { display: none; }
 .menu h3 { margin: 10px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--s500); }
