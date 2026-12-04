@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS kinotic_experience_view (
     name TEXT,
     description TEXT,
     pinned BOOLEAN,
-    source TEXT NOT INDEXED,
+    source KEYWORD NOT INDEXED,
     url KEYWORD,
     lastJobRunId KEYWORD,
     failure TEXT,
