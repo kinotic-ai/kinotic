@@ -11230,11 +11230,7 @@ allocation watermark, and the Proxmox drive's largest tenant is the stores' rete
         summit-42
       </code>
       
-      , when the dev-server root's <code>
-        summit42_enabled
-      </code>
-      
-       is set
+      , production's alone
     </td>
     
     <td>
@@ -11903,15 +11899,9 @@ What differs between the three:
         trusted_ui_hostnames
       </code>
       
-       names, and <code>
+       names, and, in production, <code>
         dev-summit42.kinotic.ai
       </code>
-      
-       when <code>
-        summit42_enabled
-      </code>
-      
-       is set
     </td>
     
     <td>
@@ -12434,8 +12424,7 @@ What the three share:
 
 ### Summit 42
 
-With `summit42_enabled = true` in the dev-server root, [Summit 42](https://github.com/kinotic-ai/summit-42)
-runs beside the servers. Its UI is a platform UI like the portal: the sites Worker serves it at
+In production, [Summit 42](https://github.com/kinotic-ai/summit-42) runs beside the servers. Its UI is a platform UI like the portal: the sites Worker serves it at
 `dev-summit42.kinotic.ai` from `sites/dev-summit42.kinotic.ai/`, which the proxmox root's
 `redeploy.sh` builds from the repository's `main` and uploads, and the management server's CORS
 pattern admits it. The server is a fourth container, `summit-42`, from `kinoticai/summit-42` at the
@@ -12515,8 +12504,8 @@ on the first `ONLINE` node with room for it.
 
 The vm-manager runs as root under `kinotic-vm-manager.service` with Bun (root for iptables, the
 Docker socket, and project quotas). Its environment is `/etc/kinotic/vm-manager.env`: the
-proxmox root's `vm_manager_env` output, which carries the system server's name and the stores'
-addresses. The machine credentials, which are also the node's identity, go in `/etc/kinotic/vm-manager.secrets.env`,
+`vm_manager_env` of its stack in the proxmox root's `stacks` output, which carries the system
+server's name and the stores' addresses. The machine credentials, which are also the node's identity, go in `/etc/kinotic/vm-manager.secrets.env`,
 which the service waits for:
 
 <table>
@@ -12673,8 +12662,8 @@ which the service waits for:
 
 `deployment/terraform/azure/dev-server` builds its resource group, sites module, sites key vault
 and service principal from `modules/dev-environment`, and adds what a server peers depend on
-needs. Local state,
-`environment = "dev"`, creating:
+needs. Local state, one workspace per stack: `default` is production, the `dev` environment,
+which this table names, and `stage` is stage (below). Production creates:
 
 <table>
 <thead>
@@ -12776,11 +12765,7 @@ needs. Local state,
         console.<zone>
       </code>
       
-       and, when <code>
-        summit42_enabled
-      </code>
-      
-      , <code>
+       and <code>
         dev-summit42.<zone>
       </code>
       
@@ -12822,11 +12807,7 @@ needs. Local state,
         system-api
       </code>
       
-       and, when <code>
-        summit42_enabled
-      </code>
-      
-      , <code>
+       and <code>
         dev-summit42-api
       </code>
       
@@ -13194,6 +13175,29 @@ development environment shares one GitHub App. An App has one webhook URL, and i
 the development server, so a developer's own server sees no push events: deployments there
 start from the re-run path, and a developer who needs the webhook registers an App of their
 own, as the [contributing guide](https://kinotic.ai/platform/contributing#your-tunnel-and-github-app) describes. Sign-in through Azure and Google is outside this page until that support is defined.
+
+## Stage
+
+A second stack runs beside production on the same host, so a change reaches the peers only after
+it has run somewhere else first. Stage follows develop: `redeploy.sh stage` deploys develop's
+newest validated build, which CI tags on Docker Hub with its commit (`sha-<commit>`) as well as the
+moving version tag, together with `kinotic-frontend` as the operator's checkout has it and the
+newest beta vm-manager. That is stage's release. `redeploy.sh production` promotes it: the same
+image tag, the portal and console built from the same commit, the same vm-manager. Production
+never runs a build stage has not.
+
+Stage shares the host, the edge and the license key server with production and nothing else.
+Its Elasticsearch, its Loki, Tempo and Mimir, its private network (`10.10.1.0/24`), its Azure
+environment (the `dev-server` root's `stage` workspace: its own sites account and Worker, key vault,
+principal and Turnstile site), its GitHub App and its node are its own, so its data and its
+telemetry never mix with production's, and a migration that fails, fails there first. Its names
+carry a `stage-` prefix: `stage-api.kinotic.ai`, `stage-portal.kinotic.ai`, `stage-console.kinotic.ai`,
+and `apps-api.stage.kinotic.io` with the sites under `stage.kinotic.io`, where no organization
+landing host is served.
+
+It is sized for a handful of test organizations, so the host's memory goes to production's
+workloads: one Elasticsearch node with a 768 MB heap, servers capped at 2 GB, the stores at 512
+and 768 MB, about 6 GB in use in all, and a 4 GB node VM.
 
 ## Build order
 
