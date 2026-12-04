@@ -9,7 +9,6 @@ import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.services.McpToolDispatcher;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -39,15 +38,15 @@ public class ExperienceToolCatalog {
     private final ExperienceViewTools viewTools;
     private final ExperiencePreferenceTools preferenceTools;
 
-    private final Cache<ApplicationKey, Future<List<ToolCallback>>> tools = Caffeine.newBuilder()
+    private final Cache<ApplicationKey, Future<List<ExperienceTool>>> tools = Caffeine.newBuilder()
                                                                                     .expireAfterWrite(MAX_AGE)
                                                                                     .build();
 
     /**
      * @return the application's tools, which hold no user: each call takes its user from its chat turn
      */
-    public Future<List<ToolCallback>> findTools(ApplicationKey application) {
-        Future<List<ToolCallback>> ret = tools.get(application, key -> loadTools(key, null, new ArrayList<>()));
+    public Future<List<ExperienceTool>> findTools(ApplicationKey application) {
+        Future<List<ExperienceTool>> ret = tools.get(application, key -> loadTools(key, null, new ArrayList<>()));
         // a failed load is not kept, so the next turn loads the tools again
         ret.onFailure(e -> tools.asMap().remove(application, ret));
         return ret;
@@ -61,7 +60,7 @@ public class ExperienceToolCatalog {
     }
 
     // reads the pages from cursor on into found, until a page names no next cursor
-    private Future<List<ToolCallback>> loadTools(ApplicationKey application, String cursor, List<ToolCallback> found) {
+    private Future<List<ExperienceTool>> loadTools(ApplicationKey application, String cursor, List<ExperienceTool> found) {
         if (found.isEmpty()) {
             found.addAll(entityTools.tools());
             found.addAll(viewTools.tools());
@@ -78,7 +77,7 @@ public class ExperienceToolCatalog {
                                                                                             participant.getOrganizationId(),
                                                                                             participant.getApplicationId()),
                                            toolDispatcher, jsonMapper)));
-                                   Future<List<ToolCallback>> ret;
+                                   Future<List<ExperienceTool>> ret;
                                    if (page.getNextCursor() == null) {
                                        ret = Future.succeededFuture(List.copyOf(found));
                                    } else {

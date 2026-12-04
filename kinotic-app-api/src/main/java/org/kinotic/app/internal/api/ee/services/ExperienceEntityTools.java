@@ -14,7 +14,6 @@ import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.NamedQueriesDefinitionRepository;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.kinotic.domain.api.utils.DomainUtil;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -59,14 +58,14 @@ public class ExperienceEntityTools {
     /**
      * @return the entity tools, which hold no user: each call takes its user from its chat turn
      */
-    public List<ToolCallback> tools() {
+    public List<ExperienceTool> tools() {
         return List.of(
-                ExperienceFunctionTool.create("findEntities", "Find entities",
+                new ExperienceFunctionTool("findEntities", "Find entities",
                        "Lists the entities the application stores records in: the id, name and description of each. "
                                + "Call this before any other entity tool, to learn the ids they take.",
                        "{\"type\": \"object\", \"properties\": {}}", LOOKUP_TIMEOUT,
                        (input, turn) -> findEntities(turn.getParticipant())),
-                ExperienceFunctionTool.create("readEntityDefinition", "Read entity definition",
+                new ExperienceFunctionTool("readEntityDefinition", "Read entity definition",
                        "Returns what one entity's records hold: its fields with their types, and its named queries. "
                                + "Call this before searching or saving records of an entity.",
                        "{\"type\": \"object\", \"properties\": {" + ENTITY_ID + "}, \"required\": [\"entityDefinitionId\"]}", LOOKUP_TIMEOUT,
@@ -94,7 +93,7 @@ public class ExperienceEntityTools {
 
     // The entities repository is no service of the application, so its functions are named here, with the CRI
     // a call is sent to, where a service's tool takes both from the directory
-    private ToolCallback entityFunction(String name, String function, String title, String description,
+    private ExperienceTool entityFunction(String name, String function, String title, String description,
                                         String properties, List<String> required, boolean readOnly, boolean destructive) {
         ObjectNode schema = (ObjectNode) jsonMapper.readTree("{\"type\": \"object\", \"properties\": {" + ENTITY_ID + ", " + properties + "}}");
         ArrayNode requiredNames = schema.putArray("required").add("entityDefinitionId");

@@ -4,6 +4,9 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
 import lombok.Getter;
 import lombok.Setter;
 import org.kinotic.app.api.model.experience.ExperienceApproval;
@@ -14,11 +17,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -49,9 +49,10 @@ public class ExperienceTurn {
     private Flux<ExperienceEvent> events;
 
     private final Tracer tracer;
+    private final Vertx vertx;
     private final Span span;
     private final Sinks.Many<ExperienceEvent> toolEvents = Sinks.many().unicast().onBackpressureBuffer();
-    private final ConcurrentMap<String, CompletableFuture<Boolean>> approvals = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Promise<Boolean>> approvals = new ConcurrentHashMap<>();
 
     /**
      * Starts the turn and the span that covers it, which {@link #end()} ends.
@@ -59,10 +60,12 @@ public class ExperienceTurn {
      * @param participant    the participant of the chat call
      * @param conversationId the id of the conversation the turn belongs to
      * @param tracer         traces the turn and its tool calls
+     * @param vertx          times the turn's approvals and tool calls out
      */
-    public ExperienceTurn(ApplicationParticipant participant, String conversationId, Tracer tracer) {
+    public ExperienceTurn(ApplicationParticipant participant, String conversationId, Tracer tracer, Vertx vertx) {
         this.participant = participant;
         this.tracer = tracer;
+        this.vertx = vertx;
         // named and attributed by the OpenTelemetry GenAI semantic conventions for an agent invocation
         this.span = tracer.spanBuilder("invoke_agent " + AGENT_NAME)
                           .setAttribute("gen_ai.operation.name", "invoke_agent")
@@ -120,27 +123,20 @@ public class ExperienceTurn {
     }
 
     /**
-     * Streams the approval and blocks the calling tool until the user decides it.
+     * Streams the approval to the user.
      *
-     * @return whether the user approved; false when the user declined, did not decide within ten minutes, or the
-     * turn ended
+     * @return whether the user approved, once they decide; false when the user declined, did not decide within
+     * ten minutes, or the turn ended
      */
-    public boolean awaitApproval(ExperienceApproval approval) {
-        CompletableFuture<Boolean> decision = new CompletableFuture<>();
+    public Future<Boolean> awaitApproval(ExperienceApproval approval) {
+        Promise<Boolean> decision = Promise.promise();
         approvals.put(approval.getId(), decision);
         toolEvents.emitNext(ExperienceEvent.approvalRequired(approval), RETRY_CONCURRENT_EMIT);
-        boolean ret;
-        try {
-            ret = decision.get(APPROVAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            ret = false;
-        } catch (ExecutionException | TimeoutException e) {
-            ret = false;
-        } finally {
+        long expiry = vertx.setTimer(APPROVAL_TIMEOUT.toMillis(), timer -> decision.tryComplete(false));
+        return decision.future().onComplete(decided -> {
+            vertx.cancelTimer(expiry);
             approvals.remove(approval.getId());
-        }
-        return ret;
+        });
     }
 
     /**
@@ -149,15 +145,32 @@ public class ExperienceTurn {
      * @return false when the turn waits on no approval with the id
      */
     public boolean decide(String approvalId, boolean approved) {
-        CompletableFuture<Boolean> decision = approvals.get(approvalId);
-        return decision != null && decision.complete(approved);
+        Promise<Boolean> decision = approvals.get(approvalId);
+        return decision != null && decision.tryComplete(approved);
+    }
+
+    /**
+     * @return the answer, or a failure with a {@link TimeoutException} when it is not given within the timeout
+     */
+    public <T> Future<T> within(Future<T> answer, Duration timeout) {
+        Promise<T> ret = Promise.promise();
+        long expiry = vertx.setTimer(timeout.toMillis(), timer -> ret.tryFail(new TimeoutException()));
+        answer.onComplete(answered -> {
+            vertx.cancelTimer(expiry);
+            if (answered.succeeded()) {
+                ret.tryComplete(answered.result());
+            } else {
+                ret.tryFail(answered.cause());
+            }
+        });
+        return ret.future();
     }
 
     /**
      * Ends the turn's tool events and its span, and declines every approval still waiting.
      */
     public void end() {
-        approvals.values().forEach(decision -> decision.complete(false));
+        approvals.values().forEach(decision -> decision.tryComplete(false));
         toolEvents.emitComplete(RETRY_CONCURRENT_EMIT);
         span.end();
     }

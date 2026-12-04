@@ -2,6 +2,8 @@ package org.kinotic.app.internal.api.ee.services;
 
 import io.opentelemetry.api.OpenTelemetry;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.app.api.model.experience.ExperienceApproval;
 import org.kinotic.app.api.model.experience.ExperienceEvent;
@@ -12,12 +14,10 @@ import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.domain.api.model.McpToolReply;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.services.McpToolDispatcher;
-import org.springframework.ai.chat.model.ToolContext;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +33,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Covers when {@link ExperienceServiceTool} calls its function: a function hinted read-only is called at once, and
- * any other only after the turn's user approves it. Every call is dispatched as the turn's participant.
+ * any other only after the turn's user approves it, with the call pending until then. Every call is dispatched as the turn's participant.
  */
 class ExperienceServiceToolTest {
 
@@ -46,7 +46,8 @@ class ExperienceServiceToolTest {
     private final ServiceDirectory serviceDirectory = mock(ServiceDirectory.class);
     private final McpToolDispatcher toolDispatcher = mock(McpToolDispatcher.class);
     private final ApplicationParticipant participant = participant();
-    private final ExperienceTurn turn = new ExperienceTurn(participant, "conversation1", OpenTelemetry.noop().getTracer("test"));
+    private final Vertx vertx = Vertx.vertx();
+    private final ExperienceTurn turn = new ExperienceTurn(participant, "conversation1", OpenTelemetry.noop().getTracer("test"), vertx);
     private final List<ExperienceEvent> events = new CopyOnWriteArrayList<>();
 
     ExperienceServiceToolTest() {
@@ -56,9 +57,15 @@ class ExperienceServiceToolTest {
         when(toolDispatcher.dispatch(any(), any(), any())).thenReturn(Future.succeededFuture(new McpToolReply("\"done\"", false)));
     }
 
+    @AfterEach
+    void closeVertx() {
+        vertx.close();
+    }
+
     @Test
-    void callsAReadOnlyFunctionAtOnceAsTheTurnsParticipant() {
-        String result = tool(new McpToolAnnotations().setReadOnlyHint(true)).call(ARGUMENTS, toolContext());
+    void callsAReadOnlyFunctionAtOnceAsTheTurnsParticipant() throws Exception {
+        String result = tool(new McpToolAnnotations().setReadOnlyHint(true)).call(ARGUMENTS, turn).toCompletionStage()
+                                                                            .toCompletableFuture().get(10, TimeUnit.SECONDS);
 
         assertEquals("\"done\"", result);
         verify(toolDispatcher).dispatch(any(), any(ObjectNode.class), org.mockito.ArgumentMatchers.same(participant));
@@ -69,7 +76,7 @@ class ExperienceServiceToolTest {
     void callsAChangingFunctionOnceTheUserApproves() throws Exception {
         ExperienceServiceTool tool = tool(new McpToolAnnotations().setDestructiveHint(true));
 
-        CompletableFuture<String> result = CompletableFuture.supplyAsync(() -> tool.call(ARGUMENTS, toolContext()));
+        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
         ExperienceApproval approval = awaitApproval();
         verify(toolDispatcher, never()).dispatch(any(), any(), any());
         assertEquals("Order Service: Delete Order", approval.getTitle());
@@ -86,7 +93,7 @@ class ExperienceServiceToolTest {
     void asksBeforeAFunctionThatCarriesNoHint() throws Exception {
         ExperienceServiceTool tool = tool(new McpToolAnnotations());
 
-        CompletableFuture<String> result = CompletableFuture.supplyAsync(() -> tool.call(ARGUMENTS, toolContext()));
+        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
         ExperienceApproval approval = awaitApproval();
         assertFalse(approval.isDestructive());
         turn.decide(approval.getId(), true);
@@ -98,7 +105,7 @@ class ExperienceServiceToolTest {
     void neverCallsAFunctionTheUserDeclines() throws Exception {
         ExperienceServiceTool tool = tool(new McpToolAnnotations());
 
-        CompletableFuture<String> result = CompletableFuture.supplyAsync(() -> tool.call(ARGUMENTS, toolContext()));
+        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
         turn.decide(awaitApproval().getId(), false);
 
         assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
@@ -109,7 +116,7 @@ class ExperienceServiceToolTest {
     void neverCallsAFunctionStillWaitingWhenTheTurnEnds() throws Exception {
         ExperienceServiceTool tool = tool(new McpToolAnnotations());
 
-        CompletableFuture<String> result = CompletableFuture.supplyAsync(() -> tool.call(ARGUMENTS, toolContext()));
+        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
         awaitApproval();
         turn.end();
 
@@ -137,10 +144,6 @@ class ExperienceServiceToolTest {
                                       .setDescription("Order Service: Delete Order: Deletes an order.")
                                       .setInputSchema(jsonMapper.createObjectNode().put("type", "object"))
                                       .setAnnotations(annotations);
-    }
-
-    private ToolContext toolContext() {
-        return new ToolContext(Map.of(ExperienceServiceTool.TURN, turn));
     }
 
     private ExperienceApproval awaitApproval() throws InterruptedException {

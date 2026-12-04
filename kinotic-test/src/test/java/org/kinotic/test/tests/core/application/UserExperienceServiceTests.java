@@ -41,8 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies a chat turn of the User Specific Experience against a model served over the OpenAI wire format by this
- * test: the turn streams the model's reply and records it in the user's conversation, a conversation is its owner's
- * alone, and an application that does not offer the experience refuses every call.
+ * test: the turn streams the model's reply and records it in the user's conversation, a tool the model calls is run
+ * and its answer sent back to the model, a conversation is its owner's alone, and an application that does not offer
+ * the experience refuses every call.
  */
 @SpringBootTest
 public class UserExperienceServiceTests extends KinoticTestBase {
@@ -50,6 +51,8 @@ public class UserExperienceServiceTests extends KinoticTestBase {
     // the configuration the User Specific Experience reads its model from
     private static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
     private static final String REPLY = "You have three late orders.";
+    // a message the served model answers by calling the savePreference tool
+    private static final String REMEMBER = "Remember that I want dates day first";
 
     @Autowired
     private UserExperienceService userExperienceService;
@@ -62,12 +65,20 @@ public class UserExperienceServiceTests extends KinoticTestBase {
 
     @BeforeEach
     public void serveModel() throws Exception {
-        // answers every chat completion with REPLY, streamed in two chunks
+        // answers a chat completion with REPLY, streamed in two chunks, except REMEMBER, which it answers with a
+        // call of savePreference until the completion carries the tool's answer
         model = await(vertx.createHttpServer()
-                           .requestHandler(request -> request.response()
-                                                             .putHeader("Content-Type", "text/event-stream")
-                                                             .end(chunk("You have three ", null) + chunk("late orders.", null)
-                                                                  + chunk(null, "stop") + "data: [DONE]\n\n"))
+                           .requestHandler(request -> request.body().onSuccess(body -> {
+                               String completion = body.toString();
+                               String chunks;
+                               if (completion.contains(REMEMBER) && !completion.contains("tool_call_id")) {
+                                   chunks = toolCallChunk("savePreference", "{\\\"text\\\":\\\"Dates day first\\\"}")
+                                            + chunk(null, "tool_calls");
+                               } else {
+                                   chunks = chunk("You have three ", null) + chunk("late orders.", null) + chunk(null, "stop");
+                               }
+                               request.response().putHeader("Content-Type", "text/event-stream").end(chunks + "data: [DONE]\n\n");
+                           }))
                            .listen(0, "localhost"));
         LlmConfiguration existing = await(llmConfigurations.findByName(LLM_CONFIGURATION_NAME));
         LlmConfiguration configuration = existing != null ? existing : new LlmConfiguration().setName(LLM_CONFIGURATION_NAME);
@@ -98,6 +109,20 @@ public class UserExperienceServiceTests extends KinoticTestBase {
         assertEquals(REPLY, stored.getMessages().getLast().getText());
         // the turn is over, so following it completes at once
         assertTrue(turn(user, () -> userExperienceService.followRunningTurn(conversation.getId())).isEmpty());
+    }
+
+    @Test
+    public void aToolTheModelCallsIsRunAndAnsweredToTheModel() throws Exception {
+        ApplicationParticipant user = user(application(true), "user-" + suffix());
+        ExperienceConversation conversation = await(runAs(user, userExperienceService::createConversation));
+
+        List<ExperienceEvent> events = turn(user, () -> userExperienceService.chat(conversation.getId(), REMEMBER));
+
+        assertEquals(ExperienceEventType.PROGRESS, events.getFirst().getType(), describe(events));
+        assertEquals(REPLY, events.stream().filter(event -> event.getType() == ExperienceEventType.TEXT)
+                                  .map(ExperienceEvent::getText).collect(Collectors.joining()));
+        assertEquals(List.of("Dates day first"),
+                     await(runAs(user, userExperienceService::findPreferences)).stream().map(ExperiencePreference::getText).toList());
     }
 
     @Test
@@ -177,6 +202,14 @@ public class UserExperienceServiceTests extends KinoticTestBase {
         String finish = finishReason != null ? "\"" + finishReason + "\"" : "null";
         return "data: {\"id\":\"chatcmpl-test\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"test-model\","
                + "\"choices\":[{\"index\":0,\"delta\":" + delta + ",\"finish_reason\":" + finish + "}]}\n\n";
+    }
+
+    // one chat completion chunk in which the model calls a function with the arguments, given as escaped JSON
+    private static String toolCallChunk(String function, String escapedArguments) {
+        return "data: {\"id\":\"chatcmpl-test\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"test-model\","
+               + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_1\","
+               + "\"type\":\"function\",\"function\":{\"name\":\"" + function + "\",\"arguments\":\"" + escapedArguments
+               + "\"}}]},\"finish_reason\":null}]}\n\n";
     }
 
     private static String describe(List<ExperienceEvent> events) {

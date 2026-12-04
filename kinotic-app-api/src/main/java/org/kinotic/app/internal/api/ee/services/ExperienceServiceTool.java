@@ -9,16 +9,12 @@ import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.domain.api.model.McpToolReply;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.services.McpToolDispatcher;
-import org.springframework.ai.chat.model.ToolContext;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
@@ -28,12 +24,7 @@ import java.util.function.Function;
  * user; a function not hinted read-only is called only once that user approves it.
  */
 @RequiredArgsConstructor
-public class ExperienceServiceTool implements ToolCallback {
-
-    /**
-     * The {@link ToolContext} key of the {@link ExperienceTurn} a tool call belongs to.
-     */
-    public static final String TURN = "turn";
+public class ExperienceServiceTool implements ExperienceTool {
 
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(90);
     private static final String APPROVAL_ATTRIBUTE = "kinotic.tool.approval";
@@ -54,64 +45,67 @@ public class ExperienceServiceTool implements ToolCallback {
     }
 
     @Override
-    public String call(String toolInput) {
-        throw new UnsupportedOperationException("A service tool is called for the user of a chat turn");
-    }
-
-    @Override
-    public String call(String toolInput, ToolContext toolContext) {
-        ExperienceTurn turn = (ExperienceTurn) toolContext.getContext().get(TURN);
+    public Future<String> call(String toolInput, ExperienceTurn turn) {
         String title = tool.getTitle() != null ? tool.getTitle() : tool.getName();
         Span span = turn.startToolSpan(tool.getName());
         span.setAttribute("kinotic.tool.title", title);
-        String ret;
-        try {
-            if (tool.getAnnotations().isReadOnlyHint()) {
-                span.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
-                turn.reportProgress(title);
-                ret = dispatch(toolInput, turn.getParticipant(), span);
-            } else if (turn.awaitApproval(new ExperienceApproval(UUID.randomUUID().toString(), title, toolInput,
-                                                                 tool.getAnnotations().isDestructiveHint()))) {
-                span.setAttribute(APPROVAL_ATTRIBUTE, "approved");
-                turn.reportProgress(title);
-                ret = dispatch(toolInput, turn.getParticipant(), span);
-            } else {
-                span.setAttribute(APPROVAL_ATTRIBUTE, "declined");
-                ret = DECLINED;
-            }
-        } finally {
-            span.end();
+        Future<String> ret;
+        if (tool.getAnnotations().isReadOnlyHint()) {
+            span.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
+            turn.reportProgress(title);
+            ret = dispatch(toolInput, turn, span);
+        } else {
+            ret = turn.awaitApproval(new ExperienceApproval(UUID.randomUUID().toString(), title, toolInput,
+                                                            tool.getAnnotations().isDestructiveHint()))
+                      .compose(approved -> {
+                          Future<String> answer;
+                          if (approved) {
+                              span.setAttribute(APPROVAL_ATTRIBUTE, "approved");
+                              turn.reportProgress(title);
+                              answer = dispatch(toolInput, turn, span);
+                          } else {
+                              span.setAttribute(APPROVAL_ATTRIBUTE, "declined");
+                              answer = Future.succeededFuture(DECLINED);
+                          }
+                          return answer;
+                      });
         }
-        return ret;
+        return ret.onComplete(done -> span.end());
     }
 
-    // tools run on Spring AI's boundedElastic workers, so blocking on the reply is allowed here
-    private String dispatch(String toolInput, ApplicationParticipant participant, Span span) {
-        ObjectNode arguments = (ObjectNode) jsonMapper.readTree(toolInput);
-        Future<McpToolReply> reply =
-                callable.apply(participant)
-                        .compose(resolved -> resolved != null
-                                ? toolDispatcher.dispatch(resolved, arguments, participant)
-                                : Future.succeededFuture(new McpToolReply("This function is no longer available", true)));
-        String ret;
+    private Future<String> dispatch(String toolInput, ExperienceTurn turn, Span span) {
+        ApplicationParticipant participant = turn.getParticipant();
+        Future<McpToolReply> reply;
         try {
-            McpToolReply result = reply.toCompletionStage().toCompletableFuture().get(CALL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-            if (result.error()) {
-                span.setStatus(StatusCode.ERROR, result.text());
-                ret = "The function failed: " + result.text();
-            } else {
-                ret = result.text();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            ret = "The call was interrupted";
-        } catch (ExecutionException e) {
-            span.recordException(e.getCause()).setStatus(StatusCode.ERROR);
-            ret = "The function failed: " + e.getCause().getMessage();
-        } catch (TimeoutException e) {
-            span.setStatus(StatusCode.ERROR, "timeout");
-            ret = "The function did not answer within " + CALL_TIMEOUT.toSeconds() + " seconds";
+            ObjectNode arguments = (ObjectNode) jsonMapper.readTree(toolInput);
+            reply = callable.apply(participant)
+                            .compose(resolved -> resolved != null
+                                    ? toolDispatcher.dispatch(resolved, arguments, participant)
+                                    : Future.succeededFuture(new McpToolReply("This function is no longer available", true)));
+        } catch (RuntimeException e) {
+            reply = Future.failedFuture(e);
         }
-        return ret;
+        return turn.within(reply, CALL_TIMEOUT)
+                   .map(result -> {
+                       String ret;
+                       if (result.error()) {
+                           span.setStatus(StatusCode.ERROR, result.text());
+                           ret = "The function failed: " + result.text();
+                       } else {
+                           ret = result.text();
+                       }
+                       return ret;
+                   })
+                   .recover(e -> {
+                       String ret;
+                       if (e instanceof TimeoutException) {
+                           span.setStatus(StatusCode.ERROR, "timeout");
+                           ret = "The function did not answer within " + CALL_TIMEOUT.toSeconds() + " seconds";
+                       } else {
+                           span.recordException(e).setStatus(StatusCode.ERROR);
+                           ret = "The function failed: " + e.getMessage();
+                       }
+                       return Future.succeededFuture(ret);
+                   });
     }
 }

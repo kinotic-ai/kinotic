@@ -3,6 +3,7 @@ package org.kinotic.app.internal.api.ee.services;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Tracer;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +32,6 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.ConnectableFlux;
@@ -44,7 +44,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -75,6 +74,7 @@ public class DefaultUserExperienceService implements UserExperienceService {
     private final ExperienceViewService viewService;
     private final ExperiencePreferenceService preferenceService;
     private final OpenTelemetry openTelemetry;
+    private final Vertx vertx;
 
     private final SystemMessage systemMessage = new SystemMessage(loadSystemPrompt());
     private Tracer tracer;
@@ -263,7 +263,7 @@ public class DefaultUserExperienceService implements UserExperienceService {
         StringBuilder reply = new StringBuilder();
         AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
-        ExperienceTurn turn = new ExperienceTurn(participant, conversation.getId(), tracer);
+        ExperienceTurn turn = new ExperienceTurn(participant, conversation.getId(), tracer, vertx);
         ApplicationKey application = new ApplicationKey(participant.getOrganizationId(), participant.getApplicationId());
         Flux<ExperienceEvent> answer =
                 Mono.fromCompletionStage(() -> save(conversation)
@@ -273,8 +273,8 @@ public class DefaultUserExperienceService implements UserExperienceService {
                     .flatMapMany(found -> found.<ChatClient>resultAt(0)
                                                .prompt()
                                                .messages(promptFor(conversation, found.resultAt(2)))
-                                               .tools(found.<List<ToolCallback>>resultAt(1).toArray())
-                                               .toolContext(Map.of(ExperienceServiceTool.TURN, turn))
+                                               .tools(found.<List<ExperienceTool>>resultAt(1).toArray())
+                                               .advisors(new ExperienceToolAdvisor(turn, found.resultAt(1)))
                                                .stream()
                                                .content())
                     .map(ExperienceEvent::text)

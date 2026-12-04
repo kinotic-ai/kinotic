@@ -1,7 +1,6 @@
 package org.kinotic.app.internal.api.ee.services;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -23,9 +22,9 @@ public class ExperiencePreferenceTools {
     /**
      * @return the preference tools, which hold no user: each call takes its user from its chat turn
      */
-    public List<ToolCallback> tools() {
+    public List<ExperienceTool> tools() {
         return List.of(
-                ExperienceFunctionTool.create("savePreference", "Remember a preference",
+                new ExperienceFunctionTool("savePreference", "Remember a preference",
                      "Remembers a preference the user stated, so you follow it in every later conversation. Call this "
                              + "only when the user asks you to remember something or states how they always want things.",
                      "{\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\", \"description\": "
@@ -33,7 +32,7 @@ public class ExperiencePreferenceTools {
                      CALL_TIMEOUT,
                      (input, turn) -> preferenceService.savePreference(turn.getParticipant(), (String) input.get("text"))
                                                        .map(saved -> "Remembered as preference " + saved.getId())),
-                ExperienceFunctionTool.create("deletePreference", "Forget a preference",
+                new ExperienceFunctionTool("deletePreference", "Forget a preference",
                      "Forgets one of the user's preferences. Call this when the user takes a preference back or replaces it.",
                      "{\"type\": \"object\", \"properties\": {\"preferenceId\": {\"type\": \"string\", \"description\": "
                              + "\"The id of the preference, as the prompt lists it\"}}, \"required\": [\"preferenceId\"]}",

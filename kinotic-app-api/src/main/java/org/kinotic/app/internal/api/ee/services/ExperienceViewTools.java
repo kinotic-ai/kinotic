@@ -6,7 +6,6 @@ import org.kinotic.app.api.model.experience.ExperienceViewInfo;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.experience.ExperienceView;
 import org.kinotic.domain.api.model.experience.ExperienceViewStatusType;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -39,14 +38,14 @@ public class ExperienceViewTools {
     /**
      * @return the view tools, which hold no user: each call takes its user from its chat turn
      */
-    public List<ToolCallback> tools() {
+    public List<ExperienceTool> tools() {
         return List.of(
-                ExperienceFunctionTool.create("findViews", "Find views",
+                new ExperienceFunctionTool("findViews", "Find views",
                      "Lists the views you wrote for the user earlier: the id, name, description and build status of each.",
                      "{\"type\": \"object\", \"properties\": {}}", CALL_TIMEOUT,
                      (input, turn) -> viewService.findViews(turn.getParticipant(), Pageable.ofSize(PAGE_SIZE))
                                                  .map(page -> jsonMapper.writeValueAsString(page.getContent()))),
-                ExperienceFunctionTool.create("readView", "Read view",
+                new ExperienceFunctionTool("readView", "Read view",
                      "Returns the source of one of the user's views with its build status. Call this before changing a view.",
                      "{\"type\": \"object\", \"properties\": {" + VIEW_ID + "}, \"required\": [\"viewId\"]}", CALL_TIMEOUT,
                      (input, turn) -> viewService.requireOwned(turn.getParticipant(), (String) input.get("viewId"))
@@ -54,7 +53,7 @@ public class ExperienceViewTools {
                                                      ObjectNode read = jsonMapper.valueToTree(ExperienceViewService.describe(view));
                                                      return read.put("source", view.getSource()).toString();
                                                  })),
-                ExperienceFunctionTool.create("restoreView", "Restore view",
+                new ExperienceFunctionTool("restoreView", "Restore view",
                      "Puts one of the user's views back to an earlier version, builds it and shows it to the user. The "
                              + "restored view becomes the view's next version. Use this when the user wants a change "
                              + "to a view undone: give the latest version minus one, and the latest version before it that built "
@@ -66,7 +65,7 @@ public class ExperienceViewTools {
                      (input, turn) -> viewService.restoreVersion(turn.getParticipant(), (String) input.get("viewId"),
                                                                  ((Number) input.get("version")).longValue())
                                                  .map(view -> reportBuilt(view, turn))),
-                ExperienceFunctionTool.create("saveView", "Build view",
+                new ExperienceFunctionTool("saveView", "Build view",
                      "Saves the source of a view and builds it, then shows the built view to the user. Leave viewId out "
                              + "to create a view; give it to save the next version of that view. Answers with the build "
                              + "errors when the source does not build: correct the source and save again.",
