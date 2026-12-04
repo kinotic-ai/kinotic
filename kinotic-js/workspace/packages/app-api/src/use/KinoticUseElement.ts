@@ -543,7 +543,7 @@ export class KinoticUseElement extends HTMLElement {
                                                                            this.service.findPreferences()])
             this.menu.append(element('h3', '', 'Chats'))
             for (const conversation of conversations.content ?? []) {
-                this.menu.append(this.menuItem(ICON_CHAT, conversation.title ?? 'New chat', () => this.showConversation(conversation)))
+                this.menu.append(this.chatRow(conversation))
             }
             this.menu.append(element('h3', '', 'Views'))
             for (const view of views.content ?? []) {
@@ -576,6 +576,27 @@ export class KinoticUseElement extends HTMLElement {
         })
         ret.insertAdjacentHTML('afterbegin', icon(path, 14))
         return ret
+    }
+
+    private chatRow(conversation: UseConversation): HTMLElement {
+        const row = element('div', 'row')
+        row.append(this.menuItem(ICON_CHAT, conversation.title ?? 'New chat', () => this.showConversation(conversation)),
+                   iconButton(ICON_DELETE, 'Delete this chat', () => void this.deleteChat(conversation, row)))
+        return row
+    }
+
+    // deletes the chat and takes it off the menu, and when it is the one shown, shows the new chat state in its place
+    private async deleteChat(conversation: UseConversation, row: HTMLElement): Promise<void> {
+        try {
+            await this.service.deleteConversation(conversation.id)
+            row.remove()
+            if (this.conversation?.id === conversation.id) {
+                this.showConversation(null)
+            }
+        } catch (error) {
+            this.showMenu(false)
+            this.showError(error)
+        }
     }
 
     private viewRow(view: UseViewInfo): HTMLElement {
