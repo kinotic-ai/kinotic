@@ -1,0 +1,29 @@
+package org.kinotic.app.api.model.use;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One message of an {@link UseConversation}.
+ */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class UseMessage {
+
+    private UseMessageRole role;
+
+    private String text;
+
+    /**
+     * The ids of the views the assistant built or changed in the reply, in the order it showed them; empty for a
+     * message of the user.
+     */
+    private List<String> viewIds = new ArrayList<>();
+}

@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.rest.mcp;
+package org.kinotic.domain.internal.api.services;
 
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -14,9 +14,8 @@ import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.service.RequestLivenessWatcher;
 import org.kinotic.core.api.utils.KinoticUtil;
-import org.kinotic.domain.api.model.security.participant.ParticipantScope;
-import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
-import org.kinotic.management.internal.api.rest.mcp.model.McpCallToolResult;
+import org.kinotic.domain.api.model.McpCallToolResult;
+import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -25,22 +24,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Dispatches an MCP {@code tools/call} through the existing RPC path: the tool resolves to its stored CRI, the
- * arguments object is forwarded verbatim with the named-arguments content type, and the single reply becomes the
- * tool result.
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class McpToolInvoker {
+public class DefaultMcpToolDispatcher implements McpToolDispatcher {
 
     private final EventBusService eventBusService;
     private final JsonMapper jsonMapper;
     private final ConcurrentHashMap<String, Promise<McpCallToolResult>> pendingCalls = new ConcurrentHashMap<>();
     private final CRI replyCri = CRI.create(EventConstants.REPLY_DESTINATION_SCHEME,
                                             UUID.randomUUID().toString(),
-                                            "org.kinotic.gateway.McpToolInvoker");
+                                            "org.kinotic.domain.McpToolDispatcher");
     private final ServiceDirectory serviceDirectory;
     private final RequestLivenessWatcher requestLivenessWatcher;
     private final ZonePartitioningService zonePartitioningService;
@@ -52,7 +46,6 @@ public class McpToolInvoker {
     void init() {
         replyConsumer = eventBusService.listen(replyCri);
         replyConsumer.handler(replyEvent -> {
-
             String correlationId = replyEvent.metadata().get(EventConstants.CORRELATION_ID_HEADER);
             Promise<McpCallToolResult> pending = correlationId != null ? pendingCalls.remove(correlationId) : null;
             if (correlationId != null) {
@@ -70,7 +63,7 @@ public class McpToolInvoker {
         });
         replyConsumer.completion()
                      .onSuccess(v -> ready = true)
-                     .onFailure(throwable -> log.error("MCP reply consumer registration failed, tools/call is disabled", throwable));
+                     .onFailure(throwable -> log.error("MCP reply consumer registration failed, tool calls are disabled", throwable));
     }
 
     @PreDestroy
@@ -78,36 +71,10 @@ public class McpToolInvoker {
         replyConsumer.unregister();
     }
 
-    /**
-     * Invokes the named tool for the given participant and completes with the MCP {@code tools/call} result node.
-     * Service failures (offline, invocation error) complete normally with an {@code isError} result; an
-     * unknown tool fails the future with {@link IllegalArgumentException}.
-     * @param toolName the MCP tool name to invoke
-     * @param arguments the MCP arguments object, forwarded verbatim to the service
-     * @param participant the authenticated caller, propagated as the event sender
-     * @return a future completing with the {@code tools/call} result node
-     */
-    public Future<McpCallToolResult> invoke(String toolName, ObjectNode arguments, ScopedParticipant participant) {
-        if (!ready) {
-            return Future.succeededFuture(McpCallToolResult.error("The MCP endpoint is not ready"));
-        }
-        ParticipantScope callerScope = participant.getScope();
-        // resolution uses the caller-visible query, so zone visibility is enforced by the lookup itself
-        return serviceDirectory.findMcpToolByName(toolName, callerScope.organizationId(), callerScope.applicationId())
-                               .compose(tool -> {
-                                   Future<McpCallToolResult> ret;
-                                   if (tool == null) {
-                                       ret = Future.failedFuture(new IllegalArgumentException("Unknown tool: " + toolName));
-                                   } else {
-                                       ret = dispatch(tool, arguments, participant);
-                                   }
-                                   return ret;
-                               });
-    }
-
-    private Future<McpCallToolResult> dispatch(McpToolDefinition tool, ObjectNode arguments, Participant participant) {
+    @Override
+    public Future<McpCallToolResult> dispatch(McpToolDefinition tool, ObjectNode arguments, Participant participant) {
         CRI requestCri = CRI.create(tool.getCri());
-        // defense in depth over the zone visibility filter in findMcpToolByName: the resolved CRI must pass
+        // defense in depth over the zone visibility filter of the directory's tool queries: the CRI must pass
         // the same zone send rules StompAuthorizer enforces, so a directory or query defect can never
         // dispatch across zones — logged as a server fault, answered as an unknown tool
         if (!zoneRulesResolver.resolve(participant).restrictedTo(zonePartitioningService).sendAllowed(requestCri)) {
@@ -116,6 +83,9 @@ public class McpToolInvoker {
             return Future.failedFuture(new IllegalArgumentException("Unknown tool: " + tool.getName()));
         }
 
+        if (!ready) {
+            return Future.succeededFuture(McpCallToolResult.error("Tool calls are not ready yet"));
+        }
         String correlationId = UUID.randomUUID().toString();
         Promise<McpCallToolResult> ret = Promise.promise();
         pendingCalls.put(correlationId, ret);

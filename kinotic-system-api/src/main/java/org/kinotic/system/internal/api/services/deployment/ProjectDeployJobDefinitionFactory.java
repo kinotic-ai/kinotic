@@ -293,8 +293,8 @@ public class ProjectDeployJobDefinitionFactory {
 
     /**
      * Passes the artifacts on when the application stays within the beta limit on microservices
-     * with them deployed: the commit's microservices together with every other microservice of the
-     * application whose deployment has not been asked to be removed, orphaned ones included. Fails
+     * with them deployed: the commit's microservices together with the running microservices of the
+     * application's other projects, which leaves out orphaned ones and ones asked to be removed. Fails
      * the run, before any new runtime workload is asked for or UI published, when it does not.
      */
     private Future<ProjectArtifacts> requireRoomForMicroservices(Project project, ProjectArtifacts artifacts) {
@@ -305,11 +305,14 @@ public class ProjectDeployJobDefinitionFactory {
         } else {
             ret = microserviceDeploymentRepository.findAllForApplication(project.getApplicationId(), project.getOrganizationId())
                     .compose(deployments -> {
-                        // a microservice keeps running until its deployment is removed, an orphaned one too, and
-                        // a commit's microservice replaces the deployment of the same id
+                        // this project's microservices are the commit's, since the ones it drops are orphaned
+                        // and an orphaned microservice's VM is stopped
                         Set<String> running = new HashSet<>();
                         deployments.stream()
+                                   .filter(deployment -> !project.getId().equals(deployment.getProjectId()))
                                    .filter(deployment -> deployment.getState().getDeletionRequested() == null)
+                                   .filter(deployment -> deployment.getState().getDesired() == null
+                                           || deployment.getState().getDesired().phase() != DeploymentStatusType.ORPHANED)
                                    .forEach(deployment -> running.add(deployment.getId()));
                         artifacts.microservices().forEach(artifact -> running.add(deploymentId(project, artifact)));
                         int total = running.size();
@@ -318,9 +321,7 @@ public class ProjectDeployJobDefinitionFactory {
                                         "The application " + project.getApplicationId() + " can have at most " + max
                                                 + " microservices, and deploying this commit would give it " + total + "."
                                                 + " Put new services into the application's existing microservice instead of"
-                                                + " adding another package under packages/microservices. A microservice that"
-                                                + " a commit no longer contains keeps running, and counting, until its"
-                                                + " deployment is removed in the portal."))
+                                                + " adding another package under packages/microservices."))
                                 : Future.succeededFuture(artifacts);
                     });
         }
@@ -330,7 +331,7 @@ public class ProjectDeployJobDefinitionFactory {
     /**
      * Writes what every microservice of the deployed commit should be — running the commit, one
      * VM and one machine identity each — and what every microservice the commit no longer contains
-     * should be, orphaned and left running, then waits for the microservices' workers to answer:
+     * should be, orphaned with its VM stopped, then waits for the microservices' workers to answer:
      * a running VM is kept and picks the new commit up through the reload sentinel the sync
      * workload wrote, one whose run ended or whose entry module moved gets a new VM, and a
      * microservice without a deployment gets one. A microservice that cannot be left running is

@@ -2,11 +2,21 @@ import { defineWorkspace } from 'bunup'
 
 // https://bunup.dev/docs/guide/workspaces
 
+// Library (".") plus the kinotic-use element ("./use"), which only a browser can load.
+const APP_API_ENTRIES = ['src/index.ts', 'src/use/index.ts']
+
 export default defineWorkspace(
 	[
 		{
+			// CommonJS has no import.meta, which the build's variables are read from for Vite, so the
+			// CommonJS output reads them from the process environment. Its package.json exports are
+			// kept by hand, since bunup writes them from one config at a time.
 			name: 'app-api',
-			root: 'packages/app-api'
+			root: 'packages/app-api',
+			config: [
+				{ entry: APP_API_ENTRIES, format: 'esm', exports: false },
+				{ entry: APP_API_ENTRIES, format: 'cjs', exports: false, clean: false, define: { 'import.meta.env': 'process.env' } }
+			]
 		},
 		{
 			// Library (".") plus the Node adapter ("./node") that installs a header-capable WebSocket.

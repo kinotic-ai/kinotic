@@ -72,6 +72,7 @@ async function handleSubmit(): Promise<void> {
       tenantManagement: TenantManagement.TENANT_ADMINISTRATORS,
       primaryUiId: null,
       primaryUiUrl: null,
+      useEnabled: false,
       updated: null
     }
 

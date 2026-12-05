@@ -89,15 +89,17 @@ public class MicroserviceDeploymentRepository extends AbstractReconcilableReposi
     }
 
     /**
-     * Records the workload running the microservice and the module it was started with, leaving
-     * every other field as it is.
+     * Records the workload running the microservice, the module it was started with and the
+     * destinations it was allowed, leaving every other field as it is.
      */
-    public Future<Void> recordWorkload(String id, String workloadId, String entryPoint) {
+    public Future<Void> recordWorkload(String id, String workloadId, String entryPoint, List<String> allowedHosts) {
         Validate.notBlank(workloadId, "workloadId cannot be blank");
         Validate.notBlank(entryPoint, "entryPoint cannot be blank");
+        Validate.notNull(allowedHosts, "allowedHosts cannot be null");
         Map<String, Object> fields = new HashMap<>();
         fields.put("workloadId", workloadId);
         fields.put("entryPoint", entryPoint);
+        fields.put("allowedHosts", allowedHosts);
         return partial(id, fields);
     }
 

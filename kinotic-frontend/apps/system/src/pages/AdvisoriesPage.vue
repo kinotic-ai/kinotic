@@ -1,7 +1,7 @@
 <template>
   <div>
-    <PageHeader title="Advisories"
-                description="The vulnerability advisories read from OSV: how far each ecosystem has been read, and what an advisory affects across the organizations and the cluster.">
+    <PageHeader title="Advisory database"
+                description="Kinotic's copy of the OSV vulnerability database: every advisory OSV publishes for npm and Maven packages, whether or not anything here uses them. Look one up to see the projects and server builds it affects.">
       <template #actions>
         <Button label="Refresh" icon="pi pi-refresh" severity="secondary" outlined :loading="statusLoading" @click="refresh" />
       </template>
@@ -16,7 +16,7 @@
 
       <DashboardSection :icon="Search" :tint="TINTS.ink" title="Look up an advisory"
                         :description="listing?.ecosystem
-                          ? `The ${ECOSYSTEM_NAMES[listing.ecosystem]} advisories imported into Kinotic and not withdrawn, the most recently changed first. Select one to see the projects and server builds it affects.`
+                          ? `The ${ECOSYSTEM_NAMES[listing.ecosystem]} advisories synced from OSV and not withdrawn, the most recently changed first. Select one to see the projects and server builds it affects.`
                           : 'Find an advisory by its OSV id, an alias such as its CVE, or a package URL, and see the projects and server builds it affects.'"
                         :count="listing?.ecosystem && found ? foundTotal : undefined">
         <form class="flex flex-wrap items-center gap-2 border-b border-surface-200 px-5 py-3 dark:border-surface-700" @submit.prevent="lookUp">
@@ -29,13 +29,13 @@
 
         <Message v-if="searchError" severity="error" :closable="false" class="m-5">{{ searchError }}</Message>
         <p v-else-if="listing === null" class="px-5 py-4 text-sm text-muted-color">
-          Search by id or alias to find an advisory even after it was withdrawn; a package URL lists the advisories standing against any version of the package. Select an ecosystem's card above to list the advisories imported for it.
+          Search by id or alias to find an advisory even after it was withdrawn; a package URL lists the advisories standing against any version of the package. Select an ecosystem's card above to list the advisories synced for it.
         </p>
         <template v-else-if="found !== null">
-          <EmptyChartCharacter v-if="foundTotal === 0 && listing.ecosystem" class="py-6" title="No advisory imported"
-                               :hint="`No ${ECOSYSTEM_NAMES[listing.ecosystem]} advisory has been imported from OSV yet.`" />
+          <EmptyChartCharacter v-if="foundTotal === 0 && listing.ecosystem" class="py-6" title="No advisory synced"
+                               :hint="`No ${ECOSYSTEM_NAMES[listing.ecosystem]} advisory has been synced from OSV yet.`" />
           <EmptyChartCharacter v-else-if="foundTotal === 0" class="py-6" title="No advisory found"
-                               :hint="`No stored advisory is known as ${listing.search}. An id or alias must match in full.`" />
+                               :hint="`No advisory in the database is known as ${listing.search}. An id or alias must match in full.`" />
           <template v-else-if="foundTotal > 1 || listing.ecosystem">
             <DataTable :value="found.content" size="small" class="text-sm" data-key="id" selection-mode="single"
                        :selection="selected" @row-select="select($event.data)">
@@ -215,9 +215,9 @@ const statusError = ref<string | null>(null)
 
 const importStats = computed(() => (statuses.value ?? Object.values(PackageEcosystem).map(ecosystem => ({ ecosystem, syncedThrough: null, advisoryCount: 0 })))
   .map(status => ({
-    label: `${ECOSYSTEM_NAMES[status.ecosystem]} advisories`,
+    label: `${ECOSYSTEM_NAMES[status.ecosystem]} advisories synced from OSV`,
     value: statuses.value ? status.advisoryCount.toLocaleString() : '—',
-    detail: status.syncedThrough ? `Read through ${new Date(status.syncedThrough).toLocaleString()}` : 'Not imported yet',
+    detail: status.syncedThrough ? `Up to date as of ${new Date(status.syncedThrough).toLocaleString()}` : 'Not synced yet',
     to: { query: { ecosystem: status.ecosystem } },
   })))
 
@@ -227,7 +227,7 @@ async function loadStatus(): Promise<void> {
     statuses.value = await Kinotic.vulnerabilityAdvisories.findImportStatus()
     statusError.value = null
   } catch (err) {
-    statusError.value = errorMessage(err, 'The import status could not be loaded')
+    statusError.value = errorMessage(err, 'The sync status could not be loaded')
   } finally {
     statusLoading.value = false
   }

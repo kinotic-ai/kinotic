@@ -1,13 +1,15 @@
 # The development server on Proxmox
 
-One Proxmox host runs the platform's services: a container per service — the org, system and
-app servers, the one-shot migration, three Elasticsearch nodes on a physical disk each, Loki,
-Tempo, Mimir — created from the same images the compose stack pulls, and the edge, an
-HAProxy container that passes each TLS connection on the router's forwarded 443 to the server
-its SNI names. The portal and the system console are served by the sites Worker from the Azure
-root's sites account (`deployment/terraform/azure/deploy-ui.sh dev-server dev-server` uploads
-them), so the host exposes the edge alone. The workload nodes are separate machines, or VMs on this host (`workers`),
-provisioned with `deployment/vm-node` and configured from this root's `vm_manager_env` output. The design and the reasons are on the
+One Proxmox host runs the platform's services for two stacks, production and stage (below): for
+each, a container per service — the org, system and app servers, the one-shot migration, the
+Elasticsearch nodes (production's three on a physical disk each), Loki, Tempo, Mimir — created
+from the same images the compose stack pulls; and for both, the edge, an HAProxy container that
+passes each TLS connection on the router's forwarded 443 to the server its SNI names. The portal
+and the system console are served by the sites Worker from the Azure root's sites account
+(`deployment/terraform/azure/deploy-ui.sh dev-server dev-server` uploads them), so the host
+exposes the edge alone. The workload nodes are separate machines, or VMs on this host (`workers`),
+provisioned with `deployment/vm-node` and configured from their stack's `vm_manager_env` in this
+root's `stacks` output. The design and the reasons are on the
 [Development Server](https://kinotic.ai/platform/development-server) page; this is the
 runbook.
 
@@ -88,7 +90,7 @@ need no secrets:
 
 ```bash
 deployment/terraform/with-dev-server-secrets.sh terraform -chdir=deployment/terraform/proxmox apply
-deployment/terraform/with-dev-server-secrets.sh deployment/terraform/proxmox/redeploy.sh
+deployment/terraform/with-dev-server-secrets.sh deployment/terraform/proxmox/redeploy.sh stage
 ```
 
 The secrets the servers read (`generate-secrets.sh`) are entries of the same keychain, one for each file of the
@@ -120,7 +122,7 @@ Placed on the host before the first apply, so the servers start with everything 
 ../dev-server-secret-file.sh edit kinotic-server-management/secrets.yml
 ../dev-server-secret-file.sh edit kinotic-server-system/secrets.yml
 (cd ../azure/dev-server && terraform output -raw turnstile_secret_key)   # → managementServer.turnstile.secretKey in kinotic-server-management/secrets.yml
-./sync-secrets.sh <host>
+./sync-secrets.sh production <host>
 ```
 
 `sync-secrets.sh` also writes the Cloudflare DNS token from `kinotic-servers.env` into
@@ -160,7 +162,7 @@ issue kinotic-server-app 123 apps-api.kinotic.io '*.apps-api.kinotic.io'
 echo '0 3 * * * root /opt/certbot/bin/certbot renew -q' > /etc/cron.d/certbot
 ```
 
-With `summit42_enabled = true` in the `dev-server` root, the Summit 42 server runs as a fourth
+In production, the Summit 42 server runs as a fourth
 container, vmid 125, at `dev-summit42-api.kinotic.ai`, which mounts the management server's
 secrets directory and a certificate of its own:
 
@@ -286,8 +288,8 @@ uploaded them.
 
    ```bash
    # Every server by its certificate's name, at the edge on the LAN; dnsmasq reads /etc/hosts on start and reload only
-   terraform output -raw hosts_entry | ssh kinotic@<node ip> 'sudo tee -a /etc/hosts >/dev/null && sudo systemctl reload dnsmasq'
-   terraform output -raw vm_manager_env | ssh kinotic@<node ip> 'sudo tee /etc/kinotic/vm-manager.env >/dev/null'
+   terraform output -json stacks | jq -r .production.hosts_entry | ssh kinotic@<node ip> 'sudo tee -a /etc/hosts >/dev/null && sudo systemctl reload dnsmasq'
+   terraform output -json stacks | jq -r .production.vm_manager_env | ssh kinotic@<node ip> 'sudo tee /etc/kinotic/vm-manager.env >/dev/null'
    ```
 
    The migration runs with the `dev-server` profile, which seeds no identities, so
@@ -351,40 +353,134 @@ uploaded them.
    The keystore lives in each node's root filesystem, so this is repeated after a node's
    container is replaced.
 
+## Stage
+
+Stage is a second stack beside production, on the same host and behind the same edge, which
+follows develop so a change is tried before production's users get it. It has its own
+Elasticsearch (one node, on `/es1/stage`), its own Loki, Tempo and Mimir, its own private network
+(`kstage`, 10.10.1.0/24), its own Azure environment (the `dev-server` root's `stage` workspace) and
+its own node, and it is sized small: about 6 GB in use for its containers, plus its node VM.
+
+| | Production | Stage |
+|---|---|---|
+| Containers | as above, vmids 101 to 127 | `stage-` and the same names, vmids 201 to 223 |
+| Hostnames | `api`, `system-api`, `portal`, `console` `.kinotic.ai`; `apps-api.kinotic.io` | `stage-api`, `stage-system-api`, `stage-portal`, `stage-console` `.kinotic.ai`; `apps-api.stage.kinotic.io` |
+| Sites domain | `kinotic.io` | `stage.kinotic.io`, which serves no organization landing host |
+| Secrets | `kinotic-servers.env`, `kinotic-server-*/` | `stage-kinotic-servers.env`, `stage-kinotic-server-*/` |
+| License key server, Summit 42 | yes | no |
+
+### A release, and promoting it
+
+`redeploy.sh stage` deploys develop's newest validated build. CI tags each build's images twice
+on Docker Hub, with the moving `kinotic_version` and with `sha-<commit>`, and stage takes the
+build's `sha-` tag. It also takes `kinotic-frontend` as this checkout has it, and the vm-manager
+`vm_manager_version` resolves to on npm. Those three are stage's release, recorded in
+`releases.auto.tfvars.json` (gitignored), which this root reads, so a new tag replaces exactly
+the containers built from the old one.
+
+`redeploy.sh production` promotes stage's release: the same image tag, the portal and console
+built from the same commit in a worktree of their own, and the same vm-manager on production's
+nodes. It refuses a release whose UIs were built from uncommitted changes. Then Summit 42 and the
+license key server, which follow their own repositories.
+
+Each refuses a plan that would change the other stack; a change to `main.tf` is still a
+`terraform apply` of its own.
+
+### Setting it up
+
+1. **The Azure side.** In `../azure/dev-server`, the `stage` workspace, then the `global` root's
+   `apps_api_domains`, which lists stage's app server for the shared Entra registration:
+
+   ```bash
+   cd ../azure/dev-server
+   terraform workspace new stage
+   TF_WORKSPACE=stage ../../with-dev-server-secrets.sh terraform apply
+   cd ../global && terraform apply -target=azuread_application.kinotic_platform
+   ```
+
+2. **Its addresses.** Three free LAN addresses for its stores, and its node, in
+   `stage.auto.tfvars`; the node is a VM in `workers` like any other:
+
+   ```hcl
+   # stage.auto.tfvars (gitignored)
+   stage = {
+     loki_ip  = "192.168.1.32/24"
+     tempo_ip = "192.168.1.33/24"
+     mimir_ip = "192.168.1.34/24"
+     vm_nodes = ["kinotic@192.168.1.35"]
+   }
+   # local.auto.tfvars, in workers
+   dev-node-3 = { vm_id = 141, ip = "192.168.1.35/24", cores = 2, memory_mb = 4096 }
+   ```
+
+3. **A GitHub App of its own**, whose webhook is `https://stage-api.kinotic.ai/api/github/webhook`,
+   installed on a test organization; a GitHub App has one webhook, so stage cannot share
+   production's.
+
+4. **Secrets and certificates.** `generate-secrets.sh stage` writes stage's files, which take the
+   stage workspace's `secrets_env` and `turnstile_secret_key` and the stage GitHub App's id, slug,
+   key and webhook secret; then `sync-secrets.sh stage`, and on the host, with `issue` as above:
+
+   ```bash
+   ./generate-secrets.sh stage
+   (cd ../azure/dev-server && TF_WORKSPACE=stage terraform output -raw secrets_env) | ../dev-server-secret-file.sh put stage-kinotic-servers.env
+   ../dev-server-secret-file.sh edit stage-kinotic-server-management/secrets.yml
+   ../dev-server-secret-file.sh edit stage-kinotic-server-system/secrets.yml
+   ./sync-secrets.sh stage
+   # on the host
+   issue stage-kinotic-server-management 221 stage-api.kinotic.ai
+   issue stage-kinotic-server-system 222 stage-system-api.kinotic.ai
+   issue stage-kinotic-server-app 223 apps-api.stage.kinotic.io '*.apps-api.stage.kinotic.io'
+   ```
+
+5. **The apply**, under the wrapper. It adds stage's network, containers and node, and gives the
+   edge a third interface, on stage's network, and stage's routes, which restarts it for a few
+   seconds. Then `redeploy.sh stage` deploys its first release.
+
+6. **The node and the first system user**, as for production, from stage's outputs:
+
+   ```bash
+   terraform output -json stacks | jq -r .stage.hosts_entry | ssh kinotic@<node ip> 'sudo tee -a /etc/hosts >/dev/null && sudo systemctl reload dnsmasq'
+   terraform output -json stacks | jq -r .stage.vm_manager_env | ssh kinotic@<node ip> 'sudo tee /etc/kinotic/vm-manager.env >/dev/null'
+   STACK=stage ./bootstrap-identities.sh you@example.com kinotic@<node ip>=dev-node-3
+   ```
+
+   The system user then adds the Entra registration in stage's console, under **Sign-in
+   providers**; its callback's id goes in the Azure root's `system_sign_in_provider_ids` under
+   `stage`. Social sign-in at stage's apps needs stage's callback URLs on the Google and
+   Microsoft clients, and their secrets in stage's key vault, `kv-kinotic-stage`.
+
 ## Day 2
 
-- **A new build** is `../with-dev-server-secrets.sh ./redeploy.sh`, which deploys only what changed: each server's
-  container and the migration's whose image at `kinotic_version` has a new digest on Docker Hub,
-  and no other (a replaced migration runs again), Summit 42's container likewise at
-  `summit42_version`, the portal
-  and the console when `kinotic-frontend` differs from what the sites account serves, Summit 42's
-  UI when the summit-42 repository's `main` differs from what it serves, and the vm-manager on each node in `vm_nodes` when the
-  version `vm_manager_version` resolves to on npm is not the one installed. `--dry-run` prints
-  the decisions. It needs `az` signed in for the sites account and ssh to the host and the
-  nodes; `vm_nodes` is a list of `user@host` in `local.auto.tfvars`.
+- **A new build** goes to stage first, `../with-dev-server-secrets.sh ./redeploy.sh stage`, and
+  to production once it has been tried there, `../with-dev-server-secrets.sh ./redeploy.sh production`
+  (Stage, below). Each deploys only what changed, and `--dry-run` prints the decisions. It needs
+  `az` signed in for the sites accounts and ssh to the host and the nodes; `vm_nodes` is a list of
+  `user@host` in `local.auto.tfvars`, and stage's is in `stage`.
 - **Logs.** Each container's stdout and stderr go to `/var/log/kinotic/<name>.log` on the
   host (16 MB, one rotation); the servers' logs are in Loki too, and the
   edge's log records each connection's client address and the server it went to.
 - **A config or environment change** — `tempo.yml` in `deployment/docker-compose`, a value
   in `main.tf` — is a `terraform apply`, under `../with-dev-server-secrets.sh` like every apply
   here: the applier restarts only the containers whose manifest or files changed.
-- **A newer image** (a republished SNAPSHOT included) is a replacement of the image and the
-  containers built from it, which is what `redeploy.sh` does; every container's state is in
-  host directories, so it comes back with its data. By hand:
+- **A newer image under the same tag** (a republished SNAPSHOT) is a replacement of the image
+  and the containers built from it, which `redeploy.sh` does for Summit 42 and the license key
+  server; Kinotic's images move by tag instead. Every container's state is in host directories,
+  so it comes back with its data. By hand:
 
   ```bash
-  ../with-dev-server-secrets.sh terraform apply -replace='proxmox_oci_image.server["kinotic-server-management"]' -replace='proxmox_virtual_environment_container.fleet["kinotic-server-management"]'
+  ../with-dev-server-secrets.sh terraform apply -replace='proxmox_oci_image.stack["kinotic-server-management"]' -replace='proxmox_virtual_environment_container.fleet["kinotic-server-management"]'
   ```
 
   A container replaced this way keeps its vmid, so run the applier yourself afterwards:
   `ssh root@<host> python3 /var/lib/vz/snippets/kinotic-apply-container.py /var/lib/vz/snippets/kinotic-*.manifest.json`.
-  To re-run the migration on the same image, `rm /var/lib/kinotic/state/120.ran` first.
-- **New secrets** are another `./sync-secrets.sh`, which re-applies the servers.
+  To re-run the migration on the same image, `rm /var/lib/kinotic/state/120.ran` first (220 for stage's).
+- **New secrets** are another `./sync-secrets.sh <stack>`, which re-applies that stack's servers.
 - **Starting over** with an empty cluster, for a migration that edits `V1__init.sql`: remove the
   servers' and the Elasticsearch nodes' markers (`/var/lib/kinotic/state/keepalive/<vmid>`),
   stop them, empty `/es1/data`, `/es2/data` and `/es3/data`, and remove
-  `/var/lib/kinotic/state/120.ran` and `images.deployed`. `redeploy.sh`, under the wrapper, then replaces the
-  servers and runs the migration against the empty cluster; then `bootstrap-identities.sh`
+  `/var/lib/kinotic/state/120.ran`. A `terraform apply -replace` of the servers' and the migration's
+  images and containers, under the wrapper, then runs the migration against the empty cluster; then `bootstrap-identities.sh`
   (to keep the system user's password, read its `kinotic_identity_credential` `secretHash`
   before emptying the cluster and pass it as `ADMIN_SECRET_HASH`),
   and the snapshot repository and policy again, since they live in the cluster's state. Clear

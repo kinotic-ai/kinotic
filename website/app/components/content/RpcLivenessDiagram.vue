@@ -24,7 +24,7 @@ defineProps<{ view?: 'overview' | 'failure' }>()
       <line class="sep" x1="56" y1="70" x2="324" y2="70"/>
       <text class="t-mono" x="190" y="87" text-anchor="middle">@Proxy → DefaultRpcServiceProxyHandle</text>
       <text class="t-mono" x="190" y="102" text-anchor="middle">responseMap · one lease per correlationId</text>
-      <text class="t-mono" x="190" y="117" text-anchor="middle">McpToolInvoker · pendingCalls · one lease each</text>
+      <text class="t-mono" x="190" y="117" text-anchor="middle">McpToolDispatcher · pendingCalls · one lease each</text>
       <text class="t-tiny" x="190" y="134" text-anchor="middle">in the cluster: watches directly</text>
 
       <rect class="node" x="800" y="40" width="300" height="104" rx="8"/>
