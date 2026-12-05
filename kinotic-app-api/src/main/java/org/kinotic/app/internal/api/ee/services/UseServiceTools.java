@@ -13,6 +13,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -25,8 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class UseServiceTools {
 
-    /** More services than one application registers, so they are listed in one page. */
-    private static final int PAGE_SIZE = 500;
+    private static final int PAGE_SIZE = 100;
 
     private static final Duration LOOKUP_TIMEOUT = Duration.ofSeconds(30);
 
@@ -54,11 +54,26 @@ public class UseServiceTools {
 
     // the entries of the participant's application that a view may be written against
     private Future<List<ServiceDirectoryEntry>> findCallable(ApplicationParticipant participant) {
+        return findCallable(participant, 0, new ArrayList<>());
+    }
+
+    // reads the pages from pageNumber on into found, until a page is not full
+    private Future<List<ServiceDirectoryEntry>> findCallable(ApplicationParticipant participant, int pageNumber,
+                                                             List<ServiceDirectoryEntry> found) {
         return serviceDirectory.findEntriesScopedTo(participant.getOrganizationId(), participant.getApplicationId(),
-                                                    Pageable.create(0, PAGE_SIZE, Sort.by("id")))
-                               .map(page -> page.getContent().stream()
-                                                .filter(entry -> entry.isAdvertised() || entry.isMcpExposed())
-                                                .toList());
+                                                    Pageable.create(pageNumber, PAGE_SIZE, Sort.by("id")))
+                               .compose(page -> {
+                                   page.getContent().stream()
+                                       .filter(entry -> entry.isAdvertised() || entry.isMcpExposed())
+                                       .forEach(found::add);
+                                   Future<List<ServiceDirectoryEntry>> ret;
+                                   if (page.getContent().size() < PAGE_SIZE) {
+                                       ret = Future.succeededFuture(found);
+                                   } else {
+                                       ret = findCallable(participant, pageNumber + 1, found);
+                                   }
+                                   return ret;
+                               });
     }
 
     private Future<String> findServices(ApplicationParticipant participant) {
