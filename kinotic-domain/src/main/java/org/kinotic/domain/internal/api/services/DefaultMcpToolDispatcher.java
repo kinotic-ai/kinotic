@@ -14,7 +14,7 @@ import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.service.RequestLivenessWatcher;
 import org.kinotic.core.api.utils.KinoticUtil;
-import org.kinotic.domain.api.model.McpToolReply;
+import org.kinotic.domain.api.model.McpCallToolResult;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,7 +31,7 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
 
     private final EventBusService eventBusService;
     private final JsonMapper jsonMapper;
-    private final ConcurrentHashMap<String, Promise<McpToolReply>> pendingCalls = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Promise<McpCallToolResult>> pendingCalls = new ConcurrentHashMap<>();
     private final CRI replyCri = CRI.create(EventConstants.REPLY_DESTINATION_SCHEME,
                                             UUID.randomUUID().toString(),
                                             "org.kinotic.domain.McpToolDispatcher");
@@ -47,7 +47,7 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
         replyConsumer = eventBusService.listen(replyCri);
         replyConsumer.handler(replyEvent -> {
             String correlationId = replyEvent.metadata().get(EventConstants.CORRELATION_ID_HEADER);
-            Promise<McpToolReply> pending = correlationId != null ? pendingCalls.remove(correlationId) : null;
+            Promise<McpCallToolResult> pending = correlationId != null ? pendingCalls.remove(correlationId) : null;
             if (correlationId != null) {
                 requestLivenessWatcher.unwatch(correlationId);
             }
@@ -55,10 +55,10 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
                 // a reply whose pending entry is gone (its send already failed) has no caller to complete
                 log.debug("Discarding MCP reply with correlation id {}", correlationId);
             } else if (replyEvent.metadata().contains(EventConstants.ERROR_HEADER)) {
-                pending.complete(new McpToolReply(replyEvent.metadata().get(EventConstants.ERROR_HEADER), true));
+                pending.complete(McpCallToolResult.error(replyEvent.metadata().get(EventConstants.ERROR_HEADER)));
             } else {
                 byte[] data = replyEvent.data();
-                pending.complete(new McpToolReply(data != null ? new String(data, StandardCharsets.UTF_8) : "null", false));
+                pending.complete(McpCallToolResult.text(data != null ? new String(data, StandardCharsets.UTF_8) : "null"));
             }
         });
         replyConsumer.completion()
@@ -72,7 +72,7 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
     }
 
     @Override
-    public Future<McpToolReply> dispatch(McpToolDefinition tool, ObjectNode arguments, Participant participant) {
+    public Future<McpCallToolResult> dispatch(McpToolDefinition tool, ObjectNode arguments, Participant participant) {
         CRI requestCri = CRI.create(tool.getCri());
         // defense in depth over the zone visibility filter of the directory's tool queries: the CRI must pass
         // the same zone send rules StompAuthorizer enforces, so a directory or query defect can never
@@ -84,10 +84,10 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
         }
 
         if (!ready) {
-            return Future.succeededFuture(new McpToolReply("Tool calls are not ready yet", true));
+            return Future.succeededFuture(McpCallToolResult.error("Tool calls are not ready yet"));
         }
         String correlationId = UUID.randomUUID().toString();
-        Promise<McpToolReply> ret = Promise.promise();
+        Promise<McpCallToolResult> ret = Promise.promise();
         pendingCalls.put(correlationId, ret);
 
         Metadata metadata = Metadata.create();
@@ -103,17 +103,17 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
                            if (ar.failed()) {
                                // only the party that removes the entry completes it: a reply can land before an
                                // acknowledgement times out
-                               Promise<McpToolReply> unsent = pendingCalls.remove(correlationId);
+                               Promise<McpCallToolResult> unsent = pendingCalls.remove(correlationId);
                                if (unsent != null) {
                                    // mapSendFailure also reports unreachability to the directory on NO_HANDLERS
                                    Throwable mapped = KinoticUtil.mapSendFailure(ar.cause(), requestCri, serviceDirectory);
                                    if (mapped instanceof RpcMissingServiceException) {
-                                       unsent.complete(new McpToolReply("Service is offline: " + tool.getCri(), true));
+                                       unsent.complete(McpCallToolResult.error("Service is offline: " + tool.getCri()));
                                    } else if (mapped instanceof RpcServiceUnavailableException) {
-                                       unsent.complete(new McpToolReply("Service became unavailable: " + tool.getCri(), true));
+                                       unsent.complete(McpCallToolResult.error("Service became unavailable: " + tool.getCri()));
                                    } else {
                                        log.warn("MCP tool '{}' dispatch to {} failed", tool.getName(), tool.getCri(), ar.cause());
-                                       unsent.complete(new McpToolReply(ar.cause().getMessage(), true));
+                                       unsent.complete(McpCallToolResult.error(ar.cause().getMessage()));
                                    }
                                }
                            } else {
@@ -122,9 +122,9 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
                                pendingCalls.computeIfPresent(correlationId, (_, pending) -> {
                                    requestLivenessWatcher.watch(correlationId, ar.result(), () -> {
                                        // only the party that removes the entry completes it
-                                       Promise<McpToolReply> lost = pendingCalls.remove(correlationId);
+                                       Promise<McpCallToolResult> lost = pendingCalls.remove(correlationId);
                                        if (lost != null) {
-                                           lost.complete(new McpToolReply("Service became unavailable: " + tool.getCri(), true));
+                                           lost.complete(McpCallToolResult.error("Service became unavailable: " + tool.getCri()));
                                        }
                                    });
                                    return pending;
