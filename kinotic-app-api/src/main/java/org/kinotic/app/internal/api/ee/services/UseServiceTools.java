@@ -2,18 +2,17 @@ package org.kinotic.app.internal.api.ee.services;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
-import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -54,26 +53,13 @@ public class UseServiceTools {
 
     // the entries of the participant's application that a view may be written against
     private Future<List<ServiceDirectoryEntry>> findCallable(ApplicationParticipant participant) {
-        return findCallable(participant, 0, new ArrayList<>());
-    }
-
-    // reads the pages from pageNumber on into found, until a page is not full
-    private Future<List<ServiceDirectoryEntry>> findCallable(ApplicationParticipant participant, int pageNumber,
-                                                             List<ServiceDirectoryEntry> found) {
-        return serviceDirectory.findEntriesScopedTo(participant.getOrganizationId(), participant.getApplicationId(),
-                                                    Pageable.create(pageNumber, PAGE_SIZE, Sort.by("id")))
-                               .compose(page -> {
-                                   page.getContent().stream()
-                                       .filter(entry -> entry.isAdvertised() || entry.isMcpExposed())
-                                       .forEach(found::add);
-                                   Future<List<ServiceDirectoryEntry>> ret;
-                                   if (page.getContent().size() < PAGE_SIZE) {
-                                       ret = Future.succeededFuture(found);
-                                   } else {
-                                       ret = findCallable(participant, pageNumber + 1, found);
-                                   }
-                                   return ret;
-                               });
+        return CursorPaging.readAll(pageable -> serviceDirectory.findEntriesScopedTo(participant.getOrganizationId(),
+                                                                                     participant.getApplicationId(),
+                                                                                     pageable),
+                                    PAGE_SIZE, Sort.by("id"))
+                           .map(entries -> entries.stream()
+                                                  .filter(entry -> entry.isAdvertised() || entry.isMcpExposed())
+                                                  .toList());
     }
 
     private Future<String> findServices(ApplicationParticipant participant) {
