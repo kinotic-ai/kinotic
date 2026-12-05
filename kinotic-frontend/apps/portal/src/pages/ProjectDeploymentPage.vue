@@ -171,8 +171,9 @@ interface MachineRow extends MachineParticipantIdentity {
  * rendered live by JobRunProgress with the build log and the artifacts on their rows, the
  * microservices it has ensured with their log, restart and removal, the UIs it has published
  * with their sites, retry and removal, and the machine identities its workloads connect as.
- * Polls the deployment record so a new push swaps in its job run while the page is open, and
- * the UIs while a site is still provisioning.
+ * Polls the deployment record so a new push swaps in its job run while the page is open, the
+ * microservices while a restart or a removal is in progress, and the UIs while a site is still
+ * provisioning.
  */
 const props = defineProps<{
   applicationId: string
@@ -251,9 +252,12 @@ async function loadDeployment(): Promise<void> {
     deployment.value = await Kinotic.projects.findDeployment(props.projectId)
     error.value = null
     // a deployment ensures the microservices, publishes the UIs and provisions the machines it
-    // needs, so the listings only change with a run, or with an action taken here; a site
-    // keeps being checked after the run, so those are watched until they are reconciled
-    if (deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId) {
+    // needs, so the listings change with a run, or with an action taken here. A restart or a
+    // removal is answered by the microservice's worker after the call returns, and a removal
+    // deletes its machine too, so everything is re-read until the microservices are reconciled;
+    // a site keeps being checked after the run, so the UIs are watched the same way
+    const runChanged = deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId
+    if (runChanged || microservices.value.some(microservice => !microservice.state.reconciled)) {
       await loadDetails()
     } else if (uis.value.some(ui => !ui.state.reconciled)) {
       await loadUis()
