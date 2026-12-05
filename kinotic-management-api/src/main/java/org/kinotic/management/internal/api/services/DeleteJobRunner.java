@@ -1,0 +1,252 @@
+package org.kinotic.management.internal.api.services;
+
+import io.vertx.core.Context;
+import io.vertx.core.Future;
+import io.vertx.core.Vertx;
+import lombok.RequiredArgsConstructor;
+import org.kinotic.core.api.crud.CursorPageable;
+import org.kinotic.core.api.crud.Page;
+import org.kinotic.core.api.crud.Sort;
+import org.kinotic.core.api.security.SecurityContext;
+import org.kinotic.core.api.utils.KinoticUtil;
+import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.services.security.ApplicationSignUpService;
+import org.kinotic.domain.api.services.security.InviteService;
+import org.kinotic.domain.api.services.security.OidcConfigurationService;
+import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.services.security.PasswordConfigurationService;
+import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.grind.api.model.JobDefinition;
+import org.kinotic.grind.api.model.JobOwner;
+import org.kinotic.grind.api.model.Task;
+import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.services.JobService;
+import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.management.api.services.InviteEmailTemplateService;
+import org.kinotic.management.api.services.NamedQueriesDefinitionService;
+import org.kinotic.sql.executor.MigrationExecutor;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * Deletes an application or a project with everything kept for it, each as a job run its organization can follow.
+ * Each task of a job deletes what is left of its part, so a run started after one that failed continues where that
+ * one stopped.
+ */
+@Component
+@RequiredArgsConstructor
+public class DeleteJobRunner {
+
+    // how many projects, named query definitions or entity definitions a task reads at a time
+    private static final int PAGE_SIZE = 50;
+
+    private final ApplicationRepository applicationRepository;
+    private final ProjectRepository projectRepository;
+    private final ProjectDeploymentRepository projectDeploymentRepository;
+    private final ParticipantIdentityService identityService;
+    private final InviteService inviteService;
+    private final ApplicationSignUpService applicationSignUpService;
+    private final InviteEmailTemplateService inviteEmailTemplateService;
+    private final OidcConfigurationService oidcConfigurationService;
+    private final PasswordConfigurationService passwordConfigurationService;
+    private final TenantRepository tenantRepository;
+    private final NamedQueriesDefinitionService namedQueriesDefinitionService;
+    private final EntityDefinitionService entityDefinitionService;
+    private final MigrationExecutor migrationExecutor;
+    private final SecurityContext securityContext;
+    private final JobService jobService;
+    private final Vertx vertx;
+
+    /**
+     * Runs the job that deletes {@code application}, owned by the application. It first marks the application as
+     * being deleted, so requests to make something new for it are refused, then deletes: its projects, each as
+     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; its invitations, sign-ups and invitation email;
+     * its sign-in providers and those of its tenants; its tenants; the named queries and the entity definitions,
+     * with their data, of projects that no longer exist; and last the application itself.
+     *
+     * @param application the application to delete
+     * @param participant the member of the application's organization who asked for the deletion, whom every
+     *                    task acts as
+     * @return a future completed when the run ends, failed with the run's failure, or with an
+     *         {@link org.kinotic.grind.api.model.ExclusiveJobRunningException} while a run is deleting the application
+     */
+    public Future<Void> deleteApplication(Application application, OrganizationParticipant participant) {
+        return run(applicationDeleteJob(application, participant),
+                   JobOwner.ofApplication(application.getOrganizationId(), application.getId(), null));
+    }
+
+    /**
+     * Runs the job that deletes {@code project}, owned by the project's application for the project. It first marks
+     * the project as being deleted, so writes for it are refused, and asks for the removal of its deployment, which
+     * the deployment's worker carries out. It then deletes the project's named queries, the history of the
+     * migrations applied to it, its entity definitions with their data, and last the project itself.
+     *
+     * @param project     the project to delete
+     * @param participant the member of the project's organization who asked for the deletion, whom every task
+     *                    acts as
+     * @return a future completed when the run ends, failed with the run's failure, or with an
+     *         {@link org.kinotic.grind.api.model.ExclusiveJobRunningException} while a run is deleting the project
+     */
+    public Future<Void> deleteProject(Project project, OrganizationParticipant participant) {
+        return run(projectDeleteJob(project, participant),
+                   JobOwner.ofApplication(project.getOrganizationId(), project.getApplicationId(), project.getId()));
+    }
+
+    private Future<Void> run(JobDefinition definition, JobOwner owner) {
+        Context context = vertx.getOrCreateContext();
+        // the run completes on its own thread
+        return Future.fromCompletionStage(jobService.run(definition, owner).completion().toCompletionStage(), context);
+    }
+
+    private JobDefinition applicationDeleteJob(Application application, OrganizationParticipant participant) {
+        String organizationId = application.getOrganizationId();
+        String applicationId = application.getId();
+        return JobDefinition.create("Delete application " + application.getName())
+                // one name for every application: the run's owner names the application, and the latest run of each
+                // name outlives the retention of job runs
+                .name("application-delete")
+                .version("1")
+                .exclusive()
+                .task(task("Close the application", "lock", participant,
+                           () -> applicationRepository.markDeleting(new ApplicationKey(organizationId, applicationId))))
+                .task(Tasks.fromCallable("Delete projects", () -> projectDeleteJobs(application, participant))
+                           .icon("folder-git-2"))
+                .task(task("Delete users, machines and delegates", "users", participant,
+                           () -> identityService.deleteAllForApplication(organizationId, applicationId)))
+                .task(task("Delete invitations and sign-ups", "mail", participant,
+                           () -> inviteService.deletePendingInvites(organizationId, applicationId)
+                                              .compose(v -> applicationSignUpService.deletePendingSignUps(organizationId, applicationId))
+                                              .compose(v -> inviteEmailTemplateService.findByApplication(applicationId))
+                                              .compose(template -> template == null
+                                                      ? Future.succeededFuture()
+                                                      : inviteEmailTemplateService.deleteById(template.getId()))))
+                .task(task("Delete sign-in providers", "key-round", participant,
+                           () -> oidcConfigurationService.deleteAllForApplication(organizationId, applicationId)
+                                                         .compose(v -> passwordConfigurationService.deleteAllForApplication(organizationId, applicationId))))
+                .task(task("Delete tenants", "building-2", participant,
+                           () -> tenantRepository.deleteAllForApplication(applicationId, organizationId)))
+                .task(task("Delete named queries", "file-search", participant,
+                           () -> deleteNamedQueries(pageable -> namedQueriesDefinitionService.findAllForApplication(applicationId, pageable))))
+                .task(task("Delete entity definitions and their data", "database", participant,
+                           () -> forEachPage(pageable -> entityDefinitionService.findAllForApplication(applicationId, pageable),
+                                             // what is left names projects that no longer exist; their migrations acted
+                                             // on this data, so the record of them goes first, while the definitions
+                                             // that name them are still there to find them by
+                                             definitions -> Future.all(definitions.stream()
+                                                                                  .map(EntityDefinition::getProjectId)
+                                                                                  .distinct()
+                                                                                  .map(projectId -> deleteMigrationHistory(organizationId, projectId))
+                                                                                  .toList())
+                                                                  .compose(v -> deleteEntityDefinitions(definitions)))))
+                .task(task("Delete the application", "trash-2", participant,
+                           () -> applicationRepository.deleteByIdSync(applicationId, organizationId)));
+    }
+
+    private JobDefinition projectDeleteJob(Project project, OrganizationParticipant participant) {
+        String organizationId = project.getOrganizationId();
+        String projectId = project.getId();
+        return JobDefinition.create("Delete project " + project.getName())
+                // one name for every project, as for applications
+                .name("project-delete")
+                .version("1")
+                .exclusive()
+                .task(task("Close the project", "lock", participant,
+                           () -> projectRepository.markDeleting(projectId, organizationId)))
+                .task(task("Remove the deployment", "rocket", participant,
+                           () -> requestDeploymentRemoval(projectId, organizationId)))
+                .task(task("Delete named queries", "file-search", participant,
+                           () -> deleteNamedQueries(pageable -> namedQueriesDefinitionService.findAllForProject(projectId, pageable))))
+                .task(task("Delete entity definitions and their data", "database", participant,
+                           // the project's migrations act on this data, so the record of them goes with it
+                           () -> deleteMigrationHistory(organizationId, projectId)
+                                   .compose(v -> forEachPage(pageable -> entityDefinitionService.findAllForProject(projectId, pageable),
+                                                             this::deleteEntityDefinitions))))
+                .task(task("Delete the project", "trash-2", participant,
+                           () -> projectRepository.deleteByIdSync(projectId, organizationId)));
+    }
+
+    // A run executes on a context of its own, which binds no participant, and the services the tasks call authorize
+    // the bound one
+    private Task<CompletableFuture<Void>> task(String description,
+                                               String icon,
+                                               OrganizationParticipant participant,
+                                               Supplier<Future<Void>> work) {
+        return Tasks.fromCallable(description, () -> securityContext.callAs(participant, () -> work.get().toCompletionStage()))
+                    .icon(icon);
+    }
+
+    // Returned by its task rather than run by it, so the run executes each project's job as steps of its own
+    private JobDefinition projectDeleteJobs(Application application, OrganizationParticipant participant) {
+        List<Project> projects = CursorPaging.readAll(pageable -> projectRepository.findAllForApplication(application.getId(), application.getOrganizationId(), pageable),
+                                                      PAGE_SIZE, Sort.by("id"))
+                                             .await();
+        JobDefinition ret = null;
+        if (!projects.isEmpty()) {
+            ret = JobDefinition.create("Delete the application's projects");
+            for (Project project : projects) {
+                ret.jobDefinition(projectDeleteJob(project, participant));
+            }
+        }
+        return ret;
+    }
+
+    // The deployment's removal is intent: its worker, in the system plane, asks for the removal of the microservice
+    // and UI deployments, stops the workloads, removes the machines and deletes the records, which a job of the
+    // management plane cannot reach itself
+    private Future<Void> requestDeploymentRemoval(String projectId, String organizationId) {
+        return projectDeploymentRepository.findById(projectId, organizationId)
+                .compose(deployment -> deployment == null
+                        ? Future.succeededFuture()
+                        : projectDeploymentRepository.requestDeletion(projectId, organizationId, "deletion of project " + projectId));
+    }
+
+    private <T> Future<Void> forEachPage(Function<CursorPageable, Future<Page<T>>> listing, Function<List<T>, Future<Void>> action) {
+        return CursorPaging.forEachPage(listing, PAGE_SIZE, Sort.by("id"), action);
+    }
+
+    private Future<Void> deleteNamedQueries(Function<CursorPageable, Future<Page<NamedQueriesDefinition>>> listing) {
+        return forEachPage(listing, definitions -> Future.all(definitions.stream()
+                                                                         .map(definition -> namedQueriesDefinitionService.deleteByIdSync(definition.getId()))
+                                                                         .toList())
+                                                         .mapEmpty());
+    }
+
+    private Future<Void> deleteMigrationHistory(String organizationId, String projectId) {
+        return KinoticUtil.toFuture(migrationExecutor.deleteProjectMigrationHistory(organizationId, projectId));
+    }
+
+    private Future<Void> deleteEntityDefinitions(List<EntityDefinition> definitions) {
+        return Future.all(definitions.stream().map(this::deleteEntityDefinition).toList()).mapEmpty();
+    }
+
+    private Future<Void> deleteEntityDefinition(EntityDefinition entityDefinition) {
+        String id = entityDefinition.getId();
+        // unpublishing removes the index or data stream holding the definition's data, which the definition's delete requires
+        Future<Void> unpublished = entityDefinition.isPublished()
+                ? entityDefinitionService.unPublish(id).recover(error -> requireUnpublished(id, error))
+                : Future.succeededFuture();
+        return unpublished.compose(v -> entityDefinitionService.deleteByIdSync(id));
+    }
+
+    // Another delete can reach the definition first, a project's alongside its application's, and an unpublish of
+    // a definition that is gone or unpublished fails although the state this step asks for holds
+    private Future<Void> requireUnpublished(String entityDefinitionId, Throwable error) {
+        return entityDefinitionService.findById(entityDefinitionId)
+                                      .compose(current -> current == null || !current.isPublished()
+                                              ? Future.succeededFuture()
+                                              : Future.failedFuture(error));
+    }
+}

@@ -10,6 +10,8 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
@@ -20,6 +22,7 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.domain.internal.api.services.AbstractApplicationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.services.ProjectRepoProvisioner;
 import org.kinotic.management.api.services.ProjectService;
 import org.springframework.stereotype.Component;
@@ -31,23 +34,34 @@ import java.util.function.Function;
 @Component
 public class DefaultProjectService extends AbstractApplicationScopedService<Project> implements ProjectService {
 
+    private static final String DELETE_DESCRIPTION = "Deletes the project and everything kept for it: its deployment,"
+            + " with its microservices and published UIs, its named queries, its entity definitions with all the data"
+            + " stored under them, and its migration history. The project's repository is kept. Runs as a job listed"
+            + " among the organization's job runs and completes when the job does. The data cannot be recovered.";
+
     final Slugify slg = Slugify.builder().build();
 
     private final ProjectRepository projectRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
     private final ProjectRepoProvisioner repoProvisioner;
+    private final ApplicationRepository applicationRepository;
+    private final DeleteJobRunner deleteJobRunner;
 
     public DefaultProjectService(ProjectRepository repository,
                                  SecurityContext securityContext,
                                  ProjectDeploymentRepository projectDeploymentRepository,
                                  ProjectDependenciesRepository projectDependenciesRepository,
-                                 ProjectRepoProvisioner repoProvisioner) {
+                                 ProjectRepoProvisioner repoProvisioner,
+                                 ApplicationRepository applicationRepository,
+                                 DeleteJobRunner deleteJobRunner) {
         super(repository, securityContext);
         this.projectRepository = repository;
         this.projectDeploymentRepository = projectDeploymentRepository;
         this.projectDependenciesRepository = projectDependenciesRepository;
         this.repoProvisioner = repoProvisioner;
+        this.applicationRepository = applicationRepository;
+        this.deleteJobRunner = deleteJobRunner;
     }
 
     @Override
@@ -104,7 +118,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         project.setUpdated(new Date());
         // The repository binding is the provisioner's: a save keeps what is stored, so a member cannot
         // point a project at another repository and have that repository's credentials issued
+        // the mark is the delete job's alone, which a save neither sets nor, storing a project without it, clears
+        project.setDeleting(false);
         return findById(project.getId()).map(stored -> {
+            Validate.validState(stored == null || !stored.isDeleting(), "Project %s is being deleted", project.getId());
             if (stored != null) {
                 project.setRepoFullName(stored.getRepoFullName());
                 project.setRepoId(stored.getRepoId());
@@ -127,16 +144,25 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return projectRepository.findByRepoFullName(repoFullName, requireOrganizationId());
     }
 
-    // The deployment's removal is intent: its worker, in the system plane, asks for the removal of
-    // the microservice and UI deployments, stops the workloads, removes the machines and deletes
-    // the records, which this management-plane delete cannot reach itself
+    // The description CrudService gives its delete says nothing of what goes with a project, and the hints are
+    // restated because a method's own @McpTool is the declaration that describes it
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
-    protected Future<Void> beforeDelete(String projectId) {
-        String organizationId = requireOrganizationId();
-        return projectDeploymentRepository.findById(projectId, organizationId)
-                .compose(deployment -> deployment == null
-                        ? Future.succeededFuture()
-                        : projectDeploymentRepository.requestDeletion(projectId, organizationId, "deletion of project " + projectId));
+    public Future<Void> deleteById(String projectId) {
+        return runDeleteJob(projectId);
+    }
+
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @Override
+    public Future<Void> deleteByIdSync(String projectId) {
+        return runDeleteJob(projectId);
+    }
+
+    private Future<Void> runDeleteJob(String projectId) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return findById(projectId).compose(project -> project == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.deleteProject(project, participant));
     }
 
     @Override
@@ -197,8 +223,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                               Function<Project, Future<Project>> write) {
         validateAndDeriveId(project);
         // Fail fast on a known duplicate before provisioning a repo; the atomic write
-        // catches the race where another create lands between this check and it.
-        return findById(project.getId())
+        // catches the race where another create lands between this check and it. The application is
+        // checked first, so no repository is provisioned for one that is missing or being deleted.
+        return applicationRepository.requireById(project.getApplicationId(), project.getOrganizationId())
+                .compose(application -> findById(project.getId()))
                 .compose(existing -> {
                     if (existing != null) {
                         return Future.failedFuture(new IllegalArgumentException(

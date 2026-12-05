@@ -8,8 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.idl.api.converter.C3ConversionException;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.persistence.internal.api.services.EntitiesService;
 import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.persistence.internal.api.model.DefaultEntityContext;
 import org.kinotic.test.support.sample.TestDataService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -17,6 +19,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
+
+import java.util.function.Supplier;
 
 // FIXME: Migrate to E2E tests
 @SpringBootTest
@@ -28,6 +32,10 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 	private TestDataService testDataService;
 	@Autowired
 	private EntitiesService entitiesService;
+	@Autowired
+	private CrudServiceTemplate crudServiceTemplate;
+	@Autowired
+	private NamedQueriesDefinitionService namedQueriesDefinitionService;
 
 	@Test
 	public void createPublishAndDeleteStructure() throws Exception {
@@ -68,6 +76,52 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 		StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entityDefinitionService.deleteById(future.await().getId())).toCompletionStage()))
 					.expectComplete()
 					.verify();
+	}
+
+	@Test
+	public void unPublishCompletesWhenTheIndexIsAlreadyGone() throws Exception {
+		EntityDefinition entityDefinition = new EntityDefinition();
+		entityDefinition.setName("PersonGone")
+						.setOrganizationId(TEST_ORG_ID)
+						.setApplicationId(TEST_APP_ID)
+						.setProjectId(TestDataService.SAMPLE_PROJECT_ID)
+						.setDescription("Defines a Person")
+						.setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+		EntityDefinition published = await(runAsOrganization(() -> entityDefinitionService.create(entityDefinition)));
+		await(runAsOrganization(() -> entityDefinitionService.publish(published.getId())));
+
+		// what an unpublish leaves when it fails after removing the index: a published definition with no index
+		await(crudServiceTemplate.deleteIndex(published.getItemIndex()));
+
+		await(runAsOrganization(() -> entityDefinitionService.unPublish(published.getId())));
+		Assertions.assertFalse(await(runAsOrganization(() -> entityDefinitionService.findById(published.getId()))).isPublished());
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
+		// a delete of one that is already gone, as two deletes of its project or application reaching it make, completes
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
+		await(runAsOrganization(() -> namedQueriesDefinitionService.deleteById(published.getId())));
+	}
+
+	@Test
+	public void deletingADefinitionRemovesTheIndexAFailedPublishLeft() throws Exception {
+		Supplier<EntityDefinition> definition = () -> new EntityDefinition()
+				.setName("PersonHalfPublished")
+				.setOrganizationId(TEST_ORG_ID)
+				.setApplicationId(TEST_APP_ID)
+				.setProjectId(TestDataService.SAMPLE_PROJECT_ID)
+				.setDescription("Defines a Person")
+				.setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+		EntityDefinition draft = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
+
+		// what a publish leaves when it fails after creating the index: an unpublished definition with an index
+		await(crudServiceTemplate.createIndex(draft.getItemIndex(), true, 1, 0, null));
+
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(draft.getId())));
+
+		// publishing creates the index and fails when one is there
+		EntityDefinition again = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
+		await(runAsOrganization(() -> entityDefinitionService.publish(again.getId())));
+		await(runAsOrganization(() -> entityDefinitionService.unPublish(again.getId())));
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(again.getId())));
 	}
 
 	@Test

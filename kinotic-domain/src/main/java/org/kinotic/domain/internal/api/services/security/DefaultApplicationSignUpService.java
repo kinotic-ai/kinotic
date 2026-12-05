@@ -222,6 +222,11 @@ public class DefaultApplicationSignUpService implements ApplicationSignUpService
     }
 
     @Override
+    public Future<Void> deletePendingSignUps(String organizationId, String applicationId) {
+        return pendingRepository.deleteAllForApplication(organizationId, applicationId);
+    }
+
+    @Override
     public Future<Boolean> offersPasswordSignUp(LoginScope scope) {
         Validate.notNull(scope, "scope cannot be null");
         ApplicationKey application = scope.applicationKey();
