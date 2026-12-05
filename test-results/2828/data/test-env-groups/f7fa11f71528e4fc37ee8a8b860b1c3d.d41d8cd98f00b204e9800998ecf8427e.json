@@ -1,0 +1,1 @@
+{"id":"f7fa11f71528e4fc37ee8a8b860b1c3d.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.management.internal.api.services.github.DefaultGitHubWebhookProcessorTest.onlyAPushToTheDefaultBranchIsPublished","name":"onlyAPushToTheDefaultBranchIsPublished()","status":"passed","testResultsByEnv":{"default":"b840d0c3b8f0d1d9a32fc9875fd00c95"}}
