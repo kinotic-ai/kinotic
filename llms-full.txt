@@ -6012,8 +6012,64 @@ user, so a service sees the same participant, tenant and roles as when the appli
 </tbody>
 </table>
 
-A service that is advertised but has no `@McpTool` function, and a service that is neither, are not offered to the
-assistant.
+A service that is advertised but has no `@McpTool` function is not called by the assistant in the chat, but a view
+it writes may call it, as the next section describes. A service that is neither stays unknown to the assistant.
+
+### Services a view can call
+
+Two tools every application has tell the assistant which of the application's services a view's code may call.
+They read the service directory and call no service.
+
+<table>
+<thead>
+  <tr>
+    <th>
+      Tool
+    </th>
+    
+    <th>
+      What it does
+    </th>
+  </tr>
+</thead>
+
+<tbody>
+  <tr>
+    <td>
+      <code>
+        findServices
+      </code>
+    </td>
+    
+    <td>
+      Lists the application's services published with <code>
+        @Publish(advertise = true)
+      </code>
+      
+       or with <code>
+        @McpTool
+      </code>
+      
+      : id, name, description and whether the service is online
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        readService
+      </code>
+    </td>
+    
+    <td>
+      Returns one service's functions, each with its parameters and return type
+    </td>
+  </tr>
+</tbody>
+</table>
+
+The view calls such a service with `context.kinotic.serviceProxy(serviceId)` as the signed-in user, so the service
+decides what that user may do, as it does for the application's own UI.
 
 ### Entities
 
