@@ -81,7 +81,8 @@ directory of the platform's sites account through a URL that carries a short-liv
 that directory alone, the one destination its egress policy permits. Per UI the files under
 `assets/` go up marked immutable, the rest uncached, then `version.json`, then `index.html`
 last, so the index switch is the atomic publish; then the files other commits left in the
-directory are deleted. The server never touches a site's files itself: it issues the URL and
+directory are deleted, except those under `_kinotic/`, the folder a site keeps for what Kinotic
+stores beside the UI. A `dist` that ships files under `_kinotic/` fails the publish. The server never touches a site's files itself: it issues the URL and
 runs this workload.
 
 | Variable | Meaning | Default |
@@ -96,6 +97,18 @@ under it, through the removal URL issued for the site.
 | Variable | Meaning | Default |
 |---|---|---|
 | `KINOTIC_UI_REMOVAL_URL` | the site's directory in the sites account, with a SAS for that directory as its query | required |
+
+`build-view.ts` — one-shot, exits 0 on success. Bundles the source of one version of a view the
+assistant of the User Specific Experience wrote for a user, and stores the bundle as `view.js` in
+that version's folder of the application's site, `_kinotic/views/<ownerId>/<viewId>/<version>/`,
+through an upload URL for that folder alone. The source is one TypeScript ES module that exports
+`mount` and imports nothing. A source that does
+not build fails the run with one log line per message.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KINOTIC_VIEW_SOURCE` | the source of the view's version | required |
+| `KINOTIC_VIEW_UPLOAD_URL` | the version's folder in the sites account, with a SAS for that folder as its query | required |
 
 `generate-sbom.ts` — one-shot, exits 0 on success. Runs at the end of a deployment that has
 no SBOM for the dependencies its sync reported, on the same checkout mounted read-only. It reads

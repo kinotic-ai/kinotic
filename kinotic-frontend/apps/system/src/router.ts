@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, ShieldAlert, User, Users } from '@lucide/vue'
+import { Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, User, Users } from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -132,7 +132,7 @@ const routes: RouteRecordRaw[] = [
                 name: 'advisories',
                 path: 'advisories',
                 component: () => import('./pages/AdvisoriesPage.vue'),
-                meta: { sidebar: consoleItem('Advisories', ShieldAlert, 25, 'System') }
+                meta: { sidebar: consoleItem('Advisory database', Database, 25, 'System') }
             },
             {
                 name: 'worker-nodes',

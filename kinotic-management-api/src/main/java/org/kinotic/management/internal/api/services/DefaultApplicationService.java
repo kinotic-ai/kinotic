@@ -8,6 +8,7 @@ import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
 import org.kinotic.domain.api.model.security.LoginScope;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
@@ -20,6 +21,7 @@ import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
+import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
 import org.springframework.stereotype.Component;
 
@@ -42,12 +44,14 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     private final ApplicationSignUpService applicationSignUpService;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final DeleteJobRunner deleteJobRunner;
+    private final EntitlementService entitlementService;
     private final BetaLimitsProperties betaLimits;
 
     public DefaultApplicationService(ApplicationRepository repository,
                                      ApplicationSignUpService applicationSignUpService,
                                      UiDeploymentRepository uiDeploymentRepository,
                                      DeleteJobRunner deleteJobRunner,
+                                     EntitlementService entitlementService,
                                      KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
         super(repository, securityContext);
@@ -55,6 +59,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         this.applicationSignUpService = applicationSignUpService;
         this.uiDeploymentRepository = uiDeploymentRepository;
         this.deleteJobRunner = deleteJobRunner;
+        this.entitlementService = entitlementService;
         this.betaLimits = properties.getManagementApi().getBetaLimits();
     }
 
@@ -149,8 +154,17 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         entity.setDeleting(false);
         return findById(entity.getId()).compose(stored -> {
             Validate.validState(stored == null || !stored.isDeleting(), "Application %s is being deleted", entity.getId());
+            requireUseEntitlement(entity, stored);
             return requireRoomForApplication(stored).compose(v -> resolvePrimaryUiUrl(entity, stored, applicationKey));
         });
+    }
+
+    // Only turning it on needs the license, so an application that already has it on can still be edited once the license lapses
+    private void requireUseEntitlement(Application entity, Application stored) {
+        boolean turningOn = entity.isUseEnabled() && (stored == null || !stored.isUseEnabled());
+        Validate.validState(!turningOn || entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE),
+                            "Turning on the User Specific Experience needs a Kinotic Enterprise License that turns on %s",
+                            EnterpriseFeature.USER_SPECIFIC_EXPERIENCE);
     }
 
     // Only a new application counts against the cap, so a stored one can always be updated
