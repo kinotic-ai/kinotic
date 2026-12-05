@@ -228,6 +228,32 @@ CREATE TABLE IF NOT EXISTS kinotic_entity_definition (
     timeReferenceFieldName KEYWORD NOT INDEXED
 );
 
+-- Configuration definition: the shape of a configuration a project declares for its application
+-- (ConfigurationDefinitionService), under the id <organizationId>.<applicationId>.<name>.
+CREATE TABLE IF NOT EXISTS kinotic_configuration_definition (
+    id KEYWORD,
+    name KEYWORD,
+    organizationId KEYWORD,
+    applicationId KEYWORD,
+    projectId KEYWORD,
+    description TEXT,
+    schema JSON NOT INDEXED,
+    scope KEYWORD,
+    secretFieldNames KEYWORD NOT INDEXED,
+    created DATE,
+    updated DATE
+);
+
+-- Configuration record: the values held for a configuration definition, under the definition's id. A field that
+-- holds a secret carries a mask in data; its value is in the secret storage, keyed by the field's name.
+CREATE TABLE IF NOT EXISTS kinotic_configuration_record (
+    id KEYWORD,
+    organizationId KEYWORD,
+    applicationId KEYWORD,
+    data JSON NOT INDEXED,
+    updated DATE
+);
+
 -- Create the service_directory table if it does not exist
 CREATE TABLE IF NOT EXISTS kinotic_service_directory (
     id KEYWORD,
@@ -283,6 +309,7 @@ CREATE TABLE IF NOT EXISTS kinotic_participant_identity (
     clientKey KEYWORD,
     delegateType KEYWORD,
     machineType KEYWORD,
+    runtimeApplicationId KEYWORD,
     organizationId KEYWORD,
     applicationId KEYWORD,
     tenantId KEYWORD,

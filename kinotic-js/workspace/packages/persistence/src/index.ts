@@ -5,6 +5,7 @@ export * from '@/api/model/TenantSpecificId'
 
 // Decorators
 export * from '@/api/KinoticPersistenceDecorators'
+export * from '@/api/idl/ConfigurationScopeType'
 export * from '@/api/idl/EntityServiceDecorator'
 export * from '@/api/idl/EntityServiceDecoratorsConfig'
 export * from '@/api/idl/EntityServiceDecoratorsDecorator'
@@ -20,6 +21,8 @@ export * from '@/api/IEntitiesRepository'
 export * from '@/api/IAdminEntitiesRepository'
 export * from '@/api/IEntityRepository'
 export * from '@/api/IAdminEntityRepository'
+export * from '@/api/IApplicationConfigurationService'
+export * from '@/api/ConfigurationRepository'
 
 // Plugin
 export * from '@/api/PersistencePlugin'
