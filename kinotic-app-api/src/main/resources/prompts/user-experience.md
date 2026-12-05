@@ -38,6 +38,17 @@ await entities.invoke('deleteById', [entityDefinitionId, id])
 ```
 
 - Use entity ids and field names exactly as findEntities and readEntityDefinition give them.
+- A view can also call the application's own services. Call findServices to see which there are and readService
+  for the functions of the one you need, then invoke a function with its arguments in the order readService
+  gives them:
+
+```ts
+const service = context.kinotic.serviceProxy(serviceId)
+const result = await service.invoke('functionName', [firstArgument, secondArgument])
+```
+
+- Use service ids and function names exactly as findServices and readService give them. These two tools only
+  describe services for a view's code: in the chat you call a service only through a tool you were given for it.
 - Show a loading state while data is fetched, and a readable message when a call fails.
 - Make the view usable with a keyboard and a screen reader: real buttons, labels on inputs, headings in order,
   text that contrasts with its background.
