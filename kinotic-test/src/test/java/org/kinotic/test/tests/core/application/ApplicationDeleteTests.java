@@ -331,6 +331,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
             await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
             EntityDefinition draft = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonDraft"))));
+            await(asAdministrator(() -> namedQueriesDefinitionService.create(countQuery(published))));
 
             // what the delete job does first
             await(projectRepository.markDeleting(project.getId(), organization.getId()));
@@ -338,7 +339,12 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             assertBeingDeleted(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonLate")));
             assertBeingDeleted(() -> entityDefinitionService.save(published.setDescription("Edited while being deleted")));
             assertBeingDeleted(() -> entityDefinitionService.publish(draft.getId()));
-            assertBeingDeleted(() -> namedQueriesDefinitionService.create(countQuery(published)));
+            assertBeingDeleted(() -> namedQueriesDefinitionService.create(countQuery(draft)));
+            assertBeingDeleted(() -> namedQueriesDefinitionService.save(countQuery(published)));
+            // a save that names no project still replaces the queries kept for this one
+            NamedQueriesDefinition unowned = countQuery(published);
+            unowned.setProjectId(null);
+            assertBeingDeleted(() -> namedQueriesDefinitionService.save(unowned));
             assertBeingDeleted(() -> projectService.save(project));
             MigrationResult refused = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
             assertTrue(!refused.success() && refused.errorMessage().contains("is being deleted"), refused.errorMessage());

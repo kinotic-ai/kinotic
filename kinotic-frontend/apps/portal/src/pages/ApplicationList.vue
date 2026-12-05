@@ -105,10 +105,16 @@ function onApplicationSubmit(created: Application): void {
 
 const applicationToDelete = ref<Application | null>(null);
 
-// A failed delete may have removed some of the application's projects, so the counts refresh
-function onDeleteDialogClose(): void {
+// A failed delete may have removed some of the application's projects and leaves it marked as being deleted,
+// so the counts refresh, and so does the shared state the overview and the header read the application from
+async function onDeleteDialogClose(): Promise<void> {
+  const closed = applicationToDelete.value;
   applicationToDelete.value = null;
   refreshTable();
+  await APPLICATION_STATE.loadAllApplications();
+  if (closed && APPLICATION_STATE.currentApplication?.id === closed.id) {
+    APPLICATION_STATE.currentApplication = APPLICATION_STATE.allApplications.find((a) => a.id === closed.id) ?? null;
+  }
 }
 
 function onApplicationDeleted(deleted: Application): void {

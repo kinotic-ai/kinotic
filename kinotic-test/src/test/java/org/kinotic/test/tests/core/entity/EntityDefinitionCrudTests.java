@@ -20,6 +20,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.util.function.Supplier;
+
 // FIXME: Migrate to E2E tests
 @SpringBootTest
 public class EntityDefinitionCrudTests extends KinoticTestBase {
@@ -97,6 +99,29 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 		// a delete of one that is already gone, as two deletes of its project or application reaching it make, completes
 		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
 		await(runAsOrganization(() -> namedQueriesDefinitionService.deleteById(published.getId())));
+	}
+
+	@Test
+	public void deletingADefinitionRemovesTheIndexAFailedPublishLeft() throws Exception {
+		Supplier<EntityDefinition> definition = () -> new EntityDefinition()
+				.setName("PersonHalfPublished")
+				.setOrganizationId(TEST_ORG_ID)
+				.setApplicationId(TEST_APP_ID)
+				.setProjectId(TestDataService.SAMPLE_PROJECT_ID)
+				.setDescription("Defines a Person")
+				.setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+		EntityDefinition draft = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
+
+		// what a publish leaves when it fails after creating the index: an unpublished definition with an index
+		await(crudServiceTemplate.createIndex(draft.getItemIndex(), true, 1, 0, null));
+
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(draft.getId())));
+
+		// publishing creates the index and fails when one is there
+		EntityDefinition again = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
+		await(runAsOrganization(() -> entityDefinitionService.publish(again.getId())));
+		await(runAsOrganization(() -> entityDefinitionService.unPublish(again.getId())));
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(again.getId())));
 	}
 
 	@Test

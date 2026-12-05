@@ -55,7 +55,17 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> saveSync(NamedQueriesDefinition definition) {
-        return requireProjectNotDeleting(definition).compose(v -> super.saveSync(definition)).compose(this::evictModified);
+        return requireProjectNotDeleting(definition)
+                .compose(v -> requireStoredProjectNotDeleting(definition.getId()))
+                .compose(v -> super.saveSync(definition))
+                .compose(this::evictModified);
+    }
+
+    // A save names the project it is made for, which need not be the one the definition it replaces is kept for
+    private Future<Void> requireStoredProjectNotDeleting(String id) {
+        return id == null
+                ? Future.succeededFuture()
+                : findById(id).compose(stored -> stored == null ? Future.succeededFuture() : requireProjectNotDeleting(stored));
     }
 
     @Override

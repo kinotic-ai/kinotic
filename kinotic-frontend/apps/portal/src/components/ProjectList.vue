@@ -124,6 +124,12 @@ async function onProjectSubmit(): Promise<void> {
 
 const projectToDelete = ref<Project | null>(null)
 
+// A failed delete leaves the project marked as being deleted, so its row reloads to show it
+function onDeleteDialogClose(): void {
+  projectToDelete.value = null
+  refreshTable()
+}
+
 function onProjectDeleted(deleted: Project): void {
   projectToDelete.value = null
   if (deleted.id) {
@@ -242,7 +248,7 @@ async function retryRepoInit(project: Project): Promise<void> {
     <DeleteProjectDialog
       :project="projectToDelete"
       @deleted="onProjectDeleted"
-      @close="projectToDelete = null"
+      @close="onDeleteDialogClose"
     />
 
     <NewProjectSidebar
