@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.rest.mcp.model;
+package org.kinotic.domain.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
@@ -9,7 +9,8 @@ import lombok.experimental.Accessors;
 import java.util.List;
 
 /**
- * The {@code tools/call} result: the reply content, with {@code isError} true for a tool-level failure.
+ * What a call to an MCP tool came back with, in the shape of the MCP {@code tools/call} result: the reply content,
+ * with {@code isError} true for a tool-level failure.
  */
 @Getter
 @Setter
@@ -30,6 +31,13 @@ public class McpCallToolResult {
     public static McpCallToolResult error(String message) {
         // the wire contract requires a string; a throwable without a message would emit null
         return result(message != null ? message : "Unknown error", true);
+    }
+
+    /**
+     * @return the function's result as JSON, or why the call failed when {@link #isError()}
+     */
+    public String textContent() {
+        return content.getFirst().getText();
     }
 
     private static McpCallToolResult result(String text, boolean error) {

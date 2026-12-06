@@ -6,7 +6,7 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.app.api.model.use.UseApproval;
 import org.kinotic.core.api.directory.McpToolDefinition;
-import org.kinotic.domain.api.model.McpToolReply;
+import org.kinotic.domain.api.model.McpCallToolResult;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -95,7 +95,7 @@ public class UseServiceTool implements UseTool {
     }
 
     private Future<String> dispatch(McpToolDefinition resolved, String toolInput, UseTurn turn, Span span) {
-        Future<McpToolReply> reply;
+        Future<McpCallToolResult> reply;
         try {
             reply = toolDispatcher.dispatch(resolved, (ObjectNode) jsonMapper.readTree(toolInput), turn.getParticipant());
         } catch (RuntimeException e) {
@@ -104,11 +104,11 @@ public class UseServiceTool implements UseTool {
         return turn.within(reply, CALL_TIMEOUT)
                    .map(result -> {
                        String ret;
-                       if (result.error()) {
-                           span.setStatus(StatusCode.ERROR, result.text());
-                           ret = "The function failed: " + result.text();
+                       if (result.isError()) {
+                           span.setStatus(StatusCode.ERROR, result.textContent());
+                           ret = "The function failed: " + result.textContent();
                        } else {
-                           ret = result.text();
+                           ret = result.textContent();
                        }
                        return ret;
                    })
