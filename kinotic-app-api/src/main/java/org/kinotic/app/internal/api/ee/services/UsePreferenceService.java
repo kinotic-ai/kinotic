@@ -4,7 +4,7 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.use.UsePreference;
-import org.kinotic.domain.api.repositories.UsePreferenceRepository;
+import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;

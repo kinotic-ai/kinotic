@@ -1,4 +1,4 @@
-package org.kinotic.domain.api.model.use;
+package org.kinotic.domain.api.ee.model.use;
 
 import lombok.Getter;
 import lombok.NoArgsConstructor;

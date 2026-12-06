@@ -17,7 +17,7 @@ import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.app.api.services.UseService;
-import org.kinotic.domain.api.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.SecurityContext;

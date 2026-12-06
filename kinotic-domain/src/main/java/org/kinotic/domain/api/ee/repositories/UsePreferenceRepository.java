@@ -1,4 +1,4 @@
-package org.kinotic.domain.api.repositories;
+package org.kinotic.domain.api.ee.repositories;
 
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import io.vertx.core.Future;

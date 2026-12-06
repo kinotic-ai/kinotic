@@ -26,11 +26,11 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.model.use.UseView;
-import org.kinotic.domain.api.model.use.UseViewHistory;
+import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
-import org.kinotic.domain.api.repositories.UseConversationRepository;
-import org.kinotic.domain.api.repositories.UsePreferenceRepository;
-import org.kinotic.domain.api.repositories.UseViewHistoryRepository;
+import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
+import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
