@@ -2,6 +2,7 @@
 
 package org.kinotic.test.tests.core.entity;
 
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -13,13 +14,17 @@ import org.kinotic.persistence.internal.api.services.EntitiesService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.persistence.internal.api.model.DefaultEntityContext;
+import org.kinotic.test.support.sample.Person;
 import org.kinotic.test.support.sample.TestDataService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.util.TokenBuffer;
 
+import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 // FIXME: Migrate to E2E tests
@@ -36,6 +41,10 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 	private CrudServiceTemplate crudServiceTemplate;
 	@Autowired
 	private NamedQueriesDefinitionService namedQueriesDefinitionService;
+	@Autowired
+	private ElasticsearchAsyncClient asyncClient;
+	@Autowired
+	private ObjectMapper objectMapper;
 
 	@Test
 	public void createPublishAndDeleteStructure() throws Exception {
@@ -122,6 +131,38 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 		await(runAsOrganization(() -> entityDefinitionService.publish(again.getId())));
 		await(runAsOrganization(() -> entityDefinitionService.unPublish(again.getId())));
 		await(runAsOrganization(() -> entityDefinitionService.deleteById(again.getId())));
+	}
+
+	@Test
+	public void aSaveToAnIndexThatWasDeletedFailsAndLeavesItDeleted() throws Exception {
+		EntityDefinition entityDefinition = new EntityDefinition();
+		entityDefinition.setName("PersonStale")
+						.setOrganizationId(TEST_ORG_ID)
+						.setApplicationId(TEST_APP_ID)
+						.setProjectId(TestDataService.SAMPLE_PROJECT_ID)
+						.setDescription("Defines a Person")
+						.setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+		EntityDefinition published = await(runAsOrganization(() -> entityDefinitionService.create(entityDefinition)));
+		await(runAsOrganization(() -> entityDefinitionService.publish(published.getId())));
+		DefaultEntityContext context = new DefaultEntityContext(applicationParticipant());
+		Person person = await(testDataService.createTestPerson());
+
+		// the save caches the entity's service, which a node that missed the definition's eviction goes on using
+		await(runAsOrganization(() -> entitiesService.save(published.getId(), buffer(person), context)));
+		await(crudServiceTemplate.deleteIndex(published.getItemIndex()));
+
+		Assertions.assertThrows(ExecutionException.class,
+								() -> await(runAsOrganization(() -> entitiesService.save(published.getId(), buffer(person), context))));
+		Assertions.assertFalse(asyncClient.indices().exists(e -> e.index(published.getItemIndex())).get().value());
+
+		await(runAsOrganization(() -> entityDefinitionService.unPublish(published.getId())));
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(published.getId())));
+	}
+
+	private TokenBuffer buffer(Object value) {
+		TokenBuffer buffer = new TokenBuffer(objectMapper._serializationContext(), false);
+		buffer.writePOJO(value);
+		return buffer;
 	}
 
 	@Test
