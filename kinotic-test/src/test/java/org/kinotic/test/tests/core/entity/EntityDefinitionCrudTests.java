@@ -3,6 +3,7 @@
 package org.kinotic.test.tests.core.entity;
 
 import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
+import co.elastic.clients.elasticsearch.indices.DataStreamVisibility;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -111,7 +112,7 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 	}
 
 	@Test
-	public void deletingADefinitionRemovesTheIndexAFailedPublishLeft() throws Exception {
+	public void deletingADefinitionRemovesTheStorageLeftUnderItsName() throws Exception {
 		Supplier<EntityDefinition> definition = () -> new EntityDefinition()
 				.setName("PersonHalfPublished")
 				.setOrganizationId(TEST_ORG_ID)
@@ -119,14 +120,24 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 				.setProjectId(TestDataService.SAMPLE_PROJECT_ID)
 				.setDescription("Defines a Person")
 				.setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
-		EntityDefinition draft = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
 
 		// what a publish leaves when it fails after creating the index: an unpublished definition with an index
-		await(crudServiceTemplate.createIndex(draft.getItemIndex(), true, 1, 0, null));
+		EntityDefinition withIndex = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
+		String itemIndex = withIndex.getItemIndex();
+		await(crudServiceTemplate.createIndex(itemIndex, true, 1, 0, null));
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(withIndex.getId())));
+		Assertions.assertFalse(asyncClient.indices().exists(e -> e.index(itemIndex)).get().value());
 
-		await(runAsOrganization(() -> entityDefinitionService.deleteById(draft.getId())));
+		// a data stream, which is what a definition that was a stream when it was published left, although the
+		// definition as it is now stored is none
+		EntityDefinition withStream = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
+		await(crudServiceTemplate.createIndexTemplate(itemIndex + "_tpl", itemIndex + "*",
+													  DataStreamVisibility.of(b -> b.allowCustomRouting(false)), 1, 0, null));
+		await(crudServiceTemplate.createDataStream(itemIndex));
+		await(runAsOrganization(() -> entityDefinitionService.deleteById(withStream.getId())));
+		Assertions.assertFalse(asyncClient.indices().exists(e -> e.index(itemIndex)).get().value());
 
-		// publishing creates the index and fails when one is there
+		// publishing creates the index and its template's name is free again
 		EntityDefinition again = await(runAsOrganization(() -> entityDefinitionService.create(definition.get())));
 		await(runAsOrganization(() -> entityDefinitionService.publish(again.getId())));
 		await(runAsOrganization(() -> entityDefinitionService.unPublish(again.getId())));

@@ -78,6 +78,19 @@ public class ApplicationRepository extends AbstractOrganizationScopedRepository<
                                                      b -> b.routing(applicationKey.organizationId()));
     }
 
+    /**
+     * The guard for writes made for an application that need not exist: fails with an
+     * {@link IllegalStateException} when the application is being deleted, and completes for one that is not or
+     * that the organization does not have.
+     */
+    public Future<Void> requireNotDeleting(ApplicationKey applicationKey) {
+        return findById(applicationKey.applicationId(), applicationKey.organizationId()).map(application -> {
+            Validate.validState(application == null || !application.isDeleting(),
+                                "Application %s is being deleted", applicationKey.applicationId());
+            return null;
+        });
+    }
+
     /** How many applications organization {@code orgId} has that are not being deleted. */
     public Future<Long> countNotDeleting(String orgId) {
         return count(b -> b.routing(orgId).query(Query.of(q -> q.bool(bool -> bool.filter(composeOrgFilter(orgId))

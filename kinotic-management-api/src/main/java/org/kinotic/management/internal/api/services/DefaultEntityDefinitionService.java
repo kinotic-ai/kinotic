@@ -347,18 +347,15 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                 });
     }
 
-    // Removes the data stream and its template, or the index, the definition's entities are stored in; storage
-    // that is already gone is removed
+    // Removes whatever is stored under the definition's index name: a data stream with its template, or an index.
+    // Which one is there follows what the definition was when it was published, which a save since can have
+    // changed, and Elasticsearch answers a removal aimed at the other kind as it does one of storage that is gone,
+    // so each kind is removed and none of the three calls fails on storage that is not there.
     private Future<Void> deleteStorage(EntityDefinition entityDefinition) {
-        Future<Void> ret;
-        if (entityDefinition.toDescriptor().isStream()) {
-            String templateName = entityDefinition.getItemIndex() + "_tpl";
-            ret = crudServiceTemplate.deleteDataStream(entityDefinition.getItemIndex())
-                                     .compose(v -> crudServiceTemplate.deleteIndexTemplate(templateName));
-        } else {
-            ret = crudServiceTemplate.deleteIndex(entityDefinition.getItemIndex());
-        }
-        return ret;
+        String itemIndex = entityDefinition.getItemIndex();
+        return crudServiceTemplate.deleteDataStream(itemIndex)
+                                  .compose(v -> crudServiceTemplate.deleteIndexTemplate(itemIndex + "_tpl"))
+                                  .compose(v -> crudServiceTemplate.deleteIndex(itemIndex));
     }
 
     // A project being deleted takes no new entity definitions and no change to those its delete job has yet to

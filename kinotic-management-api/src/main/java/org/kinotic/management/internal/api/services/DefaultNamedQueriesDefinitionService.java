@@ -3,6 +3,8 @@ package org.kinotic.management.internal.api.services;
 import io.vertx.core.Future;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.security.SecurityContext;
+import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractProjectScopedService;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.management.api.repositories.ProjectRepository;
@@ -23,15 +25,18 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
     private final NamedQueriesDefinitionRepository namedQueriesRepository;
     private final EventService eventService;
     private final ProjectRepository projects;
+    private final ApplicationRepository applications;
 
     public DefaultNamedQueriesDefinitionService(NamedQueriesDefinitionRepository repository,
                                                 EventService eventService,
                                                 ProjectRepository projects,
+                                                ApplicationRepository applications,
                                                 SecurityContext securityContext) {
         super(repository, securityContext);
         this.namedQueriesRepository = repository;
         this.eventService = eventService;
         this.projects = projects;
+        this.applications = applications;
     }
 
 
@@ -55,17 +60,17 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> saveSync(NamedQueriesDefinition definition) {
-        return requireProjectNotDeleting(definition)
-                .compose(v -> requireStoredProjectNotDeleting(definition.getId()))
+        return requireNotDeleting(definition)
+                .compose(v -> requireStoredNotDeleting(definition.getId()))
                 .compose(v -> super.saveSync(definition))
                 .compose(this::evictModified);
     }
 
-    // A save names the project it is made for, which need not be the one the definition it replaces is kept for
-    private Future<Void> requireStoredProjectNotDeleting(String id) {
+    // A save names the application and project it is made for, which need not be the ones the definition it replaces is kept for
+    private Future<Void> requireStoredNotDeleting(String id) {
         return id == null
                 ? Future.succeededFuture()
-                : findById(id).compose(stored -> stored == null ? Future.succeededFuture() : requireProjectNotDeleting(stored));
+                : findById(id).compose(stored -> stored == null ? Future.succeededFuture() : requireNotDeleting(stored));
     }
 
     @Override
@@ -75,14 +80,19 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> createSync(NamedQueriesDefinition definition) {
-        return requireProjectNotDeleting(definition).compose(v -> super.createSync(definition)).compose(this::evictModified);
+        return requireNotDeleting(definition).compose(v -> super.createSync(definition)).compose(this::evictModified);
     }
 
-    // A project being deleted takes no named queries
-    private Future<Void> requireProjectNotDeleting(NamedQueriesDefinition definition) {
-        return definition.getProjectId() == null
-                ? Future.succeededFuture()
-                : projects.requireNotDeleting(definition.getProjectId(), requireOrganizationId());
+    // Neither an application nor a project being deleted takes named queries; the application's mark is what
+    // refuses a definition kept for no project
+    private Future<Void> requireNotDeleting(NamedQueriesDefinition definition) {
+        String organizationId = requireOrganizationId();
+        // composed, so a definition that names no application fails the returned future
+        return Future.succeededFuture()
+                     .compose(v -> applications.requireNotDeleting(new ApplicationKey(organizationId, definition.getApplicationId())))
+                     .compose(v -> definition.getProjectId() == null
+                             ? Future.succeededFuture()
+                             : projects.requireNotDeleting(definition.getProjectId(), organizationId));
     }
 
     /** Evicts cached queries after a successful write; shared by every save/create path. */

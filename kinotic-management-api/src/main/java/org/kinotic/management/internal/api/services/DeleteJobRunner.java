@@ -120,8 +120,12 @@ public class DeleteJobRunner {
                 .name("application-delete")
                 .version("1")
                 .exclusive()
+                // the projects are marked with the application, so no write is taken for one whose own job, further
+                // down the run, has yet to mark it
                 .task(task("Close the application", "lock", participant,
-                           () -> applicationRepository.markDeleting(new ApplicationKey(organizationId, applicationId))))
+                           () -> applicationRepository.markDeleting(new ApplicationKey(organizationId, applicationId))
+                                                      .compose(v -> forEachPage(pageable -> projectRepository.findAllForApplication(applicationId, organizationId, pageable),
+                                                                                projects -> markDeleting(projects, organizationId)))))
                 .task(Tasks.fromCallable("Delete projects", () -> projectDeleteJobs(application, participant))
                            .icon("folder-git-2"))
                 .task(task("Delete users, machines and delegates", "users", participant,
@@ -215,6 +219,13 @@ public class DeleteJobRunner {
 
     private <T> Future<Void> forEachPage(Function<CursorPageable, Future<Page<T>>> listing, Function<List<T>, Future<Void>> action) {
         return CursorPaging.forEachPage(listing, PAGE_SIZE, Sort.by("id"), action);
+    }
+
+    private Future<Void> markDeleting(List<Project> projects, String organizationId) {
+        return Future.all(projects.stream()
+                                  .map(project -> projectRepository.markDeleting(project.getId(), organizationId))
+                                  .toList())
+                     .mapEmpty();
     }
 
     private Future<Void> deleteNamedQueries(Function<CursorPageable, Future<Page<NamedQueriesDefinition>>> listing) {
