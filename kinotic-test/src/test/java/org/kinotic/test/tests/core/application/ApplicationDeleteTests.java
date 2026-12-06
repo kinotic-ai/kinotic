@@ -23,7 +23,15 @@ import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.TenantOidcConfiguration;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.model.use.UseConversation;
+import org.kinotic.domain.api.model.use.UsePreference;
+import org.kinotic.domain.api.model.use.UseView;
+import org.kinotic.domain.api.model.use.UseViewHistory;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.UseConversationRepository;
+import org.kinotic.domain.api.repositories.UsePreferenceRepository;
+import org.kinotic.domain.api.repositories.UseViewHistoryRepository;
+import org.kinotic.domain.api.repositories.UseViewRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
@@ -71,6 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies that deleting an application runs a job, listed among its organization's job runs, that deletes
  * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
+ * the view, conversation and preference the User Specific Experience kept for a user;
  * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
  * left by a project that no longer exists among them; and the record of the migrations applied to its project. An
  * application created again under the same name starts with none of them. An application being deleted takes
@@ -136,6 +145,18 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     @Autowired
     private TestDataService testDataService;
 
+    @Autowired
+    private UseViewRepository useViews;
+
+    @Autowired
+    private UseViewHistoryRepository useViewHistories;
+
+    @Autowired
+    private UseConversationRepository useConversations;
+
+    @Autowired
+    private UsePreferenceRepository usePreferences;
+
     private Organization organization;
     private OrganizationParticipant administrator;
 
@@ -189,6 +210,34 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertTrue(migrated.success(), migrated.errorMessage());
         assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(project.getId()))));
 
+        // what the User Specific Experience keeps for a user of the application
+        ApplicationKey applicationKey = new ApplicationKey(organization.getId(), appId);
+        String ownerId = "owner-" + suffix();
+        String viewId = "view-" + suffix();
+        await(useViews.saveSync(new UseView().setId(viewId)
+                                             .setOrganizationId(organization.getId())
+                                             .setApplicationId(appId)
+                                             .setOwnerId(ownerId)
+                                             .setName("Open orders")
+                                             .setSource("export default {}")));
+        await(useViewHistories.saveSync(new UseViewHistory().setId(viewId)
+                                                            .setOrganizationId(organization.getId())
+                                                            .setApplicationId(appId),
+                                        organization.getId()));
+        await(useConversations.saveSync(new UseConversation().setId("conversation-" + suffix())
+                                                             .setOrganizationId(organization.getId())
+                                                             .setApplicationId(appId)
+                                                             .setOwnerId(ownerId)
+                                                             .setTitle("Show my open orders"),
+                                        organization.getId()));
+        await(usePreferences.saveSync(new UsePreference().setId("preference-" + suffix())
+                                                         .setOrganizationId(organization.getId())
+                                                         .setApplicationId(appId)
+                                                         .setOwnerId(ownerId)
+                                                         .setText("Dates as day, month, year"),
+                                      organization.getId()));
+        assertEquals(1L, totalOf(useViews.findAllForApplication(applicationKey, Pageable.ofSize(1))));
+
         // an entity definition of a project that no longer exists stays with the application
         EntityDefinition stray = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
         await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
@@ -208,6 +257,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForApplication(appId))));
+        assertEquals(0L, totalOf(useViews.findAllForApplication(applicationKey, Pageable.ofSize(1))));
+        assertEquals(0L, await(useViewHistories.countForApplication(appId, organization.getId())));
+        assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
+        assertEquals(0L, await(usePreferences.countForApplication(appId, organization.getId())));
 
         Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setApplicationId(appId), Pageable.ofSize(10))));
         assertEquals(1, runs.getContent().size());

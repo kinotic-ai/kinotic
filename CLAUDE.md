@@ -161,6 +161,25 @@ a query on one sub-field matches across it. `NESTED` is only for a query that mu
 sub-fields of the same element, and that query must exist in the change that introduces the
 column; the grammar reference explains what each nested element costs.
 
+## Deleting an application or a project deletes all of its data
+
+Everything Kinotic keeps for an application or a project is deleted with it, always, whichever feature
+wrote it, whichever module holds it and whichever license it needs: what the User Specific Experience
+keeps for an application's users goes with the application just as its users and entity data do. Data
+is never left behind because its feature is switched off or unlicensed, or because it is hard to reach
+from the delete.
+
+The two jobs `DeleteJobRunner` runs (`application-delete`, `project-delete`) are where it happens. A
+change that stores something new for an application or a project (an index, a record, a blob, a secret)
+adds its deletion in the same change: a task of the matching job, or a step of the worker that job hands
+off to (`ProjectDeployOrchestrator` removes a project's deployment). It also adds that data to
+`ApplicationDeleteTests`, with the assertion that it is gone. A repository the job has to reach lives
+where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositories`, never in the
+`internal` tree of a module the job's server does not run.
+
+Two things outlive a delete: the run of the delete job itself, which is the organization's record of
+it, and a project's GitHub repository, which is the organization's own.
+
 ## Keep docs in sync with code
 
 When a change alters something the docs describe — a wire contract, public API signature, REST route, auth mechanism, configuration option, or user-facing behavior — update the affected docs in the same change. `website/content/**` must always reflect the correct and current shape of the system; stale docs are a defect, not a follow-up. Before finishing, grep `website/content` for the symbols, routes, and field names you changed and reconcile every hit. If a change is genuinely too large to document in the same pass, say so explicitly rather than leaving the docs silently wrong.

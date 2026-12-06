@@ -1,4 +1,4 @@
-package org.kinotic.app.internal.api.ee.model;
+package org.kinotic.domain.api.model.use;
 
 import java.util.Date;
 

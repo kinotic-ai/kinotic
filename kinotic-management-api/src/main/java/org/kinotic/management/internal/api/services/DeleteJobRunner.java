@@ -16,6 +16,10 @@ import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.repositories.UseConversationRepository;
+import org.kinotic.domain.api.repositories.UsePreferenceRepository;
+import org.kinotic.domain.api.repositories.UseViewHistoryRepository;
+import org.kinotic.domain.api.repositories.UseViewRepository;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
@@ -63,6 +67,10 @@ public class DeleteJobRunner {
     private final OidcConfigurationService oidcConfigurationService;
     private final PasswordConfigurationService passwordConfigurationService;
     private final TenantRepository tenantRepository;
+    private final UseViewRepository useViewRepository;
+    private final UseViewHistoryRepository useViewHistoryRepository;
+    private final UseConversationRepository useConversationRepository;
+    private final UsePreferenceRepository usePreferenceRepository;
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
     private final MigrationExecutor migrationExecutor;
@@ -73,9 +81,10 @@ public class DeleteJobRunner {
     /**
      * Runs the job that deletes {@code application}, owned by the application. It first marks the application as
      * being deleted, so requests to make something new for it are refused, then deletes: its projects, each as
-     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; its invitations, sign-ups and invitation email;
-     * its sign-in providers and those of its tenants; its tenants; the named queries and the entity definitions,
-     * with their data, of projects that no longer exist; and last the application itself.
+     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; the views, conversations
+     * and preferences the User Specific Experience kept for its users; its invitations, sign-ups and invitation
+     * email; its sign-in providers and those of its tenants; its tenants; the named queries and the entity
+     * definitions, with their data, of projects that no longer exist; and last the application itself.
      *
      * @param application the application to delete
      * @param participant the member of the application's organization who asked for the deletion, whom every
@@ -130,6 +139,8 @@ public class DeleteJobRunner {
                            .icon("folder-git-2"))
                 .task(task("Delete users, machines and delegates", "users", participant,
                            () -> identityService.deleteAllForApplication(organizationId, applicationId)))
+                .task(task("Delete User Specific Experience data", "sparkles", participant,
+                           () -> deleteUseData(new ApplicationKey(organizationId, applicationId))))
                 .task(task("Delete invitations and sign-ups", "mail", participant,
                            () -> inviteService.deletePendingInvites(organizationId, applicationId)
                                               .compose(v -> applicationSignUpService.deletePendingSignUps(organizationId, applicationId))
@@ -226,6 +237,20 @@ public class DeleteJobRunner {
                                   .map(project -> projectRepository.markDeleting(project.getId(), organizationId))
                                   .toList())
                      .mapEmpty();
+    }
+
+    private Future<Void> deleteUseData(ApplicationKey application) {
+        String applicationId = application.applicationId();
+        String organizationId = application.organizationId();
+        // a view is a watched record, which is deleted by id once every write to it is entered in the change log
+        return forEachPage(pageable -> useViewRepository.findAllForApplication(application, pageable),
+                           views -> Future.all(views.stream()
+                                                    .map(view -> useViewRepository.deleteByIdSync(view.getId()))
+                                                    .toList())
+                                          .mapEmpty())
+                .compose(v -> useViewHistoryRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> useConversationRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> usePreferenceRepository.deleteAllForApplication(applicationId, organizationId));
     }
 
     private Future<Void> deleteNamedQueries(Function<CursorPageable, Future<Page<NamedQueriesDefinition>>> listing) {

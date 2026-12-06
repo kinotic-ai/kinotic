@@ -36,7 +36,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
 
     private static final String DELETE_DESCRIPTION = "Deletes the application and everything kept for it: its projects,"
             + " with their deployments, entity definitions and all the data stored under them; its users, machines"
-            + " and delegates; its invitations, sign-in providers and tenants. The projects' repositories are kept."
+            + " and delegates; the views, conversations and preferences the User Specific Experience kept for its"
+            + " users; its invitations, sign-in providers and tenants. The projects' repositories are kept."
             + " Runs as a job listed among the organization's job runs and completes when the job does. The data"
             + " cannot be recovered.";
 

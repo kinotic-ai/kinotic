@@ -1,4 +1,4 @@
-package org.kinotic.app.api.model.use;
+package org.kinotic.domain.api.model.use;
 
 /**
  * Who wrote an {@link UseMessage}.
