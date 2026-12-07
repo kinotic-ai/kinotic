@@ -12,6 +12,7 @@ import org.kinotic.management.api.model.Project;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.model.PendingInviteSummary;
@@ -27,6 +28,7 @@ public class DefaultSystemOrganizationService implements SystemOrganizationServi
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
     private final OrganizationService organizationService;
+    private final SignUpService signUpService;
 
     @Override
     public Future<Page<Organization>> findOrganizations(Pageable pageable) {
@@ -46,6 +48,11 @@ public class DefaultSystemOrganizationService implements SystemOrganizationServi
     @Override
     public Future<Long> countOrganizations() {
         return organizationService.count();
+    }
+
+    @Override
+    public Future<Long> countUnfinishedGitHubSignUps() {
+        return signUpService.countUnfinishedGitHubSignUps();
     }
 
     @Override

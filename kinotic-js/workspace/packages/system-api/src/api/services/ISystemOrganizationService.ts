@@ -23,6 +23,13 @@ export interface ISystemOrganizationService {
 
     countOrganizations(): Promise<number>
 
+    /**
+     * Counts the people who signed in with GitHub to found an organization and never finished: their sign-up expired
+     * before they named the organization, and their GitHub identity signs in to no organization. A person who started
+     * more than once counts once.
+     */
+    countUnfinishedGitHubSignUps(): Promise<number>
+
     findApplications(organizationId: string, pageable: Pageable): Promise<Page<Application>>
 
     findProjects(organizationId: string, pageable: Pageable): Promise<Page<Project>>
@@ -61,6 +68,10 @@ export class SystemOrganizationService implements ISystemOrganizationService {
 
     public countOrganizations(): Promise<number> {
         return this.serviceProxy.invoke('countOrganizations', [])
+    }
+
+    public countUnfinishedGitHubSignUps(): Promise<number> {
+        return this.serviceProxy.invoke('countUnfinishedGitHubSignUps', [])
     }
 
     public findApplications(organizationId: string, pageable: Pageable): Promise<Page<Application>> {

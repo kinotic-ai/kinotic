@@ -54,4 +54,13 @@ public interface SignUpService {
      * @return the founder as the new organization's participant, for the session to sign in
      */
     Future<Participant> completeOidcWithNewOrg(String token, String orgName, String orgDescription);
+
+    /**
+     * Counts the people who signed in with GitHub to found an organization and never finished: their sign-up expired
+     * before they named the organization, and their GitHub identity signs in to no organization. A person who started
+     * more than once counts once.
+     *
+     * @return a future emitting the number of people
+     */
+    Future<Long> countUnfinishedGitHubSignUps();
 }

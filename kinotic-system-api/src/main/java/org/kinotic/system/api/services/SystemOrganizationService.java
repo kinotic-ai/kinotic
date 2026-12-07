@@ -52,6 +52,15 @@ public interface SystemOrganizationService {
     Future<Long> countOrganizations();
 
     /**
+     * Counts the people who signed in with GitHub to found an organization and never finished: their sign-up expired
+     * before they named the organization, and their GitHub identity signs in to no organization. A person who started
+     * more than once counts once.
+     *
+     * @return the number of people
+     */
+    Future<Long> countUnfinishedGitHubSignUps();
+
+    /**
      * Returns the applications owned by the given organization.
      *
      * @param organizationId the organization whose applications to return

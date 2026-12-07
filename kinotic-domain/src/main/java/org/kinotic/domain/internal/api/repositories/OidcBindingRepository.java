@@ -13,6 +13,8 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 public class OidcBindingRepository extends AbstractRepository<OidcBinding> {
@@ -23,6 +25,8 @@ public class OidcBindingRepository extends AbstractRepository<OidcBinding> {
     private static final int IDENTITIES_PER_READ = 100;
     // the most organizations one provider identity signs in to
     private static final int MAX_ORGANIZATIONS = 100;
+    // MAX_ORGANIZATIONS bindings each keeps a read under Elasticsearch's default result window of 10,000 hits
+    private static final int SUBJECTS_PER_READ = 100;
 
     public OidcBindingRepository(CrudServiceTemplate crudServiceTemplate) {
         super("kinotic_oidc_binding", OidcBinding.class, crudServiceTemplate);
@@ -64,5 +68,24 @@ public class OidcBindingRepository extends AbstractRepository<OidcBinding> {
                                .map(Page::getContent));
         }
         return Future.all(chunks).map(cf -> cf.<List<OidcBinding>>list().stream().flatMap(List::stream).toList());
+    }
+
+    /** The subjects among {@code subjects} whose provider identity under {@code oidcConfigId} is bound to a user of some organization. */
+    public Future<Set<String>> findOrganizationBoundSubjects(String oidcConfigId, Collection<String> subjects) {
+        Validate.notBlank(oidcConfigId, "oidcConfigId cannot be blank");
+        List<String> all = List.copyOf(subjects);
+        List<Future<List<OidcBinding>>> chunks = new ArrayList<>();
+        for (int from = 0; from < all.size(); from += SUBJECTS_PER_READ) {
+            List<FieldValue> values = all.subList(from, Math.min(from + SUBJECTS_PER_READ, all.size())).stream().map(FieldValue::of).toList();
+            chunks.add(findAll(Pageable.ofSize(MAX_ORGANIZATIONS * values.size()),
+                               b -> b.query(composeFilter(termFilter("oidcConfigId", oidcConfigId),
+                                                          Query.of(q -> q.terms(t -> t.field("subject").terms(v -> v.value(values)))),
+                                                          missingFilter("applicationId"))))
+                               .map(Page::getContent));
+        }
+        return Future.all(chunks).map(cf -> cf.<List<OidcBinding>>list().stream()
+                                              .flatMap(List::stream)
+                                              .map(OidcBinding::getSubject)
+                                              .collect(Collectors.toSet()));
     }
 }

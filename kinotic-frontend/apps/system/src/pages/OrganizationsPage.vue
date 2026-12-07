@@ -20,6 +20,11 @@
           <span class="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />{{ runningTotal }}
         </div>
       </div>
+      <div v-if="unfinishedSignUpCount !== null" class="leading-tight"
+           v-tooltip.top="'People who signed in with GitHub to create an organization, never named it, and sign in to no organization. Each person counts once.'">
+        <div class="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Unfinished GitHub sign-ups</div>
+        <div class="mt-0.5 text-lg font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ unfinishedSignUpCount }}</div>
+      </div>
     </section>
 
     <CrudTable
@@ -125,6 +130,7 @@ const headers: CrudHeader[] = [
 const runningByOrganization = ref<Record<string, number>>({})
 const runningTotal = computed(() => Object.values(runningByOrganization.value).reduce((sum, count) => sum + count, 0))
 const organizationCount = ref<number | null>(null)
+const unfinishedSignUpCount = ref<number | null>(null)
 
 const { tableSearch, dataSource, refreshTable, shownRows } = useCrudTablePage(load)
 
@@ -166,6 +172,8 @@ const { selected: selectedOrganization, visible: drawerVisible, position, open: 
 onMounted(async () => {
   Kinotic.systemOrganizations.countOrganizations().then(count => { organizationCount.value = count })
          .catch(() => { /* the summary stays hidden; the table still lists */ })
+  Kinotic.systemOrganizations.countUnfinishedGitHubSignUps().then(count => { unfinishedSignUpCount.value = count })
+         .catch(() => { /* the summary leaves the count out */ })
   try {
     const counts: Record<string, number> = {}
     for (const workload of await scanWorkloads({})) {

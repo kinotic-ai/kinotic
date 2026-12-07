@@ -4,6 +4,8 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.common.api.oidc.OidcProviderType;
+import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.model.EmailTemplate;
 import org.kinotic.domain.api.model.Organization;
@@ -13,18 +15,25 @@ import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.PendingSignUp;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.OrganizationDnsRecordProvisioner;
+import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.services.security.SignUpService;
+import org.kinotic.domain.internal.api.repositories.OidcBindingRepository;
 import org.kinotic.domain.internal.api.repositories.PasswordConfigurationRepository;
 import org.kinotic.domain.internal.api.repositories.PendingSignUpRepository;
 import org.kinotic.domain.internal.api.services.EmailService;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -33,9 +42,12 @@ public class DefaultSignUpService implements SignUpService {
 
     private static final long LOCAL_TTL_MS = 24 * 60 * 60 * 1000L; // 24 hours
     private static final long OIDC_TTL_MS = 10 * 60 * 1000L;       // 10 minutes
+    private static final int EXPIRED_PAGE_SIZE = 500;
 
     private final PendingSignUpRepository pendingSignUpRepository;
     private final PasswordConfigurationRepository passwordRepository;
+    private final OidcBindingRepository bindingRepository;
+    private final OidcConfigurationService oidcConfigurationService;
     private final ParticipantIdentityService identityService;
     private final OrganizationService organizationService;
     private final EmailService emailService;
@@ -108,6 +120,32 @@ public class DefaultSignUpService implements SignUpService {
     public Future<Participant> completeOidcWithNewOrg(String token, String orgName, String orgDescription) {
         Validate.notBlank(orgName, "Organization name is required");
         return completeSignUp(token, pending -> createOrgWithFounder(orgName, orgDescription, pending, null));
+    }
+
+    @Override
+    public Future<Long> countUnfinishedGitHubSignUps() {
+        return CursorPaging.readAll(pendingSignUpRepository::findExpiredOidc, EXPIRED_PAGE_SIZE, Sort.by("id"))
+                .compose(expired -> {
+                    // a person who started more than once left a record for each attempt
+                    Map<String, Set<String>> subjectsByConfig =
+                            expired.stream().collect(Collectors.groupingBy(PendingSignUp::getOidcConfigId,
+                                                                           Collectors.mapping(PendingSignUp::getOidcSubject, Collectors.toSet())));
+                    return oidcConfigurationService.findAllById(subjectsByConfig.keySet())
+                            .compose(configs -> {
+                                List<Future<Long>> counts =
+                                        configs.stream()
+                                               .filter(config -> config.getProvider() == OidcProviderType.GITHUB)
+                                               .map(config -> countUnbound(config.getId(), subjectsByConfig.get(config.getId())))
+                                               .toList();
+                                return Future.all(counts).map(all -> all.<Long>list().stream().mapToLong(Long::longValue).sum());
+                            });
+                });
+    }
+
+    // a subject bound to an organization's user finished a later attempt, or signs in to an organization it already had
+    private Future<Long> countUnbound(String oidcConfigId, Set<String> subjects) {
+        return bindingRepository.findOrganizationBoundSubjects(oidcConfigId, subjects)
+                                .map(bound -> subjects.stream().filter(subject -> !bound.contains(subject)).count());
     }
 
     // The pending sign-up is claimed before anything is created, so concurrent completions with one token create one
