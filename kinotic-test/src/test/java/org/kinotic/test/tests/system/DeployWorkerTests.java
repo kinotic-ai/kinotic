@@ -25,6 +25,8 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.idl.api.utils.AuthzUtil;
 import org.kinotic.management.api.model.Project;
@@ -407,7 +409,10 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                                       .setNamespace("org.example.reports")
                                                                       .setName("ReportService")
                                                                       .setVersion("1.0.0")
-                                                                      .setZone(DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID))));
+                                                                      .setZone(DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID))
+                                                                      .setServiceDefinition(new ServiceDefinition().setNamespace("org.example.reports")
+                                                                                                                   .setName("ReportService")
+                                                                                                                   .addFunction(new FunctionDefinition().setName("findReports")))));
 
         await(projectDeployments.requestDeletion(projectId, TEST_ORG_ID, "deletion of project " + projectId));
 

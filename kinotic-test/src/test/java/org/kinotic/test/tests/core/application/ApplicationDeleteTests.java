@@ -3,6 +3,10 @@ package org.kinotic.test.tests.core.application;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kinotic.authz.api.model.AuthzNameUtil;
+import org.kinotic.authz.api.model.Resource;
+import org.kinotic.authz.api.services.AuthzStoreService;
+import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -40,6 +44,7 @@ import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.services.security.RefreshTokenService;
+import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
@@ -51,6 +56,7 @@ import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
+import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.model.AddApplicationUserRequest;
 import org.kinotic.management.api.model.MigrationDefinition;
 import org.kinotic.management.api.model.MigrationRequest;
@@ -185,6 +191,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     @Autowired
     private RefreshTokenService refreshTokens;
 
+    @Autowired
+    private RelationshipService relationships;
+
     private Organization organization;
     private OrganizationParticipant administrator;
 
@@ -196,6 +205,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                            Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_USER,
                                                                   "displayName", "Application Admin"),
                                                            List.of("ADMIN"));
+        // the administrator binding a sign-up writes for the organization's founder
+        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.ORGANIZATION_ADMIN_ROLE,
+                                 AuthzGraphUtil.authzUser(administrator.getId()),
+                                 AuthzNameUtil.object(AuthzConstants.ORGANIZATION_TYPE, organization.getId())));
     }
 
     private <T> Future<T> asAdministrator(Supplier<Future<T>> call) {
@@ -276,7 +289,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(1L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
 
         // an entity definition of a project that no longer exists stays with the application
-        EntityDefinition stray = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
+        EntityDefinition stray = strayDefinition(appId);
         await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
 
         await(asAdministrator(() -> applicationService.deleteById(appId)));
@@ -327,7 +340,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             EntityDefinition republished = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, projectAgain.getId(), "PersonPublished"))));
             await(asAdministrator(() -> entityDefinitionService.publish(republished.getId())));
             assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(projectAgain.getId()))));
-            EntityDefinition strayAgain = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
+            EntityDefinition strayAgain = strayDefinition(appId);
             await(asAdministrator(() -> entityDefinitionService.publish(strayAgain.getId())));
         } finally {
             await(asAdministrator(() -> applicationService.deleteById(appId)));
@@ -511,6 +524,17 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     private static long totalOf(Future<? extends Page<?>> page) throws Exception {
         return await(page).getTotalElements();
+    }
+
+    // A definition is created only in a project that exists, and the project delete job deletes the project's
+    // definitions before the project, so one outlives its project when its create raced the job, as here
+    private EntityDefinition strayDefinition(String applicationId) throws Exception {
+        Project gone = await(asAdministrator(() -> projectService.createSync(project(applicationId, "Gone"))));
+        EntityDefinition ret = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(applicationId, gone.getId(), "PersonStray"))));
+        await(projectRepository.deleteByIdSync(gone.getId(), organization.getId()));
+        await(relationships.removeObject(AuthzStoreService.SYSTEM,
+                                         AuthzGraphUtil.authzObject(organization.getId(), new Resource(ProjectService.RESOURCE_TYPE, gone.getId()))));
+        return ret;
     }
 
     private Project project(String applicationId, String name) {
