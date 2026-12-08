@@ -78,6 +78,26 @@ public class ContainerHealthChecker {
     }
 
     /**
+     * Check if Loki is ready to take queries and delete requests
+     */
+    public static boolean isLokiReady(String host, int port) {
+        String readyUrl = String.format("http://%s:%d/ready", host, port);
+        boolean ready;
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(readyUrl))
+                .GET()
+                .timeout(Duration.ofSeconds(10))
+                .build();
+            ready = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+        } catch (Exception e) {
+            log.debug("Loki readiness check failed: {}", e.getMessage());
+            ready = false;
+        }
+        return ready;
+    }
+
+    /**
      * Wait for a container to become healthy with retry logic
      */
     public static boolean waitForContainerHealth(

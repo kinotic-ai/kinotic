@@ -1,8 +1,8 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { findArtifacts } from './artifacts.ts'
+import { findUis } from './artifacts.ts'
 import { log, logError } from './log.ts'
-import { blobUrl, deleteFilesOfOtherCommits, parseSiteUrl, type SiteTarget } from './site-storage.ts'
+import { blobUrl, deleteFilesOfOtherCommits, parseSiteUrl, RESERVED_DIR, type SiteTarget } from './site-storage.ts'
 
 /**
  * One-shot entrypoint of the UI publish workload: uploads every built UI of the checkout to
@@ -113,6 +113,9 @@ async function publishUi(target: SiteTarget, workspaceDir: string, name: string,
     if (!files.includes(INDEX_FILE)) {
         throw new Error(`UI ${name} (${dir}) has no dist/${INDEX_FILE}; was it built?`)
     }
+    if (files.some(file => file.startsWith(RESERVED_DIR))) {
+        throw new Error(`UI ${name} (${dir}) has files under dist/${RESERVED_DIR}, which a site keeps for Kinotic`)
+    }
     const assets = files.filter(file => file.startsWith(ASSETS_DIR))
     const others = files.filter(file => !file.startsWith(ASSETS_DIR) && file !== INDEX_FILE && file !== VERSION_FILE)
     log(`[workload-runner] publishing UI ${name}: ${assets.length} asset(s) and ${others.length} other file(s) of ${commitSha}`)
@@ -136,7 +139,7 @@ async function main(): Promise<void> {
     const commitSha = require_('KINOTIC_UI_COMMIT')
     const workspaceDir = process.env.KINOTIC_WORKSPACE_DIR ?? '/workspace'
 
-    const uis = findArtifacts(workspaceDir).uis
+    const uis = findUis(workspaceDir)
     log(`[workload-runner] publishing ${uis.length} UI(s) of ${commitSha}`)
     for (const ui of uis) {
         const target = targets.get(ui.name)

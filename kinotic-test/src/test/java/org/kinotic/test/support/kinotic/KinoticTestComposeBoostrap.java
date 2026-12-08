@@ -17,14 +17,15 @@ import java.io.File;
 import java.util.List;
 
 /**
- * Test configuration that starts the Kinotic stack (Elasticsearch, its test settings, kinotic-migration, and
- * OpenFGA with its system store) via Docker Compose using compose.kinotic-test.yml.
+ * Test configuration that starts the Kinotic stack (Elasticsearch, its test settings, kinotic-migration, OpenFGA
+ * with its system store, and Loki) via Docker Compose using compose.kinotic-test.yml.
  */
 @Component
 public class KinoticTestComposeBoostrap {
     private static final Logger log = LoggerFactory.getLogger(KinoticTestComposeBoostrap.class);
 
     private static final int ELASTICSEARCH_PORT = 9200;
+    private static final int LOKI_PORT = 3100;
     private static final String PROJECT_NAME = "kinotic-test";
     // the label compose puts on every container, volume and network of a project, valued with the project's name
     private static final String COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
@@ -118,6 +119,15 @@ public class KinoticTestComposeBoostrap {
             waitForContainerToComplete("kinotic-migration");
             // the system store, which the authorization services look up by name and never create
             waitForContainerToComplete("openfga-init");
+
+            boolean lokiReady = ContainerHealthChecker.waitForContainerHealth(
+                "loki",
+                () -> ContainerHealthChecker.isLokiReady("127.0.0.1", LOKI_PORT),
+                90, 2000
+            );
+            if (!lokiReady) {
+                throw new RuntimeException("loki failed to become ready");
+            }
 
             synchronized (containerLock) {
                 containersReady = true;
@@ -218,6 +228,10 @@ public class KinoticTestComposeBoostrap {
 
     public static int getElasticsearchPort() {
         return ELASTICSEARCH_PORT;
+    }
+
+    public static String getLokiUrl() {
+        return "http://127.0.0.1:" + LOKI_PORT;
     }
 
 }

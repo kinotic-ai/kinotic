@@ -1,9 +1,12 @@
 allowBuilds:
   esbuild: false
-# mocha caps these below their advisory floors (serialize-javascript ^6.0.2, diff ^7.0.0).
+# mocha caps these below their advisory floors (serialize-javascript ^6.0.2, diff ^7.0.0,
+# glob ^13.0.0, minimatch ^10.2.2).
 overrides:
   serialize-javascript: '^7.0.5'
   diff: '^8.0.3'
+  'mocha>glob': '^14.0.2'
+  'mocha>minimatch': '^11.0.1'
   # Branch-only: resolves the first-party packages to their sources in ../workspace, built with
   # `bunx bunup`, so this branch needs no npm publish. Never merge into develop.
   '@kinotic-ai/core': link:../workspace/packages/core
@@ -14,6 +17,7 @@ minimumReleaseAge: 1440 # minutes; third-party releases younger than 24h are rej
 # First-party packages are trusted at any version, so a freshly published release
 # never blocks the build.
 minimumReleaseAgeExclude:
+  - '@kinotic-ai/app-api'
   - '@kinotic-ai/core'
   - '@kinotic-ai/idl'
   - '@kinotic-ai/management-api'

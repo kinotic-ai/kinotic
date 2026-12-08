@@ -15,9 +15,9 @@ import java.util.List;
 
 /**
  * The microservice deployments of the caller's organization's projects, as the console shows
- * and acts on them. Removal is the one path that stops a microservice's VM for good and removes
- * its identity; a deployment whose microservice a commit dropped stays orphaned until it is
- * removed here.
+ * and acts on them. Removal stops a microservice's VM and removes its deployment and identity; a
+ * deployment whose microservice a commit dropped stays orphaned, its VM stopped, until it is
+ * removed here or a later commit brings the microservice back.
  *
  * <p>A deployment is named by its id alone, which is in no authorization graph, so a function naming one is
  * checked on the caller's organization: reading a deployment's history needs {@code can_read_deployments} of

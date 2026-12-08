@@ -1,4 +1,5 @@
 import {faker} from '@faker-js/faker/locale/en'
+import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import { EntityCodeGenerationService } from '@kinotic-ai/kinotic-cli/dist/internal/EntityCodeGenerationService.js'
 import {ConsoleLogger} from '@kinotic-ai/kinotic-cli/dist/internal/Logger.js'
 import {BasicCredentialsResolver, buildBrokerUrl, buildServerUrl, type ConnectOptions, type CredentialsResolver, Kinotic, KinoticSingleton, Direction, Order, Pageable, IterablePage, type ServerInfo, SessionKeepAliveMode} from '@kinotic-ai/core'
@@ -12,7 +13,6 @@ import {expect} from 'vitest'
 import {
     ManagementApiPlugin,
     EntityDefinition,
-    KinoticProjectConfig,
     NamedQueriesDefinition,
     Project,
     type Resource,
@@ -162,16 +162,10 @@ export async function initKinoticAppClient(applicationId: string, tenantId: stri
 
 /**
  * Connects a fresh {@link KinoticSingleton} to the app server as the fixture user of the (applicationId, tenantId)
- * pair, holding whatever the application has granted it so far. The application must exist; its login is made to
- * take a password first.
- *
- * @param kinotic a client connected to the management server as an administrator of the e2e organization
+ * pair, holding whatever the application has granted it so far. The application must exist, and a suite must leave
+ * it in place: deleting the application deletes the seeded user and the application's email and password with it.
  */
-export async function connectAppClient(applicationId: string, tenantId: string, kinotic: KinoticSingleton = Kinotic): Promise<KinoticSingleton> {
-    // the fixtures seed the application's email and password, but deleting the application, as the suites do between
-    // tests, deletes it too, so an application created again takes no password until it is saved again
-    await kinotic.ownedPasswordConfigurations.save({id: null, organizationId: null, applicationId, tenantId: null, enabled: true,
-                                                   createUserOnSignIn: false, created: null, updated: null})
+export async function connectAppClient(applicationId: string, tenantId: string): Promise<KinoticSingleton> {
     const appKinotic = new KinoticSingleton()
     appKinotic.use(ManagementApiPlugin).use(PersistencePlugin)
 

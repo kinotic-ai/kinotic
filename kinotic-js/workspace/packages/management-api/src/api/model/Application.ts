@@ -40,6 +40,19 @@ export class Application implements Identifiable<string> {
      */
     public primaryUiUrl: string | null = null
 
+    /**
+     * Whether the application offers its users the User Specific Experience. Turning it on takes a
+     * license that turns the USER_SPECIFIC_EXPERIENCE Enterprise Feature on.
+     */
+    public useEnabled: boolean = false
+
+    /**
+     * Whether the application is being deleted: set by the platform when its deletion starts, after
+     * which a request to make something new for the application is refused and its login admits no
+     * one. A value a caller saves is replaced.
+     */
+    public deleting: boolean = false
+
     public updated: string | null = null
 
     constructor(name: string, description: string) {

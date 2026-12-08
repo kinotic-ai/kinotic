@@ -449,8 +449,10 @@ export class CloudHypervisorProvider implements IVmProvider {
      */
     private requireEnforcement(workload: Workload, holdsEndpoint: boolean): void {
         const allowedHosts = workload.network?.allowedHosts ?? []
+        const publicHosts = workload.network?.publicHosts ?? []
         const grants = [
             ...(allowedHosts.length > 0 ? [`${allowedHosts.length} allowedHosts`] : []),
+            ...(publicHosts.length > 0 ? [`${publicHosts.length} publicHosts`] : []),
             ...(holdsEndpoint ? ['an OTLP endpoint'] : []),
         ]
         if (grants.length > 0 && !this.egress.enforces()) {
@@ -470,7 +472,9 @@ export class CloudHypervisorProvider implements IVmProvider {
         // A workload deserialized from the wire or a persisted state file may predate the
         // network field, whose absence means the policy the model defaults to
         let ret = workload.network?.mode ?? NetworkMode.ENABLED
-        const grantsNothing = (workload.network?.allowedHosts ?? []).length === 0 && !holdsEndpoint
+        const grantsNothing = (workload.network?.allowedHosts ?? []).length === 0
+            && (workload.network?.publicHosts ?? []).length === 0
+            && !holdsEndpoint
         if (ret === NetworkMode.ENABLED && grantsNothing && !this.egress.enforces()) {
             ret = NetworkMode.DISABLED
         }
@@ -484,7 +488,7 @@ export class CloudHypervisorProvider implements IVmProvider {
      */
     private prepareEgressPolicy(workload: Workload): void {
         if (this.egress.enforces()) {
-            this.egress.prepare(workload.id!, workload.network?.allowedHosts ?? [])
+            this.egress.prepare(workload.id!, workload.network?.allowedHosts ?? [], workload.network?.publicHosts ?? [])
         }
     }
 
@@ -500,6 +504,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             this.egress.apply(workload.id!,
                               address,
                               workload.network?.allowedHosts ?? [],
+                              workload.network?.publicHosts ?? [],
                               endpoint !== null ? { address: endpoint.listenAddress, port: endpoint.port } : null)
         }
     }

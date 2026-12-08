@@ -50,23 +50,29 @@ public class AzureSiteStorageService implements SiteStorageService {
     }
 
     @Override
+    public Future<String> issueFolderUploadUrl(String hostname, String folder, Duration ttl) {
+        Validate.notBlank(folder, "folder cannot be blank");
+        return issue(hostname + "/" + folder, ttl, new PathSasPermission().setCreatePermission(true).setWritePermission(true));
+    }
+
+    @Override
     public Future<String> issueRemovalUrl(String hostname, Duration ttl) {
         return issue(hostname, ttl, new PathSasPermission().setListPermission(true).setDeletePermission(true));
     }
 
-    private Future<String> issue(String hostname, Duration ttl, PathSasPermission permission) {
-        Validate.notBlank(hostname, "hostname cannot be blank");
+    private Future<String> issue(String directory, Duration ttl, PathSasPermission permission) {
+        Validate.notBlank(directory, "directory cannot be blank");
         Validate.notNull(ttl, "ttl is required");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime expiry = now.plus(ttl);
-        DataLakeDirectoryAsyncClient site = directories().getFileSystemAsyncClient(UiDeploymentProperties.SITES_CONTAINER)
-                                                         .getDirectoryAsyncClient(hostname);
+        DataLakeDirectoryAsyncClient signed = directories().getFileSystemAsyncClient(UiDeploymentProperties.SITES_CONTAINER)
+                                                         .getDirectoryAsyncClient(directory);
         DataLakeServiceSasSignatureValues values = new DataLakeServiceSasSignatureValues(expiry, permission);
         return Future.fromCompletionStage(directories().getUserDelegationKey(now.minus(KEY_START_SKEW), expiry)
-                                                       .map(key -> site.generateUserDelegationSas(values, key))
+                                                       .map(key -> signed.generateUserDelegationSas(values, key))
                                                        .toFuture(), vertx.getOrCreateContext())
                      // the workloads act through the blob endpoint, which honors the directory SAS
-                     .map(token -> properties().resolveSiteDirectoryUrl(hostname) + "?" + token);
+                     .map(token -> properties().resolveSiteDirectoryUrl(directory) + "?" + token);
     }
 
     // The Data Lake client signs the directory SAS; it takes the blob endpoint and derives the

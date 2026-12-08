@@ -102,6 +102,19 @@ public class OidcConfigurationRepository extends AbstractRepository<OidcConfigur
     }
 
     /**
+     * The configurations organization {@code orgId} made for the login of its application {@code applicationId} and
+     * for the logins of that application's tenants, enabled or not.
+     */
+    public Future<Page<OwnedOidcConfiguration>> findOwnedByApplication(String orgId, String applicationId, Pageable pageable) {
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        // only an owned configuration carries an organizationId, and only an application's or a tenant's an applicationId
+        return findAll(pageable, b -> b.query(composeFilter(termFilter(ORGANIZATION_ID_FIELD, orgId),
+                                                            termFilter(APPLICATION_ID_FIELD, applicationId))))
+                .map(page -> page.map(OwnedOidcConfiguration.class::cast));
+    }
+
+    /**
      * The enabled configurations organization {@code orgId} made for one of its sign-in scopes, oldest first: its
      * {@link org.kinotic.domain.api.model.security.OrganizationOidcConfiguration}s when {@code applicationId} is
      * null (the system's {@link org.kinotic.domain.api.model.security.SystemOidcConfiguration}s when {@code orgId}

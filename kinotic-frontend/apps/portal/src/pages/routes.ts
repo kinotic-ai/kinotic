@@ -195,6 +195,13 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
+        name: 'application-vulnerabilities',
+        path: 'vulnerabilities',
+        meta: { sidebar: applicationItem('Vulnerabilities', ShieldAlert, 45) } as RouteMeta,
+        component: () => import('@/pages/VulnerabilitiesPage.vue'),
+        props: true
+      },
+      {
         name: 'application-users',
         path: 'users',
         meta: { sidebar: applicationItem('Users', Users, 50, 'Access') } as RouteMeta,
@@ -271,9 +278,16 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
+        name: 'project-vulnerabilities',
+        path: 'vulnerabilities',
+        meta: { sidebar: projectItem('Vulnerabilities', ShieldAlert, 50) } as RouteMeta,
+        component: () => import('@/pages/VulnerabilitiesPage.vue'),
+        props: true
+      },
+      {
         name: 'project-access',
         path: 'access',
-        meta: { sidebar: projectItem('Access', LockKeyhole, 50) } as RouteMeta,
+        meta: { sidebar: projectItem('Access', LockKeyhole, 60) } as RouteMeta,
         component: () => import('@/pages/ProjectAccessPage.vue'),
         props: true
       }
