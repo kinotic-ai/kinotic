@@ -127,11 +127,15 @@ public class RefreshTokenRepository {
     }
 
     // A rotation under way changes the token it consumes and writes or deletes its replacement, each of which fails
-    // the pass that meets it; the next pass reads the identity's tokens as the rotation left them
+    // the pass that meets it. The index is refreshed before the next pass, as in revokeMatching, so that pass reads
+    // the identity's tokens as the rotation left them
     private Future<Void> deleteAllFor(String identityId, int pass) {
         Future<Void> deleted = crudServiceTemplate.deleteByQuerySync(INDEX_NAME, b -> b.routing(identityId)
                                                                                       .query(crudServiceTemplate.termFilter("identityId", identityId)));
-        return pass < MAX_PASSES ? deleted.recover(error -> deleteAllFor(identityId, pass + 1)) : deleted;
+        return pass < MAX_PASSES
+                ? deleted.recover(error -> crudServiceTemplate.syncIndex(INDEX_NAME)
+                                                              .compose(v -> deleteAllFor(identityId, pass + 1)))
+                : deleted;
     }
 
     private Query liveTokensOf(String identityId) {
