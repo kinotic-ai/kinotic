@@ -73,6 +73,7 @@ async function handleSubmit(): Promise<void> {
       primaryUiId: null,
       primaryUiUrl: null,
       useEnabled: false,
+      deleting: false,
       updated: null
     }
 
