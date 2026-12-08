@@ -1,6 +1,6 @@
-package org.kinotic.app.internal.api.ee.repositories;
+package org.kinotic.domain.api.ee.repositories;
 
-import org.kinotic.app.internal.api.ee.model.UseViewHistory;
+import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.internal.api.repositories.AbstractApplicationScopedRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;

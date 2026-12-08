@@ -42,7 +42,7 @@ line, no `Co-Authored-By` trailer, no session link, and no other attribution to 
 
 ## Enterprise Features live in `ee` packages
 
-The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). The package name is the license designation, so an `ee` package may hold a single file. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.
+The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). An Enterprise class another module has to reach lives in `api/ee/` as well, mirroring `api/`: the repositories of what the User Specific Experience keeps are in `kinotic-domain`'s `api/ee/repositories`, where the application delete job loads them. The package name is the license designation, whichever module the package is in, so an `ee` package may hold a single file, and a class that moves between modules keeps its `ee` segment. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.
 
 ## Kinotic RPC stands alone
 
@@ -160,6 +160,26 @@ A `List<POJO>` field is an `OBJECT` column: Elasticsearch stores a list under an
 a query on one sub-field matches across it. `NESTED` is only for a query that must match two
 sub-fields of the same element, and that query must exist in the change that introduces the
 column; the grammar reference explains what each nested element costs.
+
+## Deleting an application or a project deletes all of its data
+
+Everything Kinotic keeps for an application or a project is deleted with it, always, whichever feature
+wrote it, whichever module holds it and whichever license it needs: what the User Specific Experience
+keeps for an application's users goes with the application just as its users and entity data do. Data
+is never left behind because its feature is switched off or unlicensed, or because it is hard to reach
+from the delete.
+
+The two jobs `DeleteJobRunner` runs (`application-delete`, `project-delete`) are where it happens. A
+change that stores something new for an application or a project (an index, a record, a blob, a secret)
+adds its deletion in the same change: a task of the matching job, or a step of the worker that job hands
+off to (`ProjectDeployOrchestrator` removes a project's deployment). It also adds that data to
+`ApplicationDeleteTests`, with the assertion that it is gone. A repository the job has to reach lives
+where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositories`, or its
+`api/ee/repositories` when the data is an Enterprise Feature's, never in the `internal` tree of a module
+the job's server does not run.
+
+Two things outlive a delete: the run of the delete job itself, which is the organization's record of
+it, and a project's GitHub repository, which is the organization's own.
 
 ## Keep docs in sync with code
 

@@ -3,8 +3,11 @@ package org.kinotic.management.internal.api.services;
 import io.vertx.core.Future;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.security.SecurityContext;
+import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractProjectScopedService;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.domain.api.repositories.NamedQueriesDefinitionRepository;
 import org.kinotic.core.api.event.EventService;
@@ -21,13 +24,19 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     private final NamedQueriesDefinitionRepository namedQueriesRepository;
     private final EventService eventService;
+    private final ProjectRepository projects;
+    private final ApplicationRepository applications;
 
     public DefaultNamedQueriesDefinitionService(NamedQueriesDefinitionRepository repository,
                                                 EventService eventService,
+                                                ProjectRepository projects,
+                                                ApplicationRepository applications,
                                                 SecurityContext securityContext) {
         super(repository, securityContext);
         this.namedQueriesRepository = repository;
         this.eventService = eventService;
+        this.projects = projects;
+        this.applications = applications;
     }
 
 
@@ -51,7 +60,17 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> saveSync(NamedQueriesDefinition definition) {
-        return super.saveSync(definition).compose(this::evictModified);
+        return requireNotDeleting(definition)
+                .compose(v -> requireStoredNotDeleting(definition.getId()))
+                .compose(v -> super.saveSync(definition))
+                .compose(this::evictModified);
+    }
+
+    // A save names the application and project it is made for, which need not be the ones the definition it replaces is kept for
+    private Future<Void> requireStoredNotDeleting(String id) {
+        return id == null
+                ? Future.succeededFuture()
+                : findById(id).compose(stored -> stored == null ? Future.succeededFuture() : requireNotDeleting(stored));
     }
 
     @Override
@@ -61,7 +80,19 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> createSync(NamedQueriesDefinition definition) {
-        return super.createSync(definition).compose(this::evictModified);
+        return requireNotDeleting(definition).compose(v -> super.createSync(definition)).compose(this::evictModified);
+    }
+
+    // Neither an application nor a project being deleted takes named queries; the application's mark is what
+    // refuses a definition kept for no project
+    private Future<Void> requireNotDeleting(NamedQueriesDefinition definition) {
+        String organizationId = requireOrganizationId();
+        // composed, so a definition that names no application fails the returned future
+        return Future.succeededFuture()
+                     .compose(v -> applications.requireNotDeleting(new ApplicationKey(organizationId, definition.getApplicationId())))
+                     .compose(v -> definition.getProjectId() == null
+                             ? Future.succeededFuture()
+                             : projects.requireNotDeleting(definition.getProjectId(), organizationId));
     }
 
     /** Evicts cached queries after a successful write; shared by every save/create path. */
@@ -92,12 +123,10 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
     private Future<Void> deleteAndEvict(String id) {
         return findById(id)
                 .compose(namedQuery -> {
-                    if (namedQuery == null) {
-                        return Future.failedFuture(
-                                new IllegalArgumentException("NamedQuery cannot be found for id: " + id));
-                    }
-                    return super.deleteByIdSync(id)
-                            .compose(v -> evict(namedQuery));
+                    // one that is already gone is the outcome the delete asks for
+                    return namedQuery == null
+                            ? Future.succeededFuture()
+                            : super.deleteByIdSync(id).compose(v -> evict(namedQuery));
                 });
     }
 

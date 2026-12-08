@@ -45,6 +45,14 @@ public class UseViewRepository extends AbstractReconcilableRepository<UseView, U
     }
 
     /**
+     * The views of every user of the application.
+     */
+    public Future<Page<UseView>> findAllForApplication(ApplicationKey application, Pageable pageable) {
+        return findAll(pageable, b -> b.query(composeFilter(termFilter("organizationId", application.organizationId()),
+                                                            termFilter("applicationId", application.applicationId()))));
+    }
+
+    /**
      * The views {@code ownerId} has in the application, the most recently updated first.
      */
     public Future<Page<UseView>> findAllForOwner(ApplicationKey application, String ownerId, Pageable pageable) {

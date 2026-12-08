@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.repositories;
 
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.Application;
@@ -40,13 +41,14 @@ public class ApplicationRepository extends AbstractOrganizationScopedRepository<
     }
 
     /**
-     * Loads the application, failing when it does not exist in the given organization. The
+     * Loads the application, failing when it does not exist in the given organization or is being deleted. The
      * guard for write paths that persist a reference to an application — reads are protected
      * by scope-composed queries instead, which simply miss for a foreign application.
      *
      * @param applicationId the application that must exist
      * @param organizationId the organization it must belong to
-     * @return a future emitting the application, failed when it is not in the organization
+     * @return a future emitting the application, failed with an {@link IllegalArgumentException} when it is not in
+     *         the organization and an {@link IllegalStateException} when it is being deleted
      */
     public Future<Application> requireById(String applicationId, String organizationId) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");
@@ -55,8 +57,44 @@ public class ApplicationRepository extends AbstractOrganizationScopedRepository<
                     if (app == null) {
                         throw new IllegalArgumentException("Application not found: " + applicationId);
                     }
+                    if (app.isDeleting()) {
+                        throw new IllegalStateException("Application " + applicationId + " is being deleted");
+                    }
                     return app;
                 });
+    }
+
+    /**
+     * Marks the application as being deleted, so {@link #requireById} refuses it. The mark is visible to search
+     * when the future completes, which fails when the application does not exist.
+     *
+     * @param applicationKey the application whose deletion starts
+     */
+    public Future<Void> markDeleting(ApplicationKey applicationKey) {
+        return crudServiceTemplate.partialUpdateSync(indexName,
+                                                     composeDocumentId(applicationKey.applicationId(), applicationKey.organizationId()),
+                                                     Map.of("deleting", true),
+                                                     false,
+                                                     b -> b.routing(applicationKey.organizationId()));
+    }
+
+    /**
+     * The guard for writes made for an application that need not exist: fails with an
+     * {@link IllegalStateException} when the application is being deleted, and completes for one that is not or
+     * that the organization does not have.
+     */
+    public Future<Void> requireNotDeleting(ApplicationKey applicationKey) {
+        return findById(applicationKey.applicationId(), applicationKey.organizationId()).map(application -> {
+            Validate.validState(application == null || !application.isDeleting(),
+                                "Application %s is being deleted", applicationKey.applicationId());
+            return null;
+        });
+    }
+
+    /** How many applications organization {@code orgId} has that are not being deleted. */
+    public Future<Long> countNotDeleting(String orgId) {
+        return count(b -> b.routing(orgId).query(Query.of(q -> q.bool(bool -> bool.filter(composeOrgFilter(orgId))
+                                                                               .mustNot(termFilter("deleting", true))))));
     }
 
     /**

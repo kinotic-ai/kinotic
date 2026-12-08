@@ -105,10 +105,27 @@ function onApplicationSubmit(created: Application): void {
 
 const applicationToDelete = ref<Application | null>(null);
 
-// A failed delete may have removed some of the application's projects, so the counts refresh
-function onDeleteDialogClose(): void {
+// A failed delete may have removed some of the application's projects and leaves it marked as being deleted,
+// so the counts refresh, and so does the copy of the application the overview and the header read from the
+// shared state. A read that fails leaves the shared state as it was.
+async function onDeleteDialogClose(): Promise<void> {
+  const closed = applicationToDelete.value;
   applicationToDelete.value = null;
   refreshTable();
+  if (!closed) {
+    return;
+  }
+  try {
+    const stored = await Kinotic.applications.findById(closed.id);
+    if (stored) {
+      APPLICATION_STATE.allApplications = APPLICATION_STATE.allApplications.map((a) => (a.id === stored.id ? stored : a));
+      if (APPLICATION_STATE.currentApplication?.id === stored.id) {
+        APPLICATION_STATE.currentApplication = stored;
+      }
+    }
+  } catch (error) {
+    debug('Failed to refresh application %s: %O', closed.id, error);
+  }
 }
 
 function onApplicationDeleted(deleted: Application): void {
@@ -148,10 +165,16 @@ function onApplicationDeleted(deleted: Application): void {
       <span class="flex min-w-0 items-center gap-2.5">
         <InitialsTile :name="item.name || item.id" :index="index" />
         <span class="truncate" v-tooltip.top="item.name">{{ item.name }}</span>
+        <Tag v-if="item.deleting" value="Deleting" severity="warn" class="shrink-0"
+             v-tooltip.top="'Being deleted: it takes no changes. If the delete failed, its run under Jobs shows why; delete it again to finish.'" />
       </span>
     </template>
     <template #card.icon="{ item, index }">
-      <InitialsTile :name="item.name || item.id || ''" :index="index" size="lg" />
+      <span class="flex items-start justify-between gap-2">
+        <InitialsTile :name="item.name || item.id || ''" :index="index" size="lg" />
+        <Tag v-if="item.deleting" value="Deleting" severity="warn" class="shrink-0"
+             v-tooltip.top="'Being deleted: it takes no changes. If the delete failed, its run under Jobs shows why; delete it again to finish.'" />
+      </span>
     </template>
     <template #item.id="{ item }">
       <span>{{ item.id }}</span>

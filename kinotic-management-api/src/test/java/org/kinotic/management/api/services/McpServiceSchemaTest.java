@@ -124,6 +124,28 @@ public class McpServiceSchemaTest {
     }
 
     @Test
+    public void deletingAnApplicationOrAProjectSaysWhatGoesWithIt() {
+        NamespaceDefinition namespaceDefinition =
+                schemaFactory().createForServices(List.of(new ServiceDeclaration(ApplicationService.class, DefaultApplicationService.class),
+                                                           new ServiceDeclaration(ProjectService.class, DefaultProjectService.class)));
+
+        // CrudService describes its delete as deleting one entity, which would hide from a caller that these two
+        // delete projects, users and entity data with it; each service's own declaration says so, and states the
+        // hints CrudService's would have
+        for (ServiceDefinition service : namespaceDefinition.getServices()) {
+            for (String delete : List.of("deleteById", "deleteByIdSync")) {
+                McpToolC3Decorator tool = mcpTool(service, delete);
+                Assertions.assertTrue(tool.getDescription().contains("everything kept for it"), service.getName() + "." + delete);
+                Assertions.assertTrue(tool.getDescription().contains("entity definitions"), service.getName() + "." + delete);
+                Assertions.assertTrue(tool.isDestructiveHint(), service.getName() + "." + delete);
+                Assertions.assertTrue(tool.isIdempotentHint(), service.getName() + "." + delete);
+                Assertions.assertFalse(tool.isReadOnlyHint(), service.getName() + "." + delete);
+                Assertions.assertFalse(tool.isOpenWorldHint(), service.getName() + "." + delete);
+            }
+        }
+    }
+
+    @Test
     public void openWorldHintSeparatesFunctionsThatCallOut() {
         NamespaceDefinition namespaceDefinition =
                 schemaFactory().createForServices(List.of(new ServiceDeclaration(ProjectService.class, DefaultProjectService.class)));

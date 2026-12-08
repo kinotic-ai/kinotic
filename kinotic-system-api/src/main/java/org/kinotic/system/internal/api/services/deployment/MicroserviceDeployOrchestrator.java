@@ -24,6 +24,7 @@ import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.springframework.stereotype.Component;
 
@@ -41,8 +42,8 @@ import java.util.Set;
  * after a wait when it failed, so a crashing service restarts at this worker's pace; one on a node
  * the platform cannot reach is left alone, since it may well be running, and the deployment says so
  * beside what it reports. A deployment for which the commit dropped the microservice is left as it
- * is, and one whose removal was asked for is finalized: its VM stopped, its machine identity removed,
- * its record deleted.
+ * is, and one whose removal was asked for is finalized: its VM stopped, the records and logs of its
+ * runs that have ended deleted, its machine identity removed, its record deleted.
  */
 @Slf4j
 @Component
@@ -63,6 +64,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final WorkloadRepository workloadRepository;
     private final WorkloadOrchestrationService workloadOrchestrationService;
+    private final WorkloadRemovalService workloadRemovalService;
     private final ProjectDeployIdentityService projectDeployIdentityService;
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final ParticipantIdentityService participantIdentityService;
@@ -297,6 +299,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                                                           return Future.succeededFuture();
                                                       })
                         : Future.succeededFuture())
+                // a run that could not be stopped is still open and keeps its record and logs
+                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
+                        new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId())))
                 .compose(v -> removeMachine(current))
                 .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
                 .map(Requeue.NONE);
