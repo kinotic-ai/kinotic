@@ -5,13 +5,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.security.identity.MachineType;
 import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.MachineProvisionResult;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
+import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
@@ -19,6 +22,7 @@ import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.system.internal.api.services.deployment.ProjectDeployIdentityService;
@@ -76,6 +80,12 @@ public class DeployMachineAccessTests extends KinoticTestBase {
 
     @Autowired
     private ParticipantIdentityService identities;
+
+    @Autowired
+    private ApplicationService applicationService;
+
+    @Autowired
+    private AuthzStoreRepository stores;
 
     @Autowired
     private TestDataService testData;
@@ -167,6 +177,34 @@ public class DeployMachineAccessTests extends KinoticTestBase {
         }
     }
 
+    @Test
+    public void aRuntimeMachineRunningBeforeItsApplicationHadAStoreIsAdmittedOnceTheApplicationIsProvisioned() throws Exception {
+        String name = "Deploy Access " + suffix();
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(name, "deploy access", null)));
+        try {
+            Project project = new Project();
+            project.setOrganizationId(TEST_ORG_ID);
+            project.setApplicationId(application.getId());
+            project.setName("Deploy Access " + suffix());
+            MicroserviceDeployment deployment = microservice(await(runAsOrganization(() -> projectService.createProjectIfNotExist(project))));
+            // the machine of a VM created while the application had no store: recorded, and granted nothing
+            MachineParticipantIdentity unsaved = new MachineParticipantIdentity();
+            unsaved.setMachineType(MachineType.APP_RUNTIME)
+                   .setOrganizationId(TEST_ORG_ID)
+                   .setDisplayName(name + " runtime api");
+            MachineParticipantIdentity runtime = issued(identities.createMachine(unsaved));
+            await(microservices.recordMachine(deployment.getId(), runtime.getId()));
+            // an application whose store has no record is one still to be provisioned
+            await(stores.deleteByIdSync(AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, application.getId())));
+
+            await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(name, "deploy access", null)));
+
+            assertAdmitted(DIRECTORY_SERVICE, "register", machine(runtime), List.of(Map.of("applicationId", application.getId())));
+        } finally {
+            await(runAsOrganization(() -> applicationService.deleteById(application.getId())));
+        }
+    }
+
     // The engine answers from its caches, which lag a binding by a moment, so each answer is awaited
     private void assertSyncs(Participant sync, Project project, EntityDefinition person) throws Exception {
         assertTrue(awaitUntil(() -> await(runAs(sync, () -> projectService.findById(project.getId()))) != null),
@@ -218,7 +256,7 @@ public class DeployMachineAccessTests extends KinoticTestBase {
         String id = project.getId() + "-api";
         MicroserviceDeployment upsert = new MicroserviceDeployment().setId(id)
                                                                     .setOrganizationId(TEST_ORG_ID)
-                                                                    .setApplicationId(TEST_APP_ID)
+                                                                    .setApplicationId(project.getApplicationId())
                                                                     .setProjectId(project.getId())
                                                                     .setName("api")
                                                                     .setCreated(new Date())

@@ -20,17 +20,22 @@ import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.AuthzModelRevision;
 import org.kinotic.domain.api.model.AuthzStore;
 import org.kinotic.domain.api.model.Tenant;
+import org.kinotic.domain.api.model.security.identity.MachineType;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.RoleRepository;
+import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
+import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
@@ -40,7 +45,8 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  * store of its own, running the kernel model, the system's tenant services included, with its roles so the
  * application's users and tenants can be placed in it and granted on at once, and the store's record, which the
  * reconciler keeps in step with the application's entity definitions and registered services from then on.
- * Whatever the application already holds, its projects, entity definitions and users, is placed with it.
+ * Whatever the application already holds, its projects, entity definitions and users, is placed with it, and the
+ * machines of its running microservices are granted what a deployment grants them.
  * The store's record is written last, so an application whose store has no record is one still to be provisioned,
  * and provisioning it again completes what an earlier attempt left.
  */
@@ -61,6 +67,8 @@ public class ApplicationStoreProvisioner {
     private final EntityDefinitionRepository entityDefinitions;
     private final ParticipantIdentityService identities;
     private final RoleRepository roles;
+    private final MicroserviceDeploymentRepository microserviceDeployments;
+    private final AuthzModelService models;
 
     /**
      * Places the application in the graph and gives it its store. The caller holds the application's lock,
@@ -148,8 +156,9 @@ public class ApplicationStoreProvisioner {
                      .mapEmpty();
     }
 
-    // An application a migration seeds holds projects, definitions and users that were never placed, since no
-    // service created them; one created by the service holds none yet
+    // An application stored without a store, by a migration or by a deployment that had no stores yet, holds
+    // projects, definitions, users and running microservices that were never placed; one created by the service
+    // holds none yet
     private Future<Void> placeHoldings(Application application) {
         String organizationId = application.getOrganizationId();
         String applicationId = application.getId();
@@ -164,7 +173,35 @@ public class ApplicationStoreProvisioner {
                 .compose(v -> eachPage(pageable -> identities.findApplicationUsers(organizationId, applicationId, pageable),
                                        page -> relationships.ensure(store, page.stream()
                                                                                    .flatMap(user -> AuthzGraphUtil.applicationUserTuples(user).stream())
-                                                                                   .toList())));
+                                                                                   .toList())))
+                .compose(v -> microserviceDeployments.findAllForApplication(applicationId, organizationId))
+                .compose(this::bindRuntimeMachines);
+    }
+
+    // A microservice's machine is bound when its VM is created and a later deployment restarts the process inside
+    // that VM, so the machine of a VM created while the application had no store is bound here. Services of other
+    // servers declare some of the roles, which the system's model has once those servers have registered
+    private Future<Void> bindRuntimeMachines(List<MicroserviceDeployment> deployments) {
+        List<MicroserviceDeployment> withMachine = deployments.stream()
+                                                              .filter(deployment -> deployment.getMachineIdentityId() != null)
+                                                              .toList();
+        Future<Void> ret = Future.succeededFuture();
+        if (!withMachine.isEmpty()) {
+            MicroserviceDeployment first = withMachine.getFirst();
+            ret = models.awaitSystemModel(runtimeGrants(first).keySet()).mapEmpty();
+            for (MicroserviceDeployment deployment : withMachine) {
+                String machine = AuthzGraphUtil.authzUser(deployment.getMachineIdentityId());
+                for (Map.Entry<String, String> grant : runtimeGrants(deployment).entrySet()) {
+                    ret = ret.compose(v -> relationships.bind(SYSTEM, grant.getKey(), machine, grant.getValue()).mapEmpty());
+                }
+            }
+        }
+        return ret;
+    }
+
+    private static Map<String, String> runtimeGrants(MicroserviceDeployment deployment) {
+        return AuthzGraphUtil.deployMachineGrants(MachineType.APP_RUNTIME, deployment.getOrganizationId(),
+                                                  deployment.getApplicationId(), deployment.getProjectId());
     }
 
     // Pages in id order, which orders the documents uniquely

@@ -12,8 +12,10 @@ import org.kinotic.authz.api.model.Subject;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
+import org.kinotic.domain.api.model.security.identity.MachineType;
 import org.kinotic.idl.api.utils.AuthzConstants;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -190,6 +192,32 @@ public final class AuthzGraphUtil {
         return List.of(new RelationshipTuple(me, AuthzConstants.END_USER_RELATION, application),
                        tenantContainment(user.getOrganizationId(), user.getApplicationId(), user.getTenantId()),
                        new RelationshipTuple(me, AuthzConstants.MEMBER_RELATION, tenant));
+    }
+
+    /**
+     * The roles the machine of a project's deployment workload holds in the system's store, each with the object it
+     * is granted on. Both machine types edit the project. A {@link MachineType#PROJECT_SYNC} machine edits the
+     * application's entity definitions; a {@link MachineType#APP_RUNTIME} machine is the application's runtime,
+     * which registers its services, and administers its entity definitions, which reaches their rows.
+     *
+     * @param machineType    the type of the workload's machine
+     * @param organizationId the project's organization
+     * @param applicationId  the project's application
+     * @param projectId      the project
+     * @return each role's id with the object it is granted on, in {@code type:id} form
+     */
+    public static Map<String, String> deployMachineGrants(MachineType machineType, String organizationId, String applicationId, String projectId) {
+        String application = authzApplication(organizationId, applicationId);
+        Map<String, String> ret = new LinkedHashMap<>();
+        ret.put(AuthzNameUtil.roleId(AuthzConstants.PROJECT_TYPE, AuthzConstants.EDITOR),
+                authzObject(organizationId, new Resource(AuthzConstants.PROJECT_TYPE, projectId)));
+        if (machineType == MachineType.APP_RUNTIME) {
+            ret.put(AuthzConstants.APPLICATION_RUNTIME_ROLE, application);
+            ret.put(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN), application);
+        } else {
+            ret.put(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.EDITOR), application);
+        }
+        return ret;
     }
 
     /**
