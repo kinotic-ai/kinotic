@@ -155,6 +155,28 @@ public class McpServiceSchemaTest {
     }
 
     @Test
+    public void deletingAnApplicationOrAProjectSaysWhatGoesWithIt() {
+        NamespaceDefinition namespaceDefinition =
+                schemaFactory().createForServices(List.of(new ServiceDeclaration(ApplicationService.class, DefaultApplicationService.class),
+                                                           new ServiceDeclaration(ProjectService.class, DefaultProjectService.class)));
+
+        // CrudService describes its delete as deleting one entity, which would hide from a caller that these two
+        // delete projects, users and entity data with it; each service's own declaration says so, and states the
+        // hints CrudService's would have
+        for (ServiceDefinition service : namespaceDefinition.getServices()) {
+            for (String delete : List.of("deleteById", "deleteByIdSync")) {
+                McpToolC3Decorator tool = mcpTool(service, delete);
+                Assertions.assertTrue(tool.getDescription().contains("everything kept for it"), service.getName() + "." + delete);
+                Assertions.assertTrue(tool.getDescription().contains("entity definitions"), service.getName() + "." + delete);
+                Assertions.assertTrue(tool.isDestructiveHint(), service.getName() + "." + delete);
+                Assertions.assertTrue(tool.isIdempotentHint(), service.getName() + "." + delete);
+                Assertions.assertFalse(tool.isReadOnlyHint(), service.getName() + "." + delete);
+                Assertions.assertFalse(tool.isOpenWorldHint(), service.getName() + "." + delete);
+            }
+        }
+    }
+
+    @Test
     public void openWorldHintSeparatesFunctionsThatCallOut() {
         NamespaceDefinition namespaceDefinition =
                 schemaFactory().createForServices(List.of(new ServiceDeclaration(ProjectService.class, DefaultProjectService.class)));
@@ -190,10 +212,11 @@ public class McpServiceSchemaTest {
                                                        .findFirst()
                                                        .orElseThrow();
 
-        // the three that read are hinted by their names
-        Assertions.assertTrue(mcpTool(service, "findAllForProject").isReadOnlyHint());
-        Assertions.assertTrue(mcpTool(service, "findAll").isReadOnlyHint());
-        Assertions.assertTrue(mcpTool(service, "countUnacknowledged").isReadOnlyHint());
+        // the ones that read are hinted by their names
+        for (String reader : List.of("findAllForProjectMostSevereFirst", "findAll", "findAllForApplication", "findAllForProject",
+                                     "countUnacknowledged", "countUnacknowledgedForApplication", "countUnacknowledgedForProject")) {
+            Assertions.assertTrue(mcpTool(service, reader).isReadOnlyHint(), reader);
+        }
 
         // acknowledge changes an alert, and its own @McpTool states what its name leaves out
         McpToolC3Decorator acknowledge = mcpTool(service, "acknowledge");

@@ -5,10 +5,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.app.api.services.ApplicationServiceDirectory;
+import org.kinotic.app.internal.api.ee.services.UseToolCatalog;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.beans.factory.ObjectProvider;
@@ -27,6 +29,7 @@ public class DefaultApplicationServiceDirectory implements ApplicationServiceDir
     private final SecurityContext securityContext;
     private final ApplicationRepository applications;
     private final ObjectProvider<ServiceDirectory> directoryProvider;
+    private final UseToolCatalog useToolCatalog;
 
     @Override
     public Future<Void> register(ServiceDirectoryEntry entry) {
@@ -53,6 +56,7 @@ public class DefaultApplicationServiceDirectory implements ApplicationServiceDir
         entry.setOrganizationId(organizationId);
         return applications.requireById(applicationId, organizationId)
                            .compose(application -> directory.register(entry))
+                           .onSuccess(v -> useToolCatalog.invalidate(new ApplicationKey(organizationId, applicationId)))
                            .onSuccess(v -> log.info("Registered the service {} of application {} in the directory",
                                                     entry.getServiceDefinition().getQualifiedName(), applicationId));
     }

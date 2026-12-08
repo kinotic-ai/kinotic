@@ -17,6 +17,8 @@ import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
@@ -30,6 +32,7 @@ import org.kinotic.domain.internal.api.services.AbstractApplicationScopedService
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.services.ProjectRepoProvisioner;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.internal.api.services.security.CallerPermissions;
@@ -45,6 +48,12 @@ import java.util.function.Function;
 @Component
 public class DefaultProjectService extends AbstractApplicationScopedService<Project> implements ProjectService {
 
+    private static final String DELETE_DESCRIPTION = "Deletes the project and everything kept for it: its deployment,"
+            + " with its microservices and published UIs, its named queries, its entity definitions with all the data"
+            + " stored under them, its migration history, its service directory entries, the records and logs of its"
+            + " deployment's workloads, and its earlier job runs. The project's repository is kept. Runs as a job listed"
+            + " among the organization's job runs and completes when the job does. The data cannot be recovered.";
+
     final Slugify slg = Slugify.builder().build();
 
     private final ProjectRepository projectRepository;
@@ -55,6 +64,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final ProjectRepoProvisioner repoProvisioner;
     private final RelationshipService relationships;
     private final ObjectLockService locks;
+    private final ApplicationRepository applicationRepository;
+    private final DeleteJobRunner deleteJobRunner;
 
     public DefaultProjectService(ProjectRepository repository,
                                  EntityDefinitionRepository entityDefinitionRepository,
@@ -64,7 +75,9 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                  ProjectDependenciesRepository projectDependenciesRepository,
                                  ProjectRepoProvisioner repoProvisioner,
                                  RelationshipService relationships,
-                                 ObjectLockService locks) {
+                                 ObjectLockService locks,
+                                 ApplicationRepository applicationRepository,
+                                 DeleteJobRunner deleteJobRunner) {
         super(repository, securityContext);
         this.projectRepository = repository;
         this.entityDefinitionRepository = entityDefinitionRepository;
@@ -74,6 +87,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         this.repoProvisioner = repoProvisioner;
         this.relationships = relationships;
         this.locks = locks;
+        this.applicationRepository = applicationRepository;
+        this.deleteJobRunner = deleteJobRunner;
     }
 
     // Read before the engine is asked, so a missing id never leaves a denial in the engine's caches for the
@@ -178,27 +193,6 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                 : Future.succeededFuture());
     }
 
-    @Override
-    public Future<Void> deleteById(String id) {
-        return deleted(id, super::deleteById);
-    }
-
-    @Override
-    public Future<Void> deleteByIdSync(String id) {
-        return deleted(id, super::deleteByIdSync);
-    }
-
-    // The project leaves the graph with every grant made on it, while no caller creates a project of its id. The
-    // record is read under the lock, so a project created since the caller asked leaves the graph as well
-    private Future<Void> deleted(String id, Function<String, Future<Void>> delete) {
-        String object = AuthzGraphUtil.authzObject(requireOrganizationId(), new Resource(ProjectService.RESOURCE_TYPE, id));
-        return locks.exclusively(object, () -> super.findById(id)
-                .compose(project -> delete.apply(id)
-                                          .compose(v -> project == null
-                                                  ? Future.succeededFuture()
-                                                  : relationships.removeObject(AuthzStoreService.SYSTEM, object))));
-    }
-
     // The project stored under the requested one's id, placed in the graph, or null when none is stored. A create
     // whose placement failed left the record without its place in the graph, which the record outlives since its
     // repository exists by then; ensure is idempotent, so a project placed already keeps its grants, and the engine
@@ -253,7 +247,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         project.setUpdated(new Date());
         // The repository binding is the provisioner's: a save keeps what is stored, so a member cannot
         // point a project at another repository and have that repository's credentials issued
+        // the mark is the delete job's alone, which a save neither sets nor, storing a project without it, clears
+        project.setDeleting(false);
         return super.findById(project.getId()).map(stored -> {
+            Validate.validState(stored == null || !stored.isDeleting(), "Project %s is being deleted", project.getId());
             if (stored != null) {
                 project.setRepoFullName(stored.getRepoFullName());
                 project.setRepoId(stored.getRepoId());
@@ -276,16 +273,25 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return projectRepository.findByRepoFullName(repoFullName, requireOrganizationId());
     }
 
-    // The deployment's removal is intent: its worker, in the system plane, asks for the removal of
-    // the microservice and UI deployments, stops the workloads, removes the machines and deletes
-    // the records, which this management-plane delete cannot reach itself
+    // The description CrudService gives its delete says nothing of what goes with a project, and the hints are
+    // restated because a method's own @McpTool is the declaration that describes it
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
-    protected Future<Void> beforeDelete(String projectId) {
-        String organizationId = requireOrganizationId();
-        return projectDeploymentRepository.findById(projectId, organizationId)
-                .compose(deployment -> deployment == null
-                        ? Future.succeededFuture()
-                        : projectDeploymentRepository.requestDeletion(projectId, organizationId, "deletion of project " + projectId));
+    public Future<Void> deleteById(String projectId) {
+        return runDeleteJob(projectId);
+    }
+
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @Override
+    public Future<Void> deleteByIdSync(String projectId) {
+        return runDeleteJob(projectId);
+    }
+
+    private Future<Void> runDeleteJob(String projectId) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return super.findById(projectId).compose(project -> project == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.deleteProject(project, participant));
     }
 
     @Override
@@ -327,6 +333,9 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                 return Future.failedFuture(new IllegalArgumentException(
                         "Project for id " + projectId + " does not exist"));
             }
+            if (project.isDeleting()) {
+                return Future.failedFuture(new IllegalStateException("Project " + projectId + " is being deleted"));
+            }
             if (project.getRepoConnectionStatus() != RepositoryConnectionStatus.INITIALIZATION_FAILED) {
                 return Future.failedFuture(new IllegalStateException(
                         "Project " + projectId + " is not awaiting initialization retry (status "
@@ -346,8 +355,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                               Function<Project, Future<Project>> write) {
         validateAndDeriveId(project);
         // Fail fast on a known duplicate before provisioning a repo; the atomic write
-        // catches the race where another create lands between this check and it.
-        return super.findById(project.getId())
+        // catches the race where another create lands between this check and it. The application is
+        // checked first, so no repository is provisioned for one that is missing or being deleted.
+        return applicationRepository.requireById(project.getApplicationId(), project.getOrganizationId())
+                .compose(application -> super.findById(project.getId()))
                 .compose(existing -> {
                     if (existing != null) {
                         // the create made again places the record before refusing the duplicate

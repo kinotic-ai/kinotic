@@ -10,5 +10,6 @@ public enum WatchedType {
     UI_DEPLOYMENT,
     VM_NODE,
     JOB_RUN,
-    AUTHZ_STORE
+    AUTHZ_STORE,
+    USE_VIEW
 }

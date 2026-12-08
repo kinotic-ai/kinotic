@@ -11,14 +11,17 @@ import org.kinotic.authz.api.services.AccessCheckService;
 import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.core.api.ServiceRegistry;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.domain.api.model.Requeue;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -80,6 +83,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class DeployWorkerTests extends KinoticTestBase {
 
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
+    private static final String NEXT_COMMIT = "89abcdef0123456789abcdef0123456789abcdef";
     private static final String NODE_ID = "worker-node";
     private static final String RUN_NODE_ID = "run-node";
 
@@ -130,6 +134,9 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Autowired
     private JobRunRepository jobRuns;
+
+    @Autowired
+    private ServiceDirectoryEntryRepository serviceDirectory;
 
     private final List<String> jobRunIds = new ArrayList<>();
     private final List<String> microserviceIds = new ArrayList<>();
@@ -199,7 +206,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, "old"));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget("node-x", "/srv/" + projectId, null, null, null)));
         await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
-                                                 new ProjectArtifacts("old", List.of(new MicroserviceArtifact("api", "services/api", "index.ts")), List.of(), null),
+                                                 new ProjectArtifacts("old", List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())), List.of(), null),
                                                  false));
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
@@ -212,7 +219,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void anOrphanedMicroserviceAnswersTheIntentAndIsLeftAsItIs() throws Exception {
+    public void anOrphanedMicroserviceWithoutAVmAnswersTheIntent() throws Exception {
         DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT);
         MicroserviceDeployment deployment = microservice("worker-orphaned", "api", orphaned);
 
@@ -225,12 +232,46 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
+    public void aCommitThatDropsAMicroserviceStopsItsVm() throws Exception {
+        String projectId = "worker-orphan-stop";
+        deployable(projectId);
+        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String run = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, NEXT_COMMIT);
+        microservice(projectId, "api", orphaned);
+        MicroserviceDeployment answered = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                     found -> orphaned.equals(found.getState().getObserved()));
+        assertEquals(orphaned, answered.getState().getObserved(), "the worker never answered the orphan intent");
+
+        // the VM started with the dropped commit's hosts holds none of them once orphaned
+        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(run)).getStatus());
+        assertEquals(run, answered.getWorkloadId(), "the record keeps the run it stopped");
+    }
+
+    @Test
     public void aMicroserviceWhoseRemovalWasAskedForIsFinalizedByItsWorker() throws Exception {
         MicroserviceDeployment deployment = microservice("worker-removed", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
 
         await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
         awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+    }
+
+    @Test
+    public void aRunningMicroserviceWhoseRemovalWasAskedForTakesItsRunsWithIt() throws Exception {
+        String projectId = "worker-removed-running";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        Workload earlier = await(workloads.saveSync(endedWorkload(new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, TEST_ORG_ID, deployment.getId()))));
+
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        assertNull(await(workloads.findById(running)), "the run the removal stopped goes with the deployment");
+        assertNull(await(workloads.findById(earlier.getId())), "a run that ended earlier goes with the deployment");
     }
 
     @Test
@@ -269,6 +310,40 @@ public class DeployWorkerTests extends KinoticTestBase {
                                              Consistency.HIGHER_CONSISTENCY)));
         assertFalse(await(accessChecks.check(AuthzStoreService.SYSTEM, new RelationshipTuple(machine, registers, AuthzGraphUtil.authzApplication(TEST_ORG_ID, "other-" + TEST_APP_ID)),
                                               Consistency.HIGHER_CONSISTENCY)));
+    }
+
+    @Test
+    public void aMicroserviceVmMayReachTheHostsItDeclares() throws Exception {
+        String projectId = "worker-egress";
+        deployable(projectId);
+        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+
+        assertEquals(List.of("api.stripe.com"), deployed.getAllowedHosts());
+        Workload started = vmManager.started.get(deployed.getWorkloadId());
+        assertEquals(List.of("localhost"), started.getNetwork().getAllowedHosts(), "the app server");
+        assertEquals(List.of("api.stripe.com"), started.getNetwork().getPublicHosts(), "the declared host, kept to public addresses");
+    }
+
+    @Test
+    public void aCommitThatChangesTheDeclaredHostsReplacesTheRunningVm() throws Exception {
+        String projectId = "worker-egress-change";
+        deployable(projectId);
+        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String firstRun = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        // a host added to the policy cannot be granted to the running VM, so a fresh one replaces it
+        recordApi(projectId, NEXT_COMMIT, List.of("hooks.slack.com", "api.stripe.com"));
+        microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+        MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), firstRun);
+
+        assertEquals(2, vmManager.started.size(), "a fresh VM took the place of the one started with other hosts");
+        assertEquals(List.of("hooks.slack.com", "api.stripe.com"),
+                     vmManager.started.get(replaced.getWorkloadId()).getNetwork().getPublicHosts());
+        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(firstRun)).getStatus());
     }
 
     @Test
@@ -322,11 +397,31 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                                     .setPackages(List.of("pkg:npm/express@5.1.0"))
                                                                     .setDirect(List.of(0)),
                                            TEST_ORG_ID));
+        Workload sync = await(workloads.saveSync(endedWorkload(new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, TEST_ORG_ID, projectId))));
+        Workload ofAnother = await(workloads.saveSync(endedWorkload(new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, TEST_ORG_ID, projectId + "-other"))));
+        String entryId = "worker-entry-" + suffix();
+        await(serviceDirectory.upsertEntry(new ServiceDirectoryEntry().setId(entryId)
+                                                                      .setOrganizationId(TEST_ORG_ID)
+                                                                      .setApplicationId(TEST_APP_ID)
+                                                                      .setProjectId(projectId)
+                                                                      .setNamespace("org.example.reports")
+                                                                      .setName("ReportService")
+                                                                      .setVersion("1.0.0")
+                                                                      .setZone(DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID))));
 
         await(projectDeployments.requestDeletion(projectId, TEST_ORG_ID, "deletion of project " + projectId));
 
         awaitGone(() -> projectDeployments.findById(projectId, TEST_ORG_ID), "project deployment " + projectId);
         assertNull(await(projectDependencies.findById(projectId, TEST_ORG_ID)), "the project's SBOM goes with its deployment");
+        assertNull(await(workloads.findById(sync.getId())), "a workload the deployment made goes with it");
+        try {
+            assertNotNull(await(workloads.findById(ofAnother.getId())), "another deployment's workload stays");
+        } finally {
+            await(workloads.deleteById(ofAnother.getId()));
+        }
+        assertTrue(await(serviceDirectory.findEntriesScopedTo(TEST_ORG_ID, TEST_APP_ID, Pageable.create(0, 100, null)))
+                           .getContent().stream().noneMatch(entry -> entryId.equals(entry.getId())),
+                   "the project's service directory entries go with its deployment");
     }
 
     @Test
@@ -465,7 +560,14 @@ public class DeployWorkerTests extends KinoticTestBase {
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(NODE_ID, "/srv/" + projectId, null, null, null)));
         await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
-                                                 new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts")), List.of(), null),
+                                                 new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())), List.of(), null),
+                                                 false));
+    }
+
+    /** Records the artifacts of the given commit as its one microservice, {@code api}, allowed the given hosts. */
+    private void recordApi(String projectId, String commitSha, List<String> allowedHosts) throws Exception {
+        await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
+                                                 new ProjectArtifacts(commitSha, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", allowedHosts)), List.of(), null),
                                                  false));
     }
 
@@ -548,6 +650,15 @@ public class DeployWorkerTests extends KinoticTestBase {
         ProjectDeployment deployment = await(projectDeployments.updateDesired(projectId, TEST_ORG_ID, desired, upsert, "push of " + desired.commitSha()));
         assertNotNull(deployment);
         return deployment;
+    }
+
+    private static Workload endedWorkload(WatchedParent madeBy) {
+        Workload workload = new Workload("worker-ended-" + suffix(), "alpine:latest");
+        workload.setOrganizationId(TEST_ORG_ID);
+        workload.setApplicationId(TEST_APP_ID);
+        workload.setStatus(WorkloadStatus.STOPPED);
+        workload.getState().setParent(madeBy);
+        return workload;
     }
 
     /** Waits for the master to call the record's worker for its removal and the worker to delete it. */

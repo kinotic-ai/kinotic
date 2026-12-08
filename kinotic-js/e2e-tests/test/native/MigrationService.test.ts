@@ -76,7 +76,6 @@ describe('Kinotic JS', () => {
         await expect(Kinotic.entityDefinitions.syncIndex()).resolves.toBeNull()
         await Kinotic.projects.deleteById(context.projectId)
         await expect(Kinotic.projects.syncIndex()).resolves.toBeNull()
-        await Kinotic.applications.deleteById(APP_ID)
     })
 
     it<LocalTestContext>(

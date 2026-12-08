@@ -10,7 +10,7 @@ import {
     StreamC3Type,
     VoidC3Type
 } from '@kinotic-ai/idl'
-import {KinoticProjectConfig} from '@kinotic-ai/management-api'
+import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import fsPromises from 'fs/promises'
 import path from 'path'
 import {ClassDeclaration, Decorator, MethodDeclaration, Project, Type} from 'ts-morph'

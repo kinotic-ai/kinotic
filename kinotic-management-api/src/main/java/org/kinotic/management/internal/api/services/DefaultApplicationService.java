@@ -3,26 +3,29 @@ package org.kinotic.management.internal.api.services;
 import io.vertx.core.Future;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.authz.api.services.ObjectLockService;
-import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
-import org.kinotic.domain.api.model.security.PasswordConfiguration;
+import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
 import org.kinotic.domain.api.model.security.LoginScope;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
-import org.kinotic.domain.api.repositories.RoleRepository;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.domain.api.services.EntitlementService;
+import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.management.api.config.BetaLimitsProperties;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
@@ -30,7 +33,6 @@ import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.internal.api.services.security.CallerPermissions;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
-import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
@@ -48,18 +50,26 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     // every site label, <app>--<ui>, must leave room for at least this long a UI name
     private static final int MIN_UI_NAME_LENGTH = 1;
 
+    private static final String DELETE_DESCRIPTION = "Deletes the application and everything kept for it: its projects,"
+            + " with their deployments, entity definitions and all the data stored under them; its users, machines"
+            + " and delegates; the views, conversations and preferences the User Specific Experience kept for its"
+            + " users; its invitations, sign-in providers and tenants; its service directory entries; the records"
+            + " and logs of the workloads that ran for it; and its earlier job runs. The projects' repositories are kept."
+            + " Runs as a job listed among the organization's job runs and completes when the job does. The data"
+            + " cannot be recovered.";
+
+    private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
     private final EntityDefinitionRepository entityDefinitionRepository;
     private final CallerPermissions permissions;
     private final ApplicationSignUpService applicationSignUpService;
     private final UiDeploymentRepository uiDeploymentRepository;
-    private final PasswordConfigurationService passwordConfigurationService;
-    private final RelationshipService relationships;
+    private final DeleteJobRunner deleteJobRunner;
+    private final EntitlementService entitlementService;
+    private final BetaLimitsProperties betaLimits;
     private final ObjectLockService locks;
     private final ApplicationStoreProvisioner storeProvisioner;
-    private final AuthzStoreService storeService;
     private final AuthzStoreRepository stores;
-    private final RoleRepository roles;
 
     public DefaultApplicationService(ApplicationRepository repository,
                                      ProjectRepository projectRepository,
@@ -67,27 +77,26 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                      CallerPermissions permissions,
                                      ApplicationSignUpService applicationSignUpService,
                                      UiDeploymentRepository uiDeploymentRepository,
-                                     PasswordConfigurationService passwordConfigurationService,
+                                     DeleteJobRunner deleteJobRunner,
+                                     EntitlementService entitlementService,
+                                     KinoticManagementApiProperties properties,
                                      SecurityContext securityContext,
-                                     RelationshipService relationships,
                                      ObjectLockService locks,
                                      ApplicationStoreProvisioner storeProvisioner,
-                                     AuthzStoreService storeService,
-                                     AuthzStoreRepository stores,
-                                     RoleRepository roles) {
+                                     AuthzStoreRepository stores) {
         super(repository, securityContext);
+        this.applicationRepository = repository;
         this.projectRepository = projectRepository;
         this.entityDefinitionRepository = entityDefinitionRepository;
         this.permissions = permissions;
         this.applicationSignUpService = applicationSignUpService;
         this.uiDeploymentRepository = uiDeploymentRepository;
-        this.passwordConfigurationService = passwordConfigurationService;
-        this.relationships = relationships;
+        this.deleteJobRunner = deleteJobRunner;
+        this.entitlementService = entitlementService;
+        this.betaLimits = properties.getManagementApi().getBetaLimits();
         this.locks = locks;
         this.storeProvisioner = storeProvisioner;
-        this.storeService = storeService;
         this.stores = stores;
-        this.roles = roles;
     }
 
     // Read before the engine is asked, so a missing id never leaves a denial in the engine's caches for the
@@ -138,11 +147,14 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                         // created while it is enabled receive a tenant. Provisioning writes the store's record
                         // last, so an application with no record was left by a server that stopped while
                         // provisioning it; it is provisioned here, which is idempotent, so it is not returned
-                        // before its store exists
-                        ret = stores.findById(AuthzGraphUtil.authzApplicationId(organizationId, applicationId))
-                                    .compose(record -> record != null
-                                            ? Future.succeededFuture(application)
-                                            : storeProvisioner.provision(application));
+                        // before its store exists. The store of an application being deleted is released by the
+                        // delete job, so it is not provisioned again
+                        ret = application.isDeleting()
+                                ? Future.succeededFuture(application)
+                                : stores.findById(AuthzGraphUtil.authzApplicationId(organizationId, applicationId))
+                                        .compose(record -> record != null
+                                                ? Future.succeededFuture(application)
+                                                : storeProvisioner.provision(application));
                     }else{
                         Application newApplication = new Application(name, description);
                         newApplication.setOrganizationId(organizationId);
@@ -171,19 +183,9 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         return exclusively(entity.getId(), () -> failOnDuplicateName(create.apply(entity), entity).compose(this::provisioned));
     }
 
-    @Override
-    public Future<Void> deleteById(String id) {
-        return exclusively(id, () -> super.deleteById(id));
-    }
-
-    @Override
-    public Future<Void> deleteByIdSync(String id) {
-        return exclusively(id, () -> super.deleteByIdSync(id));
-    }
-
-    // One caller at a time creates, provisions or deletes the application of an id. A create whose store fails to
-    // provision deletes the application again, so a caller finding the record meanwhile would be answered with an
-    // application about to be deleted, and a delete would leave the store a create is still writing
+    // One caller at a time creates, provisions or releases the store of the application of an id. A create whose
+    // store fails to provision deletes the application again, so a caller finding the record meanwhile would be
+    // answered with an application about to be deleted, and a release would leave the store a create is still writing
     private <T> Future<T> exclusively(String applicationId, Supplier<Future<T>> changes) {
         return locks.exclusively(AuthzGraphUtil.authzApplication(requireOrganizationId(), applicationId), changes);
     }
@@ -193,24 +195,12 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     private Future<Application> provisioned(Application application) {
         return storeProvisioner.provision(application)
                                .recover(e -> scopedRepository.deleteByIdSync(application.getId(), application.getOrganizationId())
-                                                             .compose(v -> released(application.getId()))
+                                                             .compose(v -> storeProvisioner.release(application.getOrganizationId(), application.getId()))
                                                              // the caller sees the provisioning failure, so a record or store
                                                              // the rollback left behind is reported here
                                                              .onFailure(rollback -> log.warn("Could not roll back application {} after its store failed to provision",
                                                                                              application.getId(), rollback))
                                                              .transform(deleted -> Future.<Application>failedFuture(e)));
-    }
-
-    // The application leaves the graph with every grant made on it, and its store goes with everything in it and
-    // with the rows of the roles it held, so an application created under the same id afterwards starts with no
-    // grant, no role of its own and an empty store
-    private Future<Void> released(String applicationId) {
-        String organizationId = requireOrganizationId();
-        String store = AuthzGraphUtil.authzApplicationId(organizationId, applicationId);
-        return relationships.removeObject(AuthzStoreService.SYSTEM, AuthzGraphUtil.authzApplication(organizationId, applicationId))
-                            .compose(v -> storeService.deleteStore(store))
-                            .compose(v -> roles.deleteAllForApplication(applicationId, organizationId))
-                            .compose(v -> stores.deleteByIdSync(store));
     }
 
     // The caller supplied a name, not the derived id an AlreadyExistsException would reference
@@ -222,19 +212,25 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                 : Future.failedFuture(ex));
     }
 
-    // the graph before the record: a record that outlives its graph is deleted again, while a store that outlived
-    // its record would be adopted by an application created under the same id
+    // The description CrudService gives its delete says nothing of what goes with an application, and the hints
+    // are restated because a method's own @McpTool is the declaration that describes it
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
     @Override
-    protected Future<Void> beforeDelete(String id) {
-        return projectRepository.countForApplication(id, requireOrganizationId()).compose(count -> {
-            if(count > 0){
-                throw new IllegalStateException("Cannot delete an application with projects in it.");
-            }
-            // an application created again under the same id starts with no password sign-in
-            String organizationId = requireOrganizationId();
-            return passwordConfigurationService.deleteById(PasswordConfiguration.idOf(organizationId, id, null), organizationId)
-                                               .compose(v -> released(id));
-        });
+    public Future<Void> deleteById(String id) {
+        return runDeleteJob(id);
+    }
+
+    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @Override
+    public Future<Void> deleteByIdSync(String id) {
+        return runDeleteJob(id);
+    }
+
+    private Future<Void> runDeleteJob(String id) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return super.findById(id).compose(application -> application == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.deleteApplication(application, participant));
     }
 
     @Override
@@ -257,15 +253,49 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                 + " %d characters so a tenant's name fits in front; shorten the application name",
                         entity.getId(), HostLabelUtil.MAX_SITE_LABEL_LENGTH);
         entity.setUpdated(new Date());
+        // the mark is the delete job's alone, which a save neither sets nor, storing an application without it, clears
+        entity.setDeleting(false);
+        return super.findById(entity.getId()).compose(stored -> {
+            Validate.validState(stored == null || !stored.isDeleting(), "Application %s is being deleted", entity.getId());
+            requireUseEntitlement(entity, stored);
+            return requireRoomForApplication(stored).compose(v -> resolvePrimaryUiUrl(entity, stored, applicationKey));
+        });
+    }
+
+    // Only turning it on needs the license, so an application that already has it on can still be edited once the license lapses
+    private void requireUseEntitlement(Application entity, Application stored) {
+        boolean turningOn = entity.isUseEnabled() && (stored == null || !stored.isUseEnabled());
+        Validate.validState(!turningOn || entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE),
+                            "Turning on the User Specific Experience needs a Kinotic Enterprise License that turns on %s",
+                            EnterpriseFeature.USER_SPECIFIC_EXPERIENCE);
+    }
+
+    // Only a new application counts against the cap, so a stored one can always be updated
+    private Future<Void> requireRoomForApplication(Application stored) {
+        Integer max = betaLimits.getMaxApplicationsPerOrganization();
+        Future<Void> ret;
+        if (max == null || stored != null) {
+            ret = Future.succeededFuture();
+        } else {
+            // an application being deleted is not counted
+            ret = applicationRepository.countNotDeleting(requireOrganizationId()).compose(count -> count >= max
+                    ? Future.failedFuture(new BetaLimitException(
+                            "Your organization already has " + count + " applications, the most it can have."
+                                    + " Build in one of its existing applications instead, or delete one it no longer needs."))
+                    : Future.<Void>succeededFuture());
+        }
+        return ret;
+    }
+
+    private Future<Void> resolvePrimaryUiUrl(Application entity, Application stored, ApplicationKey applicationKey) {
         Future<String> primaryUiUrl;
         if (entity.getPrimaryUiId() == null) {
             primaryUiUrl = Future.succeededFuture();
-        } else {
+        } else if (stored != null && entity.getPrimaryUiId().equals(stored.getPrimaryUiId())) {
             // resolved only when it changes, so removing the primary UI's deployment never fails the application's other edits
-            primaryUiUrl = super.findById(entity.getId())
-                    .compose(stored -> stored != null && entity.getPrimaryUiId().equals(stored.getPrimaryUiId())
-                            ? Future.succeededFuture(stored.getPrimaryUiUrl())
-                            : publishedUiUrl(applicationKey, entity.getPrimaryUiId()));
+            primaryUiUrl = Future.succeededFuture(stored.getPrimaryUiUrl());
+        } else {
+            primaryUiUrl = publishedUiUrl(applicationKey, entity.getPrimaryUiId());
         }
         return primaryUiUrl.compose(url -> {
             entity.setPrimaryUiUrl(url);

@@ -27,14 +27,39 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultProjectArtifactService implements ProjectArtifactService {
+
+    // IPv4 address or CIDR, the form the vm-manager's EgressPolicyManager turns into a rule
+    private static final Pattern ADDRESS_OR_CIDR = Pattern.compile("^((\\d{1,3})\\.){3}(\\d{1,3})(/([0-9]|[12][0-9]|3[0-2]))?$");
+
+    // A hostname as RFC 1123 has it, with at least two labels and the last one holding a letter,
+    // the form the vm-manager's EgressPolicyManager pins through the node's resolver
+    private static final Pattern HOSTNAME = Pattern.compile(
+            "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+(?=[a-z0-9-]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+            Pattern.CASE_INSENSITIVE);
+
+    // Every hostname new to a node restarts its resolver for every VM on it, so a project may declare
+    // only a handful
+    private static final int MAX_ALLOWED_HOSTS = 32;
+
+    // Suffixes reserved for names that only resolve inside a network (RFC 6761, RFC 6762, ICANN's .internal)
+    private static final List<String> INTERNAL_NAME_SUFFIXES = List.of(".localhost", ".local", ".internal");
+
+    // Every IPv4 range that is not the public internet (RFC 6890's special-purpose registry), and
+    // Azure's WireServer, a public address where a host hands out its own identity
+    private static final List<String> NON_PUBLIC_RANGES = List.of(
+            "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+            "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
+            "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3", "168.63.129.16/32");
 
     private final ObjectLockService locks;
     private final ProjectDeploymentRepository projectDeploymentRepository;
@@ -122,12 +147,68 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
         for (MicroserviceArtifact microservice : artifacts.microservices()) {
             requireArtifact(microservice.name(), microservice.dir(), names);
             Validate.notBlank(microservice.entry(), "Microservice %s has no entry", microservice.name());
+            Validate.isTrue(microservice.allowedHosts().size() <= MAX_ALLOWED_HOSTS,
+                            "Microservice %s declares %d allowed hosts, more than the %d a project may declare",
+                            microservice.name(), microservice.allowedHosts().size(), MAX_ALLOWED_HOSTS);
+            for (String host : microservice.allowedHosts()) {
+                requirePublicDestination(microservice.name(), host);
+            }
         }
         names.clear();
         for (UiArtifact ui : artifacts.uis()) {
             DomainUtil.validateUiName(ui.name());
             requireArtifact(ui.name(), ui.dir(), names);
         }
+    }
+
+    // A project's own config chooses what it declares, so a destination is refused unless it is on the
+    // public internet: the node, its network and every other workload on it stay out of reach. A
+    // CIDR is refused when any part of it is not public, which refuses 0.0.0.0/0 as well.
+    private static void requirePublicDestination(String microservice, String host) {
+        Validate.notBlank(host, "Microservice %s declares a blank allowed host", microservice);
+        String refusal = null;
+        if (ADDRESS_OR_CIDR.matcher(host).matches()) {
+            long[] range = rangeOf(host);
+            if (range == null) {
+                refusal = "is not an IPv4 address or CIDR";
+            } else {
+                refusal = NON_PUBLIC_RANGES.stream()
+                                           .filter(nonPublic -> {
+                                               long[] other = rangeOf(nonPublic);
+                                               return range[0] <= other[1] && other[0] <= range[1];
+                                           })
+                                           .findFirst()
+                                           .map(nonPublic -> "covers " + nonPublic + ", which is not on the public internet")
+                                           .orElse(null);
+            }
+        } else if (HOSTNAME.matcher(host).matches()) {
+            String lower = host.toLowerCase(Locale.ROOT);
+            if (INTERNAL_NAME_SUFFIXES.stream().anyMatch(lower::endsWith)) {
+                refusal = "is a name that only resolves inside a network";
+            }
+        } else {
+            refusal = "is neither a hostname with a domain nor an IPv4 address or CIDR";
+        }
+        Validate.isTrue(refusal == null, "Microservice %s declares the allowed host '%s', which %s", microservice, host, refusal);
+    }
+
+    // The first and last address of an IPv4 address or CIDR as unsigned values, or null when an
+    // octet is out of range or has a leading zero: iptables reads 012 as octal 10, so 012.1.2.3
+    // would pass as 12.1.2.3 here and open 10.1.2.3 on the node
+    private static long[] rangeOf(String addressOrCidr) {
+        int slash = addressOrCidr.indexOf('/');
+        String address = slash < 0 ? addressOrCidr : addressOrCidr.substring(0, slash);
+        int prefix = slash < 0 ? 32 : Integer.parseInt(addressOrCidr.substring(slash + 1));
+        long value = 0;
+        boolean valid = true;
+        for (String octet : address.split("\\.")) {
+            int parsed = Integer.parseInt(octet);
+            valid &= parsed <= 255 && (octet.length() == 1 || octet.charAt(0) != '0');
+            value = (value << 8) | parsed;
+        }
+        long size = 1L << (32 - prefix);
+        long first = value & ~(size - 1) & 0xFFFFFFFFL;
+        return valid ? new long[]{first, first + size - 1} : null;
     }
 
     private static void requireArtifact(String name, String dir, Set<String> namesOfKind) {

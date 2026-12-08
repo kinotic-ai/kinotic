@@ -22,6 +22,7 @@ import org.kinotic.domain.api.model.AuthzStore;
 import org.kinotic.domain.api.model.Tenant;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
+import org.kinotic.domain.api.repositories.RoleRepository;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.CursorPaging;
@@ -59,6 +60,7 @@ public class ApplicationStoreProvisioner {
     private final ProjectRepository projects;
     private final EntityDefinitionRepository entityDefinitions;
     private final ParticipantIdentityService identities;
+    private final RoleRepository roles;
 
     /**
      * Places the application in the graph and gives it its store. The caller holds the application's lock,
@@ -76,6 +78,24 @@ public class ApplicationStoreProvisioner {
                             .map(system -> generator.applicationModel(system, List.of()))
                             .compose(kernel -> provision(application, kernel))
                             .map(application);
+    }
+
+    /**
+     * Takes an application out of the graph with every grant made on it, and deletes its store with everything in
+     * it, the rows of the roles it held and the store's record, so an application created under the same id
+     * afterwards starts with no grant, no role of its own and an empty store. The caller holds the application's
+     * lock, {@link org.kinotic.authz.api.services.ObjectLockService#exclusively}.
+     *
+     * @param organizationId the application's organization
+     * @param applicationId  the application
+     * @return a future completing once the graph holds nothing of the application
+     */
+    public Future<Void> release(String organizationId, String applicationId) {
+        String store = AuthzGraphUtil.authzApplicationId(organizationId, applicationId);
+        return relationships.removeObject(SYSTEM, AuthzGraphUtil.authzApplication(organizationId, applicationId))
+                            .compose(v -> stores.deleteStore(store))
+                            .compose(v -> roles.deleteAllForApplication(applicationId, organizationId))
+                            .compose(v -> records.deleteByIdSync(store));
     }
 
     /**

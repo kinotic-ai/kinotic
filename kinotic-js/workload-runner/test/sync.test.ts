@@ -221,10 +221,12 @@ describe('sync entrypoint', () => {
         return git(seedDir, 'rev-parse', 'HEAD')
     }
 
-    it('builds each UI with the server address, before the sentinel', () => {
+    it('builds each UI with the server address under each build tool\'s prefix, before the sentinel', () => {
         // the build records what it was handed and writes the index the check looks for
-        const sha = commitUi('admin',
-            'mkdir -p dist && echo "$VITE_KINOTIC_HOST $VITE_KINOTIC_PORT $VITE_KINOTIC_USE_SSL" > dist/env.txt && echo ok > dist/index.html')
+        const handed = ['VITE_', 'PUBLIC_']
+            .map(prefix => `$${prefix}KINOTIC_HOST $${prefix}KINOTIC_PORT $${prefix}KINOTIC_USE_SSL`)
+            .join(',')
+        const sha = commitUi('admin', `mkdir -p dist && echo "${handed}" > dist/env.txt && echo ok > dist/index.html`)
 
         const result = runSync({
             GIT_CLONE_URL: `file://${originDir}`,
@@ -234,8 +236,8 @@ describe('sync entrypoint', () => {
         })
 
         expect(result.status).toBe(0)
-        expect(readFileSync(join(workspaceDir, 'packages', 'ui', 'admin', 'dist', 'env.txt'), 'utf-8').trim())
-            .toBe('api.kinotic.test 443 true')
+        expect(readFileSync(join(workspaceDir, 'packages', 'ui', 'admin', 'dist', 'env.txt'), 'utf-8').trim().split(','))
+            .toEqual(['api.kinotic.test 443 true', 'api.kinotic.test 443 true'])
         expect(readFileSync(join(workspaceDir, '.kinotic', 'reload'), 'utf-8')).toBe(sha)
     }, 30_000)
 

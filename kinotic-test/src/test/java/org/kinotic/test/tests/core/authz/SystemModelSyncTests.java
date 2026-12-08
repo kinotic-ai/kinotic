@@ -104,12 +104,11 @@ public class SystemModelSyncTests extends KinoticTestBase {
 
     // The renewals of the system store's intent the directory entered in the ledger
     private long contractsPublished() throws Exception {
-        return await(watchEvents.findAll(Pageable.create(0, 500, null))).getContent()
-                                                                        .stream()
-                                                                        .filter(event -> event.type() == WatchedType.AUTHZ_STORE
-                                                                                && AuthzStoreService.SYSTEM.equals(event.id())
-                                                                                && event.eventType() == WatchEventType.DESIRED_RENEWED)
-                                                                        .count();
+        return await(watchEvents.findAll(List.of(WatchedType.AUTHZ_STORE), Pageable.create(0, 500, null))).getContent()
+                                                                                                         .stream()
+                                                                                                         .filter(event -> AuthzStoreService.SYSTEM.equals(event.id())
+                                                                                                                 && event.eventType() == WatchEventType.DESIRED_RENEWED)
+                                                                                                         .count();
     }
 
     // A system service with a resource type of its own, as the directory would hold it, with no handler behind it

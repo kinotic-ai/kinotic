@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Generates what the development server needs that nothing else issues, as the secret files of the
-# operator keychain (../dev-server-secret-file.sh), which sync-secrets.sh places in the host's
-# secrets directory. Each server's directory is bind-mounted at /etc/kinotic in that server's
+# Generates what a stack of the development server needs that nothing else issues, as the secret
+# files of the operator keychain (../dev-server-secret-file.sh), which sync-secrets.sh places in the
+# host's secrets directory. Each server's directory is bind-mounted at /etc/kinotic in that server's
 # container; the env files are merged into a container's environment by the applier on the host.
 # Nothing here passes through terraform.
+#
+#   generate-secrets.sh [production|stage]    production by default
+#
+# A stage file's path carries the stage- prefix its containers do (stage-kinotic-servers.env,
+# stage-kinotic-server-management/secrets.yml); stage runs no license key server.
 #
 #   kinotic-servers.env                       AZURE_CLIENT_SECRET, from the Azure root, merged
 #                                             into every server's environment
@@ -18,15 +23,21 @@
 #                                             a keys list, so a key can be added at migration
 #   license-key-server.env                    the license key server's Azure secrets and its
 #                                             database password
-#   licenses-db.env                           the same password, as Postgres's POSTGRES_PASSWORD: the
-#                                             licenses role is the server's superuser
+#   licenses-db.env                           the same password, as the database's POSTGRES_PASSWORD
 #   licenses-db-backup.env                    where kinotic-licenses-backup uploads the database's
 #                                             dumps, from the Azure root
 set -euo pipefail
 
 FILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../dev-server-secret-file.sh"
-existing="$("$FILES" list)"
-[ -z "$existing" ] || { echo "The keychain holds secret files; refusing to overwrite generated secrets" >&2; exit 1; }
+STACK="${1:-production}"
+case "$STACK" in
+  production) PREFIX="" ;;
+  stage) PREFIX="stage-" ;;
+  *) echo "usage: $0 [production|stage]" >&2; exit 2 ;;
+esac
+# A production file's path has no prefix, so it is every path without stage's
+existing="$("$FILES" list | { if [[ -n "$PREFIX" ]]; then grep "^$PREFIX" || true; else grep -v '^stage-' || true; fi; })"
+[ -z "$existing" ] || { echo "The keychain holds $STACK's secret files; refusing to overwrite generated secrets" >&2; exit 1; }
 
 key() { openssl rand -base64 32; }
 password() { openssl rand -base64 24 | tr -d '/+=' | cut -c1-24; }
@@ -42,13 +53,26 @@ kinotic:
       # Generated once: SecretNameDeriver derives every stored secret's name from it, so it
       # is carried to the cloud at migration
       masterKey: \"$master_key\""
+# Stage has a GitHub App of its own, whose webhook is stage's management server: its id and slug are
+# set here too, and its webhook secret is generated, for the App's settings page to take. Each is
+# set before the App exists, since the servers refuse to start with one blank.
+if [[ "$STACK" == stage ]]; then
+  github_app_yaml="
+      # The stage GitHub App's id and slug, from its settings page
+      appId: \"0\"
+      appSlug: \"kinotic-ai-stage\""
+  webhook_secret="$(openssl rand -hex 32)"
+else
+  github_app_yaml=""
+  webhook_secret=""
+fi
 github_yaml="  managementApi:
-    github:
-      # The shared GitHub App's private key and webhook secret, from its settings page
+    github:${github_app_yaml}
+      # The GitHub App's private key, from its settings page, and its webhook secret
       appPrivateKey: |
         -----BEGIN RSA PRIVATE KEY-----
         -----END RSA PRIVATE KEY-----
-      webhookSecret: \"\""
+      webhookSecret: \"$webhook_secret\""
 turnstile_yaml="  managementServer:
     turnstile:
       # The portal's Turnstile site's secret key: terraform output -raw turnstile_secret_key, in
@@ -57,17 +81,26 @@ turnstile_yaml="  managementServer:
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
   printf '{"activeKeyId":"v1","keys":[{"id":"v1","key":"%s"}]}\n' "$(key)" \
-    | "$FILES" put "$server/platform-secrets/jwt-signing-keys"
+    | "$FILES" put "$PREFIX$server/platform-secrets/jwt-signing-keys"
 done
-printf '%s\n' "$master_key_yaml" "$github_yaml" "$turnstile_yaml" | "$FILES" put kinotic-server-management/secrets.yml
-printf '%s\n' "$master_key_yaml" "$github_yaml" | "$FILES" put kinotic-server-system/secrets.yml
-printf '%s\n' "$master_key_yaml" | "$FILES" put kinotic-server-app/secrets.yml
+printf '%s\n' "$master_key_yaml" "$github_yaml" "$turnstile_yaml" | "$FILES" put "${PREFIX}kinotic-server-management/secrets.yml"
+printf '%s\n' "$master_key_yaml" "$github_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
+printf '%s\n' "$master_key_yaml" | "$FILES" put "${PREFIX}kinotic-server-app/secrets.yml"
 
-"$FILES" put kinotic-servers.env <<ENV
-# terraform output -raw secrets_env, in deployment/terraform/azure/dev-server
+"$FILES" put "${PREFIX}kinotic-servers.env" <<ENV
+# terraform output -raw secrets_env, in deployment/terraform/azure/dev-server's $([[ "$STACK" == stage ]] && echo stage || echo default) workspace
 AZURE_CLIENT_SECRET=
 KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_APITOKEN=
 ENV
+
+if [[ "$STACK" == stage ]]; then
+  echo "Stored in the keychain. With ../dev-server-secret-file.sh edit <file>, fill in stage-kinotic-servers.env"
+  echo "from the dev-server root's secrets_env output in its stage workspace, the stage GitHub App's id, slug,"
+  echo "private key and webhook secret in stage-kinotic-server-management/secrets.yml and"
+  echo "stage-kinotic-server-system/secrets.yml, and the stage workspace's turnstile_secret_key output in"
+  echo "stage-kinotic-server-management/secrets.yml, then: ./sync-secrets.sh stage"
+  exit 0
+fi
 
 # The license key server and its database share the database's password; the server's Azure
 # half is the dev-server root's license_server_secrets_env output
