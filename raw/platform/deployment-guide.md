@@ -17,6 +17,78 @@ Detailed deployment guide coming soon.
 
 Kinotic OS deploys to Kubernetes and provides several deployment configurations for different environments.
 
+## Required Elasticsearch Setting
+
+Every Elasticsearch cluster Kinotic OS runs against has automatic index creation turned off: `action.auto_create_index` is `false` in the node configuration of each deployment.
+
+<table>
+<thead>
+  <tr>
+    <th>
+      Deployment
+    </th>
+    
+    <th>
+      Where it is set
+    </th>
+  </tr>
+</thead>
+
+<tbody>
+  <tr>
+    <td>
+      Docker Compose, the integration tests and the end-to-end tests
+    </td>
+    
+    <td>
+      <code>
+        deployment/docker-compose/compose.elasticsearch.yml
+      </code>
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      Kubernetes (ECK)
+    </td>
+    
+    <td>
+      each node set's <code>
+        config
+      </code>
+      
+       in <code>
+        deployment/helm/eck-stack/values-azure.yaml
+      </code>
+      
+       and <code>
+        values-azure-beta.yaml
+      </code>
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      Development server (Proxmox)
+    </td>
+    
+    <td>
+      <code>
+        es_env
+      </code>
+      
+       in <code>
+        deployment/terraform/proxmox/modules/kinotic-stack/main.tf
+      </code>
+    </td>
+  </tr>
+</tbody>
+</table>
+
+With it off, a write to an index that does not exist fails with `index_not_found_exception` instead of creating the index with mappings guessed from the document. Every index Kinotic writes to is created by a migration or by publishing an entity definition, so a missing index is one that was deleted, and a server still holding a cached copy of its definition gets an error rather than bringing it back. A cluster set up any other way needs the same setting.
+
+Data streams, system indices such as Kibana's, and indices created through the create index API are not affected by the setting. Anything else that writes to the cluster must create its index first.
+
 ## Deployment Options
 
 ### Helm Charts

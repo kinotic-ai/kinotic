@@ -293,6 +293,8 @@ CREATE INDEX TEMPLATE logs_template FOR 'logs-*' USING 'base_settings'
     WITH (NUMBER_OF_REPLICAS = 2, level KEYWORD) ;
 ```
 
+The template is applied when an index whose name matches the pattern is created with `CREATE TABLE`. Writing to an index does not create it, so an `INSERT` into a matching name that has no index fails.
+
 ---
 
 ## REINDEX
@@ -510,11 +512,13 @@ REINDEX old_products INTO new_products WITH (
 
 If `SKIP_IF_NO_SOURCE = TRUE`, the reindex operation will be skipped (no error) if the source index does not exist. This is useful for idempotent migrations.
 
+The destination index must exist. Create it with `CREATE TABLE` before the `REINDEX`, which fails when there is no index to copy into.
+
 ---
 
 ## INSERT
 
-Inserts a document into an index.
+Inserts a document into an index, which must exist.
 
 **Syntax:**
 
