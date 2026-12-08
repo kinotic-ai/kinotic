@@ -1,0 +1,1 @@
+{"id":"5c1d5fae0c7ada0bfa24ae0cda2ecf4b.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.core.entity.EntityDefinitionCrudTests.deletingADefinitionRemovesTheStorageLeftUnderItsName","name":"deletingADefinitionRemovesTheStorageLeftUnderItsName()","status":"passed","testResultsByEnv":{"default":"7802eb40cfc53ef5096efaf75e50f642"}}
