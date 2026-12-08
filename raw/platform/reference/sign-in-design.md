@@ -102,7 +102,7 @@ A person who uses the portal holds a separate organization user in each organiza
 
 Two rows, one per organization: the methods that sign the user in, the user, and the organization it belongs to. One GitHub account is bound separately in each organization. Each login below reads one binding or credential, so nothing in the login path waits on an index refresh.
 
-- Disabling or removing a member touches that organization's user alone. Removing a member deletes the user with its credential, bindings and delegates, the device-code and authorization-code grants it approved, and revokes its refresh tokens, and the person's users of other organizations stay as they are.
+- Disabling or removing a member touches that organization's user alone. Removing a member deletes the user with its credential, bindings and delegates, the device-code and authorization-code grants it approved and its refresh tokens, and the person's users of other organizations stay as they are.
 - A delegate (the CLI, an MCP host) is unique per owner and client, carries its owner's organization, and authenticates only while its owner may still act there.
 - The system console signs in system users, a separate row for the same person, by the same rules as an organization's own login: a password while the system's `PasswordConfiguration` is enabled, and its `SYSTEM` configurations, each binding the provider identity to a system user an operator added. The system's configurations, password configuration, bindings and client secrets are all kept under the id `system`.
 

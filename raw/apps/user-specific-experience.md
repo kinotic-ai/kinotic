@@ -21,7 +21,8 @@ Turning it on is refused while no installed license key turns `USER_SPECIFIC_EXP
 3. The application's UI adds the `kinotic-use` element where its button belongs.
 
 While the setting is off, or the license does not turn the feature on, every call to `UseService`
-fails, and the user's conversations are kept.
+fails, and the user's conversations are kept. [Deleting the application](https://kinotic.ai/apps/application-structure/applications-and-projects#deleting-an-application)
+deletes every user's views, conversations and preferences with it.
 
 ## Adding the button
 

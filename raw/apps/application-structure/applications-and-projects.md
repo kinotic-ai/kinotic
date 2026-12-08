@@ -21,6 +21,25 @@ Every application has:
 
 Applications are created and managed through the Kinotic CLI and the Kinotic OS dashboard.
 
+### Deleting an application
+
+Deleting an application deletes everything Kinotic keeps for it. The delete runs as a job, listed with the organization's other runs under **Jobs** in the dashboard, whose tasks run in order:
+
+1. **Close the application.** It is marked as being deleted, and so is each of its projects. A request made from then on to create a project, tenant, user, API client or sign-in provider in it fails with "is being deleted", as do saving the application, saving a named query or an entity definition in it and every write a [closed project](#deleting-a-project) refuses; its services no longer register, and its login answers `404`, so no one signs in or signs up. A request already under way when the application is closed can still complete, and what it creates after the job has passed that kind of record is left behind.
+2. **Its projects.** Each project is deleted by the steps of [deleting a project](#deleting-a-project), as part of the same run.
+3. **Its users, machines and delegates.** Every user of the application, with their sign-in methods and tokens, every API client created for it, and every delegate authorized in it. The connections they hold are ended.
+4. **What the User Specific Experience keeps for its users:** their views with the saved versions of each, their conversations and their preferences, whether or not the application still offers the experience.
+5. **Its invitations and sign-ups** that were not yet accepted, and its invitation email template.
+6. **Its sign-in providers**, and those of its tenants: the OIDC configurations with their client secrets, and **Email and password**.
+7. **Its tenants.**
+8. **Named queries and entity definitions left with it**, with the data stored under each published one: those whose project no longer exists.
+9. **Its service directory entries:** the services registered for it.
+10. **Its workload records and logs:** the record of every workload that ran for it and has ended, such as a view's build, with the log lines the workload wrote.
+11. **Its earlier job runs** that have ended, with their task records: its deployments, view builds and the deletes of its projects.
+12. **The application** itself.
+
+The run of the delete is the organization's record of it and stays under **Jobs**. A job run or workload still executing for the application when the job reaches it is left behind. The delete completes when the job does. A job that fails leaves the application closed, with whatever the job had not yet deleted, and its run under **Jobs** shows the task that failed; deleting the application again continues from there, and is the only thing a closed application takes. The dashboard marks a closed application **Deleting** in the applications list and on its overview. One delete job runs at a time for an application. An application created again under the same name starts with none of the above.
+
 ### Beta limits
 
 While Kinotic Cloud is in beta, an organization can have at most two applications, and each
@@ -38,6 +57,22 @@ leaves them unset has no such limits.
 ## Projects
 
 A project is a directory with its own `package.json` and a `.config/kinotic.config.ts` configuration file. The CLI uses that config to understand how the project fits into the broader application.
+
+### Deleting a project
+
+Deleting a project deletes everything Kinotic keeps for it. Like deleting an application, it runs as a job listed under **Jobs**, whose tasks run in order:
+
+1. **Close the project.** It is marked as being deleted. A request made from then on to save the project, to create, change or publish one of its entity definitions, to save its named queries, to run its migrations or to retry the initialization of its repository fails with "is being deleted", so a `kinotic sync` of the project is refused. A request already under way when the project is closed can still complete.
+2. **Its deployment.** The removal is asked for and carried out in the background: its microservices and their VMs, its published UIs, its machine identities, its dependency inventory and vulnerability alerts, the services its microservices registered, and the records and logs of the workloads the deployment ran. A workload whose node cannot be reached is left with its logs, and goes with the [workload retention](https://kinotic.ai/platform/configuration#workload-retention) once its run has ended.
+3. **Its named queries.**
+4. **Its entity definitions**, with the data stored under each published one, and the history of the migrations applied to the project.
+5. **Its service directory entries:** the services registered for it.
+6. **Its earlier job runs** that have ended, with their task records: its deployments.
+7. **The project** itself.
+
+The project's repository is kept, and the run of the delete stays under **Jobs** as the organization's record of it. The delete completes when the job does; a job that fails leaves the project closed, with whatever it had not yet deleted, and deleting the project again continues, which is the only thing a closed project takes. The dashboard marks a closed project **Deleting** in the project lists. One delete job runs at a time for a project. A project created again under the same name starts with no entity definitions, no data and no applied migrations, so its migrations run again.
+
+A project is created only in an application that exists and is not being deleted.
 
 ### The `.config/kinotic.config.ts` File
 

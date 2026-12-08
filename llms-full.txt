@@ -33,6 +33,25 @@ Every application has:
 
 Applications are created and managed through the Kinotic CLI and the Kinotic OS dashboard.
 
+### Deleting an application
+
+Deleting an application deletes everything Kinotic keeps for it. The delete runs as a job, listed with the organization's other runs under **Jobs** in the dashboard, whose tasks run in order:
+
+1. **Close the application.** It is marked as being deleted, and so is each of its projects. A request made from then on to create a project, tenant, user, API client or sign-in provider in it fails with "is being deleted", as do saving the application, saving a named query or an entity definition in it and every write a [closed project](#deleting-a-project) refuses; its services no longer register, and its login answers `404`, so no one signs in or signs up. A request already under way when the application is closed can still complete, and what it creates after the job has passed that kind of record is left behind.
+2. **Its projects.** Each project is deleted by the steps of [deleting a project](#deleting-a-project), as part of the same run.
+3. **Its users, machines and delegates.** Every user of the application, with their sign-in methods and tokens, every API client created for it, and every delegate authorized in it. The connections they hold are ended.
+4. **What the User Specific Experience keeps for its users:** their views with the saved versions of each, their conversations and their preferences, whether or not the application still offers the experience.
+5. **Its invitations and sign-ups** that were not yet accepted, and its invitation email template.
+6. **Its sign-in providers**, and those of its tenants: the OIDC configurations with their client secrets, and **Email and password**.
+7. **Its tenants.**
+8. **Named queries and entity definitions left with it**, with the data stored under each published one: those whose project no longer exists.
+9. **Its service directory entries:** the services registered for it.
+10. **Its workload records and logs:** the record of every workload that ran for it and has ended, such as a view's build, with the log lines the workload wrote.
+11. **Its earlier job runs** that have ended, with their task records: its deployments, view builds and the deletes of its projects.
+12. **The application** itself.
+
+The run of the delete is the organization's record of it and stays under **Jobs**. A job run or workload still executing for the application when the job reaches it is left behind. The delete completes when the job does. A job that fails leaves the application closed, with whatever the job had not yet deleted, and its run under **Jobs** shows the task that failed; deleting the application again continues from there, and is the only thing a closed application takes. The dashboard marks a closed application **Deleting** in the applications list and on its overview. One delete job runs at a time for an application. An application created again under the same name starts with none of the above.
+
 ### Beta limits
 
 While Kinotic Cloud is in beta, an organization can have at most two applications, and each
@@ -50,6 +69,22 @@ leaves them unset has no such limits.
 ## Projects
 
 A project is a directory with its own `package.json` and a `.config/kinotic.config.ts` configuration file. The CLI uses that config to understand how the project fits into the broader application.
+
+### Deleting a project
+
+Deleting a project deletes everything Kinotic keeps for it. Like deleting an application, it runs as a job listed under **Jobs**, whose tasks run in order:
+
+1. **Close the project.** It is marked as being deleted. A request made from then on to save the project, to create, change or publish one of its entity definitions, to save its named queries, to run its migrations or to retry the initialization of its repository fails with "is being deleted", so a `kinotic sync` of the project is refused. A request already under way when the project is closed can still complete.
+2. **Its deployment.** The removal is asked for and carried out in the background: its microservices and their VMs, its published UIs, its machine identities, its dependency inventory and vulnerability alerts, the services its microservices registered, and the records and logs of the workloads the deployment ran. A workload whose node cannot be reached is left with its logs, and goes with the [workload retention](https://kinotic.ai/platform/configuration#workload-retention) once its run has ended.
+3. **Its named queries.**
+4. **Its entity definitions**, with the data stored under each published one, and the history of the migrations applied to the project.
+5. **Its service directory entries:** the services registered for it.
+6. **Its earlier job runs** that have ended, with their task records: its deployments.
+7. **The project** itself.
+
+The project's repository is kept, and the run of the delete stays under **Jobs** as the organization's record of it. The delete completes when the job does; a job that fails leaves the project closed, with whatever it had not yet deleted, and deleting the project again continues, which is the only thing a closed project takes. The dashboard marks a closed project **Deleting** in the project lists. One delete job runs at a time for a project. A project created again under the same name starts with no entity definitions, no data and no applied migrations, so its migrations run again.
+
+A project is created only in an application that exists and is not being deleted.
 
 ### The `.config/kinotic.config.ts` File
 
@@ -5931,7 +5966,8 @@ Turning it on is refused while no installed license key turns `USER_SPECIFIC_EXP
 3. The application's UI adds the `kinotic-use` element where its button belongs.
 
 While the setting is off, or the license does not turn the feature on, every call to `UseService`
-fails, and the user's conversations are kept.
+fails, and the user's conversations are kept. [Deleting the application](https://kinotic.ai/apps/application-structure/applications-and-projects#deleting-an-application)
+deletes every user's views, conversations and preferences with it.
 
 ## Adding the button
 
@@ -9787,7 +9823,7 @@ A workload writes to two places the node must bound: the directories it mounts, 
 
 ## Workload retention
 
-A workload's record is the only link to its logs, so nothing deletes one as a side effect: destroying a workload removes its VM and its disk from the node and records the run `STOPPED`, and the record and its logs stay. Deleting a workload, from the console or through `WorkloadOrchestrationService.deleteWorkload`, is the one way either goes: it deletes every log line the workload wrote from the organization's Loki tenant (the system's own, `kinotic-system`, for a system workload), then the record, and refuses a run still open on its node — stop or destroy it first. The retention sweep is the `workload-retention-sweep` system job, which the cluster's job manager runs hourly (see [System jobs](https://kinotic.ai/platform/reference/grind-jobs#system-jobs)). It deletes the records of runs that ended longer ago than the retention period the same way, a page of a hundred at a time, up to fifty pages a sweep; what one sweep leaves, the next one takes. An operator runs the same sweep on demand with **Run system job** on the system console's **Jobs** page; one sweep runs at a time, so a run started while another is going is refused.
+A workload's record is the only link to its logs, so the two are deleted together: destroying a workload removes its VM and its disk from the node and records the run `STOPPED`, and the record and its logs stay. Deleting a workload, from the console or through `WorkloadOrchestrationService.deleteWorkload`, deletes every log line the workload wrote from the organization's Loki tenant (the system's own, `kinotic-system`, for a system workload), then the record, and refuses a run still open on its node — stop or destroy it first. The retention sweep is the `workload-retention-sweep` system job, which the cluster's job manager runs hourly (see [System jobs](https://kinotic.ai/platform/reference/grind-jobs#system-jobs)). It deletes the records of runs that ended longer ago than the retention period the same way, a hundred at a time, up to five thousand a sweep; what one sweep leaves, the next one takes. An operator runs the same sweep on demand with **Run system job** on the system console's **Jobs** page; one sweep runs at a time, so a run started while another is going is refused. Deleting an application or a project deletes the ended workloads that ran for it the same way, whatever their age (see [Deleting an application](https://kinotic.ai/apps/application-structure/applications-and-projects#deleting-an-application)).
 
 Configured under `kinotic.systemApi.workload.*`:
 
@@ -10595,7 +10631,8 @@ under the Elastic License 2.0 with the Kinotic Additional Limitations. The root
 [`LICENSE.md`](https://github.com/kinotic-ai/kinotic/blob/develop/LICENSE.md) routes each part of
 the repository to its license. An Enterprise Feature's classes live in the `internal/api/ee/`
 tree of the module the feature belongs to, such as `EnterpriseIdentityProviders` in
-`kinotic-domain`. [Enterprise License](https://kinotic.ai/platform/enterprise-license) describes what production use
+`kinotic-domain`, and those another module uses in a module's `api/ee/` tree, such as the
+repositories of the User Specific Experience's data in `kinotic-domain`. [Enterprise License](https://kinotic.ai/platform/enterprise-license) describes what production use
 of them requires.
 
 The CLA grants Minds Ignited the right to license your contribution under any of these licenses,
@@ -14489,7 +14526,7 @@ Every node runs a managed [Grafana Alloy](https://grafana.com/docs/alloy/latest/
 
 Workload VMs run detached from the vm-manager process by default (`Workload.detached`), and the vm-manager persists each workload's state on the node. If the vm-manager restarts (a crash, a systemd restart), it reattaches to the detached VMs that are still running and regenerates the Alloy pipeline, so their logs keep shipping. A non-detached workload runs in the foreground — the call that starts it resolves only once its run has ended, with the exit code — and ends with the vm-manager process.
 
-On a deployment's job run page the **Sync project source** step expands into the sync workload's log, the way a CI step does: open while the step runs, where its **Follow** button follows new lines as they arrive, and readable afterwards from the run's history. The node's removal of an ended run waits for the shipper to read the workload's log files to the end first, so a run over in seconds still ships every line it wrote, and a workload's logs outlive its VM: they are read by the organization and workload id, so the sync and publish workloads, which the node removes as their runs end, stay readable from the run's history until the workload's record is deleted — from the console, or by the retention sweep once the run is older than `kinotic.systemApi.workload.retentionDays` — which deletes its log streams with it (see [Workload retention](https://kinotic.ai/platform/configuration#workload-retention)).
+On a deployment's job run page the **Sync project source** step expands into the sync workload's log, the way a CI step does: open while the step runs, where its **Follow** button follows new lines as they arrive, and readable afterwards from the run's history. The node's removal of an ended run waits for the shipper to read the workload's log files to the end first, so a run over in seconds still ships every line it wrote, and a workload's logs outlive its VM: they are read by the organization and workload id, so the sync and publish workloads, which the node removes as their runs end, stay readable from the run's history until the workload's record is deleted — from the console, by the retention sweep once the run is older than `kinotic.systemApi.workload.retentionDays`, or with its project or application — which deletes its log streams with it (see [Workload retention](https://kinotic.ai/platform/configuration#workload-retention)).
 
 A run that has ended — stopped, exited, or failed — is removed from the node once the server holds its outcome: the node ships what the VM wrote, then removes the VM, its disk and its log files. The workload's record and its logs remain until the record is deleted, so a microservice restart from the console runs a fresh VM with a new `vm_id`.
 
@@ -17335,14 +17372,21 @@ A system job is a grind job of the system's own: system users can start it on de
 @RequiredArgsConstructor
 public class WorkloadRetentionJob {
 
-    private final WorkloadRetentionSweeper sweeper;
+    static final int MAX_PER_SWEEP = 5000;
+
+    private final WorkloadRemovalService workloadRemovalService;
 
     @Bean
     public JobDefinition workloadRetentionSweep() {
         return JobDefinition.create("Deletes the records and logs of workload runs that ended more than 30 days ago")
                             .name("workload-retention-sweep").version("2")
                             .every(Duration.ofHours(1))
-                            .task(Tasks.fromCallable("Delete expired workloads", sweeper::sweep));
+                            .task(Tasks.fromCallable("Delete expired workloads", this::sweep));
+    }
+
+    private Future<Void> sweep() {
+        Date cutoff = new Date(System.currentTimeMillis() - Duration.ofDays(30).toMillis());
+        return workloadRemovalService.deleteEndedBefore(cutoff, MAX_PER_SWEEP);
     }
 }
 ```
@@ -18120,7 +18164,7 @@ A person who uses the portal holds a separate organization user in each organiza
 
 Two rows, one per organization: the methods that sign the user in, the user, and the organization it belongs to. One GitHub account is bound separately in each organization. Each login below reads one binding or credential, so nothing in the login path waits on an index refresh.
 
-- Disabling or removing a member touches that organization's user alone. Removing a member deletes the user with its credential, bindings and delegates, the device-code and authorization-code grants it approved, and revokes its refresh tokens, and the person's users of other organizations stay as they are.
+- Disabling or removing a member touches that organization's user alone. Removing a member deletes the user with its credential, bindings and delegates, the device-code and authorization-code grants it approved and its refresh tokens, and the person's users of other organizations stay as they are.
 - A delegate (the CLI, an MCP host) is unique per owner and client, carries its owner's organization, and authenticates only while its owner may still act there.
 - The system console signs in system users, a separate row for the same person, by the same rules as an organization's own login: a password while the system's `PasswordConfiguration` is enabled, and its `SYSTEM` configurations, each binding the provider identity to a system user an operator added. The system's configurations, password configuration, bindings and client secrets are all kept under the id `system`.
 
