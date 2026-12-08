@@ -734,13 +734,13 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         // Everything that signs the identity in or that it authorized goes with it: its credential, read by id
         // so its delete never waits for search visibility; its bindings; the device-code and authorization-code
         // grants it approved, which would otherwise redeem to a deleted identity until they expire; and its
-        // refresh tokens, revoked so a rotation of one fails. Delegates it owns go with it as well — a delegate
-        // must not outlive the authority it wields (resolveParticipant would reject it anyway; this is hygiene).
+        // refresh tokens. Delegates it owns go with it as well — a delegate must not outlive the authority it wields
+        // (resolveParticipant would reject it anyway; this is hygiene).
         return credentialRepository.deleteById(id)
                 .compose(v -> bindingRepository.deleteByIdentity(id))
                 .compose(v -> deviceCodeGrantRepository.deleteByIdentity(id))
                 .compose(v -> oauthAuthorizationGrantRepository.deleteByIdentity(id))
-                .compose(v -> refreshTokenService.revokeAllFor(id))
+                .compose(v -> refreshTokenService.deleteAllFor(id))
                 .compose(v -> identityRepository.findAllDelegatesByOwner(id, Pageable.create(0, 1000, Sort.by("created"))))
                 .compose(delegates -> {
                     List<Future<Void>> deletes = delegates.getContent().stream()

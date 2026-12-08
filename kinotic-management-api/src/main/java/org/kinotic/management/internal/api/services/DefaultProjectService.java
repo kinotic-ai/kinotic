@@ -205,6 +205,9 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                 return Future.failedFuture(new IllegalArgumentException(
                         "Project for id " + projectId + " does not exist"));
             }
+            if (project.isDeleting()) {
+                return Future.failedFuture(new IllegalStateException("Project " + projectId + " is being deleted"));
+            }
             if (project.getRepoConnectionStatus() != RepositoryConnectionStatus.INITIALIZATION_FAILED) {
                 return Future.failedFuture(new IllegalStateException(
                         "Project " + projectId + " is not awaiting initialization retry (status "

@@ -25,9 +25,9 @@ import java.util.List;
  * definitions, with their data, that a project deleted before it left with it; its service directory
  * entries; the records and logs of the workloads that ran for it and have ended; and its earlier job runs
  * that have ended, which leaves the run of the delete as its record. The delete completes when
- * the job does and fails with the job's failure, which leaves the application marked, with whatever the
- * job had not yet deleted; deleting it again continues. A delete made while the job runs for the
- * application is refused.
+ * the job does and fails with the job's failure. A job that fails after it marked the application leaves it
+ * marked, with whatever the job had not yet deleted; deleting it again continues. A delete made while the
+ * job runs for the application is refused.
  */
 @Publish
 @McpTool

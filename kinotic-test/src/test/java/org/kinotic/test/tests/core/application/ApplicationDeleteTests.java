@@ -19,6 +19,7 @@ import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.persistence.idl.decorators.QueryDecorator;
 import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.KinoticAudience;
 import org.kinotic.domain.api.model.security.OwnedOidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.TenantOidcConfiguration;
@@ -38,6 +39,7 @@ import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
+import org.kinotic.domain.api.services.security.RefreshTokenService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
@@ -180,6 +182,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     @Autowired
     private JobService jobService;
 
+    @Autowired
+    private RefreshTokenService refreshTokens;
+
     private Organization organization;
     private OrganizationParticipant administrator;
 
@@ -223,6 +228,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                                                               .setTenantId(tenant.getId())
                                                                                               .setSendInvitation(true))));
         assertNotNull(await(invites.findPendingInvite(email, organization.getId(), appId)));
+        // a session of that user, kept as a refresh token
+        String userId = await(asAdministrator(() -> members.findApplicationUsers(appId, Pageable.ofSize(1)))).getContent().getFirst().getId();
+        String refreshToken = await(refreshTokens.issue(userId, KinoticAudience.PUBLISHED_SERVICES, "laptop"));
         await(asAdministrator(() -> machines.createMachine("API client", appId)));
 
         EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
@@ -277,6 +285,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(asAdministrator(() -> projectService.countForApplication(appId))));
         assertEquals(0L, totalOf(asAdministrator(() -> members.findApplicationUsers(appId, Pageable.ofSize(1)))));
         assertEquals(0L, totalOf(asAdministrator(() -> machines.findMachines(appId, Pageable.ofSize(1)))));
+        // a token that was deleted is unknown, where one that was only revoked would be a reuse
+        ExecutionException unknownToken = assertThrows(ExecutionException.class, () -> await(refreshTokens.rotate(refreshToken)));
+        assertTrue(unknownToken.getCause().getMessage().contains("Unknown refresh token"), unknownToken.getCause().getMessage());
         assertNull(await(invites.findPendingInvite(email, organization.getId(), appId)));
         assertNull(await(asAdministrator(() -> inviteEmailTemplates.findByApplication(appId))));
         assertNull(await(oidcConfigurations.findOwnedById(applicationProvider.getId(), organization.getId())));
@@ -389,6 +400,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         // a named query kept for no project has only the application's mark to refuse it
         NamedQueriesDefinition unowned = countQuery(personDefinition(appId, null, "PersonUnowned").setId("unowned-" + suffix()));
         assertBeingDeleted(() -> namedQueriesDefinitionService.create(unowned));
+        // an entity definition for a project the application does not have has only the application's mark as well
+        assertBeingDeleted(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonLate")));
         assertBeingDeleted(() -> machines.createMachine("API client", appId));
         assertBeingDeleted(() -> members.addApplicationUser(new AddApplicationUserRequest().setEmail("late-" + suffix() + "@example.test")
                                                                                              .setDisplayName("Pat Late")
@@ -442,6 +455,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             unowned.setProjectId(null);
             assertBeingDeleted(() -> namedQueriesDefinitionService.save(unowned));
             assertBeingDeleted(() -> projectService.save(project));
+            assertBeingDeleted(() -> projectService.retryRepoInitialization(project.getId()));
             MigrationResult refused = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
             assertTrue(!refused.success() && refused.errorMessage().contains("is being deleted"), refused.errorMessage());
 

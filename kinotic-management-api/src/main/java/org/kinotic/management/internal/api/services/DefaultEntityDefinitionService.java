@@ -15,11 +15,13 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.domain.api.config.DomainPersistenceProperties;
 import org.kinotic.management.api.config.EntityDefinitionProperties;
 import org.kinotic.management.api.config.ManagementApiProperties;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.EntityDescriptor;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.domain.api.cache.CacheEvictionEvent;
@@ -43,6 +45,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     private final EntityDefinitionProperties entityDefinitionProperties;
     private final DomainPersistenceProperties domainPersistenceProperties;
     private final ProjectRepository projects;
+    private final ApplicationRepository applications;
 
     public DefaultEntityDefinitionService(EventService eventService,
                                           CrudServiceTemplate crudServiceTemplate,
@@ -51,6 +54,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                           ManagementApiProperties managementApiProperties,
                                           DomainPersistenceProperties domainPersistenceProperties,
                                           ProjectRepository projects,
+                                          ApplicationRepository applications,
                                           SecurityContext securityContext) {
         super(entityDefinitionRepository, securityContext);
         this.eventService = eventService;
@@ -60,6 +64,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         this.entityDefinitionProperties = managementApiProperties.getEntityDefinition();
         this.domainPersistenceProperties = domainPersistenceProperties;
         this.projects = projects;
+        this.applications = applications;
     }
 
     @WithSpan
@@ -117,7 +122,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
 
         // The base create uses the ES create op-type, so the uniqueness check is atomic at
         // the shard — a concurrent duplicate fails instead of overwriting.
-        return requireProjectNotDeleting(entityDefinition)
+        return requireNotDeleting(entityDefinition)
                 .compose(createOp)
                        .recover(ex -> AlreadyExistsException.isCause(ex)
                                ? Future.failedFuture(new IllegalArgumentException(
@@ -174,7 +179,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     @Override
     public Future<Void> publish(@SpanAttribute("entityDefinitionId") String entityDefinitionId) {
         return findById(entityDefinitionId)
-                .compose(this::requireProjectNotDeleting)
+                .compose(this::requireNotDeleting)
                 .compose(entityDefinition -> {
                     if (entityDefinition == null) {
                         return Future.failedFuture(
@@ -242,7 +247,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         }
 
         return findById(entityDefinition.getId())
-                .compose(this::requireProjectNotDeleting)
+                .compose(this::requireNotDeleting)
                 .compose(existingEntityDefinition -> {
                     if (existingEntityDefinition == null) {
                         return Future.failedFuture(
@@ -358,12 +363,20 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                   .compose(v -> crudServiceTemplate.deleteIndex(itemIndex));
     }
 
-    // A project being deleted takes no new entity definitions and no change to those its delete job has yet to
-    // delete; a definition that was not found passes through for its caller to report
-    private Future<EntityDefinition> requireProjectNotDeleting(EntityDefinition entityDefinition) {
-        return entityDefinition == null
-                ? Future.succeededFuture()
-                : projects.requireNotDeleting(entityDefinition.getProjectId(), requireOrganizationId()).map(entityDefinition);
+    // Neither an application nor a project being deleted takes new entity definitions or a change to those its
+    // delete job has yet to delete; the application's mark is what refuses a definition that names a project the
+    // application no longer has. A definition that was not found passes through for its caller to report
+    private Future<EntityDefinition> requireNotDeleting(EntityDefinition entityDefinition) {
+        Future<EntityDefinition> ret;
+        if (entityDefinition == null) {
+            ret = Future.succeededFuture();
+        } else {
+            String organizationId = requireOrganizationId();
+            ret = applications.requireNotDeleting(new ApplicationKey(organizationId, entityDefinition.getApplicationId()))
+                              .compose(v -> projects.requireNotDeleting(entityDefinition.getProjectId(), organizationId))
+                              .map(entityDefinition);
+        }
+        return ret;
     }
 
     /**

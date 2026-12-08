@@ -112,7 +112,7 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
      *
      * @param projectId id of the project to retry
      * @return a {@link Future} emitting the updated project
-     * @throws IllegalStateException when the project is not awaiting an initialization retry
+     * @throws IllegalStateException when the project is not awaiting an initialization retry, or is being deleted
      */
     @McpTool(openWorldHint = true)
     Future<Project> retryRepoInitialization(String projectId);
