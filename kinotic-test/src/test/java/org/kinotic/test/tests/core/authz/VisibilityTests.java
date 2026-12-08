@@ -35,6 +35,7 @@ import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
@@ -89,6 +90,9 @@ public class VisibilityTests extends KinoticTestBase {
 
     @Autowired
     private RelationshipService relationships;
+
+    @Autowired
+    private ProjectRepository projectRepository;
 
     @Autowired
     private ParticipantIdentityService identityService;
@@ -253,8 +257,12 @@ public class VisibilityTests extends KinoticTestBase {
         Application y = application();
         EntityDefinition inside = await(runAsOrganization(() -> entityDefinitionService.create(definition(x.getId(), a.getId()))));
         EntityDefinition naming = await(runAsOrganization(() -> entityDefinitionService.create(definition(x.getId(), replaced.getId()))));
-        // the project the definition names is deleted, and its id taken by a project of y
-        await(runAsOrganization(() -> projectService.deleteByIdSync(replaced.getId())));
+        // the project the definition names is deleted, and its id taken by a project of y; the project delete job
+        // deletes the project's definitions first, so a definition outlives its project only when its create passed
+        // the project's check before the job closed the project and was written after the job listed them
+        await(projectRepository.deleteByIdSync(replaced.getId(), TEST_ORG_ID));
+        await(relationships.removeObject(AuthzStoreService.SYSTEM,
+                                         AuthzGraphUtil.authzObject(TEST_ORG_ID, new Resource(ProjectService.RESOURCE_TYPE, replaced.getId()))));
         Project hidden = new Project();
         hidden.setId(replaced.getId());
         hidden.setName(replaced.getName());
