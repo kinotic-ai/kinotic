@@ -1,1 +1,0 @@
-{"id":"e1023e80758b4d7e3aa6135b39f81512.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.CompositeTypeTest.whenInsertGeoPointLiteral_thenGeoQueryMatches","name":"whenInsertGeoPointLiteral_thenGeoQueryMatches()","status":"passed","testResultsByEnv":{"default":"4dbe0e6166f6e77ff0c81183a5e0c1a5"}}
