@@ -30,6 +30,7 @@ import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.authz.api.services.RolePermissionsService;
+import org.kinotic.core.api.event.EventService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
@@ -111,6 +112,8 @@ class OpenFgaIntegrationTest {
     private Vertx vertx;
     @Autowired
     private InMemoryEngineStoreRepository engineStores;
+    @Autowired
+    private EventService eventService;
 
     @BeforeAll
     static void startEngine() throws Exception {
@@ -301,7 +304,7 @@ class OpenFgaIntegrationTest {
         AuthzModel model = generator.applicationModel(List.of(), List.of());
         RelationshipTuple bob = new RelationshipTuple("user:bob", "end_user", "application:" + store);
         DefaultAuthzStoreService elsewhere = new DefaultAuthzStoreService(fga, properties, vertx, engineStores);
-        DefaultRelationshipService relationshipsElsewhere = new DefaultRelationshipService(fga, elsewhere, locks);
+        DefaultRelationshipService relationshipsElsewhere = new DefaultRelationshipService(fga, elsewhere, locks, eventService);
         DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere);
         String storeId = await(storeService.ensureStore(store));
         String modelId = await(storeService.ensureModel(store, model));
@@ -494,7 +497,8 @@ class OpenFgaIntegrationTest {
 
         String granted = await(relationshipService.bind(SYSTEM, "project.editor", "user:sally-regrant", project));
 
-        assertTrue(await(accessChecks.check(SYSTEM, editing, Consistency.HIGHER_CONSISTENCY)));
+        // the grant drops the kept list, so even a check minimizing latency names the new role
+        assertTrue(await(accessChecks.check(SYSTEM, editing, Consistency.MINIMIZE_LATENCY)));
         await(relationshipService.revoke(SYSTEM, granted, project));
         assertFalse(await(accessChecks.check(SYSTEM, editing, Consistency.HIGHER_CONSISTENCY)));
         assertTrue(await(accessChecks.check(SYSTEM, reading, Consistency.HIGHER_CONSISTENCY)));

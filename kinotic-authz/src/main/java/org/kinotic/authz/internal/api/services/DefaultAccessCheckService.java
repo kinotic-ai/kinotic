@@ -23,6 +23,8 @@ import org.kinotic.authz.api.model.Resource;
 import org.kinotic.authz.api.model.Subject;
 import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.AccessCheckService;
+import org.kinotic.core.api.annotations.KinoticConsumer;
+import org.kinotic.core.api.event.EventDelivery;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.stereotype.Component;
@@ -47,12 +49,17 @@ public class DefaultAccessCheckService implements AccessCheckService {
     private final OpenFgaService fga;
     private final DefaultAuthzStoreService stores;
     // The ids of the roles a user holds on anything in a store, as last listed, by heldRolesKey. A check names them
-    // so the engine reads the bindings of those roles alone. A role missing from a kept list is found by the
-    // listing a refusal is followed by, and one the user no longer holds names a binding the user is no member of
+    // so the engine reads the bindings of those roles alone. A membership that gives a user roles drops the user's
+    // list on every server (handleHeldRolesChanged), and a role the user no longer holds names a binding the user
+    // is no member of
     private final Cache<String, Set<String>> heldRoles = Caffeine.newBuilder()
                                                                  .maximumSize(HELD_ROLES_CAPACITY)
                                                                  .expireAfterWrite(HELD_ROLES_RETENTION)
                                                                  .build();
+    // Counts the lists dropped by handleHeldRolesChanged, so a listing that began before a drop is not kept after
+    // it; both are guarded by heldRolesLock
+    private final Object heldRolesLock = new Object();
+    private long heldRolesDrops;
 
     // What a user holds when it is one of those a grant to a group, a tenant or an application stands for
     private static RelationshipTuple oneOf(String user, Subject subject) {
@@ -192,8 +199,7 @@ public class DefaultAccessCheckService implements AccessCheckService {
                       DefaultAuthzModelGenerator.HELD_ROLES, byRole);
     }
 
-    // Asks with the roles the user is known to hold, listed when none are kept. A kept list may predate a grant, so
-    // a refusal it led to is followed by a listing, and asked again when the user holds other roles than were kept
+    // Asks with the roles the user is known to hold, listed when none are kept
     private Future<Boolean> check(String store,
                                   String modelId,
                                   RelationshipTuple asked,
@@ -202,18 +208,23 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                   String named) {
         Set<String> kept = heldRoles.getIfPresent(heldRolesKey(store, asked.user()));
         Future<Set<String>> held = kept != null ? Future.succeededFuture(kept) : listHeldRoles(store, modelId, asked.user());
-        return held.compose(roles -> check(store, modelId, checkRequest(asked, consistency, context, named, roles), asked))
-                   .compose(allowed -> {
-                       Future<Boolean> ret;
-                       if (allowed || kept == null) {
-                           ret = Future.succeededFuture(allowed);
-                       } else {
-                           ret = listHeldRoles(store, modelId, asked.user()).compose(roles -> roles.equals(kept)
-                                   ? Future.succeededFuture(false)
-                                   : check(store, modelId, checkRequest(asked, consistency, context, named, roles), asked));
-                       }
-                       return ret;
-                   });
+        return held.compose(roles -> check(store, modelId, checkRequest(asked, consistency, context, named, roles), asked));
+    }
+
+    /**
+     * Drops the roles kept for the users of a store whose memberships changed, so their next check lists them.
+     */
+    @KinoticConsumer(delivery = EventDelivery.CONFIRMED)
+    public void handleHeldRolesChanged(HeldRolesChangedEvent event) {
+        synchronized (heldRolesLock) {
+            heldRolesDrops++;
+            if (event.isEveryUser()) {
+                String prefix = heldRolesKey(event.getStore(), "");
+                heldRoles.asMap().keySet().removeIf(key -> key.startsWith(prefix));
+            } else {
+                event.getUsers().forEach(user -> heldRoles.invalidate(heldRolesKey(event.getStore(), user)));
+            }
+        }
     }
 
     private Future<Boolean> check(String store, String modelId, CheckRequest request, RelationshipTuple asked) {
@@ -232,13 +243,22 @@ public class DefaultAccessCheckService implements AccessCheckService {
         if (AuthzConstants.EVERYONE.equals(user)) {
             ret = Future.succeededFuture(Set.of());
         } else {
-            // the list a refusal is followed by must hold a grant made a moment before
+            long drops;
+            synchronized (heldRolesLock) {
+                drops = heldRolesDrops;
+            }
+            // the list is kept until a membership drops it, so it must hold a grant made a moment before
             ret = listObjects(store, modelId, user, DefaultAuthzModelGenerator.HOLDER, DefaultAuthzModelGenerator.ROLE_HOLDERS,
                               ConsistencyPreference.HIGHER_CONSISTENCY, Set.of())
                     .map(objects -> {
                         Set<String> roles = new TreeSet<>();
                         objects.forEach(object -> roles.add(AuthzNameUtil.idOf(object)));
-                        heldRoles.put(heldRolesKey(store, user), roles);
+                        // a list read while a membership was dropping it may predate the membership
+                        synchronized (heldRolesLock) {
+                            if (drops == heldRolesDrops) {
+                                heldRoles.put(heldRolesKey(store, user), roles);
+                            }
+                        }
                         return roles;
                     });
         }
@@ -293,7 +313,7 @@ public class DefaultAccessCheckService implements AccessCheckService {
 
     @Override
     public Future<List<String>> listObjects(String store, String user, String relation, String type, Consistency consistency) {
-        // a listing has no refusal to follow with a second one, so it names the roles the user holds as they are now
+        // a listing names the roles the user holds as they are now
         return stores.modelId(store).compose(modelId -> listHeldRoles(store, modelId, user)
                 .compose(held -> listObjects(store, modelId, user, relation, type, preference(consistency), held)));
     }

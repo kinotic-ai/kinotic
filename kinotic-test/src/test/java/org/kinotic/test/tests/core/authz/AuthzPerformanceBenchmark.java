@@ -36,6 +36,7 @@ import org.kinotic.authz.internal.api.services.OpenFgaService;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.EventConstants;
+import org.kinotic.core.api.event.EventService;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
@@ -153,6 +154,8 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     private RolePermissionsService rolePermissions;
     @Autowired
     private OpenFgaService fga;
+    @Autowired
+    private EventService eventService;
     @Autowired
     private KinoticAuthzProperties authzProperties;
     @Autowired
@@ -980,7 +983,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         AuthzStoreService stores = new DefaultAuthzStoreService(fga, authzProperties, vertx, storeRecords);
         await(stores.ensureStore(store));
         DefaultAuthzStoreService writing = (DefaultAuthzStoreService) stores;
-        RelationshipService writer = new DefaultRelationshipService(fga, writing, new DefaultObjectLockService(vertx));
+        RelationshipService writer = new DefaultRelationshipService(fga, writing, new DefaultObjectLockService(vertx), eventService);
         AuthzModel kernel = generator.applicationModel(List.of(), List.of());
         AuthzModel grown = generator.applicationModel(List.of(tenantService()), List.of());
         await(new DefaultRolePermissionsService(fga, writing).ensureModelWithRoles(store, grown));

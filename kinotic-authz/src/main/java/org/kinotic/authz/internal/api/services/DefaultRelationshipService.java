@@ -7,12 +7,16 @@ import dev.openfga.sdk.api.model.TupleKey;
 import dev.openfga.sdk.api.model.TupleKeyWithoutCondition;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Grant;
 import org.kinotic.authz.api.model.RelationshipTuple;
 import org.kinotic.authz.api.model.Resource;
+import org.kinotic.authz.api.model.Subject;
+import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.authz.api.services.RelationshipService;
+import org.kinotic.core.api.event.EventService;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.stereotype.Component;
 
@@ -21,7 +25,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultRelationshipService implements RelationshipService {
@@ -29,6 +35,7 @@ public class DefaultRelationshipService implements RelationshipService {
     private final OpenFgaService fga;
     private final DefaultAuthzStoreService stores;
     private final ObjectLockService locks;
+    private final EventService eventService;
 
     // Adds and removes relationships, in as many requests as the engine's limit per request takes
     private Future<Void> write(String store, List<RelationshipTuple> writes, List<RelationshipTuple> deletes) {
@@ -97,7 +104,57 @@ public class DefaultRelationshipService implements RelationshipService {
 
     @Override
     public Future<Void> ensure(String store, List<RelationshipTuple> relationships) {
+        return add(store, relationships).compose(v -> announceHeldRoles(store, relationships));
+    }
+
+    private Future<Void> add(String store, List<RelationshipTuple> relationships) {
         return OpenFgaService.converging(() -> write(store, relationships, List.of()));
+    }
+
+    // A user holds the roles of the bindings it is a member of, directly or through a group, a tenant or the
+    // application's end users, so a membership written may give users roles that the servers' kept lists of their
+    // roles lack; every server is told which users, and all of them when a group or the end users stand for them.
+    // Written memberships alone are announced, since a kept role the user no longer holds names a binding the
+    // engine finds the user no member of
+    private Future<Void> announceHeldRoles(String store, List<RelationshipTuple> written) {
+        Set<String> users = new TreeSet<>();
+        List<String> tenants = new ArrayList<>();
+        boolean everyUser = false;
+        for (RelationshipTuple tuple : written) {
+            if (AuthzConstants.MEMBER_RELATION.equals(tuple.relation()) || AuthzConstants.END_USER_RELATION.equals(tuple.relation())) {
+                Subject subject = AuthzNameUtil.subjectOf(tuple.user());
+                if (subject != null && subject.type() == SubjectType.USER) {
+                    users.add(tuple.user());
+                } else if (subject != null && subject.type() == SubjectType.TENANT) {
+                    tenants.add(AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, subject.id()));
+                } else {
+                    everyUser = true;
+                }
+            }
+        }
+        Future<Void> ret;
+        if (everyUser) {
+            ret = announce(new HeldRolesChangedEvent(store, List.of(), true));
+        } else if (!users.isEmpty() || !tenants.isEmpty()) {
+            ret = OpenFgaService.requestEach(tenants, tenant -> findMembers(store, tenant))
+                                .compose(members -> {
+                                    members.forEach(users::addAll);
+                                    return announce(new HeldRolesChangedEvent(store, List.copyOf(users), false));
+                                });
+        } else {
+            ret = Future.succeededFuture();
+        }
+        return ret;
+    }
+
+    // The relationships are written whether or not every server hears of it; one that does not lists the users'
+    // roles again once its kept list of them expires
+    private Future<Void> announce(HeldRolesChangedEvent event) {
+        return eventService.publish(event)
+                           .recover(e -> {
+                               log.warn("Not every server was told that users of store {} may hold new roles: {}", event.getStore(), e.getMessage());
+                               return Future.succeededFuture();
+                           });
     }
 
     @Override
@@ -119,7 +176,9 @@ public class DefaultRelationshipService implements RelationshipService {
                                                  new RelationshipTuple(binding, AuthzConstants.ROLE_BINDING_RELATION, object),
                                                  heldThrough(binding));
         // under the lock leave takes, so a grant never joins a binding whose last member's leaving is detaching it
-        return locks.exclusively(binding, () -> ensure(store, tuples)).map(v -> AuthzNameUtil.grantId(roleId, member));
+        return locks.exclusively(binding, () -> add(store, tuples))
+                    .compose(v -> announceHeldRoles(store, tuples))
+                    .map(v -> AuthzNameUtil.grantId(roleId, member));
     }
 
     // Takes a member out of a binding, and the binding out of the store with its last member, so a role is
