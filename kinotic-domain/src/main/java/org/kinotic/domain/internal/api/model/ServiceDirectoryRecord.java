@@ -10,8 +10,9 @@ import java.util.List;
 
 /**
  * A directory entry as the Elasticsearch strategy stores it: the contract the {@link ServiceDirectoryEntry}
- * describes, the hash an unchanged contract write is told apart by, and what the contract names of the
- * authorization model, which the services deciding a type together are found by.
+ * describes, the hash an unchanged contract write is told apart by, what the contract names of the
+ * authorization model, which the services deciding a type together are found by, and whether the service was
+ * deployed before services declared their authorization.
  */
 @Getter
 @Setter
@@ -38,4 +39,10 @@ public class ServiceDirectoryRecord extends ServiceDirectoryEntry {
      * The model names of the permissions the contract's functions require, each {@code <type>_<permission>}.
      */
     private List<String> authzPermissions;
+
+    /**
+     * True for the entry of a service deployed before services declared their authorization, until its contract
+     * is published with a declaration: its functions are served with no check meanwhile.
+     */
+    private boolean uncheckedUntilDeclared;
 }

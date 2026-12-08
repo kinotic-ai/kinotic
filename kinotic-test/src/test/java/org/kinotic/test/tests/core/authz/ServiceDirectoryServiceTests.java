@@ -24,6 +24,8 @@ import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
+import org.kinotic.domain.internal.api.model.ServiceDirectoryRecord;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.idl.api.schema.AnyC3Type;
 import org.kinotic.idl.api.schema.FunctionDefinition;
@@ -48,6 +50,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -98,6 +101,9 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
 
     @Autowired
     private CrudServiceTemplate crudServiceTemplate;
+
+    @Autowired
+    private ServiceDirectoryEntryRepository entries;
 
     @Test
     public void aRuntimeRegistersAServiceWhoseRolesHoldAtOnceAndTheGatewayChecksAgainst() throws Exception {
@@ -237,6 +243,54 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
     }
 
     @Test
+    public void aServiceDeployedBeforeServicesDeclaredAuthorizationIsServedUncheckedUntilItsContractDeclares() throws Exception {
+        await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(TEST_APP_ID, "Sample application", null)));
+        MachineParticipantIdentity runtime = runtime();
+        Participant runtimeCaller = machine(runtime.getId());
+        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
+                                 AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()), AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, TEST_APP_ID))));
+        String type = "report" + suffix();
+        String name = "ReportService" + suffix();
+        String service = ZONE + "~" + NAMESPACE + "." + name;
+        // the entry as a version that checked no call stored it, marked as the migration marks the ones it finds
+        ServiceDirectoryRecord deployed = new ServiceDirectoryRecord().setUncheckedUntilDeclared(true);
+        deployed.setId(service)
+                .setServiceAddress("srv://" + service)
+                .setOrganizationId(TEST_ORG_ID)
+                .setApplicationId(TEST_APP_ID)
+                .setNamespace(NAMESPACE)
+                .setName(name)
+                .setVersion(VERSION)
+                .setZone(ZONE)
+                .setAdvertised(true)
+                .setServiceDefinition(undeclared(name));
+        await(entries.saveSync(deployed));
+        String tenantId = "tenant-" + suffix();
+        Participant caller = applicationParticipant(tenantId, endUser(tenantId).getId());
+
+        // a caller holding no role is served, as it was before
+        authorize(service, "generate", caller, List.of("q1"));
+
+        // its runtime restarts and registers the definition it was deployed with, which leaves the entry as it is
+        ServiceDirectoryEntry asDeployed = entry(TEST_APP_ID, ZONE, undeclared(name));
+        assertTrue(awaitUntil(() -> admitted(DIRECTORY_SERVICE, "register", runtimeCaller, List.of(asDeployed))), "the runtime was never admitted");
+        await(runAs(runtimeCaller, () -> directoryService.register(asDeployed)));
+        assertTrue(await(entries.isUncheckedUntilDeclared(service)));
+        authorize(service, "generate", caller, List.of("q1"));
+        // a service that was not deployed before is refused a definition declaring nothing
+        assertInstanceOf(IllegalStateException.class,
+                         failure(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, undeclared("New" + name)))));
+
+        // the project's next sync registers a definition that declares, and the service is checked from then on
+        await(runAs(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, reports(name, type)))));
+        assertFalse(await(entries.isUncheckedUntilDeclared(service)));
+        assertTrue(awaitUntil(() -> !admitted(service, "generate", caller, List.of("q1"))), "the service was still served unchecked once it declared");
+        assertRefused(service, "generate", caller, List.of("q1"), type + "_can_generate on tenant:" + tenantId);
+        assertInstanceOf(IllegalStateException.class,
+                         failure(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, undeclared(name)))));
+    }
+
+    @Test
     public void aServicePublishedInNoNamespaceIsInItsZonesNamespace() throws Exception {
         await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(TEST_APP_ID, "Sample application", null)));
         MachineParticipantIdentity runtime = runtime();
@@ -283,6 +337,14 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
                 ? new AuthzCheckC3Decorator().setPermission("can_generate").setResource(AuthzConstants.TENANT_TYPE)
                 : new AuthzCheckC3Decorator().setUnchecked(true), "name"));
         ret.addFunction(function("ping", new AuthzCheckC3Decorator().setUnchecked(true)));
+        return ret;
+    }
+
+    // The reports service as a project that declared no authorization generated it
+    private static ServiceDefinition undeclared(String name) {
+        ServiceDefinition ret = new ServiceDefinition().setNamespace(NAMESPACE).setName(name);
+        ret.addFunction(function("findReports", null));
+        ret.addFunction(function("generate", null, "name"));
         return ret;
     }
 

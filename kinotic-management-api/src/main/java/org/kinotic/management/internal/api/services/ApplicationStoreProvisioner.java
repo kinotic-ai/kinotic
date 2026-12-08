@@ -3,9 +3,12 @@ package org.kinotic.management.internal.api.services;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.kinotic.authz.api.config.AuthzProperties;
+import org.kinotic.authz.api.config.KinoticAuthzProperties;
 import org.kinotic.authz.api.model.AuthzModel;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.RelationshipTuple;
+import org.kinotic.authz.api.model.Resource;
 import org.kinotic.authz.api.model.Subject;
 import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.AuthzModelGenerator;
@@ -26,6 +29,7 @@ import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.RoleRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.services.security.RoleService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.idl.api.utils.AuthzConstants;
@@ -46,7 +50,9 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  * application's users and tenants can be placed in it and granted on at once, and the store's record, which the
  * reconciler keeps in step with the application's entity definitions and registered services from then on.
  * Whatever the application already holds, its projects, entity definitions and users, is placed with it, and the
- * machines of its running microservices are granted what a deployment grants them.
+ * machines of its running microservices are granted what a deployment grants them. Where
+ * {@link AuthzProperties#isSeedPriorAccess()} is set, every user of the application is granted the rows of its
+ * entity definitions.
  * The store's record is written last, so an application whose store has no record is one still to be provisioned,
  * and provisioning it again completes what an earlier attempt left.
  */
@@ -54,6 +60,12 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
 @Component
 @RequiredArgsConstructor
 public class ApplicationStoreProvisioner {
+
+    /**
+     * The role holding the rows of every entity definition of the application it is granted on, to read, edit and
+     * delete.
+     */
+    public static final String ROWS_ROLE = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN);
 
     private static final int PAGE_SIZE = 500;
 
@@ -69,6 +81,8 @@ public class ApplicationStoreProvisioner {
     private final RoleRepository roles;
     private final MicroserviceDeploymentRepository microserviceDeployments;
     private final AuthzModelService models;
+    private final RoleService roleService;
+    private final KinoticAuthzProperties properties;
 
     /**
      * Places the application in the graph and gives it its store. The caller holds the application's lock,
@@ -175,7 +189,19 @@ public class ApplicationStoreProvisioner {
                                                                                    .flatMap(user -> AuthzGraphUtil.applicationUserTuples(user).stream())
                                                                                    .toList())))
                 .compose(v -> microserviceDeployments.findAllForApplication(applicationId, organizationId))
-                .compose(this::bindRuntimeMachines);
+                .compose(this::bindRuntimeMachines)
+                .compose(v -> properties.getAuthz().isSeedPriorAccess() ? grantRowsToEveryUser(application) : Future.succeededFuture());
+    }
+
+    // One grant to every user of the application, the ones it has and the ones that sign up later, each holding it
+    // within its own tenant: what a user could do with the rows of the application's definitions while nothing
+    // decided it. An administrator revokes it once the application's own roles are granted
+    private Future<Void> grantRowsToEveryUser(Application application) {
+        return roleService.grant(application,
+                                 new Subject(SubjectType.APPLICATION, application.getId()),
+                                 ROWS_ROLE,
+                                 new Resource(AuthzConstants.APPLICATION_TYPE, application.getId()))
+                          .mapEmpty();
     }
 
     // A microservice's machine is bound when its VM is created and a later deployment restarts the process inside

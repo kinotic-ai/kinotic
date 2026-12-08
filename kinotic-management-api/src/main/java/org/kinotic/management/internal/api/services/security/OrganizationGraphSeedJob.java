@@ -3,6 +3,8 @@ package org.kinotic.management.internal.api.services.security;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.kinotic.authz.api.config.AuthzProperties;
+import org.kinotic.authz.api.config.KinoticAuthzProperties;
 import org.kinotic.authz.api.model.RelationshipTuple;
 import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.authz.api.services.RelationshipService;
@@ -34,8 +36,9 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
 /**
  * Places every organization and application stored without a place in the authorization graph. An organization
  * not yet on the system is placed with its enabled users as its members and its creator, while an enabled user of
- * it, as its administrator; an application without a store is provisioned one, so its users are answered by a
- * store of its own. A sign-up and an application's creation do the same for what they create, and this gives the
+ * it, as its administrator, or with every enabled user as its administrator where
+ * {@link AuthzProperties#isSeedPriorAccess()} is set; an application without a store is provisioned one, so its
+ * users are answered by a store of its own. A sign-up and an application's creation do the same for what they create, and this gives the
  * records a migration seeds the tuples those services would have written. An organization on the system and an
  * application with a store, whatever was granted or revoked since, are left as they are. A run that leaves an
  * organization or an application unplaced fails.
@@ -55,14 +58,18 @@ public class OrganizationGraphSeedJob implements AuthzGraphSeedJob {
     private final ApplicationStoreProvisioner provisioner;
     private final RelationshipService relationships;
     private final ObjectLockService locks;
+    private final KinoticAuthzProperties properties;
 
     @Override
     public JobDefinition createJobDefinition() {
         return JobDefinition.create("Places the organizations and applications stored without a place in the authorization graph")
                             .name("seed-organization-graph")
                             .version("1")
+                            // an application's store is provisioned with the model the system's services imply
+                            // then, and the role every user may be granted the rows by is granted in it at once
                             .task(Tasks.fromCallable("Wait for the system model",
-                                                     () -> models.awaitSystemModel(List.of(AuthzConstants.ORGANIZATION_ADMIN_ROLE))))
+                                                     () -> models.awaitSystemModel(List.of(AuthzConstants.ORGANIZATION_ADMIN_ROLE,
+                                                                                           ApplicationStoreProvisioner.ROWS_ROLE))))
                             .task(Tasks.fromCallable("Place organizations and applications", this::placeAll));
     }
 
@@ -140,16 +147,24 @@ public class OrganizationGraphSeedJob implements AuthzGraphSeedJob {
     }
 
     // The containment is written last, so a run cut short leaves the organization for the next run to place again,
-    // and the creator's grant made twice is held once
+    // and an administrator's grant made twice is held once
     private Future<Boolean> placed(Organization organization, RelationshipTuple containment) {
         Set<String> enabled = new HashSet<>();
         return members(organization.getId(), enabled)
                 .compose(v -> {
+                    Set<String> administrators = new HashSet<>();
+                    if (properties.getAuthz().isSeedPriorAccess()) {
+                        // every member administered the organization while nothing decided what a member may do
+                        administrators.addAll(enabled);
+                    } else if (organization.getCreatedBy() != null && enabled.contains(organization.getCreatedBy())) {
+                        // the creator administers the organization while it is an enabled member of it
+                        administrators.add(organization.getCreatedBy());
+                    }
                     Future<Void> ret = Future.succeededFuture();
-                    // the creator administers the organization while it is an enabled member of it
-                    if (organization.getCreatedBy() != null && enabled.contains(organization.getCreatedBy())) {
-                        String creator = AuthzGraphUtil.authzUser(organization.getCreatedBy());
-                        ret = relationships.bind(SYSTEM, AuthzConstants.ORGANIZATION_ADMIN_ROLE, creator, containment.object()).mapEmpty();
+                    for (String administrator : administrators) {
+                        ret = ret.compose(w -> relationships.bind(SYSTEM, AuthzConstants.ORGANIZATION_ADMIN_ROLE,
+                                                                  AuthzGraphUtil.authzUser(administrator), containment.object())
+                                                            .mapEmpty());
                     }
                     return ret;
                 })

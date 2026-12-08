@@ -29,6 +29,9 @@ public interface ApplicationServiceDirectory {
      * Registers a service a runtime of the application serves, replacing the entry stored for the service when
      * it differs. The entry names the application, the service's zone and version, whether it is advertised,
      * and its definition with the decorators it declares; the platform owns everything else about the entry.
+     * A definition declaring no authorization is refused, except that of a service deployed before services
+     * declared it, which stays as the directory holds it, served with no check, until its project registers a
+     * definition that declares.
      *
      * @param entry the service to register, in the application's zone
      * @return a future that completes once the entry is in the directory

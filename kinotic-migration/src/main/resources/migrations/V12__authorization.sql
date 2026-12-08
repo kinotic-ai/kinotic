@@ -41,3 +41,7 @@ CREATE TABLE IF NOT EXISTS kinotic_group (
 ALTER TABLE kinotic_service_directory ADD COLUMN authzTypes KEYWORD;
 ALTER TABLE kinotic_service_directory ADD COLUMN authzParent KEYWORD;
 ALTER TABLE kinotic_service_directory ADD COLUMN authzPermissions KEYWORD;
+
+-- Set on the entry of a service deployed before services declared their authorization, and removed when its
+-- contract is published with a declaration.
+ALTER TABLE kinotic_service_directory ADD COLUMN uncheckedUntilDeclared BOOLEAN;

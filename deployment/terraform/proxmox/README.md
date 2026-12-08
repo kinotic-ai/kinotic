@@ -480,6 +480,14 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
   (Stage, below). Each deploys only what changed, and `--dry-run` prints the decisions. It needs
   `az` signed in for the sites accounts and ssh to the host and the nodes; `vm_nodes` is a list of
   `user@host` in `local.auto.tfvars`, and stage's is in `stage`.
+- **The first build with authorization** on a stack that has organizations and applications keeps
+  them working: the migration marks the services applications already deployed, which stay served
+  with no check until each project is next synced, and the system server's seed job, as it starts,
+  places every organization and application in the authorization graph with every member as an
+  organization administrator and every user of an application granted its entity rows
+  (`kinotic.authz.seedPriorAccess`, set in the `dev-server` profile). The job is the system's
+  `seed-organization-graph` run; one that failed names what it could not place and is made again
+  by restarting the system server.
 - **Logs.** Each container's stdout and stderr go to `/var/log/kinotic/<name>.log` on the
   host (16 MB, one rotation); the servers' logs are in Loki too, and the
   edge's log records each connection's client address and the server it went to.
