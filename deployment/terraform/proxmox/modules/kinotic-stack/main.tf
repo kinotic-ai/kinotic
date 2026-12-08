@@ -1,7 +1,8 @@
 # ── One Kinotic stack ─────────────────────────────────────────────────────────
-# Everything a stack runs on its own: the Elasticsearch nodes, Loki, Tempo and Mimir, the one-shot
-# migration, the three servers, and Summit 42 when the stack's Azure root enables it. The stack's
-# Elasticsearch, migration and servers live on its own private network, behind the shared edge;
+# Everything a stack runs on its own: the Elasticsearch nodes, OpenFGA with its database, Loki,
+# Tempo and Mimir, the one-shot migration, the three servers, and Summit 42 when the stack's Azure
+# root enables it. The stack's Elasticsearch, OpenFGA, migration and servers live on its own
+# private network, behind the shared edge;
 # its stores live on the LAN, where its nodes reach them. This module creates nothing: the root
 # creates the containers, their images and the files they read from the maps it returns, together
 # with the containers every stack shares.
@@ -22,6 +23,42 @@ locals {
   # The cluster is healthy once every node has joined; the migration and the servers wait for it,
   # and the host reaches the private network directly
   es_healthy = "curl -sf 'http://${local.es_ips[0]}:9200/_cluster/health?wait_for_nodes=${length(local.es_ips)}&wait_for_status=yellow&timeout=30s' >/dev/null"
+
+  # OpenFGA, its database and the one-shot containers that prepare them
+  openfga_ip         = cidrhost(var.private_cidr, 15)
+  openfga_migrate_ip = cidrhost(var.private_cidr, 16)
+  openfga_init_ip    = cidrhost(var.private_cidr, 17)
+  openfga_db_ip      = cidrhost(var.private_cidr, 18)
+  # Postgres listens on TCP only once its initialization is done, so a connection is readiness
+  openfga_db_listening = "timeout 2 bash -c 'exec 3<>/dev/tcp/${local.openfga_db_ip}/5432'"
+  # OpenFGA's database, which admits every connection without a password: the private network is
+  # the isolation, the decision Elasticsearch runs under, so there is no password to place.
+  # plan_cache_mode has Postgres plan each of the engine's prepared statements for its values, as
+  # compose.openfga.yml explains
+  openfga_datastore_env = {
+    OPENFGA_DATASTORE_ENGINE = "postgres"
+    OPENFGA_DATASTORE_URI    = "postgres://openfga@${local.openfga_db_ip}:5432/openfga?sslmode=disable&plan_cache_mode=force_custom_plan"
+  }
+  # The engine's API, which no preshared key guards: the private network is the isolation here as
+  # it is for its database and for Elasticsearch
+  openfga_url     = "http://${local.openfga_ip}:8080"
+  openfga_healthy = "curl -sf ${local.openfga_url}/healthz >/dev/null"
+  # The system store is listed, which also takes a healthy engine
+  openfga_system_store_exists = "curl -sf '${local.openfga_url}/stores?name=kinotic-system' | grep -Eq '\"name\":[[:space:]]*\"kinotic-system\"'"
+  # Creates the system store, the one store named kinotic-system that every server looks up by
+  # name and never creates, unless the engine has it. Store names are not unique, so the listing is
+  # checked first, and a listing that fails stops the script rather than creating a second store
+  openfga_init_script = <<-EOT
+    #!/bin/sh
+    set -e
+    stores=$(curl -sf '${local.openfga_url}/stores?name=kinotic-system')
+    if echo "$stores" | grep -Eq '"name":[[:space:]]*"kinotic-system"'; then
+      echo 'The system store kinotic-system exists'
+    else
+      curl -sf -X POST '${local.openfga_url}/stores' -H 'Content-Type: application/json' -d '{"name":"kinotic-system"}'
+      echo; echo 'Created the system store kinotic-system'
+    fi
+  EOT
 
   # Loki, Tempo and Mimir run the compose stack's config files, with the compose service
   # names replaced by the containers' addresses, which the servers and the nodes reach them at
@@ -78,6 +115,7 @@ locals {
     gid              = 0
     wait_for         = null
     verify           = null
+    done_while       = null
     timeout          = 300
   } }
 
@@ -198,6 +236,9 @@ locals {
       KINOTIC_DOMAIN_APPAPIBASEURL = "https://${var.azure.apps_api_domain}"
       KINOTIC_DOMAIN_PORTALBASEURL = "https://${var.azure.portal_hostname}"
 
+      # The authorization engine, whose system store openfga-init created
+      KINOTIC_AUTHZ_APIURL = local.openfga_url
+
       # The servers find each other over their private addresses and form one Ignite cluster
       KINOTIC_IGNITE_DISCOVERYTYPE  = "LOCAL"
       KINOTIC_IGNITE_LOCALADDRESSES = join(",", [for server in local.servers : "${server.private_ip}:47500"])
@@ -251,10 +292,128 @@ locals {
     privileged_ports = false
     wait_for         = local.es_healthy
     verify           = null
+    done_while       = null
     timeout          = 300
   } }
 
   containers = merge(local.es_containers, local.server_containers, {
+    "${var.name_prefix}openfga-db" = {
+      vm_id         = 113 + var.vmid_offset
+      description   = "Postgres: OpenFGA's database, the relationships of every authorization store"
+      image         = "postgres"
+      cores         = 2
+      memory        = var.sizing.openfga_db_mb
+      order         = 12
+      start_on_boot = true
+      run_once      = false
+      interfaces    = [{ bridge = var.private_network, address = "${local.openfga_db_ip}/${local.private_prefix}", gateway = local.private_gateway }]
+      mounts        = [{ volume = "${local.data_root}/${var.name_prefix}openfga-db", path = "/var/lib/postgresql/data", read_only = false }]
+      entrypoint    = var.images.postgres.entrypoint
+      image_env     = var.images.postgres.env
+      # The image creates the openfga user and database on an empty data directory, and admits
+      # every connection without a password
+      env = {
+        POSTGRES_DB               = "openfga"
+        POSTGRES_USER             = "openfga"
+        POSTGRES_HOST_AUTH_METHOD = "trust"
+      }
+      privileged_ports = false
+      secrets_env      = null
+      files            = {}
+      uid              = 999
+      gid              = 999
+      wait_for         = null
+      verify           = null
+      done_while       = null
+      timeout          = 300
+    }
+    "${var.name_prefix}openfga-migrate" = {
+      vm_id            = 115 + var.vmid_offset
+      description      = "The one-shot schema migration of OpenFGA's database, once per image and configuration"
+      image            = "openfga"
+      cores            = 1
+      memory           = 256
+      order            = 14
+      start_on_boot    = false
+      run_once         = true
+      interfaces       = [{ bridge = var.private_network, address = "${local.openfga_migrate_ip}/${local.private_prefix}", gateway = local.private_gateway }]
+      mounts           = []
+      entrypoint       = "/openfga migrate"
+      image_env        = var.images.openfga.env
+      env              = local.openfga_datastore_env
+      privileged_ports = false
+      secrets_env      = null
+      files            = {}
+      uid              = 65532
+      gid              = 65532
+      wait_for         = local.openfga_db_listening
+      verify           = null
+      # The engine is healthy only on a datastore at the revision it requires, so a migration that
+      # failed runs again on the next apply instead of counting as done
+      done_while = local.openfga_healthy
+      timeout    = 300
+    }
+    "${var.name_prefix}openfga" = {
+      vm_id         = 116 + var.vmid_offset
+      description   = "OpenFGA on :8080, the authorization engine every server of the stack checks against"
+      image         = "openfga"
+      cores         = 2
+      memory        = var.sizing.openfga_mb
+      order         = 16
+      start_on_boot = true
+      run_once      = false
+      interfaces    = [{ bridge = var.private_network, address = "${local.openfga_ip}/${local.private_prefix}", gateway = local.private_gateway }]
+      mounts        = []
+      entrypoint    = var.images.openfga.entrypoint
+      image_env     = var.images.openfga.env
+      # The caches compose.openfga.yml runs with: a check answers from cached subproblems, which the
+      # cache controller invalidates once it reads a write from the store's changelog, so a cached
+      # answer can predate a write by the controller's interval, ten seconds by default
+      env = merge(local.openfga_datastore_env, {
+        OPENFGA_PLAYGROUND_ENABLED           = "false"
+        OPENFGA_CHECK_QUERY_CACHE_ENABLED    = "true"
+        OPENFGA_CHECK_ITERATOR_CACHE_ENABLED = "true"
+        OPENFGA_SHARED_ITERATOR_ENABLED      = "true"
+        OPENFGA_CACHE_CONTROLLER_ENABLED     = "true"
+      })
+      privileged_ports = false
+      secrets_env      = null
+      files            = {}
+      uid              = 65532
+      gid              = 65532
+      wait_for         = null
+      verify           = null
+      done_while       = null
+      timeout          = 300
+    }
+    "${var.name_prefix}openfga-init" = {
+      vm_id            = 117 + var.vmid_offset
+      description      = "The one-shot creation of the system store, kinotic-system, unless the engine has it"
+      image            = "curl"
+      cores            = 1
+      memory           = 128
+      order            = 18
+      start_on_boot    = false
+      run_once         = true
+      interfaces       = [{ bridge = var.private_network, address = "${local.openfga_init_ip}/${local.private_prefix}", gateway = local.private_gateway }]
+      mounts           = [{ volume = "${local.config_root}/${var.name_prefix}openfga-init", path = "/etc/openfga-init", read_only = true }]
+      entrypoint       = "/bin/sh /etc/openfga-init/init.sh"
+      image_env        = var.images.curl.env
+      env              = {}
+      privileged_ports = false
+      secrets_env      = null
+      files            = { "init.sh" = local.openfga_init_script }
+      uid              = 100
+      gid              = 101
+      wait_for         = local.openfga_healthy
+      verify           = local.openfga_system_store_exists
+      # Runs again while the engine lists no system store, as on a database created since the last
+      # run, or is not healthy, which waits for the engine and fails the apply when it stays
+      # unhealthy, as it does after a schema migration that failed. The failed apply makes
+      # terraform run the applier again, and with it the migration
+      done_while = local.openfga_system_store_exists
+      timeout    = 300
+    }
     "${var.name_prefix}loki" = {
       vm_id            = 110 + var.vmid_offset
       description      = "Loki: logs, multi-tenant; the node's Alloy and the servers push here"
@@ -276,6 +435,7 @@ locals {
       gid              = 10001
       wait_for         = null
       verify           = null
+      done_while       = null
       timeout          = 300
     }
     "${var.name_prefix}tempo" = {
@@ -304,6 +464,7 @@ locals {
       gid              = 10001
       wait_for         = null
       verify           = null
+      done_while       = null
       timeout          = 300
     }
     "${var.name_prefix}mimir" = {
@@ -330,6 +491,7 @@ locals {
       gid              = 10001
       wait_for         = null
       verify           = null
+      done_while       = null
       timeout          = 300
     }
     "${var.name_prefix}kinotic-migration" = {
@@ -359,6 +521,7 @@ locals {
       gid              = 1001
       wait_for         = local.es_healthy
       verify           = "curl -sf http://${local.es_ips[0]}:9200/migration_history >/dev/null"
+      done_while       = null
       timeout          = 900
     }
   })

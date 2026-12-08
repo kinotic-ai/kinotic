@@ -2,7 +2,8 @@
 
 One Proxmox host runs the platform's services for two stacks, production and stage (below): for
 each, a container per service — the org, system and app servers, the one-shot migration, the
-Elasticsearch nodes (production's three on a physical disk each), Loki, Tempo, Mimir — created
+Elasticsearch nodes (production's three on a physical disk each), OpenFGA with its Postgres
+database, Loki, Tempo, Mimir — created
 from the same images the compose stack pulls; and for both, the edge, an HAProxy container that
 passes each TLS connection on the router's forwarded 443 to the server its SNI names. The portal
 and the system console are served by the sites Worker from the Azure root's sites account
@@ -258,10 +259,24 @@ terraform init
 
 The apply creates the private network, pulls the images, creates every container stopped,
 uploads the manifests, and runs the applier over them in startup order: the three
-Elasticsearch nodes, then Loki, Tempo and Mimir, then the migration, which waits for
-the cluster to be healthy, runs to completion, and is verified against the
-`migration_history` index, then the three servers, which form one Ignite cluster over their
-private addresses, then the edge.
+Elasticsearch nodes, then OpenFGA's database (`openfga-db`), the engine's one-shot schema
+migration (`openfga-migrate`), the engine (`openfga`) and the one-shot creation of the system
+store (`openfga-init`), verified by listing the store, then Loki, Tempo and Mimir, then the
+migration, which waits for the cluster to be healthy, runs to completion, and is verified
+against the `migration_history` index, then the three servers, which form one Ignite cluster
+over their private addresses, then the edge.
+
+Each stack has an authorization engine of its own: OpenFGA at `.15` of the stack's private
+network (container 116, 216 for stage's), and its database in a Postgres server of its own at
+`.18` (container 113, 213 for stage's), whose data is under
+`/var/lib/kinotic/data/[stage-]openfga-db`. The image creates the `openfga` role and database when
+Postgres first starts on an empty data directory, and Postgres admits every connection without
+a password: the private network is the engine's isolation, as it is Elasticsearch's, so there is
+no secret to place. `openfga-migrate` runs again on its own whenever the engine is not healthy
+when the applier reaches it, and `openfga-init`, which waits for the engine first, whenever the
+engine lists no system store. A schema migration that failed leaves the engine unhealthy, so the
+apply fails waiting for it at `openfga-init`, and the next apply runs the applier and the
+migration again.
 
 The servers are on `https://api.kinotic.ai` (org), `https://system-api.kinotic.ai`
 (system) and `https://apps-api.kinotic.io` with every application's
@@ -298,7 +313,15 @@ uploaded them.
    node's name, which a rename under **Members → Machines** changes when the node's vm-manager next starts.
    Each machine's credentials go straight into its node's `vm-manager.secrets.env`, which starts
    its vm-manager; the system user's password goes to a temporary file whose path it prints.
-   It refuses a cluster that already has that system user:
+   It refuses a cluster that already has that system user. The script writes the identities
+   straight to Elasticsearch, the machines before the system user and the system user's identity
+   last, so a run that fails before then can be made again as it was: what it wrote is written
+   over. When that last write reports a failure the script reads the system user back, and
+   carries on if it is there; otherwise it stops, keeps the password file and says what the
+   next run decides. It then restarts the stack's system server, whose seed job places them in
+   the authorization graph as it starts (`kinotic.authz.seedGraph`, set in its `dev-server`
+   profile): the system user as `system.admin` and each machine as `vm_node.registrar`. The
+   system user signs in, and each node registers, once the server is back and the job has run:
 
    ```bash
    ./bootstrap-identities.sh you@example.com kinotic@<node ip>=dev-node-1 kinotic@<worker ip>=dev-node-2
@@ -308,7 +331,7 @@ uploaded them.
    registration under **Sign-in providers** (the Azure root's README lists its values), then
    connects it to their own account under **Profile**.
 
-   Further operators and machines come from the system console's **Members** pages.
+   Further system users and machines come from the system console's **Members** pages.
 
    The node appears `ONLINE` in the console with no health message. A first deployment lands
    on the first `ONLINE` node with room for it.
@@ -479,7 +502,11 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
 - **Starting over** with an empty cluster, for a migration that edits `V1__init.sql`: remove the
   servers' and the Elasticsearch nodes' markers (`/var/lib/kinotic/state/keepalive/<vmid>`),
   stop them, empty `/es1/data`, `/es2/data` and `/es3/data`, and remove
-  `/var/lib/kinotic/state/120.ran`. A `terraform apply -replace` of the servers' and the migration's
+  `/var/lib/kinotic/state/120.ran`. The authorization relationships go with the cluster: remove
+  the markers of `openfga` and `openfga-db` (116 and 113), stop both, and empty
+  `/var/lib/kinotic/data/openfga-db`; the apply then starts Postgres on the empty directory, and
+  `openfga-migrate` and `openfga-init` run again since the engine is not healthy and lists no
+  system store. A `terraform apply -replace` of the servers' and the migration's
   images and containers, under the wrapper, then runs the migration against the empty cluster; then `bootstrap-identities.sh`
   (to keep the system user's password, read its `kinotic_identity_credential` `secretHash`
   before emptying the cluster and pass it as `ADMIN_SECRET_HASH`),
