@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.annotations.KinoticConsumer;
 import org.kinotic.domain.api.model.ReconcileState;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.model.Requeue;
 import org.kinotic.domain.api.model.StatusConditionType;
@@ -29,6 +30,7 @@ import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.repositories.VulnerabilityAlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
@@ -61,8 +63,9 @@ import java.util.List;
  * <p>
  * A deployment whose removal was asked for, which a project's deletion asks, is finalized bottom-up:
  * the removal of its microservice and UI deployments is asked for and their workers carry it out,
- * then the sync, publish and SBOM workloads are stopped, the sync machine removed, and the SBOM and
- * the record deleted.
+ * then the sync, publish and SBOM workloads are stopped, the records and logs of the workloads it made
+ * that have ended deleted with the project's service directory entries, the sync machine removed, and
+ * the SBOM and the record deleted.
  */
 @Slf4j
 @Component
@@ -82,6 +85,8 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
     private final UiDeploymentRepository uiDeploymentRepository;
     private final WorkloadRepository workloadRepository;
     private final WorkloadOrchestrationService workloadOrchestrationService;
+    private final WorkloadRemovalService workloadRemovalService;
+    private final ServiceDirectoryEntryRepository serviceDirectoryEntryRepository;
     private final ParticipantIdentityService participantIdentityService;
     private final JobRunRepository jobRunRepository;
     private final Vertx vertx;
@@ -234,8 +239,10 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
 
     /**
      * Asks for the removal of every microservice and UI deployment of the project and waits for their
-     * workers to finish, then stops the sync, publish and SBOM workloads, removes the sync machine and
-     * deletes the SBOM, its vulnerability alerts and the record. What is already gone is not a failure.
+     * workers to finish, then stops the sync, publish and SBOM workloads, deletes the records and logs of
+     * the workloads the deployment made that have ended, the project's service directory entries, removes
+     * the sync machine and deletes the SBOM, its vulnerability alerts and the record. What is already gone
+     * is not a failure.
      */
     private Future<Requeue> finalizeRemoval(ProjectDeployment current) {
         String projectId = current.getId();
@@ -251,6 +258,10 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                         ret = stop(current.getSyncWorkloadId())
                                 .compose(v -> stop(current.getUiPublishWorkloadId()))
                                 .compose(v -> stop(current.getSbomWorkloadId()))
+                                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
+                                        new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, current.getOrganizationId(), projectId)))
+                                // a microservice registers its services for as long as it runs, so they go once its VM has
+                                .compose(v -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, current.getOrganizationId()))
                                 .compose(v -> removeMachine(current.getSyncMachineIdentityId()))
                                 // gone from search before the alerts, so an advisory scan running alongside raises none again
                                 .compose(v -> projectDependenciesRepository.deleteByIdSync(projectId, current.getOrganizationId()))

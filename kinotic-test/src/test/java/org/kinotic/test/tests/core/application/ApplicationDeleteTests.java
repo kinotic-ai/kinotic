@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
@@ -28,6 +29,7 @@ import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.model.use.UseView;
 import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
@@ -36,11 +38,17 @@ import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
+import org.kinotic.grind.api.model.JobDefinition;
+import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.TaskRecord;
+import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.management.api.model.AddApplicationUserRequest;
 import org.kinotic.management.api.model.MigrationDefinition;
 import org.kinotic.management.api.model.MigrationRequest;
@@ -48,7 +56,10 @@ import org.kinotic.management.api.model.MigrationResult;
 import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
@@ -81,11 +92,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
  * the view, conversation and preference the User Specific Experience kept for a user;
  * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
- * left by a project that no longer exists among them; and the record of the migrations applied to its project. An
+ * left by a project that no longer exists among them; the record of the migrations applied to its project; the
+ * service directory entry of a service it registered; the record of a workload that ran for it and has ended; and a
+ * job run made for it earlier, leaving the run of the delete as its only one. An
  * application created again under the same name starts with none of them. An application being deleted takes
  * nothing new, holds no place against the organization's limit of applications, and is still deleted. Deleting a
- * project on its own runs a job that deletes its named queries, its entity definitions with their data and the
- * record of its migrations, and leaves its application; a project being deleted takes no writes and no migrations
+ * project on its own runs a job that deletes its named queries, its entity definitions with their data, the
+ * record of its migrations, its service directory entry and its earlier job run, and leaves its application with
+ * what is kept for its other project; a project being deleted takes no writes and no migrations
  * and is still deleted; and a project is created only in an application that exists.
  */
 @SpringBootTest
@@ -156,6 +170,15 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private UsePreferenceRepository usePreferences;
+
+    @Autowired
+    private ServiceDirectoryEntryRepository serviceDirectory;
+
+    @Autowired
+    private WorkloadRepository workloads;
+
+    @Autowired
+    private JobService jobService;
 
     private Organization organization;
     private OrganizationParticipant administrator;
@@ -238,6 +261,12 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                       organization.getId()));
         assertEquals(1L, totalOf(useViews.findAllForApplication(applicationKey, Pageable.ofSize(1))));
 
+        // what running the application leaves: a service it registered, a workload that ran for it, and a job run
+        await(serviceDirectory.upsertEntry(directoryEntry(appId, project.getId())));
+        Workload ended = await(workloads.saveSync(endedWorkload(appId)));
+        runJob(appId, project.getId());
+        assertEquals(1L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
+
         // an entity definition of a project that no longer exists stays with the application
         EntityDefinition stray = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
         await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
@@ -261,6 +290,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(useViewHistories.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(usePreferences.countForApplication(appId, organization.getId())));
+        assertEquals(0L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
+        assertNull(await(workloads.findById(ended.getId())));
 
         Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setApplicationId(appId), Pageable.ofSize(10))));
         assertEquals(1, runs.getContent().size());
@@ -269,7 +300,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(appId, run.getApplicationId());
         assertEquals(organization.getId(), run.getOrganizationId());
         assertEquals(ExecutionStatus.COMPLETED, run.getStatus());
-        // the project is deleted by steps of the application's run, which is why the run above is the only one
+        // the project is deleted by steps of the application's run, and the run made earlier is deleted by it, which
+        // is why the run above is the only one
         List<String> tasks = await(asAdministrator(() -> jobMonitoring.findTasks(run.getId(), Pageable.ofSize(100))))
                 .getContent().stream().map(TaskRecord::getDescription).toList();
         assertTrue(tasks.contains("Delete project Main"), tasks.toString());
@@ -305,6 +337,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             MigrationResult migrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
             assertTrue(migrated.success(), migrated.errorMessage());
             EntityDefinition kept = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, other.getId(), "PersonKept"))));
+            await(serviceDirectory.upsertEntry(directoryEntry(appId, project.getId())));
+            await(serviceDirectory.upsertEntry(directoryEntry(appId, other.getId())));
+            runJob(appId, project.getId());
+            runJob(appId, other.getId());
 
             await(asAdministrator(() -> projectService.deleteById(project.getId())));
 
@@ -315,6 +351,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             assertNotNull(await(asAdministrator(() -> applicationService.findById(appId))));
             assertNotNull(await(asAdministrator(() -> projectService.findById(other.getId()))));
             assertNotNull(await(asAdministrator(() -> entityDefinitionService.findById(kept.getId()))));
+            List<ServiceDirectoryEntry> entries = await(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(10))).getContent();
+            assertEquals(List.of(other.getId()), entries.stream().map(ServiceDirectoryEntry::getProjectId).toList());
+            assertEquals(1, await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setProjectId(other.getId()), Pageable.ofSize(10))))
+                    .getContent().size());
 
             Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setProjectId(project.getId()), Pageable.ofSize(10))));
             assertEquals(1, runs.getContent().size());
@@ -411,6 +451,38 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         } finally {
             await(asAdministrator(() -> applicationService.deleteById(appId)));
         }
+    }
+
+    private ServiceDirectoryEntry directoryEntry(String applicationId, String projectId) {
+        String namespace = "org.example.reports";
+        String serviceName = "ReportService";
+        return new ServiceDirectoryEntry().setId("directory-entry-" + projectId + "-" + suffix())
+                                          .setOrganizationId(organization.getId())
+                                          .setApplicationId(applicationId)
+                                          .setProjectId(projectId)
+                                          .setNamespace(namespace)
+                                          .setName(serviceName)
+                                          .setVersion("1.0.0")
+                                          .setZone(DomainUtil.applicationZone(organization.getId(), applicationId))
+                                          .setServiceDefinition(new ServiceDefinition().setNamespace(namespace)
+                                                                                       .setName(serviceName)
+                                                                                       .addFunction(new FunctionDefinition().setName("findReports")));
+    }
+
+    private Workload endedWorkload(String applicationId) {
+        Workload workload = new Workload("delete-test-" + suffix(), "alpine:latest");
+        workload.setOrganizationId(organization.getId());
+        workload.setApplicationId(applicationId);
+        workload.setStatus(WorkloadStatus.STOPPED);
+        return workload;
+    }
+
+    /** Runs a job for the project to its end, which leaves its run and task record. */
+    private void runJob(String applicationId, String projectId) throws Exception {
+        await(jobService.run(JobDefinition.create("Earlier work").name("earlier-work-" + suffix())
+                                          .task(Tasks.fromCallable("Do nothing", () -> null)),
+                             JobOwner.ofApplication(organization.getId(), applicationId, projectId))
+                        .completion());
     }
 
     private BetaLimitsProperties betaLimits() {

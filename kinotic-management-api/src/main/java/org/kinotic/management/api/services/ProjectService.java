@@ -21,9 +21,11 @@ import java.util.List;
  * the caller's organization that exists and is not being deleted.
  * <p>
  * Deleting a project runs a job owned by the project's application, listed among its organization's job
- * runs, that deletes everything kept for the project: its deployment, removed in the background; its
- * named queries; its entity definitions with the data stored under them; and the history of the
- * migrations applied to it. The project's repository is kept. The delete completes when the job does and
+ * runs, that deletes everything kept for the project: its deployment, removed in the background with the
+ * records and logs of its workloads; its named queries; its entity definitions with the data stored under
+ * them; the history of the migrations applied to it; its service directory entries; and its earlier job
+ * runs that have ended, which leaves the run of the delete as its record. The project's repository is
+ * kept. The delete completes when the job does and
  * fails with the job's failure, which leaves the project with whatever the job had not yet deleted;
  * deleting it again continues. A delete made while the job runs for the project is refused.
  */

@@ -15,6 +15,7 @@ import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
@@ -26,10 +27,14 @@ import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobOwner;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.Task;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
@@ -37,6 +42,7 @@ import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.sql.executor.MigrationExecutor;
 import org.springframework.stereotype.Component;
 
@@ -74,6 +80,9 @@ public class DeleteJobRunner {
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
     private final MigrationExecutor migrationExecutor;
+    private final ServiceDirectoryEntryRepository serviceDirectoryEntryRepository;
+    private final WorkloadRemovalService workloadRemovalService;
+    private final JobRunRepository jobRunRepository;
     private final SecurityContext securityContext;
     private final JobService jobService;
     private final Vertx vertx;
@@ -84,7 +93,9 @@ public class DeleteJobRunner {
      * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; the views, conversations
      * and preferences the User Specific Experience kept for its users; its invitations, sign-ups and invitation
      * email; its sign-in providers and those of its tenants; its tenants; the named queries and the entity
-     * definitions, with their data, of projects that no longer exist; and last the application itself.
+     * definitions, with their data, of projects that no longer exist; its service directory entries; the records
+     * and logs of the workloads that ran for it and have ended; its earlier job runs that have ended; and last the
+     * application itself.
      *
      * @param application the application to delete
      * @param participant the member of the application's organization who asked for the deletion, whom every
@@ -100,8 +111,10 @@ public class DeleteJobRunner {
     /**
      * Runs the job that deletes {@code project}, owned by the project's application for the project. It first marks
      * the project as being deleted, so writes for it are refused, and asks for the removal of its deployment, which
-     * the deployment's worker carries out. It then deletes the project's named queries, the history of the
-     * migrations applied to it, its entity definitions with their data, and last the project itself.
+     * the deployment's worker carries out, deleting the records and logs of the deployment's workloads with it. It
+     * then deletes the project's named queries, the history of the migrations applied to it, its entity definitions
+     * with their data, its service directory entries, its earlier job runs that have ended, and last the project
+     * itself.
      *
      * @param project     the project to delete
      * @param participant the member of the project's organization who asked for the deletion, whom every task
@@ -166,6 +179,12 @@ public class DeleteJobRunner {
                                                                                   .map(projectId -> deleteMigrationHistory(organizationId, projectId))
                                                                                   .toList())
                                                                   .compose(v -> deleteEntityDefinitions(definitions)))))
+                .task(task("Delete service directory entries", "book-open", participant,
+                           () -> serviceDirectoryEntryRepository.deleteAllForApplication(applicationId, organizationId)))
+                .task(task("Delete workload records and logs", "scroll-text", participant,
+                           () -> workloadRemovalService.deleteEndedForApplication(applicationId, organizationId)))
+                .task(task("Delete earlier job runs", "history", participant,
+                           () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setApplicationId(applicationId))))
                 .task(task("Delete the application", "trash-2", participant,
                            () -> applicationRepository.deleteByIdSync(applicationId, organizationId)));
     }
@@ -189,6 +208,10 @@ public class DeleteJobRunner {
                            () -> deleteMigrationHistory(organizationId, projectId)
                                    .compose(v -> forEachPage(pageable -> entityDefinitionService.findAllForProject(projectId, pageable),
                                                              this::deleteEntityDefinitions))))
+                .task(task("Delete service directory entries", "book-open", participant,
+                           () -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, organizationId)))
+                .task(task("Delete earlier job runs", "history", participant,
+                           () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))))
                 .task(task("Delete the project", "trash-2", participant,
                            () -> projectRepository.deleteByIdSync(projectId, organizationId)));
     }
@@ -219,8 +242,8 @@ public class DeleteJobRunner {
     }
 
     // The deployment's removal is intent: its worker, in the system plane, asks for the removal of the microservice
-    // and UI deployments, stops the workloads, removes the machines and deletes the records, which a job of the
-    // management plane cannot reach itself
+    // and UI deployments, stops the workloads, removes the machines and deletes the records with their workloads'
+    // records and logs, which a job of the management plane cannot reach itself
     private Future<Void> requestDeploymentRemoval(String projectId, String organizationId) {
         return projectDeploymentRepository.findById(projectId, organizationId)
                 .compose(deployment -> deployment == null
@@ -251,6 +274,15 @@ public class DeleteJobRunner {
                 .compose(v -> useViewHistoryRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> useConversationRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> usePreferenceRepository.deleteAllForApplication(applicationId, organizationId));
+    }
+
+    // A run still executing is left, which keeps the run this task is part of
+    private Future<Void> deleteEndedJobRuns(JobRunFilter filter) {
+        return forEachPage(pageable -> jobRunRepository.findAllMatching(filter, pageable),
+                           runs -> jobRunRepository.deleteRuns(runs.stream()
+                                                                   .filter(run -> run.getStatus() != ExecutionStatus.RUNNING)
+                                                                   .map(JobRun::getId)
+                                                                   .toList()));
     }
 
     private Future<Void> deleteNamedQueries(Function<CursorPageable, Future<Page<NamedQueriesDefinition>>> listing) {

@@ -21,8 +21,10 @@ import java.util.List;
  * that kind of record outlives the delete. The job then deletes everything kept for the application: its
  * projects, each as {@link ProjectService} deletes a project; the users, machines and delegates scoped to
  * it; the views, conversations and preferences the User Specific Experience kept for its users; its
- * invitations and sign-ups; its sign-in providers and tenants; and the named queries and entity
- * definitions, with their data, that a project deleted before it left with it. The delete completes when
+ * invitations and sign-ups; its sign-in providers and tenants; the named queries and entity
+ * definitions, with their data, that a project deleted before it left with it; its service directory
+ * entries; the records and logs of the workloads that ran for it and have ended; and its earlier job runs
+ * that have ended, which leaves the run of the delete as its record. The delete completes when
  * the job does and fails with the job's failure, which leaves the application marked, with whatever the
  * job had not yet deleted; deleting it again continues. A delete made while the job runs for the
  * application is refused.

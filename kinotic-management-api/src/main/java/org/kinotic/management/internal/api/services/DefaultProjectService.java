@@ -36,7 +36,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
 
     private static final String DELETE_DESCRIPTION = "Deletes the project and everything kept for it: its deployment,"
             + " with its microservices and published UIs, its named queries, its entity definitions with all the data"
-            + " stored under them, and its migration history. The project's repository is kept. Runs as a job listed"
+            + " stored under them, its migration history, its service directory entries, the records and logs of its"
+            + " deployment's workloads, and its earlier job runs. The project's repository is kept. Runs as a job listed"
             + " among the organization's job runs and completes when the job does. The data cannot be recovered.";
 
     final Slugify slg = Slugify.builder().build();

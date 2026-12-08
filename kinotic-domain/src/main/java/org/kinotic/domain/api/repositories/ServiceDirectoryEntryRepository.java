@@ -1,8 +1,9 @@
-package org.kinotic.domain.internal.api.repositories;
+package org.kinotic.domain.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.CursorPage;
 import org.kinotic.core.api.crud.CursorPageable;
 import org.kinotic.core.api.crud.Page;
@@ -16,6 +17,7 @@ import org.kinotic.core.api.utils.ZoneUtil;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.model.ServiceDirectoryRecord;
+import org.kinotic.domain.internal.api.repositories.AbstractRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -205,6 +207,35 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
                 b.query(scopeFilter);
             }
         }).map(page -> page.<ServiceDirectoryEntry>map(record -> record));
+    }
+
+    /**
+     * Deletes the entries of the services of application {@code applicationId}, visible to search when the future
+     * completes.
+     */
+    public Future<Void> deleteAllForApplication(String applicationId, String organizationId) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return deleteAllMatching(composeFilter(termFilter("organizationId", organizationId),
+                                               termFilter("applicationId", applicationId)));
+    }
+
+    /**
+     * Deletes the entries of the services of project {@code projectId}, visible to search when the future
+     * completes.
+     */
+    public Future<Void> deleteAllForProject(String projectId, String organizationId) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return deleteAllMatching(composeFilter(termFilter("organizationId", organizationId),
+                                               termFilter("projectId", projectId)));
+    }
+
+    // A liveness write to an entry while the delete runs leaves that entry, which fails the delete; the second
+    // delete takes what the first one left
+    private Future<Void> deleteAllMatching(Query filter) {
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.query(filter))
+                                  .recover(error -> crudServiceTemplate.deleteByQuerySync(indexName, b -> b.query(filter)));
     }
 
     /**
