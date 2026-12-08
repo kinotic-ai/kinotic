@@ -24,6 +24,7 @@ import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.idl.api.schema.AnyC3Type;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -94,6 +95,9 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
 
     @Autowired
     private AuthzStoreRepository stores;
+
+    @Autowired
+    private CrudServiceTemplate crudServiceTemplate;
 
     @Test
     public void aRuntimeRegistersAServiceWhoseRolesHoldAtOnceAndTheGatewayChecksAgainst() throws Exception {
@@ -205,6 +209,31 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         // the runtime registers the service again at the same version, serving generate unchecked
         await(runAs(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, reports(name, type, false)))));
         assertTrue(awaitUntil(() -> admitted(service, "generate", caller, List.of("q1"))), "the contract written again was checked as before");
+    }
+
+    @Test
+    public void aContractStoredWithoutTheNamesOfItsModelIsRegisteredAgain() throws Exception {
+        await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(TEST_APP_ID, "Sample application", null)));
+        MachineParticipantIdentity runtime = runtime();
+        Participant runtimeCaller = machine(runtime.getId());
+        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
+                                 AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()), AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, TEST_APP_ID))));
+        String type = "report" + suffix();
+        String name = "ReportService" + suffix();
+        String service = ZONE + "~" + NAMESPACE + "." + name;
+        ServiceDirectoryEntry entry = entry(TEST_APP_ID, ZONE, reports(name, type));
+        assertTrue(awaitUntil(() -> admitted(DIRECTORY_SERVICE, "register", runtimeCaller, List.of(entry))), "the runtime was never admitted");
+        await(runAs(runtimeCaller, () -> directoryService.register(entry)));
+        // the entry as a version that derived no model from a contract stored it
+        await(crudServiceTemplate.scriptedUpdateSync("kinotic_service_directory", await(serviceDirectory.findEntry(service)).getId(),
+                                                     "ctx._source.remove('authzTypes'); ctx._source.remove('authzParent'); ctx._source.remove('authzPermissions'); ctx._source.contractHash = 'stored-before'",
+                                                     Map.of()));
+
+        await(runAs(runtimeCaller, () -> directoryService.register(entry)));
+
+        String tenantId = "tenant-" + suffix();
+        Participant caller = applicationParticipant(tenantId, endUser(tenantId).getId());
+        assertRefused(service, "generate", caller, List.of("q1"), type + "_can_generate on tenant:" + tenantId);
     }
 
     @Test

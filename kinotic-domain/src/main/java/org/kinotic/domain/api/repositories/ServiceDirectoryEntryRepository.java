@@ -263,15 +263,20 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
      * What the stored contract of each given entry names of the authorization model.
      *
      * @param ids the ids of the entries
-     * @return the names by entry id, with no key for an id the directory holds no entry for
+     * @return the names by entry id, with no key for an id the directory holds no entry for or whose entry was
+     *         stored without its names
      */
     public Future<Map<String, ServiceModelNames>> findAuthzNames(Collection<String> ids) {
         return findAllById(ids, b -> b.sourceIncludes("id", "authzTypes", "authzParent", "authzPermissions")).map(records -> {
             Map<String, ServiceModelNames> ret = new HashMap<>();
             for (ServiceDirectoryRecord record : records) {
-                ret.put(record.getId(), new ServiceModelNames(Set.copyOf(record.getAuthzTypes()),
-                                                              record.getAuthzParent(),
-                                                              Set.copyOf(record.getAuthzPermissions())));
+                // an entry published by a version that derived no names holds none until it is published again,
+                // and no model was generated from it, so it is answered as an entry the directory does not hold
+                if (record.getAuthzTypes() != null) {
+                    ret.put(record.getId(), new ServiceModelNames(Set.copyOf(record.getAuthzTypes()),
+                                                                  record.getAuthzParent(),
+                                                                  Set.copyOf(record.getAuthzPermissions())));
+                }
             }
             return ret;
         });
