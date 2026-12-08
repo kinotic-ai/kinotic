@@ -26,11 +26,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultRelationshipService implements RelationshipService {
+
+    // how long a write waits for every server to drop the kept role lists of the users it gave roles
+    private static final long ANNOUNCE_DEADLINE_MILLIS = 1_000;
 
     private final OpenFgaService fga;
     private final DefaultAuthzStoreService stores;
@@ -148,9 +152,12 @@ public class DefaultRelationshipService implements RelationshipService {
     }
 
     // The relationships are written whether or not every server hears of it; one that does not lists the users'
-    // roles again once its kept list of them expires
+    // roles again once its kept list of them expires. The publish waits, with retries, on a server that stops
+    // answering until the cluster drops it, so the write answers after ANNOUNCE_DEADLINE_MILLIS while the publish
+    // carries on and still reaches a server that recovers
     private Future<Void> announce(HeldRolesChangedEvent event) {
         return eventService.publish(event)
+                           .timeout(ANNOUNCE_DEADLINE_MILLIS, TimeUnit.MILLISECONDS)
                            .recover(e -> {
                                log.warn("Not every server was told that users of store {} may hold new roles: {}", event.getStore(), e.getMessage());
                                return Future.succeededFuture();
