@@ -41,11 +41,15 @@ locals {
   # Every setting the docker image turns into -E flags. Security is off: the cluster is
   # reachable only on the private network, from the containers on it and the host.
   # -XX:-UseBASE64Intrinsics is Elastic's mitigation for CVE-2026-114938 until a release bundles a fixed JDK.
+  # With action.auto_create_index off, a write to an index that does not exist fails rather than creating it
+  # with mappings guessed from the document: every index is created by a migration or by publishing an entity
+  # definition, so a missing one was deleted.
   es_env = merge({
-    "cluster.name"           = "${var.name_prefix}kinotic"
-    "node.roles"             = "master,data,ingest,transform"
-    "xpack.security.enabled" = "false"
-    "ES_JAVA_OPTS"           = "-Xms${var.sizing.es_memory_mb / 2}m -Xmx${var.sizing.es_memory_mb / 2}m -XX:-UseBASE64Intrinsics"
+    "cluster.name"             = "${var.name_prefix}kinotic"
+    "node.roles"               = "master,data,ingest,transform"
+    "xpack.security.enabled"   = "false"
+    "action.auto_create_index" = "false"
+    "ES_JAVA_OPTS"             = "-Xms${var.sizing.es_memory_mb / 2}m -Xmx${var.sizing.es_memory_mb / 2}m -XX:-UseBASE64Intrinsics"
     }, length(local.es_ips) == 1 ? {
     "discovery.type" = "single-node"
     } : {
