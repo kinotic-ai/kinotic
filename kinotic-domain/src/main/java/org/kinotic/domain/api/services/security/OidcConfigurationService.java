@@ -192,6 +192,13 @@ public interface OidcConfigurationService extends IdentifiableCrudService<OidcCo
     Future<List<TenantOidcConfiguration>> findOwnedByTenant(String organizationId, String applicationId, String tenantId);
 
     /**
+     * Deletes every configuration organization {@code organizationId} made for the login of its application
+     * {@code applicationId} and for the logins of that application's tenants, each with the client secret held for
+     * it. The bound participant must be one of the organization.
+     */
+    Future<Void> deleteAllForApplication(String organizationId, String applicationId);
+
+    /**
      * Saves the configuration as {@link #save(Object)} does and, when {@code clientSecret} is given, makes it
      * the secret the configuration sends its provider, replacing the one it had. The secret is held in the
      * owning organization's scope of the secret storage, keyed by the configuration's id, so it is never a

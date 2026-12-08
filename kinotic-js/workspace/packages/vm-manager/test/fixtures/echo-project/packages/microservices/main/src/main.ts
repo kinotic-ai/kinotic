@@ -1,6 +1,6 @@
 import { Kinotic, Publish } from '@kinotic-ai/core'
 import { ensureNodeWebSocket } from '@kinotic-ai/core/node'
-import { appZone } from '@kinotic-ai/management-api'
+import { appZone } from '@kinotic-ai/app-api'
 
 /**
  * Stands in for a customer project's microservice entry point. The runtime workload runs this

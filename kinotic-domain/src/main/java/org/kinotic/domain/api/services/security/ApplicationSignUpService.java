@@ -116,4 +116,10 @@ public interface ApplicationSignUpService {
      *         user already
      */
     Future<ApplicationParticipantIdentity> completePasswordSignUp(LoginScope scope, String token, String password, SignUpDetails details);
+
+    /**
+     * Deletes every sign-up to application {@code applicationId} of organization {@code organizationId} whose
+     * verification link has not been followed, so none of them can be completed.
+     */
+    Future<Void> deletePendingSignUps(String organizationId, String applicationId);
 }

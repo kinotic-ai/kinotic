@@ -18,6 +18,21 @@ import java.util.List;
 /**
  * Manages {@link Application}s. An application's id is derived from its slugified name at
  * creation: lowercase letters, digits, and interior dashes.
+ * <p>
+ * Deleting an application runs a job owned by the application, listed among its organization's job runs.
+ * The job first marks the application as {@link Application#isDeleting() being deleted}, from when a request
+ * to make something new for it is refused, its login admits no one and saving it fails. A request already
+ * under way when the application is marked can still complete, and what it creates after the job has deleted
+ * that kind of record outlives the delete. The job then deletes everything kept for the application: its
+ * projects, each as {@link ProjectService} deletes a project; the users, machines and delegates scoped to
+ * it; the views, conversations and preferences the User Specific Experience kept for its users; its
+ * invitations and sign-ups; its sign-in providers and tenants; the named queries and entity
+ * definitions, with their data, that a project deleted before it left with it; its service directory
+ * entries; the records and logs of the workloads that ran for it and have ended; and its earlier job runs
+ * that have ended, which leaves the run of the delete as its record. The delete completes when
+ * the job does and fails with the job's failure. A job that fails after it marked the application leaves it
+ * marked, with whatever the job had not yet deleted; deleting it again continues. A delete made while the
+ * job runs for the application is refused.
  */
 @Publish
 @McpTool

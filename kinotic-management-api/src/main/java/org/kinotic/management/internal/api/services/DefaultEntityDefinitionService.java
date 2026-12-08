@@ -24,12 +24,15 @@ import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.config.EntityDefinitionProperties;
 import org.kinotic.management.api.config.ManagementApiProperties;
 import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.EntityDescriptor;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.internal.api.services.security.CallerPermissions;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.domain.api.cache.CacheEvictionEvent;
@@ -58,6 +61,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     private final ObjectLockService locks;
     private final CallerPermissions permissions;
     private final ProjectRepository projects;
+    private final ApplicationRepository applications;
 
     public DefaultEntityDefinitionService(EventService eventService,
                                           CrudServiceTemplate crudServiceTemplate,
@@ -69,18 +73,20 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                           RelationshipService relationships,
                                           ObjectLockService locks,
                                           CallerPermissions permissions,
-                                          ProjectRepository projects) {
+                                          ProjectRepository projects,
+                                          ApplicationRepository applications) {
         super(entityDefinitionRepository, securityContext);
         this.relationships = relationships;
         this.locks = locks;
         this.permissions = permissions;
-        this.projects = projects;
         this.eventService = eventService;
         this.crudServiceTemplate = crudServiceTemplate;
         this.entityDefinitionConversionService = entityDefinitionConversionService;
         this.entityDefinitionRepository = entityDefinitionRepository;
         this.entityDefinitionProperties = managementApiProperties.getEntityDefinition();
         this.domainPersistenceProperties = domainPersistenceProperties;
+        this.projects = projects;
+        this.applications = applications;
     }
 
     @WithSpan
@@ -143,7 +149,8 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
             return Future.failedFuture(e);
         }
 
-        return requireProject(entityDefinition)
+        return requireNotDeleting(entityDefinition)
+                .compose(v -> requireProject(entityDefinition))
                 .compose(v -> locks.createExclusively(containment(entityDefinition).object(),
                                                               () -> super.findById(entityDefinition.getId()),
                                                               () -> removed(entityDefinition),
@@ -224,9 +231,9 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         return locks.exclusively(AuthzNameUtil.object(EntityDefinitionService.RESOURCE_TYPE, entityDefinitionId),
                                          () -> super.findById(entityDefinitionId).compose(entityDefinition -> {
 
+                    // one that is already gone is the outcome the delete asks for
                     if (entityDefinition == null) {
-                        return Future.failedFuture(new IllegalArgumentException(
-                                "EntityDefinition cannot be found for id: " + entityDefinitionId));
+                        return Future.succeededFuture();
                     }
 
                     if (entityDefinition.isPublished()) {
@@ -238,16 +245,18 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                 }));
     }
 
-    // Sync delete, then evict: the deletion must be searchable before the eviction fires, and the eviction must
-    // fire last; either way around, a concurrent read could re-cache the old row with no eviction behind it. The
-    // delete completes once every node holding the caches has evicted, then the definition leaves the graph. It
-    // leaves the graph when the eviction failed too: the record is deleted by then, so no later delete finds the
-    // definition to remove it
+    // Publish creates the storage before it records the definition as published, so a publish that failed in
+    // between left storage under a definition that reads as unpublished; the storage goes first. Sync delete, then
+    // evict: the deletion must be searchable before the eviction fires, and the eviction must fire last; either way
+    // around, a concurrent read could re-cache the old row with no eviction behind it. The delete completes once
+    // every node holding the caches has evicted, then the definition leaves the graph. It leaves the graph when the
+    // eviction failed too: the record is deleted by then, so no later delete finds the definition to remove it
     private Future<Void> deleted(EntityDefinition entityDefinition) {
-        return super.deleteByIdSync(entityDefinition.getId())
-                    .compose(v -> evict(entityDefinition).transform(evicted -> removed(entityDefinition).compose(w -> evicted.succeeded()
-                            ? Future.<Void>succeededFuture()
-                            : Future.failedFuture(evicted.cause()))));
+        return deleteStorage(entityDefinition)
+                .compose(v -> super.deleteByIdSync(entityDefinition.getId()))
+                .compose(v -> evict(entityDefinition).transform(evicted -> removed(entityDefinition).compose(w -> evicted.succeeded()
+                        ? Future.<Void>succeededFuture()
+                        : Future.failedFuture(evicted.cause()))));
     }
 
     // Read before the engine is asked, so a missing id never leaves a denial in the engine's caches for the
@@ -286,6 +295,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     @Override
     public Future<Void> publish(@SpanAttribute("entityDefinitionId") String entityDefinitionId) {
         return super.findById(entityDefinitionId)
+                .compose(this::requireNotDeleting)
                 .compose(entityDefinition -> {
                     if (entityDefinition == null) {
                         return Future.failedFuture(
@@ -353,6 +363,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         }
 
         return super.findById(entityDefinition.getId())
+                .compose(this::requireNotDeleting)
                 .compose(existingEntityDefinition -> {
                     if (existingEntityDefinition == null) {
                         return Future.failedFuture(
@@ -444,21 +455,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                 new IllegalStateException("EntityDefinition is not published"));
                     }
 
-                    EntityDescriptor descriptor = entityDefinition.toDescriptor();
-
-                    Future<Void> deleteStorageFuture;
-                    if (descriptor.isStream()) {
-                        String templateName = entityDefinition.getItemIndex() + "_tpl";
-                        // Delete the data stream and its template
-                        deleteStorageFuture = crudServiceTemplate.deleteDataStream(entityDefinition.getItemIndex())
-                                                                 .compose(v -> crudServiceTemplate.deleteIndexTemplate(
-                                                                         templateName));
-                    } else {
-                        // Delete the regular index
-                        deleteStorageFuture = crudServiceTemplate.deleteIndex(entityDefinition.getItemIndex());
-                    }
-
-                    return deleteStorageFuture.compose(v -> {
+                    return deleteStorage(entityDefinition).compose(v -> {
                         entityDefinition.setPublished(false);
                         entityDefinition.setPublishedTimestamp(null);
                         entityDefinition.setUpdated(new Date());
@@ -468,6 +465,33 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                     .compose(this::evict);
                     });
                 });
+    }
+
+    // Removes whatever is stored under the definition's index name: a data stream with its template, or an index.
+    // Which one is there follows what the definition was when it was published, which a save since can have
+    // changed, and Elasticsearch answers a removal aimed at the other kind as it does one of storage that is gone,
+    // so each kind is removed and none of the three calls fails on storage that is not there.
+    private Future<Void> deleteStorage(EntityDefinition entityDefinition) {
+        String itemIndex = entityDefinition.getItemIndex();
+        return crudServiceTemplate.deleteDataStream(itemIndex)
+                                  .compose(v -> crudServiceTemplate.deleteIndexTemplate(itemIndex + "_tpl"))
+                                  .compose(v -> crudServiceTemplate.deleteIndex(itemIndex));
+    }
+
+    // Neither an application nor a project being deleted takes new entity definitions or a change to those its
+    // delete job has yet to delete; the application's mark is what refuses a definition that names a project the
+    // application no longer has. A definition that was not found passes through for its caller to report
+    private Future<EntityDefinition> requireNotDeleting(EntityDefinition entityDefinition) {
+        Future<EntityDefinition> ret;
+        if (entityDefinition == null) {
+            ret = Future.succeededFuture();
+        } else {
+            String organizationId = requireOrganizationId();
+            ret = applications.requireNotDeleting(new ApplicationKey(organizationId, entityDefinition.getApplicationId()))
+                              .compose(v -> projects.requireNotDeleting(entityDefinition.getProjectId(), organizationId))
+                              .map(entityDefinition);
+        }
+        return ret;
     }
 
     /**

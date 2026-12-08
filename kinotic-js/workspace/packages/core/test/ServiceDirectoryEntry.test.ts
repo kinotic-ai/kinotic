@@ -5,6 +5,7 @@ import {
     AuthzCheck,
     AuthzResource,
     AuthzUnchecked,
+    type ConnectedInfo,
     declareServiceDefinitions,
     Event,
     EventConstants,
@@ -28,6 +29,7 @@ class RecordingEventBus {
     public connected = false
     public readonly sent: IEvent[] = []
     public readonly connectionEnded = new Subject<Error | null>()
+    public readonly connectionEstablished = new Subject<ConnectedInfo>()
 
     isConnected(): boolean {
         return this.connected

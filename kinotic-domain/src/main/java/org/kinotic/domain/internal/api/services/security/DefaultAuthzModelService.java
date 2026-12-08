@@ -19,7 +19,7 @@ import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.internal.api.model.ServiceDirectoryRecord;
-import org.kinotic.domain.internal.api.repositories.ServiceDirectoryEntryRepository;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.stereotype.Component;

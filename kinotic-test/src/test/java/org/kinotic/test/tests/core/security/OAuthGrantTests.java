@@ -108,11 +108,14 @@ public class OAuthGrantTests extends KinoticTestBase {
     }
 
     @Test
-    public void deletingTheIdentityRevokesItsRefreshTokens() throws Exception {
-        String token = await(refreshTokens.issue(user.getId(), KinoticAudience.MCP_TOOLS, "host"));
+    public void deletingTheIdentityDeletesItsRefreshTokens() throws Exception {
+        String rotated = await(refreshTokens.issue(user.getId(), KinoticAudience.MCP_TOOLS, "host"));
+        String live = await(refreshTokens.rotate(rotated)).refreshToken();
         await(identities.deleteById(user.getId()));
         assertTrue(await(refreshTokens.findActiveSessions(user.getId())).isEmpty());
-        assertThrows(ExecutionException.class, () -> await(refreshTokens.rotate(token)));
+        // neither the live token nor the one a rotation revoked is left to be found
+        assertTrue(failure(() -> refreshTokens.rotate(live)).getMessage().contains("Unknown refresh token"));
+        assertTrue(failure(() -> refreshTokens.rotate(rotated)).getMessage().contains("Unknown refresh token"));
     }
 
     @Test

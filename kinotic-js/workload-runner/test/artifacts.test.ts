@@ -25,7 +25,7 @@ describe('findArtifacts', () => {
         }
     }
 
-    it('finds microservices and UIs by where they sit in the checkout', () => {
+    it('finds microservices and UIs by where they sit in the checkout', async () => {
         write({
             'package.json': '{"name": "fixture", "workspaces": ["packages/*"]}',
             'packages/domain/package.json': '{"name": "@acme/domain"}',
@@ -40,47 +40,83 @@ describe('findArtifacts', () => {
             'packages/ui/README.md': '# uis',
         })
 
-        const artifacts = findArtifacts(workspaceDir)
+        const artifacts = await findArtifacts(workspaceDir)
 
         // ordered by name, identified by the unscoped package name, never the directory
         expect(artifacts.microservices).toEqual([
-            { name: 'billing', dir: 'packages/microservices/billing-svc', entry: 'dist/index.js' },
-            { name: 'orders', dir: 'packages/microservices/orders', entry: 'src/main.ts' },
+            { name: 'billing', dir: 'packages/microservices/billing-svc', entry: 'dist/index.js', allowedHosts: [] },
+            { name: 'orders', dir: 'packages/microservices/orders', entry: 'src/main.ts', allowedHosts: [] },
         ])
         expect(artifacts.uis).toEqual([{ name: 'admin', dir: 'packages/ui/admin' }])
     })
 
-    it('finds nothing in a checkout without package directories', () => {
+    it('finds nothing in a checkout without package directories', async () => {
         write({ 'package.json': '{"name": "fixture"}' })
 
-        expect(findArtifacts(workspaceDir)).toEqual({ microservices: [], uis: [] })
+        expect(await findArtifacts(workspaceDir)).toEqual({ microservices: [], uis: [] })
     })
 
-    it('fails naming a package whose name is not a label', () => {
+    it('fails naming a package whose name is not a label', async () => {
         write({ 'packages/ui/admin/package.json': '{"name": "@acme/Admin_UI", "scripts": {"build": "vite build"}}' })
 
-        expect(() => findArtifacts(workspaceDir)).toThrow(/packages\/ui\/admin.*@acme\/Admin_UI/)
+        await expect(findArtifacts(workspaceDir)).rejects.toThrow(/packages\/ui\/admin.*@acme\/Admin_UI/)
     })
 
-    it('fails naming a UI package whose name holds the host label separator', () => {
+    it('fails naming a UI package whose name holds the host label separator', async () => {
         write({ 'packages/ui/admin/package.json': '{"name": "@acme/admin--v2", "scripts": {"build": "vite build"}}' })
 
-        expect(() => findArtifacts(workspaceDir)).toThrow(/packages\/ui\/admin.*admin--v2/)
+        await expect(findArtifacts(workspaceDir)).rejects.toThrow(/packages\/ui\/admin.*admin--v2/)
     })
 
-    it('fails naming a package without a name', () => {
+    it('allows every microservice the hosts the project config declares', async () => {
+        write({
+            '.config/kinotic.config.ts': `import type { KinoticProjectConfig } from '@kinotic-ai/app-api'
+
+const config: KinoticProjectConfig = {
+  organizationId: "acme",
+  applicationId: "shop",
+  projectId: "shop-main",
+  entitiesPaths: [],
+  fileExtensionForImports: ".js",
+  allowedHosts: ["api.stripe.com", " 203.0.114.0/24 "]
+}
+
+export default config
+`,
+            'packages/microservices/orders/package.json': '{"name": "@acme/orders"}',
+            'packages/microservices/billing/package.json': '{"name": "@acme/billing"}',
+        })
+
+        const artifacts = await findArtifacts(workspaceDir)
+
+        expect(artifacts.microservices.map(microservice => microservice.allowedHosts)).toEqual([
+            ['api.stripe.com', '203.0.114.0/24'],
+            ['api.stripe.com', '203.0.114.0/24'],
+        ])
+    })
+
+    it('fails naming the project config when its allowed hosts are not a list of strings', async () => {
+        write({
+            '.config/kinotic.config.json': '{"allowedHosts": "api.stripe.com"}',
+            'packages/microservices/orders/package.json': '{"name": "@acme/orders"}',
+        })
+
+        await expect(findArtifacts(workspaceDir)).rejects.toThrow(/\.config\/kinotic\.config\.json.*allowedHosts/)
+    })
+
+    it('fails naming a package without a name', async () => {
         write({ 'packages/microservices/orders/package.json': '{"version": "1.0.0"}' })
 
-        expect(() => findArtifacts(workspaceDir)).toThrow(/packages\/microservices\/orders/)
+        await expect(findArtifacts(workspaceDir)).rejects.toThrow(/packages\/microservices\/orders/)
     })
 
-    it('fails when two packages of one kind share a name', () => {
+    it('fails when two packages of one kind share a name', async () => {
         write({
             'packages/microservices/orders/package.json': '{"name": "@acme/orders"}',
             'packages/microservices/orders-v2/package.json': '{"name": "@legacy/orders"}',
         })
 
-        expect(() => findArtifacts(workspaceDir))
+        await expect(findArtifacts(workspaceDir)).rejects
             .toThrow(/packages\/microservices\/orders.*packages\/microservices\/orders-v2.*'orders'/)
     })
 })

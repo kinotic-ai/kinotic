@@ -2,7 +2,7 @@
   <DeleteConfirmDialog
     :visible="project !== null"
     :name="project?.name ?? ''"
-    description="This permanently deletes the project and tears down its deployment."
+    description="This permanently deletes the project, tears down its deployment, and deletes its entity definitions with the data stored under them."
     confirm-label="Delete project"
     :loading="loading"
     :deleting="deleting"
@@ -24,8 +24,10 @@ import { DeleteConfirmDialog, type DeleteImpactRow, ProjectsIcon, showErrorToast
 import { count, findProjectTeardown, teardownRows } from '@/util/deleteImpact'
 
 /**
- * Confirms deleting a project, listing everything its deployment runs that the delete tears down
- * and what it keeps, such as the project's repository.
+ * Confirms deleting a project, listing what the delete removes: everything its deployment runs, and
+ * its entity definitions with their data, migration history and named queries, and what it keeps,
+ * such as the project's repository. Confirming starts the server's delete job, listed under Jobs,
+ * and waits for it.
  */
 const props = defineProps<{
   /** The project to delete; the dialog is open while this is set. */
@@ -66,13 +68,18 @@ async function loadImpact(project: Project | null): Promise<void> {
   }
 
   const rows = teardownRows([teardown])
-  removes.value = [{ icon: markRaw(ProjectsIcon), label: 'The project', items: [project.name] }, ...rows.removes]
-  kept.value = entityCount > 0
-    ? [...rows.kept, { icon: markRaw(Database), label: count(entityCount, 'entity definition') }]
-    : rows.kept
-  if (teardown.deployed) {
-    note.value = 'The project is removed right away; its deployment is torn down in the background.'
+  // its migration history and named queries go whether or not it has entity definitions
+  const dataRow: DeleteImpactRow = {
+    icon: markRaw(Database),
+    label: entityCount > 0
+      ? `${count(entityCount, 'entity definition')} with all stored data, and its migration history and named queries`
+      : 'Its migration history and named queries'
   }
+  removes.value = [{ icon: markRaw(ProjectsIcon), label: 'The project', items: [project.name] }, ...rows.removes, dataRow]
+  kept.value = rows.kept
+  note.value = teardown.deployed
+    ? 'The delete runs as a job you can follow under Jobs. The deployment is torn down in the background.'
+    : 'The delete runs as a job you can follow under Jobs.'
   loading.value = false
 }
 

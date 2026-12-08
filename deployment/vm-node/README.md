@@ -4,8 +4,8 @@ Provisioning for a node that runs Kinotic workloads with the `CLOUD_HYPERVISOR` 
 each workload is a [Kata Containers](https://katacontainers.io/) micro VM on
 [Cloud Hypervisor](https://www.cloudhypervisor.org/), driven through the Docker Engine API by
 the vm-manager. The same kit provisions the development server's nodes (bare-metal machines
-beside the Proxmox host, configured from `deployment/terraform/proxmox`'s `vm_manager_env`
-output) and any other node, cloud or bare metal.
+beside the Proxmox host, configured from their stack's `vm_manager_env` in
+`deployment/terraform/proxmox`'s `stacks` output) and any other node, cloud or bare metal.
 
 ```bash
 sudo ./setup-node.sh            # provision; idempotent, safe to re-run

@@ -8,6 +8,7 @@ import { VolumeMountManager } from '@/internal/api/storage/VolumeMountManager'
 import type { TelemetryTarget } from '@/internal/api/model/TelemetryTarget'
 import type { OtlpEndpoint } from '@/internal/api/model/OtlpEndpoint'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
+import { ADDRESS_OR_CIDR } from '@/internal/api/EgressPolicyManager'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 import { VmProviderType } from '@kinotic-ai/system-api'
 import { LogPolicy, Workload, WorkloadStatus, NetworkMode } from '@kinotic-ai/management-api'
@@ -108,12 +109,22 @@ export class BoxliteProvider implements IVmProvider {
             throw new Error(`boxlite supports ${MAX_WORKLOAD_VOLUME_MOUNTS} workload volume mount(s) `
                             + `alongside the log mount, but ${workload.volumeMounts.length} were declared`)
         }
+        // boxlite resolves an allowed name itself and admits whatever it answers, so a name that
+        // must reach only public addresses cannot be held to them here; the server validated
+        // every public address and CIDR, which boxlite admits exactly
+        const publicHosts = workload.network?.publicHosts ?? []
+        const publicName = publicHosts.find(host => !ADDRESS_OR_CIDR.test(host))
+        if (publicName !== undefined) {
+            throw new Error(`Workload ${workload.id} may reach '${publicName}' only at public addresses, which a `
+                            + 'boxlite node cannot enforce for a hostname; run it on a CLOUD_HYPERVISOR node')
+        }
         // A workload deserialized from the wire or a persisted state file may predate the
         // network field, whose absence means the policy the model defaults to
         const networkMode = workload.network?.mode ?? NetworkMode.ENABLED
         // The node's OTLP endpoint is a destination the workload cannot know, so the node adds
         // it rather than expecting the policy to name it
         const allowedHosts = [...new Set([...(workload.network?.allowedHosts ?? []),
+                                          ...publicHosts,
                                           ...(otlp !== null ? [HOST_FROM_GUEST] : [])])]
         const logPolicy = workload.logPolicy ?? new LogPolicy()
         return {

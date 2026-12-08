@@ -8,23 +8,15 @@
                          title="Never deployed" hint="Pushing to the repository's default branch deploys this project." />
 
     <template v-if="deployment">
-      <div v-if="phase === StatusType.FAILED && deployment.failureMessage"
-           class="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50/70 px-4 py-3.5 dark:border-red-500/30 dark:bg-red-500/10"
-           role="alert">
-        <span :class="['flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', TINTS.red]">
-          <CircleAlert :size="16" :stroke-width="1.75" aria-hidden="true" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-semibold text-red-800 dark:text-red-300">The last deployment failed</p>
-          <p class="mt-0.5 break-words text-[0.8125rem] text-red-700/90 dark:text-red-300/90">{{ deployment.failureMessage }}</p>
-        </div>
-        <a v-if="deployment.lastJobRunId" href="#latest-deployment-run"
-           class="flex shrink-0 items-center gap-1 self-center whitespace-nowrap text-sm font-medium text-red-700 hover:underline dark:text-red-300"
-           @click.prevent="scrollToLatestRun">
-          See what failed
-          <ArrowDown :size="14" :stroke-width="1.75" aria-hidden="true" />
-        </a>
-      </div>
+      <DeploymentFailureBanner v-if="phase === StatusType.FAILED && deployment.failureMessage"
+                               :message="deployment.failureMessage" class="mb-4">
+        <template v-if="deployment.lastJobRunId" #action>
+          <a href="#latest-deployment-run" class="flex items-center gap-1 hover:underline" @click.prevent="scrollToLatestRun">
+            See what failed
+            <ArrowDown :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </a>
+        </template>
+      </DeploymentFailureBanner>
 
       <div class="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard :tint="HEARTBEAT_TINTS[deploymentHeartbeat(phase)]" label="Status"
@@ -77,7 +69,7 @@
               <div class="min-w-0 flex-1">
                 <div class="text-xs text-muted-color">{{ onCommit.total.current }} of {{ onCommit.total.all }} workloads</div>
                 <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-200 dark:bg-surface-700">
-                  <div class="h-full rounded-full bg-sky-500" :style="{ width: `${onCommit.total.percent}%` }" />
+                  <div class="h-full rounded-full bg-primary" :style="{ width: `${onCommit.total.percent}%` }" />
                 </div>
               </div>
               <div class="text-4xl font-light tabular-nums tracking-tight text-surface-950 dark:text-surface-0">{{ onCommit.total.percent }}%</div>
@@ -87,7 +79,7 @@
                 <component :is="row.icon" :size="16" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
                 <span class="w-24 shrink-0 text-surface-800 dark:text-surface-100">{{ row.label }}</span>
                 <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-200 dark:bg-surface-700">
-                  <div class="h-full rounded-full bg-sky-500" :style="{ width: `${row.percent}%` }" />
+                  <div class="h-full rounded-full bg-primary" :style="{ width: `${row.percent}%` }" />
                 </div>
                 <span class="w-10 text-right text-xs tabular-nums text-muted-color">{{ row.percent }}%</span>
                 <span class="w-12 text-right text-xs font-medium tabular-nums text-surface-800 dark:text-surface-100">{{ row.current }} of {{ row.all }}</span>
@@ -127,7 +119,7 @@
 
         <DashboardSection :icon="Clock" class="order-7" :tint="TINTS.purple" title="History" :count="history.length"
                           :description="`Everything that happened to the deployment and what it runs, newest first. The latest ${HISTORY_PAGE_SIZE} entries.`">
-          <WatchEventsTimeline :entries="history" show-record empty-text="Nothing has happened to the deployment yet." />
+          <WatchEventsTimeline :entries="history" show-record :record-link="historyRecordLink" empty-text="Nothing has happened to the deployment yet." />
         </DashboardSection>
       </div>
     </template>
@@ -152,7 +144,7 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { Activity, ArrowDown, CircleAlert, Clock, GitCommitHorizontal, Globe, KeyRound, LaptopMinimalCheck, Server } from '@lucide/vue'
+import { Activity, ArrowDown, Clock, GitCommitHorizontal, Globe, KeyRound, LaptopMinimalCheck, Server } from '@lucide/vue'
 import { DatetimeUtil, HeartbeatIcon, PageHeader, shortSha, showErrorToast, EmptyChartCharacter, HEARTBEAT_TINTS } from '@kinotic-ai/frontend-common'
 import { JobRunProgress, ProjectDeployResultNames, WatchEventsTimeline, WorkloadLogsDialog, deploymentStatusSeverity,
          observedPhaseSeverity, deploymentHeartbeat } from '@kinotic-ai/frontend-common/management'
@@ -162,7 +154,9 @@ import { DeploymentStatusType,
          type MicroserviceDeployment,
          type ProjectDeployment,
          type UiDeployment,
-         type WatchEvent } from '@kinotic-ai/management-api'
+         type WatchEvent,
+         WatchedType } from '@kinotic-ai/management-api'
+import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
 import MicroserviceDeploymentsTable from '@/components/MicroserviceDeploymentsTable.vue'
 import UiDeploymentsTable from '@/components/UiDeploymentsTable.vue'
 import { DashboardSection, StatCard, TINTS } from '@kinotic-ai/frontend-common'
@@ -177,8 +171,9 @@ interface MachineRow extends MachineParticipantIdentity {
  * rendered live by JobRunProgress with the build log and the artifacts on their rows, the
  * microservices it has ensured with their log, restart and removal, the UIs it has published
  * with their sites, retry and removal, and the machine identities its workloads connect as.
- * Polls the deployment record so a new push swaps in its job run while the page is open, and
- * the UIs while a site is still provisioning.
+ * Polls the deployment record so a new push swaps in its job run while the page is open, the
+ * microservices while a restart or a removal is in progress, and the UIs while a site is still
+ * provisioning.
  */
 const props = defineProps<{
   applicationId: string
@@ -209,7 +204,7 @@ const loading = ref(true)
 /** The phase groups a workload's status falls in, worst last, with the colour of each. */
 const STATUS_BUCKETS = [
   { severity: 'success', label: 'Running', border: 'border-green-500' },
-  { severity: 'info', label: 'In progress', border: 'border-sky-500' },
+  { severity: 'info', label: 'In progress', border: 'border-primary-500' },
   { severity: 'warn', label: 'Needs attention', border: 'border-amber-500' },
   { severity: 'danger', label: 'Failed', border: 'border-red-500' },
   { severity: 'secondary', label: 'Pending', border: 'border-surface-300 dark:border-surface-600' }
@@ -257,9 +252,12 @@ async function loadDeployment(): Promise<void> {
     deployment.value = await Kinotic.projects.findDeployment(props.projectId)
     error.value = null
     // a deployment ensures the microservices, publishes the UIs and provisions the machines it
-    // needs, so the listings only change with a run, or with an action taken here; a site
-    // keeps being checked after the run, so those are watched until they are reconciled
-    if (deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId) {
+    // needs, so the listings change with a run, or with an action taken here. A restart or a
+    // removal is answered by the microservice's worker after the call returns, and a removal
+    // deletes its machine too, so everything is re-read until the microservices are reconciled;
+    // a site keeps being checked after the run, so the UIs are watched the same way
+    const runChanged = deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId
+    if (runChanged || microservices.value.some(microservice => !microservice.state.reconciled)) {
       await loadDetails()
     } else if (uis.value.some(ui => !ui.state.reconciled)) {
       await loadUis()
@@ -299,6 +297,11 @@ async function loadDetails(): Promise<void> {
 
 async function loadUis(): Promise<void> {
   uis.value = await Kinotic.uiDeployments.findAllForProject(props.projectId)
+}
+
+// A deploy job's run opens on the organization's Jobs page; the deployment's other records are on this page
+function historyRecordLink(entry: WatchEvent): string | null {
+  return entry.type === WatchedType.JOB_RUN ? `/jobs/${encodeURIComponent(entry.id)}` : null
 }
 
 async function loadHistory(): Promise<void> {

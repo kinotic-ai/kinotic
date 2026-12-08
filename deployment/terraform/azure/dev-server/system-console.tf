@@ -3,7 +3,7 @@
 # registration only this tenant's accounts can use. A system user adds it in the console under
 # Sign-in providers, as a Microsoft Entra ID provider, with the client id, directory id and secret output
 # below; the console then shows the callback URL, whose last segment is the provider's id, which goes
-# in var.system_sign_in_provider_id so the registration lists that URL.
+# in var.system_sign_in_provider_ids under the environment's name, so the registration lists that URL.
 
 resource "azuread_application" "system_console" {
   # what Microsoft's sign-in page names as the application being signed in to
@@ -15,7 +15,7 @@ resource "azuread_application" "system_console" {
   }
 
   web {
-    redirect_uris = var.system_sign_in_provider_id == "" ? [] : ["https://${local.system_api_hostname}/api/auth/system/login/oidc/callback/${var.system_sign_in_provider_id}"]
+    redirect_uris = [for id in compact([lookup(var.system_sign_in_provider_ids, local.environment, "")]) : "https://${local.system_api_hostname}/api/auth/system/login/oidc/callback/${id}"]
     implicit_grant {
       access_token_issuance_enabled = false
       id_token_issuance_enabled     = false
@@ -53,7 +53,7 @@ resource "azuread_service_principal" "system_console" {
 
 resource "azuread_application_password" "system_console" {
   application_id = azuread_application.system_console.id
-  display_name   = "${var.project}-${var.environment}-system-console"
+  display_name   = "${var.project}-${local.environment}-system-console"
 }
 
 # What a system user enters in the console's Sign-in providers page for this registration

@@ -9,7 +9,9 @@ import org.kinotic.domain.api.model.Reconcilable;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.OrganizationScoped;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 /**
  * The standing deployment of one microservice artifact of a {@link Project}: the VM running
@@ -61,6 +63,13 @@ public class MicroserviceDeployment implements Reconcilable<DeploymentState>, Or
      * workload.
      */
     private String entryPoint;
+
+    /**
+     * The destinations beyond the app server the workload was started allowed to reach, the
+     * {@link MicroserviceArtifact#allowedHosts()} it was deployed from. A commit that changes them
+     * replaces the workload.
+     */
+    private List<String> allowedHosts = new ArrayList<>();
 
     /**
      * Why the microservice is not running as it should, or {@code null} when it is: the failure

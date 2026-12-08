@@ -62,7 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Test base for tests that need the Kinotic stack (Elasticsearch + kinotic-migration + OpenFGA)
+ * Test base for tests that need the Kinotic stack (Elasticsearch + kinotic-migration + OpenFGA + Loki)
  * via Docker Compose (compose.kinotic-test.yml).
  * Uses Testcontainers Docker Compose support.
  */

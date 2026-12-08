@@ -1,5 +1,6 @@
 # Minimal compose for the kinotic-test integration tests: Elasticsearch + migration + OpenFGA with its system
-# store (no Kibana, OTEL, or server), with the test refresh interval of compose.elasticsearch-test-settings.yml.
+# store + Loki (no Kibana, OTEL collector, or server), with the test refresh interval of
+# compose.elasticsearch-test-settings.yml.
 # No service overrides here: redefining an included service ("conflicts with imported resource") fails on
 # older Docker Compose (the CI runner). The ES data volume is a named volume in compose.elasticsearch.yml,
 # cleared by `down -v` between runs.
@@ -8,3 +9,11 @@ include:
   - compose.elasticsearch-test-settings.yml
   - compose.kinotic-migration.yml
   - compose.openfga.yml
+
+services:
+  # The log store as the deployments run it, with its deletion API: a workload's record is deleted only after
+  # its logs are, so the tests that delete workloads need it
+  loki:
+    extends:
+      file: compose-otel.yml
+      service: loki
