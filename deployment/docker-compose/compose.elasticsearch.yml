@@ -5,6 +5,10 @@ services:
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
+      # a write to an index that does not exist fails rather than creating it with mappings guessed from the
+      # document: every index is created by a migration or by publishing an entity definition, so a missing
+      # one was deleted
+      - action.auto_create_index=false
     healthcheck:
       # a restarted node answers _cluster/health with 200 while its shards are still recovering (status red), so the
       # check waits for yellow, which answers 408 until every primary shard is active
