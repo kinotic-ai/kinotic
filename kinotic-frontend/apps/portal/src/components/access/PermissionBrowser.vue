@@ -18,7 +18,7 @@
           <span class="truncate text-sm text-surface-900 dark:text-surface-50" v-tooltip.top="item.id">{{ item.name }}</span>
           <span class="flex shrink-0 items-center gap-5">
             <label v-for="option in item.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
-              <Checkbox binary :model-value="holds(item.id, option.name)" :disabled="everywhere.includes(option.name)"
+              <Checkbox binary :model-value="holds(item.id, option.name)" :disabled="disabled || everywhere.includes(option.name)"
                         @update:model-value="set(item.id, option.name, $event)" />
               {{ option.label }}
             </label>
@@ -29,19 +29,19 @@
                   :aria-expanded="opened === item.id" @click="opened = opened === item.id ? null : item.id">
             <span class="truncate text-sm text-surface-900 dark:text-surface-50" v-tooltip.top="item.id">{{ item.name }}</span>
             <span class="flex shrink-0 items-center gap-2 text-[0.8125rem]"
-                  :class="heldOn(item).length > 0 ? 'font-medium text-surface-900 dark:text-surface-50' : 'text-muted-color'">
-              {{ heldOn(item).length }} of {{ item.options.length }}
+                  :class="tickedOn(item) > 0 ? 'font-medium text-surface-900 dark:text-surface-50' : 'text-muted-color'">
+              {{ tickedOn(item) }} of {{ item.options.length }}
               <component :is="opened === item.id ? ChevronDown : ChevronRight" :size="15" :stroke-width="1.75" aria-hidden="true" />
             </span>
           </button>
           <div v-if="opened === item.id" class="bg-surface-50 px-5 pt-2 pb-3 dark:bg-surface-800/30">
-            <div class="mb-2 flex gap-3 text-[0.8125rem]">
+            <div v-if="!disabled" class="mb-2 flex gap-3 text-[0.8125rem]">
               <button type="button" class="text-primary hover:underline" @click="setAll(item, true)">Select all</button>
               <button type="button" class="text-primary hover:underline" @click="setAll(item, false)">Clear</button>
             </div>
             <div class="grid gap-2 sm:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
               <label v-for="option in item.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
-                <Checkbox binary :model-value="holds(item.id, option.name)" :disabled="everywhere.includes(option.name)"
+                <Checkbox binary :model-value="holds(item.id, option.name)" :disabled="disabled || everywhere.includes(option.name)"
                           @update:model-value="set(item.id, option.name, $event)" />
                 {{ option.label }}
               </label>
@@ -99,6 +99,8 @@ const props = withDefaults(defineProps<{
   noun: string
   /** What several of them are called, such as `entities`. */
   plural: string
+  /** Shows what is held without letting it be changed. */
+  disabled?: boolean
 }>(), {
   everywhere: () => []
 })
@@ -135,6 +137,11 @@ function heldAt(id: string): string[] {
 function heldOn(item: PermissionItem): string[] {
   const held = heldAt(item.id)
   return item.options.map(option => option.name).filter(permission => held.includes(permission))
+}
+
+// how many of the thing's permissions show ticked: those held on it and those held on every thing
+function tickedOn(item: PermissionItem): number {
+  return item.options.filter(option => holds(item.id, option.name)).length
 }
 
 function holds(id: string, permission: string): boolean {

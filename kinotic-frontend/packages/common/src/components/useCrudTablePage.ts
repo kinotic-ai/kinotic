@@ -15,7 +15,8 @@ import { showErrorToast } from '../util/helpers'
 export type PageLoader = (pageable: Pageable, searchText: string | null) => Promise<IterablePage<DescriptiveIdentifiable>>
 
 /**
- * The state and behavior every CrudTable management page shares: {@link refreshTable}, the
+ * The state and behavior every CrudTable management page shares: {@link refreshTable}, which reads
+ * the page shown again, {@link restartTable}, which shows another list from its first page, the
  * search model, a dataSource delegating to the page's load function, {@link run} — a
  * mutation wrapped in success/failure toasts, refreshing on success — shownRows, the rows
  * the table currently shows in their order, and {@link removeRow}, which takes a row the page
@@ -39,6 +40,10 @@ export function useCrudTablePage(load: PageLoader) {
     crudTable.value?.find()
   }
 
+  function restartTable() {
+    crudTable.value?.restart()
+  }
+
   function removeRow(id: string) {
     crudTable.value?.removeRow(id)
   }
@@ -53,7 +58,7 @@ export function useCrudTablePage(load: PageLoader) {
     }
   }
 
-  return { tableSearch, dataSource, refreshTable, run, shownRows, removeRow }
+  return { tableSearch, dataSource, refreshTable, restartTable, run, shownRows, removeRow }
 }
 
 /**
@@ -77,6 +82,31 @@ export function filteredPageLoader<D, Row extends DescriptiveIdentifiable>(
     const page: Page<DescriptiveIdentifiable> = {
       content: rows,
       totalElements: searchText ? rows.length : dtoPage.totalElements ?? rows.length,
+      cursor: undefined
+    }
+    return new FunctionalIterablePage(pageable, page, (next: Pageable) => load(next, searchText))
+  }
+  return load
+}
+
+/**
+ * Builds a {@link PageLoader} for a list its service answers whole: reads every row, keeps the ones matching the
+ * search over the given row fields, and answers the page asked for.
+ */
+export function listPageLoader<Row extends DescriptiveIdentifiable>(
+  fetchRows: () => Promise<Row[]>,
+  searchFields: (row: Row) => (string | null | undefined)[]
+): PageLoader {
+  async function load(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
+    let rows = await fetchRows()
+    if (searchText) {
+      const needle = searchText.trim().toLowerCase()
+      rows = rows.filter(row => searchFields(row).some(field => (field ?? '').toLowerCase().includes(needle)))
+    }
+    const start = pageNumberOf(pageable) * pageable.pageSize
+    const page: Page<DescriptiveIdentifiable> = {
+      content: rows.slice(start, start + pageable.pageSize),
+      totalElements: rows.length,
       cursor: undefined
     }
     return new FunctionalIterablePage(pageable, page, (next: Pageable) => load(next, searchText))

@@ -1,21 +1,22 @@
 <template>
   <GrantAccessDrawer :visible="visible"
                      description="Give one of this application's users, machines or groups, or every user of a tenant, a role on the whole application, on one tenant, on one definition's rows, or on those rows in one tenant. A role granted to the default group is one every new user starts with."
-                     :tabs="tabs" :roles="roles" :ready="resource !== null" :grant="grant"
+                     :tint="TINTS.blue" :tabs="tabs" :roles="roles" :ready="resource !== null" :grant="grant"
                      @update:visible="emit('update:visible', $event)" @granted="emit('granted', $event)">
-    <div>
-      <span class="mb-2 block text-sm font-medium">Where</span>
-      <SelectButton v-model="scope" :options="SCOPES" :allow-empty="false" class="mb-3" />
-      <Select v-if="scope === 'One tenant'" v-model="tenantId" :options="tenants" editable placeholder="Tenant id" class="w-full"
-              empty-message="No tenant known yet; type its id" />
-    </div>
-    <div>
-      <span class="mb-2 block text-sm font-medium">Which rows</span>
-      <SelectButton v-model="rows" :options="ROWS" :allow-empty="false" class="mb-3" />
-      <Select v-if="rows === 'One definition'" v-model="definitionId" :options="definitions" option-label="name" option-value="id" filter
-              placeholder="Choose a definition" class="w-full" empty-message="No published definition yet" />
-      <p class="mt-1.5 text-[0.8125rem] text-muted-color">{{ reach }}</p>
-    </div>
+    <DashboardSection :icon="MapPin" :tint="TINTS.blue" title="Where" description="The whole application, or one of its tenants.">
+      <div class="flex flex-col gap-3 p-5">
+        <SelectButton v-model="scope" :options="SCOPES" :allow-empty="false" aria-label="Where the role applies" />
+        <Select v-if="scope === 'One tenant'" v-model="tenantId" :options="tenants" editable placeholder="Tenant id" class="w-full"
+                empty-message="No tenant known yet; type its id" />
+      </div>
+    </DashboardSection>
+    <DashboardSection :icon="Table" :tint="TINTS.blue" title="Which rows" :description="reach">
+      <div class="flex flex-col gap-3 p-5">
+        <SelectButton v-model="rows" :options="ROWS" :allow-empty="false" aria-label="Which rows the role reaches" />
+        <Select v-if="rows === 'One definition'" v-model="definitionId" :options="definitions" option-label="name" option-value="id" filter
+                placeholder="Choose a definition" class="w-full" empty-message="No published definition yet" />
+      </div>
+    </DashboardSection>
   </GrantAccessDrawer>
 </template>
 
@@ -23,8 +24,10 @@
 import { computed, ref, watch } from 'vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
+import { MapPin, Table } from '@lucide/vue'
 import { Kinotic } from '@kinotic-ai/core'
 import type { Grant, Resource, RoleDefinition, Subject } from '@kinotic-ai/management-api'
+import { DashboardSection, TINTS } from '@kinotic-ai/frontend-common'
 import { GrantAccessDrawer, type SubjectPickerTab, type SubjectOption } from '@kinotic-ai/frontend-common/management'
 import { type DefinitionOption, definitionOf, resourceOf, tenantOf, tenantOption } from './applicationResources'
 

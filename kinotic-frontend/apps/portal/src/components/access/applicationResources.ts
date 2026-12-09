@@ -117,17 +117,6 @@ export function definitionOf(resource: Resource): string | null {
 }
 
 /**
- * Whether a grant made on one resource reaches another: the resource itself, the whole application, or the
- * tenant or the definition of a definition's rows within a tenant.
- */
-export function reaches(made: Resource, resource: Resource): boolean {
-  const same = made.type === resource.type && made.id === resource.id
-  const above = resource.type === TENANT_DEFINITION
-      && (made.type === TENANT && made.id === tenantOf(resource) || made.type === ENTITY_DEFINITION && made.id === definitionOf(resource))
-  return same || made.type === APPLICATION || above
-}
-
-/**
  * How a resource is named on a grant row and in a sentence: the whole application, the tenant, a definition's
  * rows in every tenant, or a definition's rows in one tenant, the definition by its name.
  */
@@ -138,11 +127,6 @@ export function resourceLabel(resource: Resource, definitions: DefinitionOption[
 /** Whose grants the list of the grants reaching a resource shows. */
 export function grantsDescription(resource: Resource): string {
   return textOf(resource).grantsDescription
-}
-
-/** Whether a resource is the whole application. */
-export function isWholeApplication(resource: Resource): boolean {
-  return resource.type === APPLICATION
 }
 
 /** A definition's name, or the last segment of its id for one the pickers do not list. */

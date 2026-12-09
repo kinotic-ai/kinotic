@@ -1,4 +1,4 @@
-import type { Grant, Resource, RoleDefinition } from '@kinotic-ai/management-api'
+import type { Resource, RoleDefinition } from '@kinotic-ai/management-api'
 
 /**
  * The home types of the built-in roles, outermost first: a type is above another when a role homed at the other may
@@ -50,14 +50,4 @@ export function accessPath(resource: Resource, context: { applicationId?: string
       ret = null
   }
   return ret
-}
-
-/** The grants made on the resource itself, in the order listed. */
-export function grantsOn(grants: Grant[], resource: Resource): Grant[] {
-  return grants.filter(grant => sameResource(grant.resource, resource))
-}
-
-/** The grants reaching the resource from an ancestor, in the order listed: nearest ancestor first. */
-export function grantsAbove(grants: Grant[], resource: Resource): Grant[] {
-  return grants.filter(grant => !sameResource(grant.resource, resource))
 }

@@ -1,61 +1,116 @@
 <template>
-  <DataTable :value="rows" data-key="key" :table-style="{ tableLayout: 'fixed' }">
-    <Column header="Who" :style="{ width: widths.who }">
-      <template #body="{ data, index }">
-        <SubjectCell :subject="data.subject" :label="labelOf(data.subject)" :detail="detailOf?.(data.subject)" :index="index" />
-      </template>
-    </Column>
-    <Column header="Roles" :style="{ width: widths.roles }">
-      <template #body="{ data }">
-        <span class="flex flex-wrap gap-1">
-          <TableChip v-for="grant in data.grants" :key="grant.id" v-tooltip.top="permissionsOf(grant.roleId)">
-            {{ roleName(grant.roleId) }}
-            <button v-if="revoke" type="button" :aria-label="`Revoke ${roleName(grant.roleId)}`" v-tooltip.top="'Revoke'"
-                    class="-mr-1 flex h-4 w-4 items-center justify-center rounded text-surface-400 transition-colors hover:bg-surface-200 hover:text-red-600 dark:hover:bg-surface-700 dark:hover:text-red-400"
-                    @click="confirmRevoke(grant)">
-              <X :size="12" :stroke-width="2" aria-hidden="true" />
-            </button>
-          </TableChip>
-        </span>
-      </template>
-    </Column>
-    <Column v-if="$slots.where" :header="whereHeader" :style="{ width: widths.where }">
-      <template #body="{ data }"><slot name="where" :grant="data.grants[0]" /></template>
-    </Column>
-  </DataTable>
-  <ConfirmDialog v-if="revoke" :group="confirmGroup" />
+  <CrudTable ref="crudTable" :headers="headers" :data-source="dataSource" :search="tableSearch" :create-new-button-text="addLabel"
+             :empty-state-text="emptyText" :is-show-add-new="addLabel !== undefined" :row-actions="rowActions" :selected-id="highlighted?.id"
+             @update:search="tableSearch = $event" @row-hover="row => hover(row as GrantRow)" @on-row-click="row => open(row as GrantRow)"
+             @add-item="emit('add')">
+    <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
+    <template #item.who="{ item, index }">
+      <SubjectCell class="font-sans" :subject="item.subject" :label="labelOf(item.subject)" :detail="detailOf?.(item.subject)" :index="index" />
+    </template>
+    <template #item.roles="{ item }">
+      <span class="flex flex-wrap gap-1">
+        <TableChip v-for="grant in item.grants" :key="grant.id" v-tooltip.top="permissionsOf(grant.roleId)">{{ roleName(grant.roleId) }}</TableChip>
+      </span>
+    </template>
+    <template v-if="$slots.where" #item.where="{ item }"><slot name="where" :grant="item.grants[0]" /></template>
+  </CrudTable>
+
+  <!-- The picked row opens beside the list; the arrows step through the rows the table shows -->
+  <SteppingDrawer v-model:visible="drawerVisible" :position="position" :total="shownGrantRows.length" @step="step">
+    <template #title>
+      <span v-if="shownRow" class="truncate text-sm font-medium text-surface-950 dark:text-surface-0">{{ labelOf(shownRow.subject) }}</span>
+    </template>
+    <div v-if="shownRow" class="flex flex-col gap-4">
+      <div class="flex items-center gap-4 rounded-xl border border-surface-200 bg-surface-0 p-5 dark:border-surface-700 dark:bg-surface-800/30">
+        <InitialsTile :name="labelOf(shownRow.subject)" :index="Math.max(position - 1, 0)" size="lg" />
+        <div class="min-w-0 flex-1">
+          <h2 class="truncate text-lg font-semibold text-surface-950 dark:text-surface-0">{{ labelOf(shownRow.subject) }}</h2>
+          <p class="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-muted-color">
+            {{ detailOf?.(shownRow.subject) ?? (shownRow.subject.type === SubjectType.GROUP ? 'Group' : 'Member') }}
+            <template v-if="$slots.where">
+              <span aria-hidden="true">·</span>
+              <slot name="where" :grant="shownRow.grants[0]" />
+            </template>
+          </p>
+        </div>
+      </div>
+      <form class="flex flex-col gap-4" @submit.prevent="saveRoles">
+        <DashboardSection :icon="ShieldCheck" :tint="tint" title="Roles"
+                          :description="changeable(shownRow) ? 'A role added is granted here and one removed is revoked, once saved.' : 'The roles held here. They are changed where they were granted.'">
+          <PickedList v-model="picked" :options="offered" add-placeholder="Add a role" empty-text="No role yet"
+                      none-left-text="No other role can be granted here" :disabled="!changeable(shownRow)">
+            <template #item="{ item }"><RoleLabel :role="item" /></template>
+          </PickedList>
+        </DashboardSection>
+        <div v-if="changeable(shownRow)" class="flex justify-end">
+          <Button type="submit" label="Save roles" icon="pi pi-check" size="small" :loading="saving" :disabled="!changed" />
+        </div>
+      </form>
+    </div>
+  </SteppingDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed, useId, useSlots } from 'vue'
-import Column from 'primevue/column'
-import ConfirmDialog from 'primevue/confirmdialog'
-import DataTable from 'primevue/datatable'
+import { computed, ref, useSlots, watch } from 'vue'
+import Button from 'primevue/button'
+import type { MenuItem } from 'primevue/menuitem'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { X } from '@lucide/vue'
-import type { Grant, RoleDefinition, Subject } from '@kinotic-ai/management-api'
-import { describePermission } from '../../util/access'
-import { showErrorToast } from '../../util/helpers'
+import { ShieldCheck } from '@lucide/vue'
+import { type Grant, type Resource, type RoleDefinition, type Subject, SubjectType } from '@kinotic-ai/management-api'
+import { useSteppingDrawer } from '../../composables/useSteppingDrawer'
+import type { CrudHeader } from '../../types/CrudHeader'
+import type { DescriptiveIdentifiable } from '../../types/DescriptiveIdentifiable'
+import { describePermission, isAuthorizationError } from '../../util/access'
+import { settleAll, showErrorToast } from '../../util/helpers'
+import CrudTable from '../CrudTable.vue'
+import DashboardSection from '../DashboardSection.vue'
+import InitialsTile from '../InitialsTile.vue'
+import PickedList from '../PickedList.vue'
+import SteppingDrawer from '../SteppingDrawer.vue'
 import SubjectCell from '../SubjectCell.vue'
 import TableChip from '../TableChip.vue'
+import RoleLabel from './RoleLabel.vue'
+import { listPageLoader, useCrudTablePage } from '../useCrudTablePage'
+
+/** A subject's grants on one resource, as the table lists them in one row. */
+interface GrantRow extends DescriptiveIdentifiable {
+  id: string
+  subject: Subject
+  grants: Grant[]
+}
 
 /**
- * The grants of a store, a row for each subject and the resource its grants were made on: who holds which roles,
- * each role a chip, where the grants were made when the `where` slot says so, and, when a `revoke` is given, a
- * button on each chip that revokes that grant once the viewer confirms it.
+ * The grants of a store as a list: a row for each subject and the resource its grants were made on, saying who
+ * holds which roles, each role a chip, and where the grants were made when the `where` slot says so. The list is
+ * searched and paged, and a button starts a new grant when `addLabel` names it. A row opens beside the list with
+ * its roles, which a viewer given a `grant` and a `revoke` adds to, removes from and saves, and a row's menu revokes
+ * each of its grants once the viewer confirms it. The `toolbar` slot holds the page's filters.
  */
 const props = defineProps<{
-  grants: Grant[]
+  /** Reads the grants to list. A refusal is shown in place of the rows. */
+  load: () => Promise<Grant[]>
   /** The roles the grants name, for the name and the permissions of each. */
   roles: RoleDefinition[]
+  /** The roles that can be added to a row; every role when left out. */
+  offeredRoles?: RoleDefinition[]
+  /** Classes of the icon tile of a row's card, one of TINTS. */
+  tint: string
   labelOf: (subject: Subject) => string
   /** What a subject is, shown under its name; by default a member or a group, as its type says. */
   detailOf?: (subject: Subject) => string | undefined
   /** The header of the column the `where` slot fills. The slot is given one grant of the row, all made on one resource. */
   whereHeader?: string
-  /** Revokes a grant in its store. Without it the chips have no Revoke button. */
+  /** The label of the button that starts a grant, which emits `add`. Without it the list has no such button. */
+  addLabel?: string
+  /** What the list says when it holds no grant. */
+  emptyText?: string
+  /** Grants a role to a subject on a resource. Without it a row's roles are shown and not changed. */
+  grant?: (subject: Subject, roleId: string, resource: Resource) => Promise<Grant>
+  /** Revokes a grant in its store. Without it a row's roles are shown and not changed, and the rows have no menu. */
   revoke?: (grant: Grant) => Promise<void>
+  /** Whether a grant is changed and revoked from this list; every grant when left out. */
+  revocable?: (grant: Grant) => boolean
   /** Where the confirmation says a grant is revoked, such as `here` or `on tenant acme`. */
   revokeWhere?: (grant: Grant) => string
   /** What the confirmation says becomes of the subject's access. */
@@ -63,29 +118,123 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** A grant was revoked in its store. */
-  revoked: [grant: Grant]
+  /** The button that starts a grant was pressed. */
+  add: []
 }>()
 
 const slots = useSlots()
 const toast = useToast()
 const confirm = useConfirm()
-// the dialog this table hosts answers its own confirmations only, whatever else on the page hosts one
-const confirmGroup = useId()
 
-// a subject's grants on one resource share a row, placed where the first of them was listed
-const rows = computed(() => {
-  const ret = new Map<string, { key: string, subject: Subject, grants: Grant[] }>()
-  for (const grant of props.grants) {
-    const key = `${grant.subject.type}:${grant.subject.id}@${grant.resource.type}:${grant.resource.id}`
-    const row = ret.get(key) ?? { key, subject: grant.subject, grants: [] }
-    row.grants.push(grant)
-    ret.set(key, row)
+const { tableSearch, dataSource, refreshTable, restartTable, shownRows } = useCrudTablePage(listPageLoader(fetchRows, row =>
+    [props.labelOf(row.subject), props.detailOf?.(row.subject), ...row.grants.map(grant => roleName(grant.roleId))]))
+const shownGrantRows = computed(() => shownRows.value as GrantRow[])
+const { selected, visible: drawerVisible, position, open, step, highlighted, hover } = useSteppingDrawer(shownGrantRows, row => row.id)
+// the row as the table holds it now, so roles saved while the drawer is open show as saved
+const shownRow = computed(() => shownGrantRows.value.find(row => row.id === selected.value?.id) ?? selected.value)
+
+// the ids of the roles picked in the open row
+const picked = ref<string[]>([])
+const saving = ref(false)
+
+// the roles a row can hold, and any it holds beyond them, so every role held is listed
+const offered = computed(() => {
+  const ret = [...props.offeredRoles ?? props.roles]
+  for (const grant of shownRow.value?.grants ?? []) {
+    const role = roleOf(grant.roleId)
+    if (role && !ret.includes(role)) {
+      ret.push(role)
+    }
   }
-  return [...ret.values()]
+  return ret
 })
 
-const widths = computed(() => slots.where ? { who: '32%', roles: '43%', where: '25%' } : { who: '40%', roles: '60%' })
+const changed = computed(() => {
+  const held = shownRow.value?.grants.map(grant => grant.roleId) ?? []
+  return picked.value.length !== held.length || held.some(roleId => !picked.value.includes(roleId))
+})
+
+defineExpose({
+  /** Reads the grants again, as after a grant was made. */
+  refresh: refreshTable,
+  /** Lists the grants `load` now answers in place of the ones shown, as when the page looks at another resource. */
+  restart: restartTable
+})
+
+const headers = computed<CrudHeader[]>(() => slots.where
+    ? [{ field: 'who', header: 'Who', sortable: false, width: '32%' },
+       { field: 'roles', header: 'Roles', sortable: false, width: '43%' },
+       { field: 'where', header: props.whereHeader ?? '', sortable: false, width: '25%' }]
+    : [{ field: 'who', header: 'Who', sortable: false, width: '40%' },
+       { field: 'roles', header: 'Roles', sortable: false, width: '60%' }])
+
+// a subject's grants on one resource share a row, placed where the first of them was listed
+async function fetchRows(): Promise<GrantRow[]> {
+  try {
+    const ret = new Map<string, GrantRow>()
+    for (const grant of await props.load()) {
+      const id = rowId(grant)
+      const row = ret.get(id) ?? { id, subject: grant.subject, grants: [] }
+      row.grants.push(grant)
+      ret.set(id, row)
+    }
+    return [...ret.values()]
+  } catch (err) {
+    // a refusal is shown by the table in place of its rows
+    if (!isAuthorizationError(err)) {
+      showErrorToast(toast, 'Failed to load the grants', err, { life: 8000 })
+    }
+    throw err
+  }
+}
+
+/** Whether the viewer may change the roles of a row: one given a grant and a revoke, for grants changed from this list. */
+function changeable(row: GrantRow): boolean {
+  return !!props.grant && !!props.revoke && row.grants.every(grant => props.revocable?.(grant) ?? true)
+}
+
+function rowId(grant: Grant): string {
+  return `${grant.subject.type}:${grant.subject.id}@${grant.resource.type}:${grant.resource.id}`
+}
+
+function rowActions(row: GrantRow): MenuItem[] {
+  const actions: MenuItem[] = []
+  if (changeable(row)) {
+    actions.push({ label: 'Edit access', icon: 'pi pi-pencil', command: () => open(row) })
+  }
+  if (props.revoke) {
+    actions.push(...row.grants.filter(grant => props.revocable?.(grant) ?? true)
+        .map(grant => ({ label: `Revoke ${roleName(grant.roleId)}`, icon: 'pi pi-ban', command: () => confirmRevoke(grant) })))
+  }
+  return actions
+}
+
+// grants the roles added since the row was read and revokes the ones removed
+async function saveRoles(): Promise<void> {
+  const row = shownRow.value
+  if (!row || !props.grant || !props.revoke) {
+    return
+  }
+  const resource = row.grants[0]!.resource
+  const granted = picked.value.filter(roleId => !row.grants.some(grant => grant.roleId === roleId))
+  const revoked = row.grants.filter(grant => !picked.value.includes(grant.roleId))
+  // a row left with no role is no longer listed, so its drawer closes
+  const emptied = picked.value.length === 0
+  saving.value = true
+  try {
+    await settleAll([...granted.map(roleId => props.grant!(row.subject, roleId, resource)), ...revoked.map(grant => props.revoke!(grant))])
+    toast.add({ severity: 'success', summary: 'Access saved', life: 4000 })
+    if (emptied) {
+      drawerVisible.value = false
+    }
+  } catch (err) {
+    showErrorToast(toast, 'Failed to save access', err, { life: 8000 })
+  } finally {
+    saving.value = false
+    // read again after a failure too, since some of the changes may have been made
+    refreshTable()
+  }
+}
 
 function roleOf(roleId: string): RoleDefinition | undefined {
   return props.roles.find(role => role.id === roleId)
@@ -102,7 +251,6 @@ function permissionsOf(roleId: string): string | undefined {
 function confirmRevoke(grant: Grant): void {
   const where = props.revokeWhere ? ` ${props.revokeWhere(grant)}` : ''
   confirm.require({
-    group: confirmGroup,
     header: 'Revoke access',
     message: `Revoke ${roleName(grant.roleId)} from ${props.labelOf(grant.subject)}${where}? ${props.revokeConsequence ?? ''}`.trim(),
     icon: 'pi pi-exclamation-triangle',
@@ -115,10 +263,21 @@ function confirmRevoke(grant: Grant): void {
 async function revokeConfirmed(grant: Grant): Promise<void> {
   try {
     await props.revoke?.(grant)
-    emit('revoked', grant)
+    // a row whose only grant was revoked is no longer listed, so its drawer closes
+    if (shownRow.value?.id === rowId(grant) && shownRow.value.grants.length === 1) {
+      drawerVisible.value = false
+    }
+    refreshTable()
     toast.add({ severity: 'success', summary: 'Access revoked', life: 4000 })
   } catch (err) {
     showErrorToast(toast, 'Failed to revoke access', err, { life: 8000 })
   }
 }
+
+// The drawer shows the roles of the row it is given, and again when it opens or is given another, as a row stepped
+// to. The same row read again after a save leaves the roles picked as they are, so a change that failed can be
+// saved again. Declared last, since it runs at once and reads what is declared above
+watch([() => shownRow.value?.id, drawerVisible], () => {
+  picked.value = shownRow.value?.grants.map(grant => grant.roleId) ?? []
+}, { immediate: true })
 </script>
