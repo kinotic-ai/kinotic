@@ -262,13 +262,6 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
-        name: 'application-access',
-        path: 'access',
-        meta: { sidebar: applicationItem('Access', LockKeyhole, 65, 'Organization access') } as RouteMeta,
-        component: () => import('@/pages/ApplicationAccessPage.vue'),
-        props: true
-      },
-      {
         name: 'application-settings',
         path: 'settings',
         meta: { sidebar: applicationItem('Settings', Settings, 70, 'Settings') } as RouteMeta,
@@ -325,10 +318,10 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
-        name: 'project-access',
-        path: 'access',
-        meta: { sidebar: projectItem('Access', LockKeyhole, 60) } as RouteMeta,
-        component: () => import('@/pages/ProjectAccessPage.vue'),
+        name: 'project-settings',
+        path: 'settings',
+        meta: { sidebar: projectItem('Settings', Settings, 60) } as RouteMeta,
+        component: () => import('@/pages/ProjectSettings.vue'),
         props: true
       }
     ]

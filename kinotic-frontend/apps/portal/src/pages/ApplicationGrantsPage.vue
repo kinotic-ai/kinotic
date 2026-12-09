@@ -7,7 +7,7 @@
       </template>
     </PageHeader>
 
-    <NoAccessState v-if="refused" description="No grant you hold reaches this application's access. A member who manages the application's access can grant you access from its Access page, under Organization access." />
+    <NoAccessState v-if="refused" description="No grant you hold reaches this application's access. A member who manages the application's access can grant you access from the Organization access tab of its Settings." />
     <div v-else class="flex flex-col gap-4">
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 

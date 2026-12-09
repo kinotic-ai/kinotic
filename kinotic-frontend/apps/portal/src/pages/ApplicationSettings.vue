@@ -1,7 +1,7 @@
 <template>
   <div>
     <PageHeader title="Settings"
-                description="Name, description, tenancy, primary UI, the User Specific Experience, sign-in providers, and the emails this application sends." />
+                description="Name, description, tenancy, primary UI, the User Specific Experience, sign-in providers, the emails this application sends, and which members of your organization may work with it." />
 
     <Tabs lazy :value="activeTab" @update:value="selectTab">
       <TabList>
@@ -13,6 +13,9 @@
         </Tab>
         <Tab value="invitation-email">
           <span class="flex items-center gap-2"><Mail :size="18" :stroke-width="1.75" aria-hidden="true" />Invitation email</span>
+        </Tab>
+        <Tab value="organization-access">
+          <span class="flex items-center gap-2"><LockKeyhole :size="18" :stroke-width="1.75" aria-hidden="true" />Organization access</span>
         </Tab>
       </TabList>
       <TabPanels>
@@ -110,13 +113,20 @@
             <InviteEmailTemplateEditor :key="applicationId" :application-id="applicationId" />
           </div>
         </TabPanel>
+        <TabPanel value="organization-access">
+          <p class="max-w-[880px] pt-4 pb-4 text-sm text-surface-700 dark:text-surface-200">
+            Which members and groups of your organization may work with this application and what is inside it.
+            What the application's own users may do is set under Application access: Members, Groups and Roles.
+          </p>
+          <AccessPanel :resource="applicationResource" :tint="TINTS.blue" :application-id="applicationId" />
+        </TabPanel>
       </TabPanels>
     </Tabs>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Info, KeyRound, Lock, Mail, SlidersHorizontal, Sparkles, UsersRound } from '@lucide/vue'
+import { Info, KeyRound, Lock, LockKeyhole, Mail, SlidersHorizontal, Sparkles, UsersRound } from '@lucide/vue'
 import { ref, computed, watch } from 'vue'
 import { showErrorToast } from '@kinotic-ai/frontend-common'
 import { Textarea, Button } from 'primevue'
@@ -130,6 +140,7 @@ import Tabs from 'primevue/tabs'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { DashboardSection, PageHeader, TINTS } from '@kinotic-ai/frontend-common'
 import InviteEmailTemplateEditor from '@/components/InviteEmailTemplateEditor.vue'
+import AccessPanel from '@/components/access/AccessPanel.vue'
 import { SignInProvidersPanel } from '@kinotic-ai/frontend-common/management'
 import { useQueryTab } from '@/composables/useQueryTab'
 import { APPLICATION_STATE } from '@/states/IApplicationState'
@@ -146,8 +157,10 @@ const props = defineProps({
 })
 
 const toast = useToast()
-const TABS = ['general', 'sign-in-providers', 'invitation-email'] as const
+const TABS = ['general', 'sign-in-providers', 'invitation-email', 'organization-access'] as const
 const activeTab = useQueryTab(TABS)
+// the application as the resource the organization's members are granted roles on
+const applicationResource = computed(() => ({ type: 'application', id: props.applicationId }))
 const appDescription = ref('')
 const tenantManagement = ref<TenantManagement>(TenantManagement.TENANT_ADMINISTRATORS)
 const TENANT_MANAGEMENT_OPTIONS = [
