@@ -23,6 +23,7 @@ import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.Group;
 import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity;
+import org.kinotic.domain.api.model.security.identity.MachineType;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
@@ -253,12 +254,50 @@ public class DefaultPermissionService implements PermissionService {
     }
 
     @Override
+    public Future<List<String>> findUserGroups(String userId) {
+        Validate.notBlank(userId, "userId cannot be blank");
+        return requireMember(userId, requireOrgParticipant().getOrganizationId())
+                .compose(v -> relationships.findGroupsOf(SYSTEM, AuthzGraphUtil.authzUser(userId)));
+    }
+
+    @Override
+    public Future<List<Grant>> findSubjectGrants(Subject subject) {
+        validate(subject);
+        String organizationId = requireOrgParticipant().getOrganizationId();
+        return requireSubject(subject, organizationId)
+                .compose(stored -> model().compose(model -> relationships.findGrantsOf(SYSTEM, stored, model.bindable().keySet())))
+                .map(grants -> grants.stream().map(AuthzGraphUtil::localGrant).toList());
+    }
+
+    @Override
     public Future<List<Grant>> findGrants(Resource resource) {
         validate(resource);
         String organizationId = requireOrgParticipant().getOrganizationId();
         return model().compose(model -> requireInOrganization(model, resource, organizationId))
                       .compose(this::grantsOn)
+                      .compose(this::withoutDeploymentMachines)
                       .map(grants -> grants.stream().map(AuthzGraphUtil::localGrant).toList());
+    }
+
+    // A deployment creates the machines its workloads run as and binds the roles they need, so their grants are the
+    // deployment's to keep, and the organization's listing of who holds access leaves them out
+    private Future<List<Grant>> withoutDeploymentMachines(List<Grant> grants) {
+        List<String> users = grants.stream()
+                                   .map(Grant::subject)
+                                   .filter(subject -> subject.type() == SubjectType.USER)
+                                   .map(Subject::id)
+                                   .distinct()
+                                   .toList();
+        return Future.all(users.stream().map(identities::findById).toList()).map(found -> {
+            Set<String> deploymentMachines = new HashSet<>();
+            for (int i = 0; i < users.size(); i++) {
+                if (found.resultAt(i) instanceof MachineParticipantIdentity machine
+                        && (machine.getMachineType() == MachineType.PROJECT_SYNC || machine.getMachineType() == MachineType.APP_RUNTIME)) {
+                    deploymentMachines.add(users.get(i));
+                }
+            }
+            return grants.stream().filter(grant -> !deploymentMachines.contains(grant.subject().id())).toList();
+        });
     }
 
     @Override

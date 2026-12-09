@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { Kinotic } from '@kinotic-ai/core'
 import { KinoticStates } from '@/states'
 import { createDebug } from '@kinotic-ai/frontend-common'
@@ -33,4 +33,31 @@ export function useAccess(): { canManageAccess: Ref<boolean> } {
            })
   }
   return { canManageAccess }
+}
+
+/**
+ * Whether the signed-in member may manage access where a list or an editor works: the organization's roles,
+ * groups and grants, or those of one application's users. A read that fails leaves the controls hidden.
+ *
+ * @param applicationId reads the application whose users' access is meant, or undefined for the organization's;
+ *                      read again when it changes, so a page that switches application in place shows the
+ *                      controls of the application it switched to
+ */
+export function useManagesAccess(applicationId: () => string | undefined): ComputedRef<boolean> {
+  const { canManageAccess: managesOrganization } = useAccess()
+  const managesApplication = ref(false)
+  watch(applicationId, async id => {
+    managesApplication.value = false
+    if (id) {
+      try {
+        const ids = await Kinotic.permissions.listAccessible('application', 'can_manage_access')
+        if (id === applicationId()) {
+          managesApplication.value = ids.includes(id)
+        }
+      } catch (err) {
+        debug('Failed to read whether the member manages the application\'s access: %O', err)
+      }
+    }
+  }, { immediate: true })
+  return computed(() => applicationId() ? managesApplication.value : managesOrganization.value)
 }

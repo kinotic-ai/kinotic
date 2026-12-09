@@ -4,21 +4,21 @@
                   ? 'Every user joins this group when created, so its roles are what a new user starts with. A user taken out keeps only the roles granted elsewhere.'
                   : 'Who is in the group. A grant made to the group reaches whoever is in it at the time.'"
               @close="emit('update:visible', false)">
-    <div class="flex flex-col gap-4">
-      <form v-if="canManage" id="group-member-form" class="flex gap-2" @submit.prevent="add">
+    <DashboardSection :icon="UsersRound" :tint="tint" title="Members" :count="loading ? undefined : members.length">
+      <form v-if="canManage" id="group-member-form" class="flex gap-2 border-b border-surface-100 px-5 py-4 dark:border-surface-800" @submit.prevent="add">
         <SubjectPicker v-model="adding" :sources="[addable]" placeholder="Add a member" empty-message="No member to add matches"
                        class="min-w-0 flex-1" />
         <Button type="submit" label="Add" icon="pi pi-plus" :loading="busy" :disabled="!adding" />
       </form>
 
-      <div v-if="loading" class="flex flex-col gap-2">
+      <div v-if="loading" class="flex flex-col gap-2 p-5">
         <Skeleton v-for="n in 2" :key="n" height="2.5rem" />
       </div>
-      <p v-else-if="members.length === 0" class="rounded-xl border border-dashed border-surface-300 p-6 text-center text-sm text-muted-color dark:border-surface-700">
+      <p v-else-if="members.length === 0" class="px-5 py-8 text-center text-sm text-muted-color">
         Nobody is in the group yet.
       </p>
-      <ul v-else class="divide-y divide-surface-100 rounded-xl border border-surface-200 dark:divide-surface-800 dark:border-surface-700">
-        <li v-for="(member, index) in members" :key="member.id ?? index" class="flex items-center gap-3 px-4 py-2.5">
+      <ul v-else class="divide-y divide-surface-100 dark:divide-surface-800">
+        <li v-for="(member, index) in members" :key="member.id ?? index" class="flex items-center gap-3 px-5 py-2.5">
           <InitialsTile :name="member.displayName || member.email" :index="index" />
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-sm text-surface-950 dark:text-surface-0">{{ member.displayName || member.email }}</span>
@@ -28,8 +28,10 @@
                   v-tooltip.top="'Remove from group'" :loading="removing.has(member.id ?? '')" @click="remove(member)" />
         </li>
       </ul>
-      <Button v-if="next" label="Load more" severity="secondary" outlined size="small" class="self-center" :loading="loadingMore" @click="loadMore" />
-    </div>
+      <div v-if="next" class="flex justify-center border-t border-surface-100 py-3 dark:border-surface-800">
+        <Button label="Load more" severity="secondary" outlined size="small" :loading="loadingMore" @click="loadMore" />
+      </div>
+    </DashboardSection>
 
     <template #footer>
       <Button type="button" label="Done" severity="secondary" outlined @click="emit('update:visible', false)" />
@@ -43,7 +45,8 @@ import Button from 'primevue/button'
 import Skeleton from 'primevue/skeleton'
 import { useToast } from 'primevue/usetoast'
 import type { Group, UserParticipantIdentity } from '@kinotic-ai/management-api'
-import { FormDrawer, InitialsTile, latestOnly, showErrorToast } from '@kinotic-ai/frontend-common'
+import { UsersRound } from '@lucide/vue'
+import { DashboardSection, FormDrawer, InitialsTile, TINTS, latestOnly, showErrorToast } from '@kinotic-ai/frontend-common'
 import { type SubjectOption, SubjectPicker, type SubjectSource } from '@kinotic-ai/frontend-common/management'
 import { groupSourceOf } from './groupSource'
 
@@ -67,6 +70,7 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const source = computed(() => groupSourceOf(props.applicationId))
+const tint = computed(() => props.applicationId ? TINTS.blue : TINTS.green)
 const members = ref<UserParticipantIdentity[]>([])
 // what reads the members after the ones listed, or null when all of them are
 const next = ref<string | null>(null)

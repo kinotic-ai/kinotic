@@ -148,6 +148,28 @@ public interface ApplicationAccessService {
     Future<Void> removeGroupMember(String applicationId, String groupId, String userId);
 
     /**
+     * The groups a user of the application is a member of, the default group among them.
+     *
+     * @param applicationId the application
+     * @param userId        the user
+     * @return the ids of the groups
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_ACCESS)
+    Future<List<String>> findUserGroups(String applicationId, String userId);
+
+    /**
+     * The grants made to a subject itself, on whichever resource each was made: the roles a user or a machine was
+     * given directly, the roles a group's members hold, or the roles every user of a tenant holds, each naming the
+     * application, the tenant, the definition or the definition within a tenant it was made on. What a user holds
+     * through a group or a tenant is listed for that group or tenant.
+     *
+     * @param applicationId the application
+     * @param subject       one of the application's users or machines, one of its groups or one of its tenants
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_ACCESS)
+    Future<List<Grant>> findSubjectGrants(String applicationId, Subject subject);
+
+    /**
      * The grants that reach a resource of the application: those made on it, then those made above it, on the
      * tenant and the definition of a definition within a tenant and on the application for everything but itself,
      * each naming the resource it was made on.

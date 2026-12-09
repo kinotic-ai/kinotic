@@ -18,7 +18,8 @@ const TYPE_LABELS: Record<string, string> = {
 
 /** The readable name of a resource type: entity_definition is Entity definition. */
 export function typeLabel(type: string): string {
-  return TYPE_LABELS[type] ?? humanize(type)
+  // a service's type may be the name of something every object inherits, such as `constructor`
+  return Object.hasOwn(TYPE_LABELS, type) ? TYPE_LABELS[type]! : humanize(type)
 }
 
 /** Splits a model permission name, type_can_x, at its can_: entity_definition_can_read is about entity_definition. */

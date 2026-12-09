@@ -270,9 +270,9 @@ const tiles = computed(() => {
       value: projectsCount.value, detail: projectsDetail },
     { label: 'Entities', icon: markRaw(Table), tint: TINTS.blue, to: `${basePath.value}/entities`,
       value: entitiesCount.value, detail: 'across all projects' },
-    { label: 'Users', icon: markRaw(Users), tint: TINTS.blue, to: `${basePath.value}/users`,
+    { label: 'Users', icon: markRaw(Users), tint: TINTS.blue, to: `${basePath.value}/members`,
       value: usersCount.value, detail: 'people who sign in to this application' },
-    { label: 'Machines', icon: markRaw(Server), tint: TINTS.blue, to: `${basePath.value}/machines`,
+    { label: 'Machines', icon: markRaw(Server), tint: TINTS.blue, to: `${basePath.value}/members?tab=machines`,
       value: machinesCount.value, detail: 'client-credential callers' }
   ]
 })

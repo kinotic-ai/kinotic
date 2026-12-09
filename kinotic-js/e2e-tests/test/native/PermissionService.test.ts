@@ -80,6 +80,7 @@ describe('Kinotic JS', () => {
         try {
             await Kinotic.permissions.addGroupMember(savedGroup.id!, SALLY_ID)
             expect((await Kinotic.permissions.findGroupMembers(savedGroup.id!)).map(member => member.id)).toEqual([SALLY_ID])
+            expect(await Kinotic.permissions.findUserGroups(SALLY_ID)).toContain(savedGroup.id)
             expect((await Kinotic.permissions.findGroups(Pageable.create(0, 100))).content?.some(listed => listed.id === savedGroup.id)).toBe(true)
 
             const grant = await Kinotic.permissions.grant({type: SubjectType.GROUP, id: savedGroup.id!}, 'project.viewer', onProject)
@@ -89,6 +90,9 @@ describe('Kinotic JS', () => {
                 const reads = await Kinotic.permissions.explain(sally, 'can_read', onProject)
                 expect(reads.allowed).toBe(true)
                 expect(reads.through).toEqual([grant])
+                // the role is listed for the group that holds it, with the project it was granted on, and for no member
+                expect(await Kinotic.permissions.findSubjectGrants({type: SubjectType.GROUP, id: savedGroup.id!})).toEqual([grant])
+                expect(await Kinotic.permissions.findSubjectGrants(sally)).not.toContainEqual(grant)
                 const edits = await Kinotic.permissions.explain(sally, 'can_edit', onProject)
                 expect(edits.allowed).toBe(false)
 

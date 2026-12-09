@@ -2,6 +2,17 @@
   <div class="flex flex-col gap-4">
     <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
+    <AccessCheckPanel :tint="tint" description="Ask whether someone holds a permission here, and which grants give it."
+                      :subject-groups="[{ label: 'Members', options: members, search: searchMembers }, { label: 'Groups', options: groups }]"
+                      subject-placeholder="Member or group" :permission-options="permissionOptions" :roles="roles" :label-of="labelOf"
+                      held-without-grant="Held through nothing a grant explains, such as being a member of the organization."
+                      :no-grant="`No grant on this ${resourceTypeLabel} or above it gives the permission.`" :explain="explain">
+      <template #grant-resource="{ grant }">
+        <span class="text-muted-color">on</span>
+        <TableChip :icon="MapPin" :to="accessPath(grant.resource, context) ?? undefined">{{ typeLabel(grant.resource.type) }} {{ grant.resource.id }}</TableChip>
+      </template>
+    </AccessCheckPanel>
+
     <DashboardSection :icon="KeyRound" :tint="tint" title="Grants made here" :count="loading ? undefined : here.length"
                       :description="`Who holds a role on this ${typeLabel(resource.type).toLowerCase()}, and so on everything inside it.`">
       <template #actions>
@@ -16,7 +27,7 @@
                    :revoke-where="() => 'here'" revoke-consequence="They keep whatever other grants reach them." @revoked="onRevoked" />
     </DashboardSection>
 
-    <DashboardSection :icon="ArrowUpFromLine" :tint="tint" title="Inherited from above" :count="loading ? undefined : above.length"
+    <DashboardSection v-if="resource.type !== 'organization'" :icon="ArrowUpFromLine" :tint="tint" title="Inherited from above" :count="loading ? undefined : above.length"
                       description="Grants made on an ancestor that reach this; each is revoked where it was made.">
       <div v-if="loading" class="flex flex-col gap-2 p-5">
         <Skeleton height="2.5rem" />
@@ -31,17 +42,6 @@
         </template>
       </GrantsTable>
     </DashboardSection>
-
-    <AccessCheckPanel :tint="tint" description="Ask whether someone holds a permission here, and which grants give it."
-                      :subject-groups="[{ label: 'Members', options: members, search: searchMembers }, { label: 'Groups', options: groups }]"
-                      subject-placeholder="Member or group" :permission-options="permissionOptions" :roles="roles" :label-of="labelOf"
-                      held-without-grant="Held through nothing a grant explains, such as being a member of the organization."
-                      :no-grant="`No grant on this ${resourceTypeLabel} or above it gives the permission.`" :explain="explain">
-      <template #grant-resource="{ grant }">
-        <span class="text-muted-color">on</span>
-        <TableChip :icon="MapPin" :to="accessPath(grant.resource, context) ?? undefined">{{ typeLabel(grant.resource.type) }} {{ grant.resource.id }}</TableChip>
-      </template>
-    </AccessCheckPanel>
 
     <GrantAccessDrawer v-model:visible="grantDrawerVisible" :description="`Give a member or a group a role on this ${resourceTypeLabel}.`"
                        :tabs="grantTabs" :roles="fittingRoles"
@@ -65,9 +65,9 @@ import { accessPath, grantsAbove, grantsOn } from '@/util/access'
 import { useSubjects } from './useSubjects'
 
 /**
- * The Access tab of a resource: the grants made on it, the grants reaching it from its ancestors with a link to
- * where each was made, a check of anyone's access, and, for a member who manages the organization's access,
- * granting and revoking.
+ * The access of a resource: a check of anyone's access, the grants made on the resource, the grants reaching it
+ * from its ancestors with a link to where each was made, and, for a member who manages the organization's
+ * access, granting and revoking.
  */
 const props = defineProps<{
   resource: Resource

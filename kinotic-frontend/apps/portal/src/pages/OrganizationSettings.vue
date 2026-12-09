@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col">
-    <PageHeader title="Organization settings" description="Settings that apply to everyone in your organization: its integrations, sign-in providers, roles, groups and access." />
+    <PageHeader title="Organization settings" description="Settings that apply to everyone in your organization: its integrations and sign-in providers." />
 
     <Tabs lazy :value="activeTab" @update:value="selectTab">
       <TabList>
@@ -23,17 +23,6 @@
         </TabPanel>
         <TabPanel value="authentication">
           <SignInProvidersPanel owner="organization" :application-id="null" />
-        </TabPanel>
-        <TabPanel value="roles">
-          <RolesTab class="pt-4" />
-        </TabPanel>
-        <TabPanel value="groups">
-          <GroupsTab />
-        </TabPanel>
-        <TabPanel value="access">
-          <div class="pt-4">
-            <AccessPanel :resource="{ type: 'organization', id: organizationId }" :tint="TINTS.green" />
-          </div>
         </TabPanel>
         <TabPanel v-for="tab in upcomingTabs" :key="tab.id" :value="tab.id">
           <FeatureEmptyState badge="coming-soon" :icon="tab.icon" :tint="tab.upcoming.tint" :title="tab.upcoming.title"
@@ -84,7 +73,7 @@
 <script setup lang="ts">
 import { markRaw, onMounted, ref, type Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowRight, CreditCard, IdCard, KeyRound, LockKeyhole, Plug, ShieldCheck, UsersRound } from '@lucide/vue'
+import { ArrowRight, CreditCard, IdCard, KeyRound, Plug } from '@lucide/vue'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
@@ -92,12 +81,8 @@ import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import { PageHeader, TINTS } from '@kinotic-ai/frontend-common'
-import AccessPanel from '@/components/access/AccessPanel.vue'
-import GroupsTab from '@/components/access/GroupsTab.vue'
-import RolesTab from '@/components/access/RolesTab.vue'
 import FeatureEmptyState from '@/components/FeatureEmptyState.vue'
 import GitHubLinkStatus from '@/components/GitHubLinkStatus.vue'
-import { KinoticStates } from '@/states'
 import { RepoHostType, type RepositoryHost } from '@kinotic-ai/management-api'
 import { repositoryHost } from '@/util/repositoryHost'
 import { SignInProvidersPanel } from '@kinotic-ai/frontend-common/management'
@@ -116,7 +101,7 @@ interface UpcomingFeature {
 
 /** A tab of the settings page; one with upcoming set is not built yet and says what it will hold. */
 interface SettingsTab {
-  id: 'integrations' | 'authentication' | 'roles' | 'groups' | 'access' | 'identity-mapping' | 'billing'
+  id: 'integrations' | 'authentication' | 'identity-mapping' | 'billing'
   label: string
   icon: Component
   upcoming?: UpcomingFeature
@@ -125,9 +110,6 @@ interface SettingsTab {
 const TABS: SettingsTab[] = [
   { id: 'integrations', label: 'Integrations', icon: markRaw(Plug) },
   { id: 'authentication', label: 'Authentication providers', icon: markRaw(KeyRound) },
-  { id: 'roles', label: 'Roles', icon: markRaw(ShieldCheck) },
-  { id: 'groups', label: 'Groups', icon: markRaw(UsersRound) },
-  { id: 'access', label: 'Access', icon: markRaw(LockKeyhole) },
   {
     id: 'identity-mapping', label: 'Identity mapping', icon: markRaw(IdCard),
     upcoming: {
@@ -167,8 +149,6 @@ const MAPPINGS = [
   { group: 'contractors', role: 'Viewer', tint: TINTS.green }
 ]
 const USAGE_BARS = ['72%', '45%', '28%']
-
-const organizationId = KinoticStates.getUserState().getOrganizationId()
 
 const upcomingTabs = TABS.filter((tab): tab is SettingsTab & { upcoming: UpcomingFeature } => tab.upcoming !== undefined)
 
