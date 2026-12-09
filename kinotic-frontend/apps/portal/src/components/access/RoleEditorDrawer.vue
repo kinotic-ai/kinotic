@@ -31,34 +31,30 @@
         </div>
         <div v-if="rowOptions.length > 0">
           <span class="mb-2 block text-sm font-medium">Entities</span>
-          <div class="rounded-xl border border-surface-200 dark:border-surface-700">
+          <PermissionBrowser v-model="named" :items="entityItems" :everywhere="selected" noun="entity" plural="entities">
             <fieldset class="px-4 py-3">
               <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">Every entity</legend>
-              <div class="clear-both grid gap-2 sm:grid-cols-3">
-                <label v-for="option in rowOptions" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
+              <div class="clear-both flex flex-wrap gap-x-6 gap-y-2">
+                <label v-for="option in rowOptions" :key="option.name" class="flex min-w-32 cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
                   <Checkbox v-model="selected" :value="option.name" />
                   {{ option.label }}
                 </label>
               </div>
             </fieldset>
-            <fieldset v-for="definition in namedDefinitions" :key="definition.id" class="border-t border-surface-100 px-4 py-3 dark:border-surface-800">
-              <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ definition.name }}</legend>
-              <div class="clear-both grid gap-2 sm:grid-cols-3">
-                <label v-for="option in rowOptions" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
-                  <Checkbox binary :model-value="holdsOn(definition.id, option.name)" :disabled="selected.includes(option.name)"
-                            @update:model-value="setOn(definition.id, option.name, $event)" />
-                  {{ option.label }}
-                </label>
-              </div>
-            </fieldset>
-          </div>
+          </PermissionBrowser>
           <p class="mt-1.5 text-[0.8125rem] text-muted-color">Reading, editing and deleting an entity's rows are each granted on their own. An entity no role names is reached by your microservices alone.</p>
         </div>
+        <div v-if="serviceItems.length > 0">
+          <span class="mb-2 block text-sm font-medium">Services</span>
+          <PermissionBrowser v-model="services" :items="serviceItems" noun="service" plural="services" />
+          <p class="mt-1.5 text-[0.8125rem] text-muted-color">A service the role does not name is closed to its holders.</p>
+        </div>
         <div v-if="groups.length > 0">
-          <span class="mb-2 block text-sm font-medium">{{ applicationId ? 'Services and tenant' : 'Permissions' }}</span>
+          <span class="mb-2 block text-sm font-medium">{{ applicationId ? 'Tenant' : 'Permissions' }}</span>
           <div class="rounded-xl border border-surface-200 dark:border-surface-700">
             <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-4 py-3 first:border-t-0 dark:border-surface-800">
-              <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
+              <!-- an application's role has the tenant's group alone, which the section's label names -->
+              <legend v-if="!applicationId" class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
               <div class="clear-both grid gap-2 sm:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
                 <label v-for="option in group.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
                   <Checkbox v-model="selected" :value="option.name" />
@@ -67,7 +63,7 @@
               </div>
             </fieldset>
           </div>
-          <p class="mt-1.5 text-[0.8125rem] text-muted-color">{{ selected.length }} selected. Deleting implies editing and editing implies reading.</p>
+          <p v-if="!applicationId" class="mt-1.5 text-[0.8125rem] text-muted-color">{{ selected.length }} selected. Deleting implies editing and editing implies reading.</p>
         </div>
       </div>
     </form>
@@ -92,12 +88,13 @@ import type { RoleDefinition } from '@kinotic-ai/management-api'
 import { FormDrawer, permissionLabel, showErrorToast, splitPermission, typeLabel } from '@kinotic-ai/frontend-common'
 import { homeTypes, typesWithin } from '@/util/access'
 import { type DefinitionOption, ENTITY_DEFINITION, TENANT, definitionName } from './applicationResources'
+import PermissionBrowser, { type PermissionItem } from './PermissionBrowser.vue'
 import { roleSourceOf } from './roleSource'
 
 /**
  * Defines a custom role from the catalog, or reshapes one: its name, description and the permissions it
- * bundles, grouped by the resource type each is about. A role of an application also says, entity by entity,
- * what its holders may do with that entity's rows.
+ * bundles, grouped by the resource type each is about. A role of an application says what its holders may do with
+ * every entity's rows, with the rows of the entities it names, and with the services it names.
  */
 const props = defineProps<{
   visible: boolean
@@ -130,6 +127,8 @@ const home = ref<string | null>(null)
 const selected = ref<string[]>([])
 // the permissions held on single definitions, by the definition's id
 const named = ref<Record<string, string[]>>({})
+// the permissions held on the application's services, by the service's type
+const services = ref<Record<string, string[]>>({})
 const saving = ref(false)
 
 const homes = computed(() => homeTypes(props.roles).map(type => ({ type, label: typeLabel(type) })))
@@ -138,30 +137,38 @@ const homes = computed(() => homeTypes(props.roles).map(type => ({ type, label: 
 const rowOptions = computed(() => (props.applicationId ? props.catalog[ROWS_TYPE] ?? [] : [])
     .map(permission => ({ name: permission, label: permissionLabel(splitPermission(permission).permission) })))
 
-// the application's definitions, then any the role names that are not among them, by its id
-const namedDefinitions = computed<DefinitionOption[]>(() => {
+// the application's definitions, then any the role names that are not among them, by its id; each offers the rows' permissions
+const entityItems = computed<PermissionItem[]>(() => {
   const listed = props.definitions ?? []
   const others = Object.keys(props.role?.definitionPermissions ?? {})
       .filter(id => !listed.some(definition => definition.id === id))
       .map(id => ({ id, name: definitionName(id, listed) }))
-  return [...listed, ...others]
+  return [...listed, ...others].map(definition => ({ ...definition, options: rowOptions.value }))
 })
 
-// the permissions of the level and of the types below it, outermost first; for an application's role those of the
-// tenant and of the types its services declare
+// the types an application's services declare, each with the permissions of its functions
+const serviceItems = computed<PermissionItem[]>(() => (props.applicationId ? Object.keys(props.catalog) : [])
+    .filter(isServiceType).sort().map(type => ({ id: type, name: typeLabel(type), options: optionsOf(type) })))
+
+// the permissions of the level and of the types below it, outermost first; for an application's role those of the tenant
 const groups = computed(() => {
   let types: string[]
   if (props.applicationId) {
-    types = Object.keys(props.catalog).filter(type => type !== ROWS_TYPE).sort()
+    types = APPLICATION_ROLE_HOME in props.catalog ? [APPLICATION_ROLE_HOME] : []
   } else {
     types = home.value ? typesWithin(home.value, props.roles).filter(type => type in props.catalog) : []
   }
-  return types.map(type => ({
-    type,
-    label: typeLabel(type),
-    options: (props.catalog[type] ?? []).map(permission => ({ name: permission, label: permissionLabel(splitPermission(permission).permission) }))
-  }))
+  return types.map(type => ({ type, label: typeLabel(type), options: optionsOf(type) }))
 })
+
+function optionsOf(type: string): { name: string, label: string }[] {
+  return (props.catalog[type] ?? []).map(permission => ({ name: permission, label: permissionLabel(splitPermission(permission).permission) }))
+}
+
+// in an application's catalog every type but the rows' and the tenant's is one of its services
+function isServiceType(type: string): boolean {
+  return type !== ROWS_TYPE && type !== APPLICATION_ROLE_HOME
+}
 
 // counts the times the drawer opened, so a save that completes after the drawer was closed and opened again
 // leaves the editor it did not start open
@@ -174,7 +181,14 @@ watch(() => props.visible, visible => {
     description.value = props.role?.description ?? ''
     tenantAssignable.value = props.role?.tenantAssignable ?? false
     home.value = props.applicationId ? APPLICATION_ROLE_HOME : props.role?.resourceType ?? homes.value[0]?.type ?? null
-    selected.value = [...(props.role?.permissions ?? [])]
+    const held = props.role?.permissions ?? []
+    const ofService = (permission: string) => !!props.applicationId && isServiceType(splitPermission(permission).type)
+    selected.value = held.filter(permission => !ofService(permission))
+    const byService: Record<string, string[]> = {}
+    for (const permission of held.filter(ofService)) {
+      (byService[splitPermission(permission).type] ??= []).push(permission)
+    }
+    services.value = byService
     named.value = Object.fromEntries(Object.entries(props.role?.definitionPermissions ?? {}).map(([id, held]) => [id, [...held]]))
   }
 })
@@ -191,16 +205,10 @@ const definitionPermissions = computed(() => {
   return ret
 })
 
-const bundlesNothing = computed(() => selected.value.length === 0 && Object.keys(definitionPermissions.value).length === 0)
+// everything the role holds but what it holds on single definitions
+const permissions = computed(() => [...selected.value, ...Object.values(services.value).flat()])
 
-function holdsOn(definitionId: string, permission: string): boolean {
-  return selected.value.includes(permission) || (named.value[definitionId] ?? []).includes(permission)
-}
-
-function setOn(definitionId: string, permission: string, held: boolean): void {
-  const others = (named.value[definitionId] ?? []).filter(other => other !== permission)
-  named.value = { ...named.value, [definitionId]: held ? [...others, permission] : others }
-}
+const bundlesNothing = computed(() => permissions.value.length === 0 && Object.keys(definitionPermissions.value).length === 0)
 
 // a permission from outside the level cannot be saved, so changing the level drops it
 watch(home, () => {
@@ -222,7 +230,7 @@ async function submit(): Promise<void> {
       builtIn: false,
       resourceType: home.value,
       grantableOn: [],
-      permissions: selected.value,
+      permissions: permissions.value,
       definitionPermissions: definitionPermissions.value,
       tenantAssignable: tenantAssignable.value
     })

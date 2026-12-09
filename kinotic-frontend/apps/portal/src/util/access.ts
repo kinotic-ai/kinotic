@@ -25,9 +25,8 @@ export function sameResource(a: Resource, b: Resource): boolean {
 /**
  * The portal path of where a resource's access is set: the organization's Access page, the Organization access
  * tab of an application's or a project's settings, or an entity definition's Access tab. A project's page sits
- * under its application and an entity
- * definition's under both, so the ids of the ancestors the caller is looking at are needed to build them; null
- * when they are not known.
+ * under its application and an entity definition's under both, so the ids of the ancestors the caller is looking
+ * at are needed to build them; null when they are not known.
  */
 export function accessPath(resource: Resource, context: { applicationId?: string, projectId?: string }): string | null {
   let ret: string | null
