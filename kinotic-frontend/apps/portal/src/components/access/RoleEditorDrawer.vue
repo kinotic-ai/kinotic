@@ -3,8 +3,8 @@
               :description="applicationId
                   ? 'A role says what its holders may do with each entity and each service. It is granted on a tenant or on the whole application.'
                   : 'A role bundles permissions; a grant of it on a resource gives them there and on everything inside it.'"
-              @close="emit('update:visible', false)">
-    <form id="role-editor-form" @submit.prevent="submit">
+              expandable @close="emit('update:visible', false)">
+    <form id="role-editor-form" class="@container" @submit.prevent="submit">
       <div class="flex flex-col gap-5">
         <div>
           <label for="role-name" class="mb-2 block text-sm font-medium">Name</label>
@@ -59,7 +59,7 @@
           <div class="rounded-xl border border-surface-200 dark:border-surface-700">
             <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-4 py-3 first:border-t-0 dark:border-surface-800">
               <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
-              <div class="clear-both grid gap-2 sm:grid-cols-2">
+              <div class="clear-both grid gap-2 sm:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
                 <label v-for="option in group.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
                   <Checkbox v-model="selected" :value="option.name" />
                   {{ option.label }}
