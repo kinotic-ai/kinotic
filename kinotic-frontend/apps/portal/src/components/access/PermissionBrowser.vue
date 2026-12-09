@@ -125,18 +125,24 @@ watch([filter, heldOnly], () => {
   limit.value = PAGE
 })
 
+// an id may be the name of something every object inherits, such as `constructor`, so only what the record
+// itself holds counts
+function heldAt(id: string): string[] {
+  return Object.hasOwn(props.modelValue, id) ? props.modelValue[id]! : []
+}
+
 // what the role holds on the thing itself, among the permissions it offers
 function heldOn(item: PermissionItem): string[] {
-  const held = props.modelValue[item.id] ?? []
+  const held = heldAt(item.id)
   return item.options.map(option => option.name).filter(permission => held.includes(permission))
 }
 
 function holds(id: string, permission: string): boolean {
-  return props.everywhere.includes(permission) || (props.modelValue[id] ?? []).includes(permission)
+  return props.everywhere.includes(permission) || heldAt(id).includes(permission)
 }
 
 function set(id: string, permission: string, held: boolean): void {
-  const others = (props.modelValue[id] ?? []).filter(other => other !== permission)
+  const others = heldAt(id).filter(other => other !== permission)
   emit('update:modelValue', { ...props.modelValue, [id]: held ? [...others, permission] : others })
 }
 

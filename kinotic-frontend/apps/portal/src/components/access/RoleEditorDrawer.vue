@@ -188,14 +188,24 @@ watch(() => props.visible, visible => {
     description.value = props.role?.description ?? ''
     tenantAssignable.value = props.role?.tenantAssignable ?? false
     home.value = props.applicationId ? APPLICATION_ROLE_HOME : props.role?.resourceType ?? homes.value[0]?.type ?? null
-    const held = props.role?.permissions ?? []
-    const ofService = (permission: string) => !!props.applicationId && isServiceType(splitPermission(permission).type)
-    selected.value = held.filter(permission => !ofService(permission))
-    const byService: Record<string, string[]> = {}
-    for (const permission of held.filter(ofService)) {
-      (byService[splitPermission(permission).type] ??= []).push(permission)
+    // a permission is of the service whose catalog entry lists it; its name alone does not say, since a service
+    // may declare a permission that is not a `can_` verb
+    const serviceOf = new Map(serviceItems.value.flatMap(item => item.options.map(option => [option.name, item.id] as const)))
+    const offered = new Set(Object.values(props.catalog).flat())
+    const byService = new Map<string, string[]>()
+    const others: string[] = []
+    for (const permission of props.role?.permissions ?? []) {
+      const service = serviceOf.get(permission)
+      if (service !== undefined) {
+        byService.set(service, [...byService.get(service) ?? [], permission])
+      } else if (!props.applicationId || offered.has(permission)) {
+        // an application's role is refused with a permission its catalog no longer offers, as one of a service
+        // that removed it, so such a permission is left out and the role can be saved
+        others.push(permission)
+      }
     }
-    services.value = byService
+    selected.value = others
+    services.value = Object.fromEntries(byService)
     named.value = Object.fromEntries(Object.entries(props.role?.definitionPermissions ?? {}).map(([id, held]) => [id, [...held]]))
   }
 })

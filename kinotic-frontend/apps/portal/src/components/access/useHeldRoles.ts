@@ -1,5 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import type { Grant, RoleDefinition, Subject } from '@kinotic-ai/management-api'
+import { settleAll } from '@kinotic-ai/frontend-common'
 import { sameResource } from '@/util/access'
 import { roleSourceOf } from './roleSource'
 
@@ -21,8 +22,13 @@ export interface HeldRoles {
   setRemoved(grant: Grant, removed: boolean): void
   /** Reads the roles and what the subject holds; a subject not created yet holds nothing. */
   load(subject: Subject | null): Promise<void>
-  /** Grants the roles ticked since the load and revokes the ones unticked or removed. */
-  apply(subject: Subject): Promise<void>
+  /**
+   * Takes the changes as the editor shows them now: the roles ticked since the load, to grant, and the ones
+   * unticked or removed, to revoke.
+   *
+   * @returns a function that makes those changes for a subject, and ends when every one of them has
+   */
+  plan(): (subject: Subject) => Promise<void>
 }
 
 /**
@@ -65,14 +71,14 @@ export function useHeldRoles(applicationId: () => string | undefined): HeldRoles
     }
   }
 
-  async function apply(subject: Subject): Promise<void> {
+  function plan(): (subject: Subject) => Promise<void> {
     const roles = source.value
     const granted = ticked.value.filter(roleId => !onHome.value.some(grant => grant.roleId === roleId))
     const revoked = [
       ...onHome.value.filter(grant => !ticked.value.includes(grant.roleId)),
       ...elsewhere.value.filter(grant => removed.value.has(keyOf(grant)))
     ]
-    await Promise.all([...granted.map(roleId => roles.grant(subject, roleId)), ...revoked.map(grant => roles.revoke(grant))])
+    return subject => settleAll([...granted.map(roleId => roles.grant(subject, roleId)), ...revoked.map(grant => roles.revoke(grant))])
   }
 
   return reactive({
@@ -92,6 +98,6 @@ export function useHeldRoles(applicationId: () => string | undefined): HeldRoles
       removed.value = next
     },
     load,
-    apply
+    plan
   })
 }

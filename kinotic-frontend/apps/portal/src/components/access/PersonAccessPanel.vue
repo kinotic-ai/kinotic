@@ -42,7 +42,7 @@ import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { UsersRound } from '@lucide/vue'
 import { type Grant, type Group, type Resource, type Subject, SubjectType } from '@kinotic-ai/management-api'
-import { DashboardSection, TableChip, errorMessage, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
+import { DashboardSection, TableChip, errorMessage, settleAll, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
 import { useManagesAccess } from '@/composables/useAccess'
 import { groupSourceOf } from './groupSource'
 import HeldRolesField from './HeldRolesField.vue'
@@ -128,10 +128,10 @@ async function save(): Promise<void> {
   const groupSource = groupSourceOf(props.applicationId)
   saving.value = true
   try {
-    await Promise.all([
+    await settleAll([
       ...joined.value.map(groupId => groupSource.addMember(groupId, props.userId)),
       ...left.value.map(groupId => groupSource.removeMember(groupId, props.userId)),
-      held.apply(subject.value)
+      held.plan()(subject.value)
     ])
     toast.add({ severity: 'success', summary: 'Access saved', life: 4000 })
   } catch (err) {

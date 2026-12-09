@@ -130,13 +130,17 @@ async function submit(): Promise<void> {
     return
   }
   const thisOpening = opening
+  // the drawer can be closed and opened for another group while this one is saved, so what the save needs of
+  // the editor is taken before it starts
+  const existed = !!props.group?.id
+  const applyRoles = held.plan()
   saving.value = true
   try {
     const group = Object.assign(new Group(), props.group ?? {}, { name: name.value.trim(), description: description.value.trim() || null })
     const saved = await groupSourceOf(props.applicationId).saveGroup(group)
     try {
-      await held.apply(subjectOf(saved.id!))
-      toast.add({ severity: 'success', summary: props.group?.id ? 'Group saved' : 'Group created', life: 4000 })
+      await applyRoles(subjectOf(saved.id!))
+      toast.add({ severity: 'success', summary: existed ? 'Group saved' : 'Group created', life: 4000 })
     } catch (err) {
       showErrorToast(toast, 'The group was saved, but not all of its roles', err, { life: 8000 })
     }
