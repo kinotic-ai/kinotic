@@ -34,7 +34,7 @@
           <div class="rounded-xl border border-surface-200 dark:border-surface-700">
             <fieldset class="px-4 py-3">
               <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">Every entity</legend>
-              <div class="grid gap-2 sm:grid-cols-3">
+              <div class="clear-both grid gap-2 sm:grid-cols-3">
                 <label v-for="option in rowOptions" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
                   <Checkbox v-model="selected" :value="option.name" />
                   {{ option.label }}
@@ -43,7 +43,7 @@
             </fieldset>
             <fieldset v-for="definition in namedDefinitions" :key="definition.id" class="border-t border-surface-100 px-4 py-3 dark:border-surface-800">
               <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ definition.name }}</legend>
-              <div class="grid gap-2 sm:grid-cols-3">
+              <div class="clear-both grid gap-2 sm:grid-cols-3">
                 <label v-for="option in rowOptions" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
                   <Checkbox binary :model-value="holdsOn(definition.id, option.name)" :disabled="selected.includes(option.name)"
                             @update:model-value="setOn(definition.id, option.name, $event)" />
@@ -59,7 +59,7 @@
           <div class="rounded-xl border border-surface-200 dark:border-surface-700">
             <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-4 py-3 first:border-t-0 dark:border-surface-800">
               <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
-              <div class="grid gap-2 sm:grid-cols-2">
+              <div class="clear-both grid gap-2 sm:grid-cols-2">
                 <label v-for="option in group.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
                   <Checkbox v-model="selected" :value="option.name" />
                   {{ option.label }}
