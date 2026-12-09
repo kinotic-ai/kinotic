@@ -3,7 +3,7 @@
               :description="applicationId
                   ? 'A role says what its holders may do with each entity and each service. It is granted on a tenant or on the whole application.'
                   : 'A role bundles permissions; a grant of it on a resource gives them there and on everything inside it.'"
-              expandable @close="emit('update:visible', false)">
+              @close="emit('update:visible', false)">
     <form id="role-editor-form" class="@container flex flex-col gap-4" @submit.prevent="submit">
       <DashboardSection :icon="Info" :tint="tint" title="About"
                         :description="applicationId ? 'What the role is called and who may grant it.' : 'What the role is called and the level it is granted at.'">
