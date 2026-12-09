@@ -26,9 +26,11 @@ import org.kinotic.domain.api.model.Tenant;
 import org.kinotic.domain.api.model.security.identity.MachineType;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
+import org.kinotic.domain.api.repositories.GroupRepository;
 import org.kinotic.domain.api.repositories.RoleRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.services.security.GroupService;
 import org.kinotic.domain.api.services.security.RoleService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.CursorPaging;
@@ -47,12 +49,12 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
 /**
  * Places an application in the authorization graph: under its organization in the system's store, and in a
  * store of its own, running the kernel model, the system's tenant services included, with its roles so the
- * application's users and tenants can be placed in it and granted on at once, and the store's record, which the
- * reconciler keeps in step with the application's entity definitions and registered services from then on.
- * Whatever the application already holds, its projects, entity definitions and users, is placed with it, and the
- * machines of its running microservices are granted what a deployment grants them. Where
- * {@link AuthzProperties#isSeedPriorAccess()} is set, every user of the application is granted the rows of its
- * entity definitions.
+ * application's users and tenants can be placed in it and granted on at once, its default group, which every user
+ * of the application joins, and the store's record, which the reconciler keeps in step with the application's
+ * entity definitions and registered services from then on. Whatever the application already holds, its projects,
+ * entity definitions and users, is placed with it, the users in the default group, and the machines of its running
+ * microservices are granted what a deployment grants them. Where {@link AuthzProperties#isSeedPriorAccess()} is
+ * set, the default group is granted the rows of the application's entity definitions.
  * The store's record is written last, so an application whose store has no record is one still to be provisioned,
  * and provisioning it again completes what an earlier attempt left.
  */
@@ -79,6 +81,8 @@ public class ApplicationStoreProvisioner {
     private final EntityDefinitionRepository entityDefinitions;
     private final ParticipantIdentityService identities;
     private final RoleRepository roles;
+    private final GroupRepository groups;
+    private final GroupService groupService;
     private final MicroserviceDeploymentRepository microserviceDeployments;
     private final AuthzModelService models;
     private final RoleService roleService;
@@ -104,9 +108,9 @@ public class ApplicationStoreProvisioner {
 
     /**
      * Takes an application out of the graph with every grant made on it, and deletes its store with everything in
-     * it, the rows of the roles it held and the store's record, so an application created under the same id
-     * afterwards starts with no grant, no role of its own and an empty store. The caller holds the application's
-     * lock, {@link org.kinotic.authz.api.services.ObjectLockService#exclusively}.
+     * it, the rows of the roles and of the groups it held and the store's record, so an application created under
+     * the same id afterwards starts with no grant, no role or group of its own and an empty store. The caller holds
+     * the application's lock, {@link org.kinotic.authz.api.services.ObjectLockService#exclusively}.
      *
      * @param organizationId the application's organization
      * @param applicationId  the application
@@ -117,6 +121,7 @@ public class ApplicationStoreProvisioner {
         return relationships.removeObject(SYSTEM, AuthzGraphUtil.authzApplication(organizationId, applicationId))
                             .compose(v -> stores.deleteStore(store))
                             .compose(v -> roles.deleteAllForApplication(applicationId, organizationId))
+                            .compose(v -> groups.deleteAllForApplication(applicationId, organizationId))
                             .compose(v -> records.deleteByIdSync(store));
     }
 
@@ -164,6 +169,7 @@ public class ApplicationStoreProvisioner {
         return stores.ensureStore(store)
                      .compose(id -> rolePermissions.ensureModelWithRoles(store, kernel))
                      .compose(engine -> relationships.ensure(store, List.of(placement(store))))
+                     .compose(v -> groupService.ensureDefaultGroup(application))
                      .compose(v -> placeHoldings(application))
                      .compose(v -> records.updateDesired(store, new AuthzModelRevision(kernel.hash()), created, "application created"))
                      .onSuccess(v -> log.info("Provisioned the authorization store of application {}", store))
@@ -193,12 +199,13 @@ public class ApplicationStoreProvisioner {
                 .compose(v -> properties.getAuthz().isSeedPriorAccess() ? grantRowsToEveryUser(application) : Future.succeededFuture());
     }
 
-    // One grant to every user of the application, the ones it has and the ones that sign up later, each holding it
-    // within its own tenant: what a user could do with the rows of the application's definitions while nothing
-    // decided it. An administrator revokes it once the application's own roles are granted
+    // One grant to the application's default group, which the users it has are in and the ones that sign up later
+    // join, each holding it within its own tenant: what a user could do with the rows of the application's
+    // definitions while nothing decided it. An administrator revokes it once the application's own roles are granted
     private Future<Void> grantRowsToEveryUser(Application application) {
+        String defaultGroup = AuthzGraphUtil.defaultGroupId(application.getOrganizationId(), application.getId());
         return roleService.grant(application,
-                                 new Subject(SubjectType.APPLICATION, application.getId()),
+                                 new Subject(SubjectType.GROUP, defaultGroup),
                                  ROWS_ROLE,
                                  new Resource(AuthzConstants.APPLICATION_TYPE, application.getId()))
                           .mapEmpty();

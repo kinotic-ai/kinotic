@@ -6,6 +6,8 @@ import dev.openfga.sdk.api.model.Tuple;
 import dev.openfga.sdk.api.model.TupleKey;
 import dev.openfga.sdk.api.model.TupleKeyWithoutCondition;
 import io.vertx.core.Future;
+import org.kinotic.core.api.crud.CursorPage;
+import org.kinotic.core.api.crud.CursorPageable;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.authz.api.model.AuthzNameUtil;
@@ -78,6 +80,19 @@ public class DefaultRelationshipService implements RelationshipService {
     }
 
     @Override
+    public Future<CursorPage<String>> findMembers(String store, String object, CursorPageable pageable) {
+        ReadRequestTupleKey key = new ReadRequestTupleKey()._object(object).relation(AuthzConstants.MEMBER_RELATION);
+        return stores.storeIdOf(store)
+                     .compose(id -> fga.readPage(id, key, pageable.getPageSize(), pageable.getCursor()))
+                     .map(response -> {
+                         String next = response.getContinuationToken();
+                         return new CursorPage<>(response.getTuples().stream().map(tuple -> tuple.getKey().getUser()).toList(),
+                                                 next == null || next.isEmpty() ? null : next,
+                                                 null);
+                     });
+    }
+
+    @Override
     public Future<List<String>> findLineage(String store, String object, String upTo, Map<String, String> parents) {
         return lineage(store, object, upTo, parents, new ArrayList<>());
     }
@@ -115,9 +130,9 @@ public class DefaultRelationshipService implements RelationshipService {
         return OpenFgaService.converging(() -> write(store, relationships, List.of()));
     }
 
-    // A user holds the roles of the bindings it is a member of, directly or through a group, a tenant or the
-    // application's end users, so a membership written may give users roles that the servers' kept lists of their
-    // roles lack; every server is told which users, and all of them when a group or the end users stand for them.
+    // A user holds the roles of the bindings it is a member of, directly or through a group or a tenant, so a
+    // membership written may give users roles that the servers' kept lists of their roles lack; every server is told
+    // which users, and all of them when a group stands for them.
     // Written memberships alone are announced, since a kept role the user no longer holds names a binding the
     // engine finds the user no member of
     private Future<Void> announceHeldRoles(String store, List<RelationshipTuple> written) {
@@ -125,7 +140,7 @@ public class DefaultRelationshipService implements RelationshipService {
         List<String> tenants = new ArrayList<>();
         boolean everyUser = false;
         for (RelationshipTuple tuple : written) {
-            if (AuthzConstants.MEMBER_RELATION.equals(tuple.relation()) || AuthzConstants.END_USER_RELATION.equals(tuple.relation())) {
+            if (AuthzConstants.MEMBER_RELATION.equals(tuple.relation())) {
                 Subject subject = AuthzNameUtil.subjectOf(tuple.user());
                 if (subject != null && subject.type() == SubjectType.USER) {
                     users.add(tuple.user());

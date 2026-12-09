@@ -24,6 +24,8 @@ import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
  * - GIT_TOKEN              token authorizing the fetch; omit for a public repository
  * - KINOTIC_WORKSPACE_DIR  the shared checkout directory (default /workspace)
  * - KINOTIC_PROJECT_ID     the project the checkout belongs to; required to report artifacts
+ * - KINOTIC_SYNC_REQUIRE_AUTHZ  'true' when the server that started the workload checks requests, so the sync
+ *                          stops at a published service that declares no authorization
  * - KINOTIC_UI_SERVER_URL  the address a browser reaches the project's application on, handed to
  *                          every UI build as VITE_KINOTIC_HOST, VITE_KINOTIC_PORT and VITE_KINOTIC_USE_SSL
  * - KINOTIC_SERVER_* / KINOTIC_CLIENT_ID / KINOTIC_CLIENT_SECRET — standard Kinotic
@@ -92,9 +94,10 @@ async function syncSource(workspaceDir: string, cloneUrl: string, ref: string, t
 }
 
 /**
- * Runs `kinotic sync --publish` over the checkout: generation compiles the entity sources
- * and refreshes the definitions — the projects have no CI of their own, so this deploy run
- * is where a project that does not build gets stopped — then the definitions and migrations
+ * Runs `kinotic sync --publish --requireAuthz` over the checkout: generation compiles the entity
+ * sources and refreshes the definitions — the projects have no CI of their own, so this deploy run
+ * is where a project that does not build, or publishes a service that declares no authorization,
+ * gets stopped — then the definitions and migrations
  * are pushed and every entity is published, leaving it usable for data operations. The CLI
  * authenticates with the machine identity in the environment; the sync is skipped entirely
  * when no credentials are present, so the checkout itself still works against a server the
@@ -112,7 +115,14 @@ async function syncEntities(workspaceDir: string): Promise<void> {
     // it the definition lands unpublished and every repository call against it fails. The
     // flag only acts on definitions that are not published yet, so redeploys are a no-op for
     // entities already serving data.
-    await run('bun', [cliEntry, 'sync', '--publish', '--server', serverUrlFromEnv()], workspaceDir)
+    const args = ['sync', '--publish']
+    // A server that checks requests refuses to register a published service that declares neither a
+    // resource nor an unchecked mark, so its deploy stops here; a server that checks none registers
+    // such a service, and its deploy syncs it
+    if (process.env.KINOTIC_SYNC_REQUIRE_AUTHZ === 'true') {
+        args.push('--requireAuthz')
+    }
+    await run('bun', [cliEntry, ...args, '--server', serverUrlFromEnv()], workspaceDir)
 }
 
 /**

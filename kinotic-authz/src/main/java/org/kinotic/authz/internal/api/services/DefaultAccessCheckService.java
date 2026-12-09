@@ -85,9 +85,14 @@ public class DefaultAccessCheckService implements AccessCheckService {
         List<Grant> candidates = grants.stream()
                                        .filter(grant -> model.hasRelation(AuthzNameUtil.typeOf(DefaultRolePermissionsService.roleObject(store, grant.roleId())), asked.relation()))
                                        .toList();
+        // a role's permissions are held by users, so the engine answers no for a group or a tenant asked about as a
+        // whole, which holds the permission when a grant made to it gives it
+        boolean aUser = AuthzConstants.USER_TYPE.equals(AuthzNameUtil.typeOf(holds.user()));
         return stores.modelId(store).compose(modelId -> {
             // an administrator asks after changing access, so the answer must not predate the change
-            Future<Boolean> allowed = check(store, modelId, asked, Consistency.HIGHER_CONSISTENCY, held, named);
+            Future<Boolean> allowed = aUser
+                    ? check(store, modelId, asked, Consistency.HIGHER_CONSISTENCY, held, named)
+                    : Future.succeededFuture(false);
             return OpenFgaService.requestEach(candidates, grant -> explains(store, modelId, grant, asked, held, named))
                     .compose(explains -> allowed.map(holding -> {
                         List<Grant> through = new ArrayList<>();
@@ -96,14 +101,13 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                 through.add(candidates.get(i));
                             }
                         }
-                        return new AccessExplanation(holding, through);
+                        return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
                     }));
         });
     }
 
     // Whether the grant gives the permission asked about to the user asked about: its role bundles the permission
-    // or one implying it, and it was made to the user, or to a group or a tenant the user is a member of, or to
-    // the application the user is an end user of
+    // or one implying it, and it was made to the user, or to a group or a tenant the user is a member of
     private Future<Boolean> explains(String store,
                                      String modelId,
                                      Grant grant,

@@ -1,6 +1,8 @@
 package org.kinotic.authz.api.services;
 
 import io.vertx.core.Future;
+import org.kinotic.core.api.crud.CursorPage;
+import org.kinotic.core.api.crud.CursorPageable;
 import org.kinotic.authz.api.model.AuthzModel;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Grant;
@@ -40,6 +42,16 @@ public interface RelationshipService {
      *         granted the binding's role
      */
     Future<List<String>> findMembers(String store, String object);
+
+    /**
+     * One page of the members of a group, for a group that may have more members than one answer should carry.
+     *
+     * @param store    the store, named as its record is
+     * @param object   the group, in {@code type:id} form
+     * @param pageable the size of the page, at most 100, and the cursor of the page before it, or none for the first
+     * @return the members as the store holds them, with the cursor of the next page, or none on the last
+     */
+    Future<CursorPage<String>> findMembers(String store, String object, CursorPageable pageable);
 
     /**
      * An object and each object containing it, read upward to a given ancestor or to the root of the object's tree.
@@ -141,8 +153,8 @@ public interface RelationshipService {
 
     /**
      * The grants made on a resource: one for each member of each role bound on it that is a subject of a grant, a
-     * user, a group's members, a tenant's users or an application's end users. A member that is any other userset
-     * is not a grant and is left out.
+     * user, a group's members or a tenant's users. A member that is any other userset is not a grant and is left
+     * out.
      *
      * @param store  the store, named as its record is
      * @param object the resource, in {@code type:id} form

@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.authz.api.config.KinoticAuthzProperties;
 import org.kinotic.authz.api.model.AccessExplanation;
 import org.kinotic.authz.InMemoryEngineStoreRepository;
+import org.kinotic.core.api.crud.CursorPage;
+import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.authz.api.model.AuthzModel;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.EngineStore;
@@ -212,8 +214,8 @@ class OpenFgaIntegrationTest {
         assertEquals(storeId, await(new DefaultAuthzStoreService(fga, properties, vertx, engineStores).ensureStore(store)));
         String modelId = await(storeService.ensureModel(store, model));
         assertEquals(modelId, await(storeService.modelId(store)));
-        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:bob", "end_user", "application:" + store))));
-        assertTrue(await(relationshipService.holds(store, new RelationshipTuple("user:bob", "end_user", "application:" + store))));
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:bob", "member", "tenant:" + store))));
+        assertTrue(await(relationshipService.holds(store, new RelationshipTuple("user:bob", "member", "tenant:" + store))));
 
         String name = await(fga.getStore(storeId)).getName();
         // a second store listed under the name goes with the store
@@ -302,7 +304,7 @@ class OpenFgaIntegrationTest {
     void aStoreCreatedAgainUnderItsNameIsResolvedAgainByEveryNodeWithinTheRetention() throws Exception {
         String store = "recreated-" + System.nanoTime();
         AuthzModel model = generator.applicationModel(List.of(), List.of());
-        RelationshipTuple bob = new RelationshipTuple("user:bob", "end_user", "application:" + store);
+        RelationshipTuple bob = new RelationshipTuple("user:bob", "member", "tenant:" + store);
         DefaultAuthzStoreService elsewhere = new DefaultAuthzStoreService(fga, properties, vertx, engineStores);
         DefaultRelationshipService relationshipsElsewhere = new DefaultRelationshipService(fga, elsewhere, locks, eventService);
         DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere);
@@ -450,36 +452,37 @@ class OpenFgaIntegrationTest {
     }
 
     @Test
-    void aCheckCostsTheSameHoweverManyEndUsersHoldARoleGrantedToThemAll() throws Exception {
+    void aCheckCostsTheSameHoweverManyMembersAGroupGrantedARoleHas() throws Exception {
         Assumptions.assumeTrue(openfga != null, "the engine's metrics are read from the container this test starts");
-        String store = "acme.crm-end-users-cost";
+        String store = "acme.crm-group-cost";
         await(storeService.ensureStore(store));
         await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
-        String application = "application:crm-end-users-cost";
-        String tenant = "tenant:north-end-users-cost";
+        String application = "application:crm-group-cost";
+        String tenant = "tenant:north-group-cost";
+        String group = "group:everyone-group-cost";
         await(relationshipService.ensure(store, List.of(new RelationshipTuple(application, "application", tenant),
-                                                        new RelationshipTuple("user:first-end-users-cost", "end_user", application))));
-        await(relationshipService.bind(store, "entity_definition.viewer", application + "#end_user", application));
+                                                        new RelationshipTuple("user:first-group-cost", "member", group))));
+        await(relationshipService.bind(store, "entity_definition.viewer", group + "#member", application));
         // a refusal reads every path to the object, and higher consistency skips the engine's check cache
-        RelationshipTuple ofAnEndUser = new RelationshipTuple("user:first-end-users-cost", "entity_definition_can_edit", tenant);
-        RelationshipTuple ofNoEndUser = new RelationshipTuple("user:nobody-end-users-cost", "entity_definition_can_edit", tenant);
-        double endUserWithOne = datastoreQueriesOf(() -> accessChecks.check(store, ofAnEndUser, Consistency.HIGHER_CONSISTENCY));
-        double nobodyWithOne = datastoreQueriesOf(() -> accessChecks.check(store, ofNoEndUser, Consistency.HIGHER_CONSISTENCY));
+        RelationshipTuple ofAMember = new RelationshipTuple("user:first-group-cost", "entity_definition_can_edit", tenant);
+        RelationshipTuple ofNoMember = new RelationshipTuple("user:nobody-group-cost", "entity_definition_can_edit", tenant);
+        double memberWithOne = datastoreQueriesOf(() -> accessChecks.check(store, ofAMember, Consistency.HIGHER_CONSISTENCY));
+        double nobodyWithOne = datastoreQueriesOf(() -> accessChecks.check(store, ofNoMember, Consistency.HIGHER_CONSISTENCY));
 
-        List<RelationshipTuple> endUsers = new ArrayList<>();
+        List<RelationshipTuple> members = new ArrayList<>();
         for (int i = 0; i < 5000; i++) {
-            endUsers.add(new RelationshipTuple("user:member" + i + "-end-users-cost", "end_user", application));
+            members.add(new RelationshipTuple("user:member" + i + "-group-cost", "member", group));
         }
-        await(relationshipService.ensure(store, endUsers));
-        double endUserWithMany = datastoreQueriesOf(() -> accessChecks.check(store, ofAnEndUser, Consistency.HIGHER_CONSISTENCY));
-        double nobodyWithMany = datastoreQueriesOf(() -> accessChecks.check(store, ofNoEndUser, Consistency.HIGHER_CONSISTENCY));
+        await(relationshipService.ensure(store, members));
+        double memberWithMany = datastoreQueriesOf(() -> accessChecks.check(store, ofAMember, Consistency.HIGHER_CONSISTENCY));
+        double nobodyWithMany = datastoreQueriesOf(() -> accessChecks.check(store, ofNoMember, Consistency.HIGHER_CONSISTENCY));
 
-        // a check that read the end users the grant stands for would read thousands of times more
-        assertTrue(endUserWithMany < 2 * endUserWithOne,
-                   "a refused check of an end user took " + endUserWithOne + " datastore queries with one end user holding the role and "
-                           + endUserWithMany + " with 5,001");
+        // a check that read the members the grant stands for would read thousands of times more
+        assertTrue(memberWithMany < 2 * memberWithOne,
+                   "a refused check of a member took " + memberWithOne + " datastore queries with one member holding the role and "
+                           + memberWithMany + " with 5,001");
         assertTrue(nobodyWithMany < 2 * nobodyWithOne,
-                   "a refused check of no end user took " + nobodyWithOne + " datastore queries with one end user holding the role and "
+                   "a refused check of no member took " + nobodyWithOne + " datastore queries with one member holding the role and "
                            + nobodyWithMany + " with 5,001");
         await(storeService.deleteStore(store));
     }
@@ -1055,50 +1058,66 @@ class OpenFgaIntegrationTest {
         String store = "acme.crm-relation";
         await(storeService.ensureStore(store));
         await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
-        RelationshipTuple placed = new RelationshipTuple("user:*", "placed", "application:crm-relation");
-        List<RelationshipTuple> endUsers = new ArrayList<>();
-        // more end users than one page of a read holds
+        RelationshipTuple contained = new RelationshipTuple("application:crm-relation", "application", "tenant:north-relation");
+        List<RelationshipTuple> users = new ArrayList<>();
+        // more users than one page of a read holds
         for (int i = 0; i < 150; i++) {
-            endUsers.add(new RelationshipTuple("user:end-user-relation" + i, "end_user", "application:crm-relation"));
+            users.add(new RelationshipTuple("user:tenant-user-relation" + i, "member", "tenant:north-relation"));
         }
-        await(relationshipService.ensure(store, List.of(placed)));
-        await(relationshipService.ensure(store, endUsers));
-        String grantId = await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-relation", "application:crm-relation"));
+        await(relationshipService.ensure(store, List.of(contained)));
+        await(relationshipService.ensure(store, users));
+        String grantId = await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-relation", "tenant:north-relation"));
 
-        assertEquals(List.of(placed), storedOn(store, "application:crm-relation", "placed"));
-        assertEquals(150, storedOn(store, "application:crm-relation", "end_user").size());
-        assertEquals(List.of(new Grant(grantId, "entity_definition.viewer", new Subject(SubjectType.USER, "sally-relation"), new Resource("application", "crm-relation"))),
-                     await(relationshipService.findGrants(store, "application:crm-relation")));
+        assertEquals(List.of(contained), storedOn(store, "tenant:north-relation", "application"));
+        assertEquals(150, storedOn(store, "tenant:north-relation", "member").size());
+        assertEquals(List.of(new Grant(grantId, "entity_definition.viewer", new Subject(SubjectType.USER, "sally-relation"), new Resource("tenant", "north-relation"))),
+                     await(relationshipService.findGrants(store, "tenant:north-relation")));
 
         await(storeService.deleteStore(store));
     }
 
     @Test
-    void aGrantToAnApplicationsEndUsersIsHeldByEachOfThemAndReadAsOneGrant() throws Exception {
-        String store = "acme.crm-end-users";
+    void aGrantToAGroupOfAnApplicationsUsersIsHeldByEachMemberAndReadAsOneGrant() throws Exception {
+        String store = "acme.crm-group";
         await(storeService.ensureStore(store));
         AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
         await(rolePermissions.ensureModelWithRoles(store, model));
-        String application = "application:crm-end-users";
-        String tenant = "tenant:north-end-users";
+        String application = "application:crm-group";
+        String tenant = "tenant:north-group";
+        String group = "group:everyone-crm-group";
         await(relationshipService.ensure(store, List.of(new RelationshipTuple(application, "application", tenant),
-                                                        new RelationshipTuple("user:bob-end-users", "end_user", application))));
-        RelationshipTuple bobReads = new RelationshipTuple("user:bob-end-users", "entity_definition_can_read", tenant);
-        RelationshipTuple carolReads = new RelationshipTuple("user:carol-end-users", "entity_definition_can_read", tenant);
+                                                        new RelationshipTuple("user:bob-group", "member", group))));
+        RelationshipTuple bobReads = new RelationshipTuple("user:bob-group", "entity_definition_can_read", tenant);
+        RelationshipTuple carolReads = new RelationshipTuple("user:carol-group", "entity_definition_can_read", tenant);
         assertFalse(await(accessChecks.check(store, bobReads, Consistency.HIGHER_CONSISTENCY)));
 
-        String grantId = await(relationshipService.bind(store, "entity_definition.viewer", application + "#end_user", application));
+        String grantId = await(relationshipService.bind(store, "entity_definition.viewer", group + "#member", application));
 
-        Grant grant = new Grant(grantId, "entity_definition.viewer", new Subject(SubjectType.APPLICATION, "crm-end-users"), new Resource("application", "crm-end-users"));
+        Grant grant = new Grant(grantId, "entity_definition.viewer", new Subject(SubjectType.GROUP, "everyone-crm-group"), new Resource("application", "crm-group"));
         assertEquals(List.of(grant), await(relationshipService.findGrants(store, application)));
-        // an end user holds the role wherever a grant on the application reaches, and anyone else holds nothing
+        // a member holds the role wherever a grant on the application reaches, and anyone else holds nothing
         assertTrue(await(accessChecks.check(store, bobReads, Consistency.HIGHER_CONSISTENCY)));
         assertFalse(await(accessChecks.check(store, carolReads, Consistency.HIGHER_CONSISTENCY)));
         assertEquals(List.of(grant), await(accessChecks.explain(store, model, bobReads, List.of(), List.of(grant))).through());
         assertEquals(List.of(), await(accessChecks.explain(store, model, carolReads, List.of(), List.of(grant))).through());
-        // a user made an end user after the grant holds it with nothing more written
-        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:carol-end-users", "end_user", application))));
+        // the group asked about as a whole holds what it was granted
+        RelationshipTuple groupReads = new RelationshipTuple(group + "#member", "entity_definition_can_read", tenant);
+        AccessExplanation ofTheGroup = await(accessChecks.explain(store, model, groupReads, List.of(), List.of(grant)));
+        assertTrue(ofTheGroup.allowed());
+        assertEquals(List.of(grant), ofTheGroup.through());
+        // a user added to the group after the grant holds it with nothing more written
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:carol-group", "member", group))));
         assertTrue(await(accessChecks.check(store, carolReads, Consistency.HIGHER_CONSISTENCY)));
+        // the members are read a page at a time, the last page answering no cursor
+        Set<String> members = new HashSet<>();
+        String cursor = null;
+        do {
+            CursorPage<String> page = await(relationshipService.findMembers(store, group, Pageable.create(cursor, 1, null)));
+            assertTrue(page.getContent().size() <= 1);
+            members.addAll(page.getContent());
+            cursor = page.getCursor();
+        } while (cursor != null);
+        assertEquals(Set.of("user:bob-group", "user:carol-group"), members);
 
         await(relationshipService.revoke(store, grantId, application));
         assertFalse(await(accessChecks.check(store, bobReads, Consistency.HIGHER_CONSISTENCY)));

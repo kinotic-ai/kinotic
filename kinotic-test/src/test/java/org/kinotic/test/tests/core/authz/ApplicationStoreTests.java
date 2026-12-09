@@ -21,6 +21,9 @@ import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.core.api.crud.CursorPage;
+import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.model.security.Group;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.AuthzStore;
@@ -76,7 +79,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * through {@code ApplicationAccessService}, which refuses a grant on anything but the application, a tenant, a
  * definition the application holds or a definition within a tenant, and to anyone but the application's own
  * users, or to every user of one of its tenants with one grant, which a user created in the tenant later holds
- * too, or to every end user of the application with one grant, which each holds within its own tenant; a user
+ * too, or to the members of one of its groups with one grant; an application has a default group from the start,
+ * which each of its users joins when created and holds the group's roles through within its own tenant until
+ * taken out of it, and which cannot be deleted; a group of the application's own holds the application's users
+ * alone, is kept apart from the organization's groups, and is deleted once no grant holds it; a user
  * reaches a resource of a type the application's own services declare through its grant on its
  * tenant; deleting an application deletes its store with everything in it; and an application created again under
  * the same id is placed in its store whatever model the store was left running.
@@ -488,41 +494,93 @@ public class ApplicationStoreTests extends KinoticTestBase {
     }
 
     @Test
-    public void aRoleGrantedToEveryEndUserIsHeldByEachWithinItsOwnTenantNowAndLater() throws Exception {
-        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Everyone " + suffix(), "every end user", TenantManagement.SYSTEM)));
+    public void aRoleGrantedToAGroupIsHeldByItsMembersAndTheDefaultGroupHoldsEveryUserFromItsCreation() throws Exception {
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Groups " + suffix(), "groups", TenantManagement.SYSTEM)));
         String appId = application.getId();
         Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
-        Subject everyone = new Subject(SubjectType.APPLICATION, appId);
         String tenantAdmin = AuthzNameUtil.roleId(AuthzConstants.TENANT_TYPE, AuthzConstants.ADMIN);
         String canReadAccess = AuthzUtil.permissionName(AuthzConstants.TENANT_TYPE, AuthzConstants.CAN_READ_ACCESS);
+        // an application has its default group from the start
+        List<Group> listed = await(runAsOrganization(() -> access.findGroups(appId, Pageable.ofSize(10)))).getContent();
+        assertEquals(1, listed.size());
+        Group defaultGroup = listed.getFirst();
+        assertTrue(defaultGroup.isDefaultGroup());
+        assertEquals(appId, defaultGroup.getApplicationId());
+        Subject everyUser = new Subject(SubjectType.GROUP, defaultGroup.getId());
         // the system gives each user a tenant of its own
         ApplicationParticipantIdentity bob = endUser(appId, null);
         Participant early = applicationUser(appId, bob);
         Resource bobsTenant = new Resource(AuthzConstants.TENANT_TYPE, bob.getTenantId());
         assertRefused(TENANT_ADMINISTRATION, "findGrants", early, List.of(), canReadAccess + " on " + AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, bob.getTenantId()));
 
-        Grant grant = await(runAsOrganization(() -> access.grant(appId, everyone, tenantAdmin, onApplication)));
+        Grant grant = await(runAsOrganization(() -> access.grant(appId, everyUser, tenantAdmin, onApplication)));
 
-        // the grant names the application as its organization knows it, and is one grant however many users hold it
-        assertEquals(everyone, grant.subject());
+        // one grant however many users hold it
+        assertEquals(everyUser, grant.subject());
         assertEquals(List.of(grant), await(runAsOrganization(() -> access.findGrants(appId, onApplication))));
-        assertEquals(grant, await(runAsOrganization(() -> access.grant(appId, everyone, tenantAdmin, onApplication))));
+        assertEquals(grant, await(runAsOrganization(() -> access.grant(appId, everyUser, tenantAdmin, onApplication))));
         // each user holds the role in the tenant it is checked on, its own, and a user created after the grant
         // holds it from its creation
-        assertTrue(awaitUntil(() -> admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "the end user was never admitted to its tenant");
+        assertTrue(awaitUntil(() -> admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "the user was never admitted to its tenant");
         ApplicationParticipantIdentity carol = endUser(appId, null);
         assertTrue(awaitUntil(() -> admitted(TENANT_ADMINISTRATION, "findGrants", applicationUser(appId, carol), List.of())),
                    "a user created after the grant was never admitted to its tenant");
         AccessExplanation explained = await(runAsOrganization(() -> access.explain(appId, new Subject(SubjectType.USER, bob.getId()), canReadAccess, bobsTenant)));
         assertTrue(explained.allowed());
         assertEquals(List.of(grant), explained.through());
-        // the end users of another application are no subject here
-        assertEquals("a grant to every end user is made to those of the application " + appId + ", not " + TEST_APP_ID,
-                     assertThrows(IllegalArgumentException.class,
-                                  () -> access.grant(appId, new Subject(SubjectType.APPLICATION, TEST_APP_ID), tenantAdmin, onApplication)).getMessage());
+        assertTrue(await(runAsOrganization(() -> access.explain(appId, everyUser, canReadAccess, bobsTenant))).allowed());
+        // its members are read a page at a time
+        Set<String> members = new HashSet<>();
+        String cursor = null;
+        do {
+            Pageable pageable = Pageable.create(cursor, 1, null);
+            CursorPage<ApplicationParticipantIdentity> page = (CursorPage<ApplicationParticipantIdentity>) await(runAsOrganization(() -> access.findGroupMembers(appId, defaultGroup.getId(), pageable)));
+            page.getContent().forEach(member -> members.add(member.getId()));
+            cursor = page.getCursor();
+        } while (cursor != null);
+        assertEquals(Set.of(bob.getId(), carol.getId()), members);
+        // a user taken out of the default group holds what is granted to it no longer
+        await(runAsOrganization(() -> access.removeGroupMember(appId, defaultGroup.getId(), bob.getId())));
+        assertTrue(awaitUntil(() -> !admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "the user was still admitted after leaving the default group");
+        assertEquals("Group " + defaultGroup.getId() + " is the application's default group, which stays while the application does",
+                     failure(() -> access.deleteGroup(appId, defaultGroup.getId())).getMessage());
 
-        await(runAsOrganization(() -> access.revoke(appId, onApplication, grant.id())));
-        assertTrue(awaitUntil(() -> !admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "the end user was still admitted after the revoke");
+        // a group of the application's own reaches the users added to it
+        Group managers = await(runAsOrganization(() -> access.saveGroup(appId, new Group().setName("Managers").setDescription("Run their tenant"))));
+        assertEquals(appId, managers.getApplicationId());
+        assertFalse(managers.isDefaultGroup());
+        Subject theManagers = new Subject(SubjectType.GROUP, managers.getId());
+        Grant toManagers = await(runAsOrganization(() -> access.grant(appId, theManagers, tenantAdmin, onApplication)));
+        assertFalse(admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of()), "a user outside the group held what was granted to it");
+        await(runAsOrganization(() -> access.addGroupMember(appId, managers.getId(), bob.getId())));
+        assertTrue(awaitUntil(() -> admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "a member of the group was never admitted");
+        assertEquals(List.of(toManagers),
+                     await(runAsOrganization(() -> access.explain(appId, new Subject(SubjectType.USER, bob.getId()), canReadAccess, bobsTenant))).through());
+        assertEquals("Managers of a tenant", await(runAsOrganization(() -> access.saveGroup(appId, new Group().setId(managers.getId()).setName("Managers of a tenant")))).getName());
+        // a group holds the application's own users
+        ApplicationParticipantIdentity alice = endUser(TEST_APP_ID, createTenant(TEST_APP_ID));
+        assertEquals("No user of the application has id " + alice.getId(),
+                     failure(() -> access.addGroupMember(appId, managers.getId(), alice.getId())).getMessage());
+        // an organization's groups and an application's are each granted to, listed and deleted where they belong
+        Group ofTheOrganization = await(runAsOrganization(() -> permissions.saveGroup(new Group().setName("Staff " + suffix()))));
+        assertEquals("No group of the application has id " + ofTheOrganization.getId(),
+                     failure(() -> access.grant(appId, new Subject(SubjectType.GROUP, ofTheOrganization.getId()), tenantAdmin, onApplication)).getMessage());
+        assertEquals("No group of the organization has id " + managers.getId(),
+                     failure(() -> permissions.deleteGroup(managers.getId())).getMessage());
+        assertEquals("No group of the application has id " + managers.getId(),
+                     failure(() -> access.deleteGroup(TEST_APP_ID, managers.getId())).getMessage());
+        assertTrue(await(runAsOrganization(() -> permissions.findGroups(Pageable.ofSize(1000)))).getContent()
+                                                                                                 .stream()
+                                                                                                 .allMatch(group -> group.getApplicationId() == null));
+        await(runAsOrganization(() -> permissions.deleteGroup(ofTheOrganization.getId())));
+
+        // a group a grant holds stays, and one no grant holds is deleted with its members
+        assertInstanceOf(IllegalStateException.class, failure(() -> access.deleteGroup(appId, managers.getId())));
+        await(runAsOrganization(() -> access.revoke(appId, onApplication, toManagers.id())));
+        await(runAsOrganization(() -> access.deleteGroup(appId, managers.getId())));
+        assertTrue(awaitUntil(() -> !admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "the user was still admitted after the group was deleted");
+        assertEquals(List.of(defaultGroup.getId()),
+                     await(runAsOrganization(() -> access.findGroups(appId, Pageable.ofSize(10)))).getContent().stream().map(Group::getId).toList());
         await(runAsOrganization(() -> applicationService.deleteById(appId)));
     }
 
@@ -582,7 +640,7 @@ public class ApplicationStoreTests extends KinoticTestBase {
         assertNotNull(await(storeService.modelId(store)));
         ApplicationParticipantIdentity bob = endUser(application.getId(), "tenant-" + suffix());
         String me = AuthzNameUtil.object(AuthzConstants.USER_TYPE, bob.getId());
-        assertTrue(await(relationships.holds(store, new RelationshipTuple(me, AuthzConstants.END_USER_RELATION, AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, store)))));
+        assertTrue(await(relationships.holds(store, AuthzGraphUtil.groupMember(bob.getId(), AuthzGraphUtil.defaultGroupId(TEST_ORG_ID, application.getId())))));
         assertTrue(await(relationships.holds(store, new RelationshipTuple(me, AuthzConstants.MEMBER_RELATION, AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, bob.getTenantId())))));
 
         await(runAsOrganization(() -> applicationService.deleteById(application.getId())));

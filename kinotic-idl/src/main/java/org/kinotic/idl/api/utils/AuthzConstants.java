@@ -66,8 +66,6 @@ public final class AuthzConstants {
 
     /** The membership relation of an organization, a tenant or a group. */
     public static final String MEMBER_RELATION = "member";
-    /** The membership relation of an application's end users. */
-    public static final String END_USER_RELATION = "end_user";
     /** The relation of a binding to the role it grants. */
     public static final String ROLE_RELATION = "role";
     /** The relation of a resource to a binding attached to it. */

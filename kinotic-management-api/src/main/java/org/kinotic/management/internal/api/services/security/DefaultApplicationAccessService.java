@@ -16,10 +16,16 @@ import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.AccessCheckService;
 import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.authz.api.services.RolePermissionsService;
+import org.kinotic.core.api.crud.CursorPage;
+import org.kinotic.core.api.crud.CursorPageable;
+import org.kinotic.core.api.crud.Page;
+import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.Application;
-import org.kinotic.domain.api.model.security.RoleOwner;
+import org.kinotic.domain.api.model.security.AccessOwner;
+import org.kinotic.domain.api.model.security.Group;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.DelegatingParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ScopedParticipantIdentity;
@@ -27,6 +33,7 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.services.security.GroupService;
 import org.kinotic.domain.api.services.security.RoleService;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
@@ -61,6 +68,7 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     private final TenantRepository tenants;
     private final AuthzModelService models;
     private final RoleService roleService;
+    private final GroupService groupService;
 
     @Override
     public Future<Map<String, Set<String>>> findPermissions(String applicationId) {
@@ -70,7 +78,7 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     @Override
     public Future<List<RoleDefinition>> findRoles(String applicationId) {
         return requireApplication(applicationId).compose(application -> model(application)
-                .compose(model -> roleService.findRoles(RoleOwner.application(application), model)));
+                .compose(model -> roleService.findRoles(AccessOwner.application(application), model)));
     }
 
     @Override
@@ -81,14 +89,14 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         Validate.isTrue(role.resourceType() == null || CUSTOM_ROLE_HOME.equals(role.resourceType()),
                         "a role of an application is homed at %s, not %s", CUSTOM_ROLE_HOME, role.resourceType());
         // the model as far as the role goes: the permissions it names, and the type its id is homed at
-        return requireApplication(applicationId).compose(application -> modelOf(application,
-                                                                                role.id() == null ? List.of() : List.of(AuthzNameUtil.roleHome(role.id())),
-                                                                                role.permissions()).compose(model -> {
+        return requireWritableApplication(applicationId).compose(application -> modelOf(application,
+                                                                                        role.id() == null ? List.of() : List.of(AuthzNameUtil.roleHome(role.id())),
+                                                                                        role.permissions()).compose(model -> {
             if (role.id() != null && model.roles().containsKey(role.id())) {
                 throw new IllegalArgumentException("Role " + role.id() + " is built in and defined by the model");
             }
             RolePermissions permissions = bundled(role, model);
-            RoleOwner owner = RoleOwner.application(application);
+            AccessOwner owner = AccessOwner.application(application);
             return requireDefinitions(application, permissions.definitionPermissions().keySet())
                     .compose(v -> roleService.saveRole(owner, role, CUSTOM_ROLE_HOME,
                                                        saved -> rolePermissions.ensureRole(owner.store(), saved.getId(), permissions)))
@@ -133,7 +141,7 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         Validate.notBlank(roleId, "roleId cannot be blank");
         return requireApplication(applicationId)
                 .compose(application -> models.findApplicationStoreModel(application.getOrganizationId(), application.getId())
-                                              .compose(model -> roleService.deleteRole(RoleOwner.application(application), roleId, model)));
+                                              .compose(model -> roleService.deleteRole(AccessOwner.application(application), roleId, model)));
     }
 
     private Future<Void> requireDefinitions(Application application, Set<String> definitionIds) {
@@ -142,6 +150,68 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
             ret = ret.compose(v -> requireDefinition(application, definitionId));
         }
         return ret;
+    }
+
+    @Override
+    public Future<Page<Group>> findGroups(String applicationId, Pageable pageable) {
+        Validate.notNull(pageable, "pageable cannot be null");
+        return requireApplication(applicationId).compose(application -> groupService.findGroups(AccessOwner.application(application), pageable));
+    }
+
+    @Override
+    public Future<Group> saveGroup(String applicationId, Group group) {
+        Validate.notNull(group, "group cannot be null");
+        Validate.notBlank(group.getName(), "group name cannot be blank");
+        return requireWritableApplication(applicationId).compose(application -> groupService.saveGroup(AccessOwner.application(application), group));
+    }
+
+    @Override
+    public Future<Void> deleteGroup(String applicationId, String groupId) {
+        Validate.notBlank(groupId, "groupId cannot be blank");
+        return requireApplication(applicationId)
+                .compose(application -> models.findApplicationStoreModel(application.getOrganizationId(), application.getId())
+                                              .compose(model -> groupService.deleteGroup(AccessOwner.application(application), groupId, model)));
+    }
+
+    @Override
+    public Future<Page<ApplicationParticipantIdentity>> findGroupMembers(String applicationId, String groupId, Pageable pageable) {
+        Validate.notBlank(groupId, "groupId cannot be blank");
+        Validate.isInstanceOf(CursorPageable.class, pageable, "the members of a group are paged by cursor");
+        return requireApplication(applicationId)
+                .compose(application -> groupService.requireGroup(AccessOwner.application(application), groupId)
+                        .compose(row -> relationships.findMembers(storeOf(application), AuthzNameUtil.object(AuthzConstants.GROUP_TYPE, groupId),
+                                                                  (CursorPageable) pageable)))
+                .compose(held -> Future.all(held.getContent().stream().map(member -> identities.findById(AuthzNameUtil.idOf(member))).toList())
+                                       .map(found -> {
+                                           List<ApplicationParticipantIdentity> members = found.<ParticipantIdentity>list()
+                                                                                               .stream()
+                                                                                               .filter(ApplicationParticipantIdentity.class::isInstance)
+                                                                                               .map(ApplicationParticipantIdentity.class::cast)
+                                                                                               .toList();
+                                           return (Page<ApplicationParticipantIdentity>) new CursorPage<>(members, held.getCursor(), null);
+                                       }));
+    }
+
+    @Override
+    public Future<Void> addGroupMember(String applicationId, String groupId, String userId) {
+        Validate.notBlank(groupId, "groupId cannot be blank");
+        Validate.notBlank(userId, "userId cannot be blank");
+        return requireApplication(applicationId)
+                .compose(application -> identities.findById(userId).compose(identity -> {
+                    // a group gathers the application's users; a machine is granted its roles itself
+                    if (!(identity instanceof ApplicationParticipantIdentity) || !belongs(identity, application)) {
+                        throw new IllegalArgumentException("No user of the application has id " + userId);
+                    }
+                    return groupService.addMember(AccessOwner.application(application), groupId, userId);
+                }));
+    }
+
+    @Override
+    public Future<Void> removeGroupMember(String applicationId, String groupId, String userId) {
+        Validate.notBlank(groupId, "groupId cannot be blank");
+        Validate.notBlank(userId, "userId cannot be blank");
+        return requireApplication(applicationId)
+                .compose(application -> groupService.removeMember(AccessOwner.application(application), groupId, userId));
     }
 
     @Override
@@ -154,17 +224,15 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     @Override
     public Future<Grant> grant(String applicationId, Subject subject, String roleId, Resource resource) {
         validate(applicationId, resource);
-        Validate.notNull(subject, "subject cannot be null");
-        if (subject.type() == SubjectType.APPLICATION) {
-            Validate.isTrue(applicationId.equals(subject.id()), "a grant to every end user is made to those of the application %s, not %s", applicationId, subject.id());
-        } else {
-            validate(subject);
-        }
+        validate(subject);
         Validate.notBlank(roleId, "roleId cannot be blank");
         return requireApplication(applicationId)
                 .compose(application -> requireSubject(application, subject)
                         .compose(v -> contained(application, resource))
-                        .compose(v -> roleService.grant(application, subject, roleId, resource)));
+                        .compose(v -> subject.type() == SubjectType.GROUP
+                                ? groupService.whileGroupKept(AccessOwner.application(application), subject.id(),
+                                                              () -> roleService.grant(application, subject, roleId, resource))
+                                : roleService.grant(application, subject, roleId, resource)));
     }
 
     @Override
@@ -182,7 +250,7 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         Validate.notBlank(permission, "permission cannot be blank");
         return requireApplication(applicationId).compose(application -> {
             String store = storeOf(application);
-            RelationshipTuple holds = new RelationshipTuple(AuthzGraphUtil.authzSubject(application.getOrganizationId(), subject), permission, objectOf(application, resource));
+            RelationshipTuple holds = new RelationshipTuple(AuthzNameUtil.userset(subject), permission, objectOf(application, resource));
             return requireSubject(application, subject)
                     .compose(v -> Future.all(modelOf(application, List.of(), List.of(permission)), grantsOn(application, resource)))
                     .compose(both -> accessChecks.explain(store, both.resultAt(0), holds, edgesOf(resource), both.resultAt(1)))
@@ -285,6 +353,12 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
                            .map(application -> DomainUtil.requireOwned(application, organizationId, "No application of the organization has id " + applicationId));
     }
 
+    // A write that stores a record of the application, which its delete job would leave behind once it has deleted them
+    private Future<Application> requireWritableApplication(String applicationId) {
+        String organizationId = securityContext.requireParticipant(OrganizationParticipant.class).getOrganizationId();
+        return applications.requireById(applicationId, organizationId);
+    }
+
     // The application's whole model: the system's services its users call and every service its runtimes registered
     private Future<AuthzModel> model(Application application) {
         return models.findApplicationModel(application.getOrganizationId(), application.getId());
@@ -295,12 +369,12 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         return models.findApplicationModelOf(application.getOrganizationId(), application.getId(), types, permissions);
     }
 
-    // A grant in an application's store is made to one of its own users or machines, to the users of one of its
-    // tenants, or to every end user it has
+    // A grant in an application's store is made to one of its own users or machines, to the members of one of its
+    // groups or to the users of one of its tenants
     private Future<Void> requireSubject(Application application, Subject subject) {
         Future<Void> ret;
-        if (subject.type() == SubjectType.APPLICATION) {
-            ret = Future.succeededFuture();
+        if (subject.type() == SubjectType.GROUP) {
+            ret = groupService.requireGroup(AccessOwner.application(application), subject.id()).mapEmpty();
         } else if (subject.type() == SubjectType.TENANT) {
             ret = requireTenant(application, subject.id());
         } else {
@@ -343,12 +417,12 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
                         "a definition within a tenant is named <definition id>@<tenant id>, not %s", resource.id());
     }
 
-    // An application's store has no groups, so a subject asked about is one of its identities or the users of one of
-    // its tenants
+    // A subject asked about is one of the application's identities, the members of one of its groups or the users of
+    // one of its tenants
     private static void validate(Subject subject) {
         Validate.notNull(subject, "subject cannot be null");
-        Validate.isTrue(subject.type() == SubjectType.USER || subject.type() == SubjectType.TENANT,
-                        "a grant in an application is made to a user, a machine or the users of a tenant");
+        Validate.isTrue(subject.type() == SubjectType.USER || subject.type() == SubjectType.GROUP || subject.type() == SubjectType.TENANT,
+                        "a grant in an application is made to a user, a machine, the members of a group or the users of a tenant");
         Validate.notBlank(subject.id(), "subject id cannot be blank");
     }
 

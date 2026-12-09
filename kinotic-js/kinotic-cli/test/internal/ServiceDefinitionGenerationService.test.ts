@@ -224,19 +224,19 @@ describe('ServiceDefinitionGenerationService', () => {
         fs.rmSync(projectDir, {recursive: true, force: true})
     })
 
-    function generate(warned: string[] = []): Promise<ServiceDefinition[]> {
+    function generate(warned: string[] = [], requireAuthz = false): Promise<ServiceDefinition[]> {
         const logger = new ConsoleLogger()
         logger.warn = (input: string | Error) => {
             warned.push(input instanceof Error ? input.message : input)
             return input
         }
-        return new ServiceDefinitionGenerationService(projectConfig.applicationId, logger).generateAll(projectConfig, false)
+        return new ServiceDefinitionGenerationService(projectConfig.applicationId, logger, requireAuthz).generateAll(projectConfig, false)
     }
 
-    async function generateError(): Promise<string> {
+    async function generateError(requireAuthz = false): Promise<string> {
         let ret = ''
         try {
-            await generate()
+            await generate([], requireAuthz)
         } catch (e) {
             ret = (e as Error).message
         }
@@ -420,19 +420,42 @@ export class RefusedService {
         })
     }
 
-    it('refuses a service declaring no resource and not marked unchecked', async () => {
-        writeService(`import {Publish} from '@kinotic-ai/core'
+    const UNDECLARED_SOURCE = `import {Publish} from '@kinotic-ai/core'
+
+class BaseGreetingService {
+    hello(): Promise<string> {
+        return Promise.resolve('hello')
+    }
+}
 
 @Publish('com.acme.greetings')
-export class GreetingService {
+export class GreetingService extends BaseGreetingService {
     greet(name: string): Promise<string> {
         return Promise.resolve(name)
     }
 }
-`)
+`
 
-        expect(await generateError()).to.contain('com.acme.greetings.GreetingService')
-                                     .and.to.contain('declares no @AuthzResource and is not marked @AuthzUnchecked')
+    it('generates a service declaring no resource and not marked unchecked with no authorization declaration, with a warning', async () => {
+        writeService(UNDECLARED_SOURCE)
+        const warned: string[] = []
+
+        const greetings = (await generate(warned)).find(d => d.name === 'GreetingService')!
+
+        // as a CLI older than the declarations generates it, so a server without authorization reads it
+        expect(greetings.decorators).to.not.exist
+        for (const name of ['greet', 'hello']) {
+            expect(fn(greetings, name).decorators).to.not.exist
+        }
+        expect(warned.filter(warning => warning.includes('com.acme.greetings.GreetingService'))).to.have.length(1)
+        expect(warned.join()).to.contain('refuses to register it')
+    })
+
+    it('refuses a service declaring no resource and not marked unchecked when authorization is required', async () => {
+        writeService(UNDECLARED_SOURCE)
+
+        expect(await generateError(true)).to.contain('com.acme.greetings.GreetingService')
+                                         .and.to.contain('declares no @AuthzResource and is not marked @AuthzUnchecked')
     })
 
     it('marks every function of a service marked @AuthzUnchecked as a whole, inherited ones included', async () => {
@@ -512,6 +535,7 @@ export class GreetingService extends BaseGreetingService {
     for (const [refused, declarations, reason] of [
         ['a service marked @AuthzUnchecked beside @AuthzResource', ["@AuthzUnchecked\n@AuthzResource('greeting')", ''], 'mark the functions instead'],
         ['a check on a function of a service marked @AuthzUnchecked', ['@AuthzUnchecked', "@AuthzCheck({permission: 'can_greet'})"], 'marked @AuthzUnchecked as a whole'],
+        ['a check on a function of a service declaring no resource', ['', "@AuthzCheck({permission: 'can_greet'})"], 'declares no @AuthzResource for it to be made on'],
         ['a function marked @AuthzUnchecked beside its @AuthzCheck', ["@AuthzResource('greeting')", "@AuthzUnchecked\n    @AuthzCheck({permission: 'can_greet'})"], 'an unchecked function has no check'],
         ['an @AuthzResource naming its type in an array', ["@AuthzResource(['greeting'] as any)", ''], 'takes the resource type or an object literal'],
         ['an @AuthzResource role declaring no id', ["@AuthzResource({value: 'greeting', roles: [{permissions: ['can_greet']}] as any})", ''], 'must declare its id'],

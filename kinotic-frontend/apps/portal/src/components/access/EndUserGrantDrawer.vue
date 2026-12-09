@@ -1,6 +1,6 @@
 <template>
   <GrantAccessDrawer :visible="visible"
-                     description="Give one of this application's users or machines, every user of a tenant, or every end user, a role on the whole application, on one tenant, on one definition's rows, or on those rows in one tenant."
+                     description="Give one of this application's users, machines or groups, or every user of a tenant, a role on the whole application, on one tenant, on one definition's rows, or on those rows in one tenant. A role granted to the default group is one every new user starts with."
                      :tabs="tabs" :roles="roles" :ready="resource !== null" :grant="grant"
                      @update:visible="emit('update:visible', $event)" @granted="emit('granted', $event)">
     <div>
@@ -26,12 +26,13 @@ import SelectButton from 'primevue/selectbutton'
 import { Kinotic } from '@kinotic-ai/core'
 import type { Grant, Resource, RoleDefinition, Subject } from '@kinotic-ai/management-api'
 import { GrantAccessDrawer, type SubjectPickerTab, type SubjectOption } from '@kinotic-ai/frontend-common/management'
-import { type DefinitionOption, definitionOf, endUsersOption, resourceOf, tenantOf, tenantOption } from './applicationResources'
+import { type DefinitionOption, definitionOf, resourceOf, tenantOf, tenantOption } from './applicationResources'
 
 /**
- * Grants a role in the application's own store to one of its users or machines, to every user of a tenant, or to
- * every end user of the application, on the application, on one tenant, on one definition's rows in every tenant,
- * or on those rows in one tenant: the subject holds every permission the role bundles on the rows there.
+ * Grants a role in the application's own store to one of its users, machines or groups, or to every user of a
+ * tenant, on the application, on one tenant, on one definition's rows in every tenant, or on those rows in one
+ * tenant: the subject holds every permission the role bundles on the rows there, a group's member within the
+ * member's own tenant.
  */
 const props = defineProps<{
   visible: boolean
@@ -42,6 +43,8 @@ const props = defineProps<{
   /** Finds the application's users matching a name or an email, for one the list does not hold. */
   searchUsers: (text: string) => Promise<SubjectOption[]>
   machines: SubjectOption[]
+  /** The application's groups, the default group every user joins among them. */
+  groups: SubjectOption[]
   /** The tenants known so far, offered in the picker; any other id can be typed. */
   tenants: string[]
   /** The application's published definitions. */
@@ -66,8 +69,8 @@ const definitionId = ref<string | null>(null)
 const tabs = computed<SubjectPickerTab[]>(() => [
   { label: 'User', options: props.users, search: props.searchUsers, placeholder: 'Name or email of a user', emptyMessage: 'No user matches' },
   { label: 'Machine', options: props.machines, placeholder: 'Choose a machine', emptyMessage: 'No machines yet' },
-  { label: 'Everyone', options: [endUsersOption(props.applicationId), ...props.tenants.map(tenantOption)],
-    placeholder: 'Every end user, or everyone in a tenant', emptyMessage: 'No tenant matches' }
+  { label: 'Group', options: props.groups, placeholder: 'Choose a group', emptyMessage: 'No group matches' },
+  { label: 'Tenant', options: props.tenants.map(tenantOption), placeholder: 'Everyone in a tenant', emptyMessage: 'No tenant matches' }
 ])
 
 /** The resource the grant is made on, or null while a tenant or a definition chosen is not named yet. */

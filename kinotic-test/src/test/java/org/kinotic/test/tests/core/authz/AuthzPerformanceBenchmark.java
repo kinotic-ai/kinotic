@@ -730,12 +730,10 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     // Users of the tenant, each granted the definitions' viewer on the tenant as ApplicationAccessService writes a grant
     private void seedTenantGrants(int from, int to) throws Exception {
         long start = System.nanoTime();
-        String app = AuthzGraphUtil.authzApplication(TEST_ORG_ID, TEST_APP_ID);
         String onTenant = AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, tenant);
         List<RelationshipTuple> tuples = new ArrayList<>();
         for (int i = from; i < to; i++) {
             String user = AuthzGraphUtil.authzUser("at" + i);
-            tuples.add(new RelationshipTuple(user, AuthzConstants.END_USER_RELATION, app));
             tuples.add(new RelationshipTuple(user, AuthzConstants.MEMBER_RELATION, onTenant));
             tuples.addAll(binding(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.VIEWER), user, onTenant));
         }
@@ -752,7 +750,6 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         List<RelationshipTuple> tuples = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             String user = AuthzGraphUtil.authzUser("aa" + i + "-" + suffix());
-            tuples.add(new RelationshipTuple(user, AuthzConstants.END_USER_RELATION, app));
             tuples.addAll(binding(AuthzNameUtil.roleId(AuthzConstants.APPLICATION_TYPE, AuthzConstants.ADMIN), user, app));
         }
         write(appStore, tuples);
@@ -1122,14 +1119,12 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     private void seedTenants(int from, int to) throws Exception {
         long start = System.nanoTime();
         String store = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, TEST_APP_ID);
-        String app = AuthzGraphUtil.authzApplication(TEST_ORG_ID, TEST_APP_ID);
         List<RelationshipTuple> tuples = new ArrayList<>();
         for (int i = from; i < to; i++) {
             String tenant = AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, "bt" + i);
             tuples.add(AuthzGraphUtil.tenantContainment(TEST_ORG_ID, TEST_APP_ID, "bt" + i));
             for (int u = 0; u < 10; u++) {
                 String user = AuthzGraphUtil.authzUser("bt" + i + "u" + u);
-                tuples.add(new RelationshipTuple(user, AuthzConstants.END_USER_RELATION, app));
                 tuples.add(new RelationshipTuple(user, AuthzConstants.MEMBER_RELATION, tenant));
             }
             String here = AuthzNameUtil.object(AuthzConstants.TENANT_DEFINITION_TYPE, AuthzNameUtil.tenantDefinitionId(person.getId(), "bt" + i));

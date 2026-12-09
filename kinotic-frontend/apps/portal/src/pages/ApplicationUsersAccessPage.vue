@@ -25,7 +25,7 @@
           <Skeleton v-for="n in 2" :key="n" height="2.5rem" />
         </div>
         <EmptyChartCharacter v-else-if="shown.length === 0" class="py-6" :title="subjectFilter ? 'No grants for them yet' : 'No grants here yet'"
-                             :hint="canManageAccess ? 'Grant a user, a machine, everyone in a tenant or every end user a role to let them read or write the application\'s data here.' : 'Access to the application\'s data comes from grants made here.'" />
+                             :hint="canManageAccess ? 'Grant a user, a machine, a group or everyone in a tenant a role to let them read or write the application\'s data here.' : 'Access to the application\'s data comes from grants made here.'" />
         <GrantsTable v-else :grants="shown" :roles="roles" :label-of="labelOf" :detail-of="detailOf" where-header="Where"
                      :revoke="canManageAccess ? revoke : undefined" :revoke-where="grant => `on ${resourceLabel(grant.resource, definitions)}`"
                      revoke-consequence="They keep whatever other grants reach them." @revoked="onRevoked">
@@ -38,12 +38,14 @@
       <RolesTab v-if="contextLoaded" :application-id="applicationId" :definitions="definitions" :can-manage="canManageAccess" :tint="TINTS.blue"
                 @changed="reloadRoles" />
 
+      <GroupsTab v-if="contextLoaded" :application-id="applicationId" :can-manage="canManageAccess" :tint="TINTS.blue" @changed="reloadSubjects" />
+
       <EndUserAccessCheckPanel v-if="contextLoaded" :tint="TINTS.blue" :application-id="applicationId" :users="members" :search-users="searchMembers" :machines="machines" :roles="roles"
                                :catalog="catalog" :tenants="tenants" :definitions="definitions" :label-of="labelOf" :initial-subject-id="subjectFilter?.id"
                                :initial-resource="resource" />
 
       <EndUserGrantDrawer v-model:visible="grantDrawerVisible" :application-id="applicationId" :roles="roles" :users="members" :search-users="searchMembers" :machines="machines"
-                          :tenants="tenants" :definitions="definitions" :initial-resource="resource" @granted="onGranted" />
+                          :groups="groups" :tenants="tenants" :definitions="definitions" :initial-resource="resource" @granted="onGranted" />
     </div>
   </div>
 </template>
@@ -60,19 +62,21 @@ import { Kinotic, type Page, Pageable } from '@kinotic-ai/core'
 import { type Grant, type Resource, type RoleDefinition, type Subject, SubjectType } from '@kinotic-ai/management-api'
 import { DashboardSection, EmptyChartCharacter, NoAccessState, PageHeader, TINTS, TableChip,
          errorMessage, isAuthorizationError, latestOnly, permissionsOf } from '@kinotic-ai/frontend-common'
-import { GrantsTable, type SubjectOption } from '@kinotic-ai/frontend-common/management'
+import { GrantsTable } from '@kinotic-ai/frontend-common/management'
 import EndUserAccessCheckPanel from '@/components/access/EndUserAccessCheckPanel.vue'
 import EndUserGrantDrawer from '@/components/access/EndUserGrantDrawer.vue'
+import GroupsTab from '@/components/access/GroupsTab.vue'
 import RolesTab from '@/components/access/RolesTab.vue'
-import { type DefinitionOption, EVERY_DEFINITION, WHOLE_APPLICATION, definitionChoices, endUsersOption, grantsDescription, isWholeApplication,
+import { type DefinitionOption, EVERY_DEFINITION, WHOLE_APPLICATION, definitionChoices, grantsDescription, isWholeApplication,
          resourceLabel, resourceOf, reaches, tenantOf, tenantOption, whereChoices } from '@/components/access/applicationResources'
 import { useSubjects } from '@/components/access/useSubjects'
 
 /**
  * The end-user access page of one application: the grants in the application's own store that reach the whole
  * application, one tenant, one definition's rows in every tenant or those rows in one tenant, a grant of a role
- * to one of the application's users or machines, to every user of a tenant or to every end user, the application's roles, among them
- * the ones it defines itself, and a check that explains anyone's access. Opened for one user from the Users page,
+ * to one of the application's users, machines or groups or to every user of a tenant, the application's roles,
+ * among them the ones it defines itself, its groups, among them the default group every user joins, and a check
+ * that explains anyone's access. Opened for one user from the Users page,
  * it shows that user's grants alone.
  */
 const props = defineProps<{
@@ -85,13 +89,11 @@ const PICKER_PAGE_SIZE = 500
 
 const route = useRoute()
 const router = useRouter()
-const { members, machines, load: loadSubjects, searchMembers, labelOf: identityLabelOf } = useSubjects(() => props.applicationId)
+const { members, machines, groups, load: loadSubjects, searchMembers, labelOf: identityLabelOf } = useSubjects(() => props.applicationId)
 
-/**
- * The name of a grant's subject: a user or a machine as the pickers name it, a tenant as everyone in it, the
- * application as every end user.
- */
-const labelOf = computed(() => (subject: Subject) => everyoneOption(subject)?.label ?? identityLabelOf.value(subject))
+/** The name of a grant's subject: a user, a machine or a group as the pickers name it, a tenant as everyone in it. */
+const labelOf = computed(() => (subject: Subject) =>
+    subject.type === SubjectType.TENANT ? tenantOption(subject.id).label : identityLabelOf.value(subject))
 
 const grants = ref<Grant[]>([])
 const roles = ref<RoleDefinition[]>([])
@@ -195,6 +197,18 @@ async function loadContext(): Promise<void> {
   }
 }
 
+// The grants table and the grant drawer name a group the groups section created, renamed or deleted
+async function reloadSubjects(): Promise<void> {
+  const applicationId = props.applicationId
+  try {
+    await loadSubjects()
+  } catch (err) {
+    if (applicationId === props.applicationId) {
+      contextFailure.value = err
+    }
+  }
+}
+
 // The grants table and the drawers name a role the roles section created, edited or deleted
 async function reloadRoles(): Promise<void> {
   const applicationId = props.applicationId
@@ -247,21 +261,17 @@ async function loadGrants(): Promise<void> {
   }
 }
 
-// the option of a subject standing for many users, a tenant or the application, or null for a user or a machine
-function everyoneOption(subject: Subject): SubjectOption | null {
-  let ret: SubjectOption | null = null
+// what a grant row says its subject is; a machine is a user subject to the store, so the row says which of the two it is
+function detailOf(subject: Subject): string {
+  let ret: string
   if (subject.type === SubjectType.TENANT) {
-    ret = tenantOption(subject.id)
-  } else if (subject.type === SubjectType.APPLICATION) {
-    ret = endUsersOption(subject.id)
+    ret = tenantOption(subject.id).detail ?? ''
+  } else if (subject.type === SubjectType.GROUP) {
+    ret = 'Group'
+  } else {
+    ret = machines.value.some(option => option.subject.id === subject.id) ? 'Machine' : 'User'
   }
   return ret
-}
-
-// a machine is a user subject to the store, so the row says which of the two it is
-function detailOf(subject: Subject): string {
-  return everyoneOption(subject)?.detail
-      ?? (machines.value.some(option => option.subject.id === subject.id) ? 'Machine' : 'User')
 }
 
 function clearSubject(): void {

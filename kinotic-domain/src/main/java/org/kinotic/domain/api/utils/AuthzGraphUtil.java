@@ -8,7 +8,6 @@ import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Grant;
 import org.kinotic.authz.api.model.RelationshipTuple;
 import org.kinotic.authz.api.model.Resource;
-import org.kinotic.authz.api.model.Subject;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
@@ -74,17 +73,29 @@ public final class AuthzGraphUtil {
     }
 
     /**
-     * The tuple making an organization's user a member of one of the organization's groups, which a grant to the
-     * group reaches.
+     * The tuple making a user a member of a group, which a grant to the group reaches: an organization's member in
+     * one of the organization's groups, or an application's user in one of the application's.
      *
-     * @param organizationUserId the organization's user
-     * @param groupId            the group
+     * @param userId  the user's identity id
+     * @param groupId the group
      * @return the membership tuple
      */
-    public static RelationshipTuple groupMember(String organizationUserId, String groupId) {
-        return new RelationshipTuple(authzUser(organizationUserId),
+    public static RelationshipTuple groupMember(String userId, String groupId) {
+        return new RelationshipTuple(authzUser(userId),
                                      AuthzConstants.MEMBER_RELATION,
                                      AuthzNameUtil.object(AuthzConstants.GROUP_TYPE, groupId));
+    }
+
+    /**
+     * The id of an application's default group, the group every user of the application joins when created. It is
+     * told from the application alone, so a user is placed in the group with no read of it.
+     *
+     * @param organizationId the application's organization
+     * @param applicationId  the application's id within it
+     * @return {@code <organizationId>.<applicationId>.default}
+     */
+    public static String defaultGroupId(String organizationId, String applicationId) {
+        return authzApplicationId(organizationId, applicationId) + ".default";
     }
 
     /**
@@ -178,20 +189,18 @@ public final class AuthzGraphUtil {
     }
 
     /**
-     * The tuples an application's user holds in its application's own store: the user is an end user of the
-     * application, which a grant to every end user of it reaches, and its tenant is placed under the application
-     * with the user as a member.
+     * The tuples an application's user holds in its application's own store: its tenant is placed under the
+     * application with the user as a member, and the user is a member of the application's default group, so it
+     * holds what is granted to that group from its creation.
      *
      * @param user an application's user
      * @return the tuples
      */
     public static List<RelationshipTuple> applicationUserTuples(ApplicationParticipantIdentity user) {
-        String me = authzUser(user.getId());
-        String application = authzApplication(user.getOrganizationId(), user.getApplicationId());
         String tenant = AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, user.getTenantId());
-        return List.of(new RelationshipTuple(me, AuthzConstants.END_USER_RELATION, application),
-                       tenantContainment(user.getOrganizationId(), user.getApplicationId(), user.getTenantId()),
-                       new RelationshipTuple(me, AuthzConstants.MEMBER_RELATION, tenant));
+        return List.of(tenantContainment(user.getOrganizationId(), user.getApplicationId(), user.getTenantId()),
+                       new RelationshipTuple(authzUser(user.getId()), AuthzConstants.MEMBER_RELATION, tenant),
+                       groupMember(user.getId(), defaultGroupId(user.getOrganizationId(), user.getApplicationId())));
     }
 
     /**
@@ -248,30 +257,15 @@ public final class AuthzGraphUtil {
     }
 
     /**
-     * Who a grant to a subject named as its organization knows it is made to in the authorization stores, as
-     * {@link AuthzNameUtil#userset} names it: an application's end users by the application's id in the stores.
-     *
-     * @param organizationId the organization the subject belongs to
-     * @param subject        the subject
-     * @return the user or the userset
-     */
-    public static String authzSubject(String organizationId, Subject subject) {
-        String type = subject.type().getObjectType();
-        return AuthzNameUtil.userset(new Subject(subject.type(), authzId(type, organizationId, subject.id())));
-    }
-
-    /**
-     * A grant read from the authorization stores, named as the resource's organization knows it: its resource and
-     * its subject each by the local id.
+     * A grant read from the authorization stores, named as the resource's organization knows it: its resource by
+     * the local id.
      *
      * @param grant the grant as the stores hold it
-     * @return the grant with local ids
+     * @return the grant with the local id
      */
     public static Grant localGrant(Grant grant) {
         Resource resource = grant.resource();
-        Subject subject = grant.subject();
-        return new Grant(grant.id(), grant.roleId(),
-                         new Subject(subject.type(), localId(subject.type().getObjectType(), subject.id())),
+        return new Grant(grant.id(), grant.roleId(), grant.subject(),
                          new Resource(resource.type(), localId(resource.type(), resource.id())));
     }
 

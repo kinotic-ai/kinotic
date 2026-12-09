@@ -17,6 +17,7 @@ import dev.openfga.sdk.api.model.ListStoresResponse;
 import dev.openfga.sdk.api.model.ReadAuthorizationModelsResponse;
 import dev.openfga.sdk.api.model.ReadRequest;
 import dev.openfga.sdk.api.model.ReadRequestTupleKey;
+import dev.openfga.sdk.api.model.ReadResponse;
 import dev.openfga.sdk.api.model.Tuple;
 import dev.openfga.sdk.api.model.TupleKey;
 import dev.openfga.sdk.api.model.TupleKeyWithoutCondition;
@@ -142,6 +143,20 @@ public class OpenFgaService {
      */
     public Future<List<Tuple>> read(String storeId, ReadRequestTupleKey key) {
         return read(storeId, key, null, new ArrayList<>());
+    }
+
+    /**
+     * One page of the tuples matching the key, at most {@value #READ_PAGE_SIZE} of them.
+     *
+     * @param pageSize          how many tuples to read, which the engine holds to {@value #READ_PAGE_SIZE}
+     * @param continuationToken where the page starts, as the response before it answered, or null for the first
+     * @return the engine's response, whose continuation token is empty on the last page
+     */
+    public Future<ReadResponse> readPage(String storeId, ReadRequestTupleKey key, int pageSize, String continuationToken) {
+        ReadRequest request = new ReadRequest().tupleKey(key)
+                                               .pageSize(Math.min(pageSize, READ_PAGE_SIZE))
+                                               .continuationToken(continuationToken);
+        return call(() -> api.read(storeId, request));
     }
 
     /**

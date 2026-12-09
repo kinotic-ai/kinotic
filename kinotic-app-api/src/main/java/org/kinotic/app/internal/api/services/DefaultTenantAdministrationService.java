@@ -20,7 +20,7 @@ import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.security.PendingInvite;
-import org.kinotic.domain.api.model.security.RoleOwner;
+import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.domain.api.model.security.TenantOidcConfiguration;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
@@ -123,7 +123,7 @@ public class DefaultTenantAdministrationService implements TenantAdministrationS
         ApplicationParticipant caller = requireTenantUser();
         // a role a tenant's administrators grant is homed at the tenant, which the store places
         return application(caller).compose(application -> models.findApplicationStoreModel(application.getOrganizationId(), application.getId())
-                                                                .compose(model -> roleService.findRoles(RoleOwner.application(application), model)))
+                                                                .compose(model -> roleService.findRoles(AccessOwner.application(application), model)))
                                   .map(roles -> roles.stream().filter(RoleDefinition::tenantAssignable).toList());
     }
 
@@ -174,7 +174,7 @@ public class DefaultTenantAdministrationService implements TenantAdministrationS
         return models.findApplicationModelOfRole(application.getOrganizationId(), application.getId(), roleId)
                      .compose(model -> model.roles().containsKey(roleId)
                              ? Future.succeededFuture(AuthzConstants.TENANT_TYPE.equals(AuthzNameUtil.roleHome(roleId)))
-                             : roleService.requireRole(RoleOwner.application(application), roleId).map(role -> role.isTenantAssignable()))
+                             : roleService.requireRole(AccessOwner.application(application), roleId).map(role -> role.isTenantAssignable()))
                      .map(assignable -> {
                          Validate.isTrue(assignable, "Role %s is not one a tenant's administrators grant", roleId);
                          return null;
