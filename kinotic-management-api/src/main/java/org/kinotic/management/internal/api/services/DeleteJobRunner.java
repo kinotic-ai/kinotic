@@ -19,6 +19,7 @@ import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
@@ -85,6 +86,7 @@ public class DeleteJobRunner {
     private final UsePreferenceRepository usePreferenceRepository;
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
+    private final EntityDefinitionRepository entityDefinitionRepository;
     private final MigrationExecutor migrationExecutor;
     private final ServiceDirectoryEntryRepository serviceDirectoryEntryRepository;
     private final WorkloadRemovalService workloadRemovalService;
@@ -178,7 +180,7 @@ public class DeleteJobRunner {
                 .task(task("Delete named queries", "file-search", participant,
                            () -> deleteNamedQueries(pageable -> namedQueriesDefinitionService.findAllForApplication(applicationId, pageable))))
                 .task(task("Delete entity definitions and their data", "database", participant,
-                           () -> forEachPage(pageable -> entityDefinitionService.findAllForApplication(applicationId, pageable),
+                           () -> forEachPage(pageable -> entityDefinitionRepository.findAllForApplication(applicationId, organizationId, pageable),
                                              // what is left names projects that no longer exist; their migrations acted
                                              // on this data, so the record of them goes first, while the definitions
                                              // that name them are still there to find them by
@@ -218,9 +220,11 @@ public class DeleteJobRunner {
                 .task(task("Delete named queries", "file-search", participant,
                            () -> deleteNamedQueries(pageable -> namedQueriesDefinitionService.findAllForProject(projectId, pageable))))
                 .task(task("Delete entity definitions and their data", "database", participant,
-                           // the project's migrations act on this data, so the record of them goes with it
+                           // the project's migrations act on this data, so the record of them goes with it. The
+                           // definitions are read from the repository: the service lists those the participant may
+                           // read, and one administering the project alone reads none of them
                            () -> deleteMigrationHistory(organizationId, projectId)
-                                   .compose(v -> forEachPage(pageable -> entityDefinitionService.findAllForProject(projectId, pageable),
+                                   .compose(v -> forEachPage(pageable -> entityDefinitionRepository.findAllForProject(projectId, organizationId, pageable),
                                                              this::deleteEntityDefinitions))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, organizationId)))
@@ -326,17 +330,17 @@ public class DeleteJobRunner {
         String id = entityDefinition.getId();
         // unpublishing removes the index or data stream holding the definition's data, which the definition's delete requires
         Future<Void> unpublished = entityDefinition.isPublished()
-                ? entityDefinitionService.unPublish(id).recover(error -> requireUnpublished(id, error))
+                ? entityDefinitionService.unPublish(id).recover(error -> requireUnpublished(entityDefinition, error))
                 : Future.succeededFuture();
         return unpublished.compose(v -> entityDefinitionService.deleteByIdSync(id));
     }
 
     // Another delete can reach the definition first, a project's alongside its application's, and an unpublish of
     // a definition that is gone or unpublished fails although the state this step asks for holds
-    private Future<Void> requireUnpublished(String entityDefinitionId, Throwable error) {
-        return entityDefinitionService.findById(entityDefinitionId)
-                                      .compose(current -> current == null || !current.isPublished()
-                                              ? Future.succeededFuture()
-                                              : Future.failedFuture(error));
+    private Future<Void> requireUnpublished(EntityDefinition entityDefinition, Throwable error) {
+        return entityDefinitionRepository.findById(entityDefinition.getId(), entityDefinition.getOrganizationId())
+                                         .compose(current -> current == null || !current.isPublished()
+                                                 ? Future.succeededFuture()
+                                                 : Future.failedFuture(error));
     }
 }

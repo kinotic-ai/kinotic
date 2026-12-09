@@ -22,6 +22,9 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.model.ServiceDirectoryRecord;
 import org.kinotic.domain.internal.api.repositories.AbstractRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
+import org.kinotic.idl.api.schema.decorators.C3Decorator;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
@@ -72,7 +75,8 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
             """;
     // A contract write is one shard operation that stores the contract unless its hash matches the stored one,
     // so a node starting with what the directory already holds writes nothing; an entry being created holds no
-    // hash yet, so its first write is never declined
+    // hash yet, so its first write is never declined. A contract is only published declaring its authorization,
+    // which ends the time the entry of a service deployed before the declarations is served unchecked
     private static final String PUBLISH_CONTRACT = """
             if (ctx._source.contractHash == params.contractHash) {
                 ctx.op = 'noop';
@@ -81,6 +85,7 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
                     ctx._source[field.getKey()] = field.getValue();
                 }
                 ctx._source.contractHash = params.contractHash;
+                ctx._source.remove('uncheckedUntilDeclared');
             }
             """;
 
@@ -211,6 +216,43 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
     }
 
     /**
+     * The entry of one service, with the contract the gateway serves it by: the stored contract, and for a service
+     * deployed before services declared their authorization, until its contract is published with a declaration,
+     * every function marked served with no check, so any caller its zone admits may call it.
+     *
+     * @param entryId the entry's id
+     * @return the entry, or null when the directory holds none of that id
+     */
+    public Future<ServiceDirectoryEntry> findContract(String entryId) {
+        return findById(entryId).map(record -> {
+            if (record != null && record.isUncheckedUntilDeclared() && record.getServiceDefinition() != null) {
+                for (FunctionDefinition function : record.getServiceDefinition().getFunctions()) {
+                    if (!function.containsDecorator(AuthzCheckC3Decorator.class)) {
+                        List<C3Decorator> decorators = new ArrayList<>();
+                        if (function.getDecorators() != null) {
+                            decorators.addAll(function.getDecorators());
+                        }
+                        decorators.add(new AuthzCheckC3Decorator().setUnchecked(true));
+                        function.setDecorators(decorators);
+                    }
+                }
+            }
+            return record;
+        });
+    }
+
+    /**
+     * Whether the entry of the given id is that of a service deployed before services declared their authorization,
+     * whose contract has not been published with a declaration since.
+     *
+     * @param entryId the entry's id
+     * @return true for such an entry, false for any other and when the directory holds none of that id
+     */
+    public Future<Boolean> isUncheckedUntilDeclared(String entryId) {
+        return findById(entryId).map(record -> record != null && record.isUncheckedUntilDeclared());
+    }
+
+    /**
      * Returns the entries in the given scope. A system scope (organizationId null) returns all entries; otherwise the
      * organization (and application, when given) is filtered on, so system entries never match a non-null scope.
      */
@@ -263,15 +305,20 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
      * What the stored contract of each given entry names of the authorization model.
      *
      * @param ids the ids of the entries
-     * @return the names by entry id, with no key for an id the directory holds no entry for
+     * @return the names by entry id, with no key for an id the directory holds no entry for or whose entry was
+     *         stored without its names
      */
     public Future<Map<String, ServiceModelNames>> findAuthzNames(Collection<String> ids) {
         return findAllById(ids, b -> b.sourceIncludes("id", "authzTypes", "authzParent", "authzPermissions")).map(records -> {
             Map<String, ServiceModelNames> ret = new HashMap<>();
             for (ServiceDirectoryRecord record : records) {
-                ret.put(record.getId(), new ServiceModelNames(Set.copyOf(record.getAuthzTypes()),
-                                                              record.getAuthzParent(),
-                                                              Set.copyOf(record.getAuthzPermissions())));
+                // an entry published by a version that derived no names holds none until it is published again,
+                // and no model was generated from it, so it is answered as an entry the directory does not hold
+                if (record.getAuthzTypes() != null) {
+                    ret.put(record.getId(), new ServiceModelNames(Set.copyOf(record.getAuthzTypes()),
+                                                                  record.getAuthzParent(),
+                                                                  Set.copyOf(record.getAuthzPermissions())));
+                }
             }
             return ret;
         });

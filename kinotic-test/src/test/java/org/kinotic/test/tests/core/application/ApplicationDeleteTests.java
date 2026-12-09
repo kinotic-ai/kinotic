@@ -399,6 +399,34 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     }
 
     @Test
+    public void aProjectAdministratorDeletesTheDefinitionsItMayNotRead() throws Exception {
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Shared " + suffix(), "Holds a project another member administers", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+        try {
+            Project project = await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
+            EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
+            await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
+            await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonDraft"))));
+            // holds the project and nothing of its application, so it reads none of the project's definitions
+            OrganizationParticipant projectAdministrator = new DefaultOrganizationParticipant("project-delete-admin-" + suffix(), organization.getId(),
+                                                                                              Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_USER,
+                                                                                                     "displayName", "Project Admin"),
+                                                                                              List.of());
+            await(relationships.bind(AuthzStoreService.SYSTEM, AuthzNameUtil.roleId(ProjectService.RESOURCE_TYPE, AuthzConstants.ADMIN),
+                                     AuthzGraphUtil.authzUser(projectAdministrator.getId()),
+                                     AuthzGraphUtil.authzObject(organization.getId(), new Resource(ProjectService.RESOURCE_TYPE, project.getId()))));
+            assertEquals(0L, await(runAs(projectAdministrator, () -> entityDefinitionService.countForProject(project.getId()))));
+
+            await(runAs(projectAdministrator, () -> projectService.deleteById(project.getId())));
+
+            assertNull(await(asAdministrator(() -> projectService.findById(project.getId()))));
+            assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForProject(project.getId()))));
+        } finally {
+            await(asAdministrator(() -> applicationService.deleteById(appId)));
+        }
+    }
+
+    @Test
     public void anApplicationBeingDeletedTakesNothingNewAndIsStillDeleted() throws Exception {
         Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Closing " + suffix(), "Marked as being deleted", TenantManagement.TENANT_ADMINISTRATORS)));
         String appId = application.getId();

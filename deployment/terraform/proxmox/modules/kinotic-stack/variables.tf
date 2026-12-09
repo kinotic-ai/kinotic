@@ -4,7 +4,7 @@ variable "name_prefix" {
 }
 
 variable "vmid_offset" {
-  description = "Added to every container's vmid: Elasticsearch from 101, the stores from 110, the migration 120, the servers 121 to 123, Summit 42 125"
+  description = "Added to every container's vmid: Elasticsearch from 101, the stores from 110, OpenFGA's database 113, OpenFGA and its one-shot containers 115 to 117, the migration 120, the servers 121 to 123, Summit 42 125"
   type        = number
 }
 
@@ -14,7 +14,7 @@ variable "private_network" {
 }
 
 variable "private_cidr" {
-  description = "That VNet's subnet: the host takes .1, the edge .10, the Elasticsearch nodes from .11, the servers .20, .22 and .23, the migration .21, Summit 42 .24"
+  description = "That VNet's subnet: the host takes .1, the edge .10, the Elasticsearch nodes from .11, OpenFGA .15, its one-shot containers .16 and .17 and its database .18, the servers .20, .22 and .23, the migration .21, Summit 42 .24"
   type        = string
 }
 
@@ -63,6 +63,8 @@ variable "sizing" {
     loki_mb          = number
     tempo_mb         = number
     mimir_mb         = number
+    openfga_mb       = number
+    openfga_db_mb    = number
   })
 }
 

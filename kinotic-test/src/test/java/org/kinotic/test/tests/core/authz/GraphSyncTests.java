@@ -2,10 +2,15 @@ package org.kinotic.test.tests.core.authz;
 
 import io.vertx.core.Future;
 import org.junit.jupiter.api.Test;
+import org.kinotic.authz.api.config.KinoticAuthzProperties;
 import org.kinotic.authz.api.model.AuthzModel;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Consistency;
+import org.kinotic.authz.api.model.Grant;
 import org.kinotic.authz.api.model.RelationshipTuple;
+import org.kinotic.authz.api.model.Resource;
+import org.kinotic.authz.api.model.Subject;
+import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.AccessCheckService;
 import org.kinotic.authz.api.services.AuthzModelGenerator;
 import org.kinotic.authz.api.services.AuthzStoreService;
@@ -14,6 +19,7 @@ import org.kinotic.authz.api.services.RolePermissionsService;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.exceptions.AuthorizationException;
+import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.AuthzModelRevision;
@@ -29,6 +35,7 @@ import org.kinotic.domain.api.model.security.PendingSignUp;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
+import org.kinotic.domain.api.model.security.participant.DefaultApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
@@ -39,11 +46,16 @@ import org.kinotic.domain.internal.api.repositories.PendingSignUpRepository;
 import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
+import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.grind.api.model.JobOwner;
+import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.security.ApplicationAccessService;
+import org.kinotic.management.internal.api.services.security.OrganizationGraphSeedJob;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,7 +82,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * an entity definition and a user each take their place in it as part of the write that creates them and leave
  * it with the write that deletes them; the built-in roles bundle what the system model has; and the user who
  * signs an organization up administers it, which a check through the model answers. An application provisioned
- * while it holds users is given them, as one a migration seeded is by the seed job. An organization created under
+ * while it holds users is given them, as one a migration seeded is by the seed job, and where the deployment
+ * keeps prior access, an application's users are granted its rows and an organization's members administer it. An organization created under
  * the id of a deleted one starts with none of its users, and a project deleted and created at once is stored only
  * with its place in the graph.
  */
@@ -78,6 +91,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class GraphSyncTests extends KinoticTestBase {
 
     private static final String TENANT_ID_FIELD = "tenantId";
+    private static final String ENTITIES_SERVICE = DomainUtil.APP_API_ZONE + "~org.kinotic.persistence.api.services.JsonEntitiesRepository";
+
+    @Autowired
+    private KinoticAuthzProperties authzProperties;
+
+    @Autowired
+    private OrganizationGraphSeedJob organizationGraphSeedJob;
+
+    @Autowired
+    private JobService jobService;
+
+    @Autowired
+    private ApplicationAccessService access;
 
     @Autowired
     private ApplicationService applicationService;
@@ -281,6 +307,74 @@ public class GraphSyncTests extends KinoticTestBase {
     }
 
     @Test
+    public void anApplicationProvisionedWithPriorAccessGrantsEveryUserTheRowsOfItsDefinitions() throws Exception {
+        String suffix = suffix();
+        String name = "Graph Prior Access " + suffix;
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(name, "graph sync", null)));
+        String appId = application.getId();
+        Project project = await(runAsOrganization(() -> projectService.createSync(project(application, "graph-prior-" + suffix))));
+        EntityDefinition person = await(runAsOrganization(() -> entityDefinitionService.create(definition(appId, project.getId(), suffix))));
+        Participant bob = endUser(appId, "tenant-" + suffix);
+        List<Object> row = List.of(person.getId(), "row-1");
+        assertFalse(admitted(ENTITIES_SERVICE, "findById", bob, row), "a user holding no role read a row");
+        // an application whose store has no record is one still to be provisioned, as one stored before the graph is
+        await(stores.deleteByIdSync(AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, appId)));
+
+        authzProperties.getAuthz().setSeedPriorAccess(true);
+        try {
+            await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(name, "graph sync", null)));
+        } finally {
+            authzProperties.getAuthz().setSeedPriorAccess(false);
+        }
+
+        // the user it held, and one who signs up afterwards, each read, edit and delete rows within its own tenant
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "findById", bob, row)), "the application's user was never admitted to its rows");
+        authorize(ENTITIES_SERVICE, "bulkUpdate", bob, List.of(person.getId(), List.of(Map.of("id", "row-1"))));
+        authorize(ENTITIES_SERVICE, "deleteById", bob, row);
+        Participant carol = endUser(appId, "tenant-later-" + suffix);
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "findById", carol, row)), "a user created afterwards was never admitted to its rows");
+        // one grant on the application, which its administrator finds there and revokes
+        Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
+        List<Grant> grants = await(runAsOrganization(() -> access.findGrants(appId, onApplication)));
+        assertEquals(1, grants.size());
+        assertEquals(new Subject(SubjectType.APPLICATION, appId), grants.getFirst().subject());
+        assertEquals(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN), grants.getFirst().roleId());
+        await(runAsOrganization(() -> access.revoke(appId, onApplication, grants.getFirst().id())));
+        assertTrue(awaitUntil(() -> !admitted(ENTITIES_SERVICE, "findById", bob, row)), "the user was still admitted after the revoke");
+    }
+
+    @Test
+    public void anOrganizationPlacedWithPriorAccessIsAdministeredByEveryEnabledMember() throws Exception {
+        String suffix = suffix();
+        OrganizationParticipant founder = signedUp(suffix);
+        String organizationId = founder.getOrganizationId();
+        OrganizationParticipantIdentity joined = new OrganizationParticipantIdentity();
+        joined.setOrganizationId(organizationId);
+        joined.setEmail("graph-member-" + suffix + "@kinotic.test");
+        joined.setDisplayName("Graph Member");
+        String member = AuthzGraphUtil.authzUser(await(identityService.createUser(joined, "Graph-sync-1")).getId());
+        String organization = AuthzNameUtil.object(AuthzConstants.ORGANIZATION_TYPE, organizationId);
+        RelationshipTuple memberEditsApplications = new RelationshipTuple(member, "application_can_edit", organization);
+        assertFalse(await(accessChecks.check(AuthzStoreService.SYSTEM, memberEditsApplications, Consistency.HIGHER_CONSISTENCY)));
+        // taken off the system, the organization is held by its record alone, as one stored before the graph is
+        await(relationships.remove(AuthzStoreService.SYSTEM, List.of(AuthzGraphUtil.organizationContainment(organizationId))));
+
+        authzProperties.getAuthz().setSeedPriorAccess(true);
+        try {
+            await(jobService.run(organizationGraphSeedJob.createJobDefinition(), JobOwner.system()).completion());
+        } finally {
+            authzProperties.getAuthz().setSeedPriorAccess(false);
+        }
+
+        assertTrue(holds(AuthzGraphUtil.organizationContainment(organizationId)), "the organization is under the system again");
+        assertTrue(await(accessChecks.check(AuthzStoreService.SYSTEM, memberEditsApplications, Consistency.HIGHER_CONSISTENCY)),
+                   "a member the organization held administers it");
+        assertTrue(await(accessChecks.check(AuthzStoreService.SYSTEM,
+                                            new RelationshipTuple(AuthzGraphUtil.authzUser(founder.getId()), "application_can_edit", organization),
+                                            Consistency.HIGHER_CONSISTENCY)));
+    }
+
+    @Test
     public void builtInRolesBundleWhatTheSystemModelHas() throws Exception {
         AuthzModel model = modelFromDirectory();
         assertTrue(awaitUntil(() -> reconciledTo(model.hash())), "the system store never reconciled to the directory's model");
@@ -393,6 +487,15 @@ public class GraphSyncTests extends KinoticTestBase {
         definition.setDescription("A person the graph sync test defines and deletes");
         definition.setSchema(schema);
         return definition;
+    }
+
+    // A user of the application created in the given tenant, as the gateway presents it
+    private Participant endUser(String applicationId, String tenantId) throws Exception {
+        ApplicationParticipantIdentity user = (ApplicationParticipantIdentity) user(TEST_ORG_ID, applicationId);
+        user.setTenantId(tenantId);
+        return new DefaultApplicationParticipant(await(identityService.createUser(user, "Graph-sync-1")).getId(), TEST_ORG_ID, applicationId, tenantId,
+                                                 Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_USER),
+                                                 List.of("USER"));
     }
 
     private static UserParticipantIdentity user(String organizationId, String applicationId) {

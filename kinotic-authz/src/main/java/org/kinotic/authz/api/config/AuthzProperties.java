@@ -38,4 +38,13 @@ public class AuthzProperties {
      */
     private boolean seedGraph = false;
 
+    /**
+     * Has an organization and an application placed in the authorization graph with users of their own keep the
+     * access those users had before the graph decided it: every enabled member administers the organization,
+     * and every user of the application reads, edits and deletes the rows of its entity definitions within its
+     * own tenant. Each is a grant an administrator can revoke. For a deployment upgraded with users on it; set
+     * via {@code kinotic.authz.seedPriorAccess} (env {@code KINOTIC_AUTHZ_SEEDPRIORACCESS}).
+     */
+    private boolean seedPriorAccess = false;
+
 }

@@ -164,8 +164,20 @@ variable "license_server_version" {
   default     = "main"
 }
 
+variable "openfga_version" {
+  description = "OpenFGA, the authorization engine; the tag compose.openfga.yml runs"
+  type        = string
+  default     = "v1.21.0"
+}
+
+variable "curl_version" {
+  description = "The curl image the one-shot store creation runs; the tag compose.openfga.yml runs"
+  type        = string
+  default     = "8.17.0"
+}
+
 variable "postgres_version" {
-  description = "The license key server's database, Postgres; its major version names the binaries' directory"
+  description = "Postgres, which holds the license key server's database and, in a server of its own per stack, OpenFGA's; its major version names the binaries' directory"
   type        = string
   default     = "17.12"
 }

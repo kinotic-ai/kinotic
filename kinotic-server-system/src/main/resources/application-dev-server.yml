@@ -15,6 +15,9 @@ kinotic:
     # bootstrap-identities.sh writes the first system user and each node's machine straight to Elasticsearch and
     # restarts this server, whose seed job places them in the authorization graph as it starts
     seedGraph: true
+    # the organizations and applications that were here before the authorization graph are placed in it by the
+    # same job, and their members and users keep the access they had
+    seedPriorAccess: true
   managementApi:
     # Kinotic Cloud is in beta until cloud billing is enabled: an organization may have two
     # applications, each deploying one microservice. Removing a limit lifts it.

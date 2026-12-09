@@ -77,7 +77,7 @@ public class ElasticServiceDirectoryStrategy implements ServiceDirectoryStrategy
 
     @Override
     public Future<ServiceDirectoryEntry> findEntry(String entryId) {
-        return repository.findById(entryId).map(ServiceDirectoryEntry.class::cast);
+        return repository.findContract(entryId);
     }
 
     @Override
