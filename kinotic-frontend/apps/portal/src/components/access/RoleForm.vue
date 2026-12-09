@@ -233,9 +233,11 @@ async function submit(): Promise<void> {
   }
 }
 
-// The form shows the role it is given, and again each time another is: a role stepped to, or the role as saved.
-// Declared last, since it runs at once and reads what is declared above
-watch(() => props.role, role => {
+// The form shows the role it is given, and again when it is given another, as a role stepped to. The same role
+// read again after a save leaves the form as it is, since the form holds what was saved and whatever was typed
+// since. Declared last, since it runs at once and reads what is declared above
+watch(() => props.role?.id, () => {
+  const role = props.role
   name.value = role?.name ?? ''
   description.value = role?.description ?? ''
   tenantAssignable.value = role?.tenantAssignable ?? false

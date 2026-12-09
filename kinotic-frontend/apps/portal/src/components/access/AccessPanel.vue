@@ -94,8 +94,8 @@ const grantTabs = computed<SubjectPickerTab[]>(() => [
 // in flight; only the latest load's answer, or failure, reaches the panel
 const startLoad = latestOnly()
 
-watch(() => [props.resource.type, props.resource.id], () => {
-  grantsTable.value?.refresh()
+watch([() => props.resource.type, () => props.resource.id], () => {
+  grantsTable.value?.restart()
   load()
 }, { immediate: true })
 

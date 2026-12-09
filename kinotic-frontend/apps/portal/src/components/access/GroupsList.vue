@@ -97,7 +97,7 @@ const confirm = useConfirm()
 const { members, load: loadSubjects, searchMembers } = useSubjects(() => props.applicationId ?? null)
 const manages = useManagesAccess(() => props.applicationId)
 
-const { tableSearch, dataSource, refreshTable, shownRows, removeRow } =
+const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
     useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles]))
 const shownGroups = computed(() => shownRows.value as GroupRow[])
 const { selected: selectedGroup, visible: drawerVisible, position, open: openGroup, step: stepGroup,
@@ -111,7 +111,7 @@ const editing = ref<Group | null>(null)
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, async () => {
   drawerVisible.value = false
-  refreshTable()
+  restartTable()
   try {
     await loadSubjects()
   } catch (err) {

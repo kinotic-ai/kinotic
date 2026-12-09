@@ -126,7 +126,7 @@ const slots = useSlots()
 const toast = useToast()
 const confirm = useConfirm()
 
-const { tableSearch, dataSource, refreshTable, shownRows } = useCrudTablePage(listPageLoader(fetchRows, row =>
+const { tableSearch, dataSource, refreshTable, restartTable, shownRows } = useCrudTablePage(listPageLoader(fetchRows, row =>
     [props.labelOf(row.subject), props.detailOf?.(row.subject), ...row.grants.map(grant => roleName(grant.roleId))]))
 const shownGrantRows = computed(() => shownRows.value as GrantRow[])
 const { selected, visible: drawerVisible, position, open, step, highlighted, hover } = useSteppingDrawer(shownGrantRows, row => row.id)
@@ -155,8 +155,10 @@ const changed = computed(() => {
 })
 
 defineExpose({
-  /** Reads the grants again, as after a grant was made or the page looks at another resource. */
-  refresh: refreshTable
+  /** Reads the grants again, as after a grant was made. */
+  refresh: refreshTable,
+  /** Lists the grants `load` now answers in place of the ones shown, as when the page looks at another resource. */
+  restart: restartTable
 })
 
 const headers = computed<CrudHeader[]>(() => slots.where
@@ -272,9 +274,10 @@ async function revokeConfirmed(grant: Grant): Promise<void> {
   }
 }
 
-// The drawer shows the roles of the row it is given, and again each time another is: a row stepped to, or the row
-// as read again. Declared last, since it runs at once and reads what is declared above
-watch(shownRow, row => {
-  picked.value = row?.grants.map(grant => grant.roleId) ?? []
+// The drawer shows the roles of the row it is given, and again when it opens or is given another, as a row stepped
+// to. The same row read again after a save leaves the roles picked as they are, so a change that failed can be
+// saved again. Declared last, since it runs at once and reads what is declared above
+watch([() => shownRow.value?.id, drawerVisible], () => {
+  picked.value = shownRow.value?.grants.map(grant => grant.roleId) ?? []
 }, { immediate: true })
 </script>

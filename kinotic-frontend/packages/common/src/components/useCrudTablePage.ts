@@ -15,7 +15,8 @@ import { showErrorToast } from '../util/helpers'
 export type PageLoader = (pageable: Pageable, searchText: string | null) => Promise<IterablePage<DescriptiveIdentifiable>>
 
 /**
- * The state and behavior every CrudTable management page shares: {@link refreshTable}, the
+ * The state and behavior every CrudTable management page shares: {@link refreshTable}, which reads
+ * the page shown again, {@link restartTable}, which shows another list from its first page, the
  * search model, a dataSource delegating to the page's load function, {@link run} — a
  * mutation wrapped in success/failure toasts, refreshing on success — shownRows, the rows
  * the table currently shows in their order, and {@link removeRow}, which takes a row the page
@@ -39,6 +40,10 @@ export function useCrudTablePage(load: PageLoader) {
     crudTable.value?.find()
   }
 
+  function restartTable() {
+    crudTable.value?.restart()
+  }
+
   function removeRow(id: string) {
     crudTable.value?.removeRow(id)
   }
@@ -53,7 +58,7 @@ export function useCrudTablePage(load: PageLoader) {
     }
   }
 
-  return { tableSearch, dataSource, refreshTable, run, shownRows, removeRow }
+  return { tableSearch, dataSource, refreshTable, restartTable, run, shownRows, removeRow }
 }
 
 /**

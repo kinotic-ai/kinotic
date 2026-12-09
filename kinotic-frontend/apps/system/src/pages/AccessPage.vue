@@ -90,7 +90,7 @@ watch(() => route.name, name => {
     load()
   }
 }, { immediate: true })
-watch(subjectFilter, () => grantsTable.value?.refresh())
+watch(subjectFilter, () => grantsTable.value?.restart())
 
 // what the check and the grant drawer offer, and whether the signed-in system user manages access
 async function load(): Promise<void> {

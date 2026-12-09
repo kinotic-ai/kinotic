@@ -374,8 +374,14 @@ function find() {
       if (!isLatest()) {
         return;
       }
-      loading.value = false;
       const content = page.content ?? [];
+      // a page past the first that holds no row is one the list no longer reaches, as after its last row was
+      // removed, so the first page is read in its place
+      if (content.length === 0 && options.value.page > 0) {
+        reloadFirstPage();
+        return;
+      }
+      loading.value = false;
       // A row deleted a moment ago can still come back while the search index catches up; it stays
       // hidden until a load no longer returns it
       const stale = content.filter((row) => row.id != null && removedIds.has(row.id));
@@ -419,9 +425,17 @@ function removeRow(id: string) {
   totalItems.value = Math.max(0, totalItems.value - (before - items.value.length));
 }
 
+// Shows another list in place of the one shown, as when the page looks at another application: the rows shown
+// leave at once, so a failed load shows none of the list before, and the first page is read
+function restart() {
+  items.value = [];
+  totalItems.value = 0;
+  reloadFirstPage();
+}
+
 // items: the rows the table currently shows, in their order, for a parent that steps through them;
 // removeRow(id): takes a row a parent just deleted out of view, and keeps it out of reloads
-defineExpose({ find, items, removeRow });
+defineExpose({ find, restart, items, removeRow });
 </script>
 
 <template>

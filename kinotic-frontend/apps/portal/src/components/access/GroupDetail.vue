@@ -282,7 +282,7 @@ async function remove(member: UserParticipantIdentity): Promise<void> {
 }
 
 // the drawer steps from one group to the next, so both reads start again with each group
-watch(() => [props.group.id, props.applicationId], () => {
+watch([() => props.group.id, () => props.applicationId], () => {
   void loadRoles()
   void load()
 }, { immediate: true })

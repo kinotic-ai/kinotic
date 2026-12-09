@@ -116,7 +116,7 @@ watch(() => props.applicationId, () => {
   definition.value = EVERY_DEFINITION
 })
 watch(() => props.applicationId, loadContext, { immediate: true })
-watch(() => [props.applicationId, resource.value.type, resource.value.id], () => grantsTable.value?.refresh())
+watch([() => props.applicationId, () => resource.value.type, () => resource.value.id], () => grantsTable.value?.restart())
 
 async function loadContext(): Promise<void> {
   const isLatest = startContextLoad()
@@ -133,10 +133,16 @@ async function loadContext(): Promise<void> {
   }
 }
 
-// the grants reaching the resource the pickers name
+// The grants reaching the resource the pickers name. A read may answer after a later one began, as when a tenant
+// is typed, so only the latest read's grants name the tenants the pickers offer
+const startGrantsLoad = latestOnly()
+
 async function loadGrants(): Promise<Grant[]> {
+  const isLatest = startGrantsLoad()
   const found = await Kinotic.applicationAccess.findGrants(props.applicationId, resource.value)
-  grants.value = found
+  if (isLatest()) {
+    grants.value = found
+  }
   return found
 }
 

@@ -71,7 +71,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import type { RoleDefinition } from '@kinotic-ai/management-api'
 import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, FormDrawer, InitialsTile, SteppingDrawer, TableChip, describePermission,
-         isAuthorizationError, listPageLoader, permissionLabel, showErrorToast, splitPermission, useCrudTablePage,
+         isAuthorizationError, latestOnly, listPageLoader, permissionLabel, showErrorToast, splitPermission, useCrudTablePage,
          useSteppingDrawer } from '@kinotic-ai/frontend-common'
 import { useManagesAccess } from '@/composables/useAccess'
 import { type DefinitionOption, definitionName } from './applicationResources'
@@ -114,7 +114,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const manages = useManagesAccess(() => props.applicationId)
 
-const { tableSearch, dataSource, refreshTable, shownRows, removeRow } =
+const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
     useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.permissions]))
 const shownRoles = computed(() => shownRows.value as RoleRow[])
 const { selected: selectedRole, visible: drawerVisible, position, open: openRole, step: stepRole,
@@ -135,15 +135,22 @@ let creatorOpening = 0
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, () => {
   drawerVisible.value = false
-  refreshTable()
+  restartTable()
 })
 
+// a read may answer after a later one began, as when the header switches the application, so only the latest
+// read's roles and catalog reach the forms
+const startFetch = latestOnly()
+
 async function fetchRows(): Promise<RoleRow[]> {
+  const isLatest = startFetch()
   const source = roleSourceOf(props.applicationId)
   try {
     const [loadedRoles, loadedCatalog] = await Promise.all([source.findRoles(), source.findPermissions()])
-    roles.value = loadedRoles
-    catalog.value = loadedCatalog
+    if (isLatest()) {
+      roles.value = loadedRoles
+      catalog.value = loadedCatalog
+    }
     // the built-in roles first, then the custom ones, each set by name
     return [...loadedRoles].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name)).map(role => ({
       id: role.id!,
