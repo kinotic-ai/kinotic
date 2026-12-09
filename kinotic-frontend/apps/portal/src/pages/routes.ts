@@ -25,8 +25,8 @@ function applicationItem(label: string, icon: Component, order: number, section?
   return { group: 'application', section, label, icon, order }
 }
 
-function projectItem(label: string, icon: Component, order: number): SidebarItemMeta {
-  return { group: 'project', label, icon, order }
+function projectItem(label: string, icon: Component, order: number, section?: string): SidebarItemMeta {
+  return { group: 'project', section, label, icon, order }
 }
 
 function accountItem(label: string, icon: Component, order: number): SidebarItemMeta {
@@ -320,7 +320,7 @@ const pageRoutes: RouteRecordRaw[] = [
       {
         name: 'project-settings',
         path: 'settings',
-        meta: { sidebar: projectItem('Settings', Settings, 60) } as RouteMeta,
+        meta: { sidebar: projectItem('Settings', Settings, 60, 'Settings') } as RouteMeta,
         component: () => import('@/pages/ProjectSettings.vue'),
         props: true
       }
