@@ -34,8 +34,20 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
 
+      # Sonatype's snapshot repository answers 503 for every path, which fails resolution outright; nothing these
+      # images need comes from it
+      - name: Leave out the Sonatype snapshot repository
+        run: |
+          cat > "$RUNNER_TEMP/no-sonatype-snapshots.gradle" <<'GRADLE'
+          allprojects {
+              afterEvaluate {
+                  repositories.removeIf { it.name == 'Central Portal Snapshots' }
+              }
+          }
+          GRADLE
+
       - name: Build the images
-        run: ./gradlew :kinotic-migration:bootBuildImage :kinotic-server-management:bootBuildImage :kinotic-server-system:bootBuildImage :kinotic-server-app:bootBuildImage
+        run: ./gradlew --init-script "$RUNNER_TEMP/no-sonatype-snapshots.gradle" :kinotic-migration:bootBuildImage :kinotic-server-management:bootBuildImage :kinotic-server-system:bootBuildImage :kinotic-server-app:bootBuildImage
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
