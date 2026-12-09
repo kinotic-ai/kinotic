@@ -147,7 +147,8 @@ public interface PermissionService {
 
     /**
      * The grants that reach a resource: those made on it, then those made on each of its ancestors up to the
-     * organization, each naming the resource it was made on.
+     * organization, each naming the resource it was made on. The grants a deployment made to the machines its
+     * workloads run as are the deployment's own and are left out.
      *
      * @param resource the resource
      */

@@ -324,6 +324,27 @@ public class PermissionServiceTests extends KinoticTestBase {
     }
 
     @Test
+    public void theGrantsOfADeploymentsMachineAreNotListed() throws Exception {
+        Application application = application();
+        Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, application.getId());
+        MachineParticipantIdentity machine = new MachineParticipantIdentity();
+        machine.setMachineType(MachineType.APP_RUNTIME).setOrganizationId(TEST_ORG_ID).setDisplayName("Listed runtime " + suffix());
+        String machineId = await(identityService.createMachine(machine)).machine().getId();
+        OrganizationParticipantIdentity member = member(TEST_ORG_ID, "listed");
+        Grant toMachine = await(runAsOrganization(() -> permissions.grant(new Subject(SubjectType.USER, machineId),
+                                                                          AuthzConstants.APPLICATION_RUNTIME_ROLE, onApplication)));
+        Grant toMember = await(runAsOrganization(() -> permissions.grant(user(member), "project.editor", onApplication)));
+
+        List<Grant> listed = await(runAsOrganization(() -> permissions.findGrants(onApplication)));
+
+        assertTrue(listed.contains(toMember));
+        assertFalse(listed.contains(toMachine), "the runtime's grant is the deployment's own");
+        // the machine holds what it was granted all the same
+        assertTrue(await(relationships.findGrants(AuthzStoreService.SYSTEM, AuthzGraphUtil.authzApplication(TEST_ORG_ID, application.getId())))
+                           .stream().anyMatch(grant -> grant.id().equals(toMachine.id())));
+    }
+
+    @Test
     public void aRoleThatLosesAPermissionEndsTheConnectionsOfItsMachines() throws Exception {
         Application application = application();
         Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, application.getId());
