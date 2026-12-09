@@ -1,7 +1,7 @@
 <template>
-  <div class="rounded-xl border border-surface-200 dark:border-surface-700">
+  <div>
     <slot />
-    <div class="flex items-center gap-3 border-t border-surface-100 px-4 py-3 first:border-t-0 dark:border-surface-800">
+    <div class="flex items-center gap-3 border-t border-surface-100 px-5 py-3 first:border-t-0 dark:border-surface-800">
       <IconField class="min-w-0 flex-1">
         <InputIcon><Search :size="15" :stroke-width="1.75" aria-hidden="true" /></InputIcon>
         <InputText v-model="filter" size="small" :placeholder="`Filter ${items.length} ${items.length === 1 ? noun : plural}`" :aria-label="`Filter the ${plural}`" class="w-full" />
@@ -14,7 +14,7 @@
     <ul class="max-h-80 overflow-y-auto border-t border-surface-100 dark:border-surface-800">
       <li v-for="item in shown" :key="item.id" class="border-b border-surface-100 last:border-b-0 dark:border-surface-800">
         <!-- a few permissions fit on the row; more of them open below it -->
-        <div v-if="item.options.length <= INLINE_OPTIONS" class="flex items-center justify-between gap-4 px-4 py-2">
+        <div v-if="item.options.length <= INLINE_OPTIONS" class="flex items-center justify-between gap-4 px-5 py-2">
           <span class="truncate text-sm text-surface-900 dark:text-surface-50" v-tooltip.top="item.id">{{ item.name }}</span>
           <span class="flex shrink-0 items-center gap-5">
             <label v-for="option in item.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
@@ -25,7 +25,7 @@
           </span>
         </div>
         <template v-else>
-          <button type="button" class="flex w-full items-center justify-between gap-4 px-4 py-2 text-left transition-colors hover:bg-surface-50 dark:hover:bg-surface-800/50"
+          <button type="button" class="flex w-full items-center justify-between gap-4 px-5 py-2 text-left transition-colors hover:bg-surface-50 dark:hover:bg-surface-800/50"
                   :aria-expanded="opened === item.id" @click="opened = opened === item.id ? null : item.id">
             <span class="truncate text-sm text-surface-900 dark:text-surface-50" v-tooltip.top="item.id">{{ item.name }}</span>
             <span class="flex shrink-0 items-center gap-2 text-[0.8125rem]"
@@ -34,7 +34,7 @@
               <component :is="opened === item.id ? ChevronDown : ChevronRight" :size="15" :stroke-width="1.75" aria-hidden="true" />
             </span>
           </button>
-          <div v-if="opened === item.id" class="bg-surface-50 px-4 pt-2 pb-3 dark:bg-surface-800/30">
+          <div v-if="opened === item.id" class="bg-surface-50 px-5 pt-2 pb-3 dark:bg-surface-800/30">
             <div class="mb-2 flex gap-3 text-[0.8125rem]">
               <button type="button" class="text-primary hover:underline" @click="setAll(item, true)">Select all</button>
               <button type="button" class="text-primary hover:underline" @click="setAll(item, false)">Clear</button>
@@ -49,10 +49,10 @@
           </div>
         </template>
       </li>
-      <li v-if="matching.length === 0" class="px-4 py-6 text-center text-sm text-muted-color">
+      <li v-if="matching.length === 0" class="px-5 py-6 text-center text-sm text-muted-color">
         {{ heldOnly && filter.trim() === '' ? `No ${noun} selected yet.` : `No ${noun} matches.` }}
       </li>
-      <li v-if="matching.length > shown.length" class="px-4 py-2 text-center">
+      <li v-if="matching.length > shown.length" class="px-5 py-2 text-center">
         <button type="button" class="text-[0.8125rem] text-primary hover:underline" @click="limit += PAGE">
           Show more ({{ shown.length }} of {{ matching.length }})
         </button>
@@ -86,6 +86,7 @@ const INLINE_OPTIONS = 4
  * The permissions a role holds on single things of one sort, such as entities or services, for an application
  * that has hundreds of them: every one is listed in a scrolling list that a filter narrows and a switch cuts down
  * to the ones the role holds something on. The default slot is shown first, for what the role holds on all of them.
+ * It runs edge to edge, as the body of the card that names the sort.
  */
 const props = withDefaults(defineProps<{
   /** The permissions held, by the id of the thing they are held on. */

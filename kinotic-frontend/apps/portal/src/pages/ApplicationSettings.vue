@@ -20,7 +20,7 @@
       </TabList>
       <TabPanels>
         <TabPanel value="general">
-          <form class="flex max-w-[880px] flex-col gap-4 pt-4" @submit.prevent="saveSettings">
+          <form class="flex flex-col gap-4 pt-4" @submit.prevent="saveSettings">
             <DashboardSection :icon="Info" :tint="TINTS.blue" title="About"
                               description="How the application is identified and described.">
               <div class="divide-y divide-surface-200 dark:divide-surface-700">

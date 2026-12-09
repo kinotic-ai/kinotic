@@ -2,25 +2,27 @@
   <FormDrawer :visible="visible" :title="group?.id ? 'Edit group' : 'New group'"
               description="A group collects people and holds roles: every member holds every role the group does."
               @close="emit('update:visible', false)">
-    <form id="group-form" @submit.prevent="submit">
-      <div class="flex flex-col gap-5">
-        <div>
-          <label for="group-name" class="mb-2 block text-sm font-medium">Name</label>
-          <InputText id="group-name" v-model="name" placeholder="QA" autocomplete="off" autofocus class="w-full" />
+    <form id="group-form" class="flex flex-col gap-4" @submit.prevent="submit">
+      <DashboardSection :icon="Info" :tint="tint" title="About" description="What the group is called and who it is for.">
+        <div class="flex flex-col gap-5 p-5">
+          <div>
+            <label for="group-name" class="mb-2 block text-sm font-medium">Name</label>
+            <InputText id="group-name" v-model="name" placeholder="QA" autocomplete="off" autofocus class="w-full" />
+          </div>
+          <div>
+            <label for="group-description" class="mb-2 flex items-center justify-between text-sm font-medium">
+              Description
+              <span class="text-xs font-normal text-muted-color">Optional</span>
+            </label>
+            <Textarea id="group-description" v-model="description" rows="2" auto-resize placeholder="Who is in it" class="w-full" />
+          </div>
         </div>
-        <div>
-          <label for="group-description" class="mb-2 flex items-center justify-between text-sm font-medium">
-            Description
-            <span class="text-xs font-normal text-muted-color">Optional</span>
-          </label>
-          <Textarea id="group-description" v-model="description" rows="2" auto-resize placeholder="Who is in it" class="w-full" />
-        </div>
-        <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
-        <div v-else-if="loading" class="flex flex-col gap-2">
-          <Skeleton v-for="n in 3" :key="n" height="2.25rem" />
-        </div>
-        <HeldRolesField v-else :held="held" label="Roles" :hint="rolesHint" :resource-label="resourceLabel" />
+      </DashboardSection>
+      <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+      <div v-else-if="loading" class="flex flex-col gap-2">
+        <Skeleton v-for="n in 3" :key="n" height="2.25rem" />
       </div>
+      <HeldRolesField v-else :held="held" label="Roles" :hint="rolesHint" :tint="tint" :resource-label="resourceLabel" />
     </form>
 
     <template #footer>
@@ -40,7 +42,8 @@ import Skeleton from 'primevue/skeleton'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import { Group, type Resource, type Subject, SubjectType } from '@kinotic-ai/management-api'
-import { FormDrawer, errorMessage, showErrorToast } from '@kinotic-ai/frontend-common'
+import { Info } from '@lucide/vue'
+import { DashboardSection, FormDrawer, TINTS, errorMessage, showErrorToast } from '@kinotic-ai/frontend-common'
 import { groupSourceOf } from './groupSource'
 import HeldRolesField from './HeldRolesField.vue'
 import { useHeldRoles } from './useHeldRoles'
@@ -74,6 +77,8 @@ const description = ref('')
 const saving = ref(false)
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+
+const tint = computed(() => props.applicationId ? TINTS.blue : TINTS.green)
 
 // counts the times the drawer opened, so a load or a save that completes after the drawer was closed and opened
 // again leaves the editor it did not start as it is

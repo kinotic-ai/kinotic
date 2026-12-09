@@ -1,40 +1,35 @@
 <template>
-  <DashboardSection :icon="KeyRound" :tint="tint" title="Access"
-                    :description="applicationId ? 'What this user may do in the application: the roles of the groups they are in, and any role given to them directly.'
-                                                : 'What this member may do: the roles of the groups they are in, and any role given to them directly.'">
-    <Message v-if="loadError" severity="error" :closable="false" class="m-5">{{ loadError }}</Message>
-    <div v-else-if="loading" class="flex flex-col gap-2 p-5">
-      <Skeleton v-for="n in 3" :key="n" height="2.25rem" />
-    </div>
-    <form v-else class="flex flex-col gap-5 p-5" @submit.prevent="save">
-      <div>
-        <span class="mb-2 block text-sm font-medium">Groups</span>
-        <p v-if="groups.length === 0" class="text-[0.8125rem] text-muted-color">No groups yet. Create one on the Groups page.</p>
-        <div v-else class="divide-y divide-surface-100 rounded-xl border border-surface-200 dark:divide-surface-800 dark:border-surface-700">
-          <label v-for="group in groups" :key="group.id!" :class="['flex items-start gap-3 px-4 py-3', manages ? 'cursor-pointer' : '']">
-            <Checkbox v-model="tickedGroups" :value="group.id" :disabled="!manages" class="mt-0.5" />
-            <span class="flex min-w-0 flex-col gap-1">
-              <span class="flex items-center gap-2 text-sm text-surface-950 dark:text-surface-0">
-                {{ group.name }}
-                <Tag v-if="group.defaultGroup" value="Default" severity="secondary" class="!text-[10px]" />
-              </span>
-              <span v-if="rolesOf(group).length > 0" class="flex flex-wrap gap-1">
-                <TableChip v-for="roleId in rolesOf(group)" :key="roleId">{{ held.roleName(roleId) }}</TableChip>
-              </span>
-              <span v-else class="text-xs text-muted-color">Holds no role yet</span>
+  <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+  <div v-else-if="loading" class="flex flex-col gap-2">
+    <Skeleton v-for="n in 3" :key="n" height="2.25rem" />
+  </div>
+  <form v-else class="flex flex-col gap-4" @submit.prevent="save">
+    <DashboardSection :icon="UsersRound" :tint="tint" title="Groups"
+                      :description="applicationId ? 'The user holds every role of the groups ticked.' : 'The member holds every role of the groups ticked.'">
+      <p v-if="groups.length === 0" class="px-5 py-4 text-[0.8125rem] text-muted-color">No groups yet. Create one on the Groups page.</p>
+      <div v-else class="divide-y divide-surface-100 dark:divide-surface-800">
+        <label v-for="group in groups" :key="group.id!" :class="['flex items-start gap-3 px-5 py-3', manages ? 'cursor-pointer' : '']">
+          <Checkbox v-model="tickedGroups" :value="group.id" :disabled="!manages" class="mt-0.5" />
+          <span class="flex min-w-0 flex-col gap-1">
+            <span class="flex items-center gap-2 text-sm text-surface-950 dark:text-surface-0">
+              {{ group.name }}
+              <Tag v-if="group.defaultGroup" value="Default" severity="secondary" class="!text-[10px]" />
             </span>
-          </label>
-        </div>
-        <p class="mt-1.5 text-[0.8125rem] text-muted-color">They hold every role of the groups ticked.</p>
+            <span v-if="rolesOf(group).length > 0" class="flex flex-wrap gap-1">
+              <TableChip v-for="roleId in rolesOf(group)" :key="roleId">{{ held.roleName(roleId) }}</TableChip>
+            </span>
+            <span v-else class="text-xs text-muted-color">Holds no role yet</span>
+          </span>
+        </label>
       </div>
-      <HeldRolesField :held="held" label="Roles given directly" :resource-label="resourceLabel" :disabled="!manages"
-                      :hint="applicationId ? 'Held by this user alone, within their own tenant, on top of what their groups give.'
-                                           : 'Held by this member alone, on the organization and everything inside it, on top of what their groups give.'" />
-      <div v-if="manages" class="flex justify-end">
-        <Button type="submit" label="Save access" icon="pi pi-check" size="small" :loading="saving" :disabled="!changed" />
-      </div>
-    </form>
-  </DashboardSection>
+    </DashboardSection>
+    <HeldRolesField :held="held" label="Roles given directly" :tint="tint" :resource-label="resourceLabel" :disabled="!manages"
+                    :hint="applicationId ? 'Held by this user alone, within their own tenant, on top of what their groups give.'
+                                         : 'Held by this member alone, on the organization and everything inside it, on top of what their groups give.'" />
+    <div v-if="manages" class="flex justify-end">
+      <Button type="submit" label="Save access" icon="pi pi-check" size="small" :loading="saving" :disabled="!changed" />
+    </div>
+  </form>
 </template>
 
 <script setup lang="ts">
@@ -45,7 +40,7 @@ import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
-import { KeyRound } from '@lucide/vue'
+import { UsersRound } from '@lucide/vue'
 import { type Grant, type Group, type Resource, type Subject, SubjectType } from '@kinotic-ai/management-api'
 import { DashboardSection, TableChip, errorMessage, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
 import { useManagesAccess } from '@/composables/useAccess'
@@ -55,16 +50,16 @@ import { roleSourceOf } from './roleSource'
 import { useHeldRoles } from './useHeldRoles'
 
 /**
- * The access of one person, a member of the organization or a user of an application: the groups they are in,
- * each with the roles it holds, and the roles given to the person directly, which a member who manages access
- * ticks and unticks.
+ * The access of one person, a member of the organization or a user of an application, as two cards: the groups
+ * they are in, each with the roles it holds, and the roles given to the person directly, which a member who
+ * manages access ticks and unticks.
  */
 const props = withDefaults(defineProps<{
   /** The person's id. */
   userId: string
   /** The application the person is a user of; left out for a member of the organization. */
   applicationId?: string
-  /** Classes of the section's icon tile, one of TINTS. */
+  /** Classes of the cards' icon tiles, one of TINTS. */
   tint: string
   /** How a resource a role was granted on is named; by its type and id when left out. */
   resourceLabel?: (resource: Resource) => string

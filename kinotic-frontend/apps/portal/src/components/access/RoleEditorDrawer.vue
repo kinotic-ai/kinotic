@@ -4,72 +4,72 @@
                   ? 'A role says what its holders may do with each entity and each service. It is granted on a tenant or on the whole application.'
                   : 'A role bundles permissions; a grant of it on a resource gives them there and on everything inside it.'"
               expandable @close="emit('update:visible', false)">
-    <form id="role-editor-form" class="@container" @submit.prevent="submit">
-      <div class="flex flex-col gap-5">
-        <div>
-          <label for="role-name" class="mb-2 block text-sm font-medium">Name</label>
-          <InputText id="role-name" v-model="name" :placeholder="applicationId ? 'Accountant' : 'Release manager'" autocomplete="off" autofocus class="w-full" />
-        </div>
-        <div>
-          <label for="role-description" class="mb-2 flex items-center justify-between text-sm font-medium">
-            Description
-            <span class="text-xs font-normal text-muted-color">Optional</span>
-          </label>
-          <Textarea id="role-description" v-model="description" rows="2" auto-resize placeholder="What the role is for" class="w-full" />
-        </div>
-        <div v-if="applicationId">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <Checkbox v-model="tenantAssignable" binary input-id="role-tenant-assignable" />
-            Tenant administrators can grant this role
-          </label>
-          <p class="mt-1.5 text-[0.8125rem] text-muted-color">A customer's administrator grants it to the users of their own tenant, from your application's UI. Leave it off for a role only your organization grants.</p>
-        </div>
-        <div v-if="!applicationId">
-          <label for="role-level" class="mb-2 block text-sm font-medium">Level</label>
-          <Select id="role-level" v-model="home" :options="homes" option-label="label" option-value="type" :disabled="!!role?.id" class="w-full" />
-          <p class="mt-1.5 text-[0.8125rem] text-muted-color">The role bundles permissions of this level and below, and is granted here or above. It cannot be changed once created.</p>
-        </div>
-        <div v-if="rowOptions.length > 0">
-          <span class="mb-1 block text-sm font-medium">Entities</span>
-          <p class="mb-2 text-[0.8125rem] text-muted-color">Reading, editing and deleting an entity's rows are each granted on their own. An entity no role names is reached by your microservices alone.</p>
-          <PermissionBrowser v-model="named" :items="entityItems" :everywhere="selected" noun="entity" plural="entities">
-            <fieldset class="px-4 py-3">
-              <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">Every entity</legend>
-              <div class="clear-both flex flex-wrap gap-x-6 gap-y-2">
-                <label v-for="option in rowOptions" :key="option.name" class="flex min-w-32 cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
-                  <Checkbox v-model="selected" :value="option.name" />
-                  {{ option.label }}
-                </label>
-              </div>
-            </fieldset>
-          </PermissionBrowser>
-        </div>
-        <div v-if="serviceItems.length > 0">
-          <span class="mb-1 block text-sm font-medium">Services</span>
-          <p class="mb-2 text-[0.8125rem] text-muted-color">A service the role does not name is closed to its holders.</p>
-          <PermissionBrowser v-model="services" :items="serviceItems" noun="service" plural="services" />
-        </div>
-        <div v-if="groups.length > 0">
-          <span class="mb-1 block text-sm font-medium">{{ applicationId ? 'Tenant administration' : 'Permissions' }}</span>
-          <p class="mb-2 text-[0.8125rem] text-muted-color">
-            {{ applicationId
-                ? 'What holders may do for the users of their own tenant: see or manage who its users are, and see or manage their roles and its sign-in providers. The built-in Tenant Admin role holds all of it.'
-                : `${selected.length} selected. Deleting implies editing and editing implies reading.` }}
-          </p>
-          <div class="rounded-xl border border-surface-200 dark:border-surface-700">
-            <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-4 py-3 first:border-t-0 dark:border-surface-800">
-              <!-- an application's role has the tenant's group alone, which the section's label names -->
-              <legend v-if="!applicationId" class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
-              <div class="clear-both grid gap-2 sm:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
-                <label v-for="option in group.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
-                  <Checkbox v-model="selected" :value="option.name" />
-                  {{ option.label }}
-                </label>
-              </div>
-            </fieldset>
+    <form id="role-editor-form" class="@container flex flex-col gap-4" @submit.prevent="submit">
+      <DashboardSection :icon="Info" :tint="tint" title="About"
+                        :description="applicationId ? 'What the role is called and who may grant it.' : 'What the role is called and the level it is granted at.'">
+        <div class="flex flex-col gap-5 p-5">
+          <div>
+            <label for="role-name" class="mb-2 block text-sm font-medium">Name</label>
+            <InputText id="role-name" v-model="name" :placeholder="applicationId ? 'Accountant' : 'Release manager'" autocomplete="off" autofocus class="w-full" />
+          </div>
+          <div>
+            <label for="role-description" class="mb-2 flex items-center justify-between text-sm font-medium">
+              Description
+              <span class="text-xs font-normal text-muted-color">Optional</span>
+            </label>
+            <Textarea id="role-description" v-model="description" rows="2" auto-resize placeholder="What the role is for" class="w-full" />
+          </div>
+          <div v-if="applicationId">
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <Checkbox v-model="tenantAssignable" binary input-id="role-tenant-assignable" />
+              Tenant administrators can grant this role
+            </label>
+            <p class="mt-1.5 text-[0.8125rem] text-muted-color">A customer's administrator grants it to the users of their own tenant, from your application's UI. Leave it off for a role only your organization grants.</p>
+          </div>
+          <div v-else>
+            <label for="role-level" class="mb-2 block text-sm font-medium">Level</label>
+            <Select id="role-level" v-model="home" :options="homes" option-label="label" option-value="type" :disabled="!!role?.id" class="w-full" />
+            <p class="mt-1.5 text-[0.8125rem] text-muted-color">The role bundles permissions of this level and below, and is granted here or above. It cannot be changed once created.</p>
           </div>
         </div>
-      </div>
+      </DashboardSection>
+
+      <DashboardSection v-if="rowOptions.length > 0" :icon="Table" :tint="tint" title="Entities"
+                        description="Reading, editing and deleting an entity's rows are each granted on their own. An entity no role names is reached by your microservices alone.">
+        <PermissionBrowser v-model="named" :items="entityItems" :everywhere="selected" noun="entity" plural="entities">
+          <fieldset class="px-5 py-3">
+            <legend class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">Every entity</legend>
+            <div class="clear-both flex flex-wrap gap-x-6 gap-y-2">
+              <label v-for="option in rowOptions" :key="option.name" class="flex min-w-32 cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
+                <Checkbox v-model="selected" :value="option.name" />
+                {{ option.label }}
+              </label>
+            </div>
+          </fieldset>
+        </PermissionBrowser>
+      </DashboardSection>
+
+      <DashboardSection v-if="serviceItems.length > 0" :icon="Blocks" :tint="tint" title="Services"
+                        description="A service the role does not name is closed to its holders.">
+        <PermissionBrowser v-model="services" :items="serviceItems" noun="service" plural="services" />
+      </DashboardSection>
+
+      <DashboardSection v-if="groups.length > 0" :icon="applicationId ? UsersRound : ShieldCheck" :tint="tint"
+                        :title="applicationId ? 'Tenant administration' : 'Permissions'"
+                        :description="applicationId
+                            ? 'What holders may do for the users of their own tenant: see or manage who its users are, and see or manage their roles and its sign-in providers. The built-in Tenant Admin role holds all of it.'
+                            : `${selected.length} selected. Deleting implies editing and editing implies reading.`">
+        <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-5 py-4 first:border-t-0 dark:border-surface-800">
+          <!-- an application's role has the tenant's group alone, which the card's title names -->
+          <legend v-if="!applicationId" class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
+          <div class="clear-both grid gap-2 sm:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+            <label v-for="option in group.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
+              <Checkbox v-model="selected" :value="option.name" />
+              {{ option.label }}
+            </label>
+          </div>
+        </fieldset>
+      </DashboardSection>
     </form>
 
     <template #footer>
@@ -89,7 +89,8 @@ import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import type { RoleDefinition } from '@kinotic-ai/management-api'
-import { FormDrawer, permissionLabel, showErrorToast, splitPermission, typeLabel } from '@kinotic-ai/frontend-common'
+import { Blocks, Info, ShieldCheck, Table, UsersRound } from '@lucide/vue'
+import { DashboardSection, FormDrawer, TINTS, permissionLabel, showErrorToast, splitPermission, typeLabel } from '@kinotic-ai/frontend-common'
 import { homeTypes, typesWithin } from '@/util/access'
 import { type DefinitionOption, ENTITY_DEFINITION, TENANT, definitionName } from './applicationResources'
 import PermissionBrowser, { type PermissionItem } from './PermissionBrowser.vue'
@@ -134,6 +135,8 @@ const named = ref<Record<string, string[]>>({})
 // the permissions held on the application's services, by the service's type
 const services = ref<Record<string, string[]>>({})
 const saving = ref(false)
+
+const tint = computed(() => props.applicationId ? TINTS.blue : TINTS.green)
 
 const homes = computed(() => homeTypes(props.roles).map(type => ({ type, label: typeLabel(type) })))
 
