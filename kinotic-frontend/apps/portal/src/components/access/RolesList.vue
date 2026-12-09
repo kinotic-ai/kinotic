@@ -62,7 +62,7 @@ import { useToast } from 'primevue/usetoast'
 import { ShieldCheck } from '@lucide/vue'
 import type { RoleDefinition } from '@kinotic-ai/management-api'
 import { DashboardSection, TINTS, TableChip, describePermission, permissionLabel, showErrorToast, splitPermission } from '@kinotic-ai/frontend-common'
-import { useAccess } from '@/composables/useAccess'
+import { useManagesAccess } from '@/composables/useAccess'
 import { type DefinitionOption, definitionName } from './applicationResources'
 import RoleEditorDrawer from './RoleEditorDrawer.vue'
 import { roleSourceOf } from './roleSource'
@@ -76,8 +76,6 @@ const props = defineProps<{
   applicationId?: string
   /** The application's entity definitions, which a role of its own names. */
   definitions?: DefinitionOption[]
-  /** Whether the member manages the application's access; the organization's is read here. */
-  canManage?: boolean
   tint?: string
 }>()
 
@@ -88,9 +86,8 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const confirm = useConfirm()
-const { canManageAccess } = useAccess()
 const source = computed(() => roleSourceOf(props.applicationId))
-const manages = computed(() => props.applicationId ? props.canManage === true : canManageAccess.value)
+const manages = useManagesAccess(() => props.applicationId)
 
 const roles = ref<RoleDefinition[]>([])
 const catalog = ref<Record<string, string[]>>({})

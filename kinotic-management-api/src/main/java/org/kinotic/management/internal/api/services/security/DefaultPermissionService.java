@@ -254,6 +254,22 @@ public class DefaultPermissionService implements PermissionService {
     }
 
     @Override
+    public Future<List<String>> findUserGroups(String userId) {
+        Validate.notBlank(userId, "userId cannot be blank");
+        return requireMember(userId, requireOrgParticipant().getOrganizationId())
+                .compose(v -> relationships.findGroupsOf(SYSTEM, AuthzGraphUtil.authzUser(userId)));
+    }
+
+    @Override
+    public Future<List<Grant>> findSubjectGrants(Subject subject) {
+        validate(subject);
+        String organizationId = requireOrgParticipant().getOrganizationId();
+        return requireSubject(subject, organizationId)
+                .compose(stored -> model().compose(model -> relationships.findGrantsOf(SYSTEM, stored, model.bindable().keySet())))
+                .map(grants -> grants.stream().map(AuthzGraphUtil::localGrant).toList());
+    }
+
+    @Override
     public Future<List<Grant>> findGrants(Resource resource) {
         validate(resource);
         String organizationId = requireOrgParticipant().getOrganizationId();

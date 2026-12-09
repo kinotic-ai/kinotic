@@ -74,6 +74,17 @@ export interface IApplicationAccessService {
     /** Takes a user out of a group, the default group included. */
     removeGroupMember(applicationId: string, groupId: string, userId: string): Promise<void>
 
+    /** The ids of the groups a user of the application is a member of, the default group among them. */
+    findUserGroups(applicationId: string, userId: string): Promise<string[]>
+
+    /**
+     * The grants made to a subject itself, on whichever resource each was made: the roles a user or a machine was
+     * given directly, the roles a group's members hold, or the roles every user of a tenant holds, each naming the
+     * application, the tenant, the definition or the definition within a tenant it was made on. What a user holds
+     * through a group or a tenant is listed for that group or tenant.
+     */
+    findSubjectGrants(applicationId: string, subject: Subject): Promise<Grant[]>
+
     /**
      * The grants that reach a resource: those made on it, then those made above it, on the tenant and the
      * definition of a definition within a tenant and on the application for everything but itself, each naming
@@ -157,6 +168,14 @@ export class ApplicationAccessService implements IApplicationAccessService {
 
     public removeGroupMember(applicationId: string, groupId: string, userId: string): Promise<void> {
         return this.serviceProxy.invoke('removeGroupMember', [applicationId, groupId, userId])
+    }
+
+    public findUserGroups(applicationId: string, userId: string): Promise<string[]> {
+        return this.serviceProxy.invoke('findUserGroups', [applicationId, userId])
+    }
+
+    public findSubjectGrants(applicationId: string, subject: Subject): Promise<Grant[]> {
+        return this.serviceProxy.invoke('findSubjectGrants', [applicationId, subject])
     }
 
     public findGrants(applicationId: string, resource: Resource): Promise<Grant[]> {

@@ -21,6 +21,8 @@ export interface GroupSource {
   findMembers(groupId: string, after: string | null): Promise<GroupMembersPage>
   addMember(groupId: string, userId: string): Promise<void>
   removeMember(groupId: string, userId: string): Promise<void>
+  /** The ids of the groups a person is in. */
+  findGroupsOf(userId: string): Promise<string[]>
 }
 
 /** The groups of the application of the given id, or the organization's own when none is given. */
@@ -37,7 +39,8 @@ export function groupSourceOf(applicationId?: string): GroupSource {
         return { members: page.content ?? [], next: page.cursor ?? null }
       },
       addMember: (groupId, userId) => Kinotic.applicationAccess.addGroupMember(applicationId, groupId, userId),
-      removeMember: (groupId, userId) => Kinotic.applicationAccess.removeGroupMember(applicationId, groupId, userId)
+      removeMember: (groupId, userId) => Kinotic.applicationAccess.removeGroupMember(applicationId, groupId, userId),
+      findGroupsOf: userId => Kinotic.applicationAccess.findUserGroups(applicationId, userId)
     }
   } else {
     ret = {
@@ -46,7 +49,8 @@ export function groupSourceOf(applicationId?: string): GroupSource {
       deleteGroup: groupId => Kinotic.permissions.deleteGroup(groupId),
       findMembers: async groupId => ({ members: await Kinotic.permissions.findGroupMembers(groupId), next: null }),
       addMember: (groupId, userId) => Kinotic.permissions.addGroupMember(groupId, userId),
-      removeMember: (groupId, userId) => Kinotic.permissions.removeGroupMember(groupId, userId)
+      removeMember: (groupId, userId) => Kinotic.permissions.removeGroupMember(groupId, userId),
+      findGroupsOf: userId => Kinotic.permissions.findUserGroups(userId)
     }
   }
   return ret

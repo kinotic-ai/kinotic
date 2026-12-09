@@ -146,6 +146,25 @@ public interface PermissionService {
     Future<Void> revoke(Resource resource, String grantId);
 
     /**
+     * The groups a member of the organization is in.
+     *
+     * @param userId the member
+     * @return the ids of the groups
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_ACCESS)
+    Future<List<String>> findUserGroups(String userId);
+
+    /**
+     * The grants made to a subject itself, on whichever resource each was made: the roles a member or a machine
+     * was given directly, or the roles a group's members hold, each naming the organization, the application, the
+     * project or whatever else it was made on. What a member holds through a group is listed for that group.
+     *
+     * @param subject a member or a machine of the organization, or one of its groups
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_ACCESS)
+    Future<List<Grant>> findSubjectGrants(Subject subject);
+
+    /**
      * The grants that reach a resource: those made on it, then those made on each of its ancestors up to the
      * organization, each naming the resource it was made on. The grants a deployment made to the machines its
      * workloads run as are the deployment's own and are left out.

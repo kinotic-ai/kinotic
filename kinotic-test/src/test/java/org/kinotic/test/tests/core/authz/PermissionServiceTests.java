@@ -382,6 +382,7 @@ public class PermissionServiceTests extends KinoticTestBase {
         await(runAsOrganization(() -> permissions.addGroupMember(group.getId(), member.getId())));
         List<OrganizationParticipantIdentity> members = await(runAsOrganization(() -> permissions.findGroupMembers(group.getId())));
         assertEquals(List.of(member.getId()), members.stream().map(OrganizationParticipantIdentity::getId).toList());
+        assertEquals(List.of(group.getId()), await(runAsOrganization(() -> permissions.findUserGroups(member.getId()))));
         assertTrue(await(runAsOrganization(() -> permissions.findGroups(Pageable.ofSize(1000)))).getContent()
                            .stream().anyMatch(listed -> listed.getId().equals(group.getId())));
 
@@ -392,8 +393,16 @@ public class PermissionServiceTests extends KinoticTestBase {
         AccessExplanation reads = await(runAsOrganization(() -> permissions.explain(user(member), AuthzConstants.CAN_READ, onProject)));
         assertTrue(reads.allowed());
         assertEquals(List.of(grant), reads.through());
+        // the group's roles are listed for the group, and a member's for the member, each where it was granted
+        assertEquals(List.of(grant), await(runAsOrganization(() -> permissions.findSubjectGrants(new Subject(SubjectType.GROUP, group.getId())))));
+        Grant direct = await(runAsOrganization(() -> permissions.grant(user(member), "project.editor", onProject)));
+        List<Grant> ofTheMember = await(runAsOrganization(() -> permissions.findSubjectGrants(user(member))));
+        assertTrue(ofTheMember.contains(direct));
+        assertFalse(ofTheMember.contains(grant));
+        await(runAsOrganization(() -> permissions.revoke(onProject, direct.id())));
 
         await(runAsOrganization(() -> permissions.removeGroupMember(group.getId(), member.getId())));
+        assertEquals(List.of(), await(runAsOrganization(() -> permissions.findUserGroups(member.getId()))));
         assertFalse(held(member, "project_can_read", onProject));
 
         // a group a grant holds stays until the grant is revoked

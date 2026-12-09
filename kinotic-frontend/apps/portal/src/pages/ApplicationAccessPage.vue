@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col">
-    <PageHeader title="Access" description="Who may work with this application and what is inside it." />
+    <PageHeader title="Member access" description="Which members of your organization may work with this application and what is inside it. What the application's own users may do is set on the Users, Groups and Roles pages." />
     <AccessPanel :resource="resource" :tint="TINTS.blue" :application-id="applicationId" />
   </div>
 </template>
@@ -10,7 +10,7 @@ import { computed } from 'vue'
 import { PageHeader, TINTS } from '@kinotic-ai/frontend-common'
 import AccessPanel from '@/components/access/AccessPanel.vue'
 
-/** The Access page of one application: grants on it reach every project and entity definition inside it. */
+/** The access of the organization's members to one application: grants on it reach every project and entity definition inside it. */
 const props = defineProps<{
   applicationId: string
 }>()

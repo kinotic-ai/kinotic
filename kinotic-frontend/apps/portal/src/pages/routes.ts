@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { type RouteLocationNormalized, type RouteMeta, type RouteRecordRaw } from 'vue-router'
-import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, LockKeyhole, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
+import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, LockKeyhole, SearchCheck, Server, Settings, ShieldAlert, ShieldCheck, Table, User, Users, UsersRound, Zap } from '@lucide/vue'
 import { apiUrl, ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -120,6 +120,32 @@ const pageRoutes: RouteRecordRaw[] = [
     }
   ]),
 
+  organizationPage('/groups', organizationItem('Groups', UsersRound, 42, 'People & access'), [
+    {
+      name: 'organization-groups',
+      path: '',
+      component: () => import('@/pages/GroupsPage.vue'),
+      props: { applicationId: null }
+    }
+  ]),
+
+  organizationPage('/roles', organizationItem('Roles', ShieldCheck, 44, 'People & access'), [
+    {
+      name: 'organization-roles',
+      path: '',
+      component: () => import('@/pages/RolesPage.vue'),
+      props: { applicationId: null }
+    }
+  ]),
+
+  organizationPage('/access', organizationItem('Access', LockKeyhole, 46, 'People & access'), [
+    {
+      name: 'organization-access',
+      path: '',
+      component: () => import('@/pages/OrganizationAccessPage.vue')
+    }
+  ]),
+
   organizationPage('/organization-settings', organizationItem('Organization settings', Settings, 50, 'Settings'), [
     {
       name: 'organization-settings',
@@ -209,9 +235,23 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
-        name: 'application-users-access',
-        path: 'users/access',
-        component: () => import('@/pages/ApplicationUsersAccessPage.vue'),
+        name: 'application-grants',
+        path: 'users/grants',
+        component: () => import('@/pages/ApplicationGrantsPage.vue'),
+        props: true
+      },
+      {
+        name: 'application-groups',
+        path: 'groups',
+        meta: { sidebar: applicationItem('Groups', UsersRound, 52, 'Access') } as RouteMeta,
+        component: () => import('@/pages/GroupsPage.vue'),
+        props: true
+      },
+      {
+        name: 'application-roles',
+        path: 'roles',
+        meta: { sidebar: applicationItem('Roles', ShieldCheck, 54, 'Access') } as RouteMeta,
+        component: () => import('@/pages/RolesPage.vue'),
         props: true
       },
       {
@@ -222,9 +262,16 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
+        name: 'application-check-access',
+        path: 'check-access',
+        meta: { sidebar: applicationItem('Check access', SearchCheck, 62, 'Access') } as RouteMeta,
+        component: () => import('@/pages/ApplicationCheckAccessPage.vue'),
+        props: true
+      },
+      {
         name: 'application-access',
         path: 'access',
-        meta: { sidebar: applicationItem('Access', LockKeyhole, 65, 'Access') } as RouteMeta,
+        meta: { sidebar: applicationItem('Member access', LockKeyhole, 65, 'Access') } as RouteMeta,
         component: () => import('@/pages/ApplicationAccessPage.vue'),
         props: true
       },

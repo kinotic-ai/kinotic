@@ -215,6 +215,24 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     }
 
     @Override
+    public Future<List<String>> findUserGroups(String applicationId, String userId) {
+        Validate.notBlank(userId, "userId cannot be blank");
+        return requireApplication(applicationId)
+                .compose(application -> requireSubject(application, new Subject(SubjectType.USER, userId))
+                        .compose(v -> relationships.findGroupsOf(storeOf(application), AuthzGraphUtil.authzUser(userId))));
+    }
+
+    @Override
+    public Future<List<Grant>> findSubjectGrants(String applicationId, Subject subject) {
+        validate(subject);
+        return requireApplication(applicationId)
+                .compose(application -> requireSubject(application, subject)
+                        .compose(v -> models.findApplicationStoreModel(application.getOrganizationId(), application.getId()))
+                        .compose(model -> relationships.findGrantsOf(storeOf(application), subject, model.bindable().keySet())))
+                .map(grants -> grants.stream().map(AuthzGraphUtil::localGrant).toList());
+    }
+
+    @Override
     public Future<List<Grant>> findGrants(String applicationId, Resource resource) {
         validate(applicationId, resource);
         return requireApplication(applicationId).compose(application -> grantsOn(application, resource))

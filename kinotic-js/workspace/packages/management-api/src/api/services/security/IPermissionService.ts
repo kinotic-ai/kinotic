@@ -66,9 +66,20 @@ export interface IPermissionService {
      */
     revoke(resource: Resource, grantId: string): Promise<void>
 
+    /** The ids of the groups a member of the organization is in. */
+    findUserGroups(userId: string): Promise<string[]>
+
+    /**
+     * The grants made to a subject itself, on whichever resource each was made: the roles a member or a machine
+     * was given directly, or the roles a group's members hold, each naming the organization, the application, the
+     * project or whatever else it was made on. What a member holds through a group is listed for that group.
+     */
+    findSubjectGrants(subject: Subject): Promise<Grant[]>
+
     /**
      * The grants that reach a resource: those made on it, then those made on each ancestor up to the
-     * organization, each naming the resource it was made on.
+     * organization, each naming the resource it was made on. The grants a deployment made to the machines its
+     * workloads run as are the deployment's own and are left out.
      */
     findGrants(resource: Resource): Promise<Grant[]>
 
@@ -142,6 +153,14 @@ export class PermissionService implements IPermissionService {
 
     public revoke(resource: Resource, grantId: string): Promise<void> {
         return this.serviceProxy.invoke('revoke', [resource, grantId])
+    }
+
+    public findUserGroups(userId: string): Promise<string[]> {
+        return this.serviceProxy.invoke('findUserGroups', [userId])
+    }
+
+    public findSubjectGrants(subject: Subject): Promise<Grant[]> {
+        return this.serviceProxy.invoke('findSubjectGrants', [subject])
     }
 
     public findGrants(resource: Resource): Promise<Grant[]> {

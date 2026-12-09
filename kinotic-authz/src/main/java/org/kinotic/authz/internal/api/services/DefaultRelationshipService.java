@@ -75,6 +75,24 @@ public class DefaultRelationshipService implements RelationshipService {
     }
 
     @Override
+    public Future<List<Grant>> findGrantsOf(String store, Subject subject, Set<String> boundOn) {
+        String member = AuthzNameUtil.userset(subject);
+        return findBindings(store, member, boundOn).map(bindings -> bindings.stream().map(binding -> {
+            String roleId = AuthzNameUtil.bindingRole(binding);
+            return new Grant(AuthzNameUtil.grantId(roleId, member), roleId, subject, AuthzNameUtil.bindingResource(binding));
+        }).toList());
+    }
+
+    @Override
+    public Future<List<String>> findGroupsOf(String store, String user) {
+        return readByUser(store, user, AuthzConstants.GROUP_TYPE)
+                .map(held -> held.stream()
+                                 .filter(tuple -> AuthzConstants.MEMBER_RELATION.equals(tuple.relation()))
+                                 .map(tuple -> AuthzNameUtil.idOf(tuple.object()))
+                                 .toList());
+    }
+
+    @Override
     public Future<List<String>> findMembers(String store, String object) {
         return read(store, object, AuthzConstants.MEMBER_RELATION).map(held -> held.stream().map(RelationshipTuple::user).toList());
     }

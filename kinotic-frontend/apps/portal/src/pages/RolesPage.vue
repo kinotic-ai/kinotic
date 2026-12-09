@@ -1,0 +1,26 @@
+<template>
+  <div class="flex flex-col">
+    <PageHeader title="Roles"
+                :description="applicationId
+                    ? 'A role says what its holders may do with each entity and each service of the application. Give a role to a group on the Groups page, or to one user from the Users page.'
+                    : 'A role bundles what its holders may do in your organization. Give a role to a group on the Groups page, or to one member from the Members page.'" />
+    <RolesList v-if="!applicationId || loaded" :application-id="applicationId ?? undefined" :definitions="definitions"
+              :tint="applicationId ? TINTS.blue : TINTS.green" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { PageHeader, TINTS } from '@kinotic-ai/frontend-common'
+import RolesList from '@/components/access/RolesList.vue'
+import { useApplicationResources } from '@/components/access/useApplicationResources'
+
+/** The roles of the organization (applicationId null), or of one application's users. */
+const props = withDefaults(defineProps<{
+  applicationId?: string | null
+}>(), {
+  applicationId: null
+})
+
+// a role of an application names its entity definitions, so the list waits for them
+const { definitions, loaded } = useApplicationResources(() => props.applicationId ?? undefined)
+</script>

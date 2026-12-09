@@ -519,6 +519,10 @@ public class ApplicationStoreTests extends KinoticTestBase {
         assertEquals(everyUser, grant.subject());
         assertEquals(List.of(grant), await(runAsOrganization(() -> access.findGrants(appId, onApplication))));
         assertEquals(grant, await(runAsOrganization(() -> access.grant(appId, everyUser, tenantAdmin, onApplication))));
+        // the group's roles are listed for the group, and none of them for a member
+        assertEquals(List.of(grant), await(runAsOrganization(() -> access.findSubjectGrants(appId, everyUser))));
+        assertEquals(List.of(), await(runAsOrganization(() -> access.findSubjectGrants(appId, new Subject(SubjectType.USER, bob.getId())))));
+        assertEquals(List.of(defaultGroup.getId()), await(runAsOrganization(() -> access.findUserGroups(appId, bob.getId()))));
         // each user holds the role in the tenant it is checked on, its own, and a user created after the grant
         // holds it from its creation
         assertTrue(awaitUntil(() -> admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "the user was never admitted to its tenant");
@@ -556,6 +560,13 @@ public class ApplicationStoreTests extends KinoticTestBase {
         assertTrue(awaitUntil(() -> admitted(TENANT_ADMINISTRATION, "findGrants", early, List.of())), "a member of the group was never admitted");
         assertEquals(List.of(toManagers),
                      await(runAsOrganization(() -> access.explain(appId, new Subject(SubjectType.USER, bob.getId()), canReadAccess, bobsTenant))).through());
+        assertEquals(List.of(managers.getId()), await(runAsOrganization(() -> access.findUserGroups(appId, bob.getId()))));
+        // a role the group holds in one tenant alone is listed with the tenant it was granted on
+        Grant inOneTenant = await(runAsOrganization(() -> access.grant(appId, theManagers, tenantAdmin, bobsTenant)));
+        assertEquals(bobsTenant, inOneTenant.resource());
+        assertEquals(Set.of(toManagers, inOneTenant), Set.copyOf(await(runAsOrganization(() -> access.findSubjectGrants(appId, theManagers)))));
+        await(runAsOrganization(() -> access.revoke(appId, bobsTenant, inOneTenant.id())));
+        assertEquals(List.of(toManagers), await(runAsOrganization(() -> access.findSubjectGrants(appId, theManagers))));
         assertEquals("Managers of a tenant", await(runAsOrganization(() -> access.saveGroup(appId, new Group().setId(managers.getId()).setName("Managers of a tenant")))).getName());
         // a group holds the application's own users
         ApplicationParticipantIdentity alice = endUser(TEST_APP_ID, createTenant(TEST_APP_ID));

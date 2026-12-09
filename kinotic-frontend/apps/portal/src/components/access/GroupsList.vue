@@ -1,11 +1,11 @@
 <template>
-  <div class="flex flex-col gap-4 pt-4">
+  <div class="flex flex-col gap-4">
     <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
     <DashboardSection :icon="UsersRound" :tint="tint ?? TINTS.green" title="Groups" :count="loading ? undefined : groups.length"
                       :description="applicationId
-                          ? 'Collect the application\'s users so one grant reaches all of them. Every user joins the default group when created, so its roles are what a new user starts with.'
-                          : 'Collect members so one grant reaches all of them; a grant made to a group reaches whoever is in it at the time.'">
+                          ? 'Every member of a group holds the group\'s roles. Every user joins the default group when created, so its roles are what a new user starts with.'
+                          : 'Every member of a group holds the group\'s roles, for as long as they are in it.'">
       <template #actions>
         <Button v-if="manages" label="New group" icon="pi pi-plus" size="small" @click="edit(null)" />
       </template>
@@ -13,9 +13,9 @@
         <Skeleton v-for="n in 2" :key="n" height="2.5rem" />
       </div>
       <EmptyChartCharacter v-else-if="groups.length === 0" class="py-6" title="No groups yet"
-                           :hint="manages ? 'Create a group, add members to it, and grant it a role where they all need access.' : 'An administrator can create groups.'" />
+                           :hint="manages ? 'Create a group, give it roles and add its members.' : 'An administrator can create groups.'" />
       <DataTable v-else :value="groups">
-        <Column header="Group" style="width: 40%">
+        <Column header="Group" style="width: 30%">
           <template #body="{ data, index }">
             <span class="flex items-center gap-3">
               <InitialsTile :name="data.name" :index="index" />
@@ -29,15 +29,23 @@
             </span>
           </template>
         </Column>
-        <Column header="Created" style="width: 24%">
+        <Column header="Roles" style="width: 30%">
+          <template #body="{ data }">
+            <span v-if="rolesOf(data).length > 0" class="flex flex-wrap gap-1">
+              <TableChip v-for="roleId in rolesOf(data)" :key="roleId">{{ roleName(roleId) }}</TableChip>
+            </span>
+            <span v-else class="text-sm text-muted-color">None</span>
+          </template>
+        </Column>
+        <Column header="Created" style="width: 14%">
           <template #body="{ data }">{{ data.created ? formatDate(data.created) : '—' }}</template>
         </Column>
-        <Column style="width: 36%">
+        <Column style="width: 26%">
           <template #body="{ data }">
             <div class="flex justify-end gap-1">
               <Button label="Members" icon="pi pi-users" size="small" severity="secondary" text @click="openMembers(data)" />
               <template v-if="manages">
-                <Button label="Rename" icon="pi pi-pencil" size="small" severity="secondary" text @click="edit(data)" />
+                <Button label="Edit" icon="pi pi-pencil" size="small" severity="secondary" text @click="edit(data)" />
                 <Button v-if="!data.defaultGroup" label="Delete" icon="pi pi-trash" size="small" severity="danger" text @click="confirmDelete(data)" />
               </template>
             </div>
@@ -46,7 +54,7 @@
       </DataTable>
     </DashboardSection>
 
-    <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" @saved="onSaved" />
+    <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" :resource-label="resourceLabel" @saved="onSaved" />
     <GroupMembersDrawer v-model:visible="membersVisible" :group="opened" :application-id="applicationId" :can-manage="manages" :candidates="members"
                         :search-candidates="searchMembers" />
   </div>
@@ -63,41 +71,47 @@ import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { UsersRound } from '@lucide/vue'
-import type { Group } from '@kinotic-ai/management-api'
-import { DashboardSection, DatetimeUtil, EmptyChartCharacter, InitialsTile, TINTS, showErrorToast } from '@kinotic-ai/frontend-common'
-import { useAccess } from '@/composables/useAccess'
+import { type Grant, type Group, type Resource, type RoleDefinition, SubjectType } from '@kinotic-ai/management-api'
+import { DashboardSection, DatetimeUtil, EmptyChartCharacter, InitialsTile, TINTS, TableChip, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
+import { useManagesAccess } from '@/composables/useAccess'
 import GroupDrawer from './GroupDrawer.vue'
 import GroupMembersDrawer from './GroupMembersDrawer.vue'
 import { groupSourceOf } from './groupSource'
+import { roleSourceOf } from './roleSource'
 import { useSubjects } from './useSubjects'
 
 /**
- * The groups of the organization, or of one application, with their members, and, for a member who manages
- * access, creating, renaming and deleting them. An application's default group is renamed but never deleted.
+ * The groups of the organization, or of one application, each with the roles it holds across the application or
+ * the organization and its members, and, for a member who manages access, creating, editing and deleting them. An
+ * application's default group is edited but never deleted.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** The application whose groups these are; left out for the organization's. */
   applicationId?: string
-  /** Whether the member manages the application's access; the organization's is read here. */
-  canManage?: boolean
   /** The section's tint; the organization's green when left out. */
   tint?: string
-}>()
+  /** How a resource a group was granted a role on is named; by its type and id when left out. */
+  resourceLabel?: (resource: Resource) => string
+}>(), {
+  resourceLabel: (resource: Resource) => `${typeLabel(resource.type)} ${resource.id}`
+})
 
 const emit = defineEmits<{
-  /** A group was created, renamed or deleted. */
+  /** A group, or the roles one holds, was created, changed or deleted. */
   (e: 'changed'): void
 }>()
 
 const toast = useToast()
 const confirm = useConfirm()
-const { canManageAccess } = useAccess()
 const { members, load: loadSubjects, searchMembers } = useSubjects(() => props.applicationId ?? null)
 
 const source = computed(() => groupSourceOf(props.applicationId))
-const manages = computed(() => props.applicationId ? props.canManage === true : canManageAccess.value)
+const manages = useManagesAccess(() => props.applicationId)
 
 const groups = ref<Group[]>([])
+const roles = ref<RoleDefinition[]>([])
+// the grants made to groups across the application, or on the organization
+const grants = ref<Grant[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const editorVisible = ref(false)
@@ -122,10 +136,13 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const found = await loadingFrom.findGroups()
+    const roleSource = roleSourceOf(props.applicationId)
+    const [found, defined, made] = await Promise.all([loadingFrom.findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
     if (loadingFrom === source.value) {
       // an application's default group first, then the others by name
       groups.value = [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
+      roles.value = defined
+      grants.value = made.filter(grant => grant.subject.type === SubjectType.GROUP)
     }
   } catch (err) {
     if (loadingFrom === source.value) {
@@ -136,6 +153,14 @@ async function load(): Promise<void> {
       loading.value = false
     }
   }
+}
+
+function rolesOf(group: Group): string[] {
+  return grants.value.filter(grant => grant.subject.id === group.id).map(grant => grant.roleId)
+}
+
+function roleName(roleId: string): string {
+  return roles.value.find(role => role.id === roleId)?.name ?? roleId
 }
 
 async function onSaved(): Promise<void> {
@@ -156,7 +181,7 @@ function openMembers(group: Group): void {
 function confirmDelete(group: Group): void {
   confirm.require({
     header: 'Delete group',
-    message: `Delete ${group.name}? A group a grant still holds cannot be deleted; revoke those grants first.`,
+    message: `Delete ${group.name}? A group that still holds a role cannot be deleted; untick its roles in Edit first.`,
     icon: 'pi pi-exclamation-triangle',
     acceptProps: { label: 'Delete', severity: 'danger' },
     rejectProps: { label: 'Keep', severity: 'secondary', outlined: true },

@@ -2,8 +2,9 @@
   <div class="flex flex-col">
     <PageHeader :title="title" :description="membersDescription">
       <template v-if="props.applicationId !== null" #actions>
-        <Button label="End-user access" icon="pi pi-key" size="small" severity="secondary" outlined
-                @click="router.push({ name: 'application-users-access', params: { applicationId: props.applicationId } })" />
+        <Button label="All grants" icon="pi pi-list" size="small" severity="secondary" text
+                v-tooltip.bottom="'Every grant in the application, including a role for a whole tenant or a machine'"
+                @click="router.push({ name: 'application-grants', params: { applicationId: props.applicationId } })" />
       </template>
     </PageHeader>
 
@@ -41,11 +42,8 @@
         <span v-if="selectedMember" class="truncate text-sm font-medium text-surface-950 dark:text-surface-0">{{ selectedMember.displayName || selectedMember.email }}</span>
       </template>
       <MemberDetail v-if="selectedMember" :member="selectedMember" :tint="memberTint" :index="position - 1" />
-      <!-- an application's user is granted in the application's own store; a member on the organization's Access tab -->
-      <div v-if="selectedMember && !selectedMember.pending && props.applicationId !== null" class="mt-4 flex justify-end">
-        <Button label="Manage access" icon="pi pi-key" size="small" severity="secondary" outlined
-                @click="router.push({ name: 'application-users-access', params: { applicationId: props.applicationId }, query: { subject: selectedMember.id } })" />
-      </div>
+      <PersonAccessPanel v-if="selectedMember" class="mt-4" :user-id="selectedMember.id" :application-id="props.applicationId ?? undefined"
+                         :tint="memberTint" :resource-label="props.applicationId !== null ? applicationResourceLabel : undefined" />
     </SteppingDrawer>
 
     <FormDrawer :visible="memberFormVisible" :title="addLabel" :description="addDescription" @close="memberFormVisible = false">
@@ -151,7 +149,7 @@ import {
   type IterablePage,
   type Page
 } from '@kinotic-ai/core'
-import { OidcProviderType, TenantManagement, type ApplicationParticipantIdentity, type OrganizationParticipantIdentity } from '@kinotic-ai/management-api'
+import { OidcProviderType, TenantManagement, type ApplicationParticipantIdentity, type OrganizationParticipantIdentity, type Resource } from '@kinotic-ai/management-api'
 
 import { CrudTable, FormDrawer, MemberDetail, SteppingDrawer, TINTS, useSteppingDrawer,
          type MemberSummary } from '@kinotic-ai/frontend-common'
@@ -160,6 +158,8 @@ import { statusSeverity, useCrudTablePage } from '@kinotic-ai/frontend-common'
 import type { CrudHeader } from '@kinotic-ai/frontend-common'
 import type { DescriptiveIdentifiable } from '@kinotic-ai/frontend-common'
 import { CopyableUrl } from '@kinotic-ai/frontend-common/management'
+import PersonAccessPanel from '@/components/access/PersonAccessPanel.vue'
+import { resourceLabel } from '@/components/access/applicationResources'
 import { KinoticStates } from '@/states'
 import { findLoginProviders, type LoginProvider } from '@/pages/login/organizationLogin'
 import { APPLICATION_STATE } from '@/states/IApplicationState'
@@ -224,6 +224,11 @@ const tenancyKnown = ref(props.applicationId === null)
 const tenantSuggestions = ref<TenantOption[]>([])
 
 const router = useRouter()
+
+// a definition a role was granted on is named by the last part of its id
+function applicationResourceLabel(resource: Resource): string {
+  return resourceLabel(resource, [])
+}
 const toast = useToast()
 const confirm = useConfirm()
 const userState = KinoticStates.getUserState()

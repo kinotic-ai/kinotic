@@ -32,7 +32,7 @@ export function accessPath(resource: Resource, context: { applicationId?: string
   const application = context.applicationId ? `/application/${encodeURIComponent(context.applicationId)}` : null
   switch (resource.type) {
     case 'organization':
-      ret = '/organization-settings?tab=access'
+      ret = '/access'
       break
     case 'application':
       ret = `/application/${encodeURIComponent(resource.id)}/access`
