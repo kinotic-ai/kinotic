@@ -9,6 +9,7 @@
         </div>
         <p v-if="member.displayName" class="mt-0.5 truncate text-sm text-muted-color">{{ member.email }}</p>
       </div>
+      <slot name="actions" />
     </div>
 
     <DashboardSection :icon="UserRound" :tint="tint" title="About">
@@ -31,7 +32,10 @@ import DashboardSection from './DashboardSection.vue'
 import FactList from './FactList.vue'
 import InitialsTile from './InitialsTile.vue'
 
-/** One person from a members or users list: who they are, their standing, and how they sign in. */
+/**
+ * One person from a members or users list: who they are, their standing, and how they sign in. The `actions` slot
+ * holds the buttons at the end of the heading.
+ */
 const props = withDefaults(defineProps<{
   member: MemberSummary
   /** Classes of the section's icon tile, one of TINTS. */

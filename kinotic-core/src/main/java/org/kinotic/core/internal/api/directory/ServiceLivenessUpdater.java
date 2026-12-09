@@ -88,8 +88,8 @@ public class ServiceLivenessUpdater implements Service {
                                               // service that went offline during the gap will never emit another
                                               // change — so waiting for per-address changes cannot catch up;
                                               // reconcile() corrects every entry against a fresh snapshot. The
-                                              // Ignite cluster manager never reports the loss, so the periodic
-                                              // reconcile is what covers a missed change there
+                                              // Ignite cluster manager reports the loss when a node leaves; the
+                                              // periodic reconcile covers a change missed at any other time
                                               case ServiceListenerContinuityLost ignored -> reconcile();
                                           }
                                       },

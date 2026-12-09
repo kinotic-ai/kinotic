@@ -2,7 +2,7 @@
   <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New role"
              empty-state-text="No roles yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedRole?.id"
              @update:search="tableSearch = $event" @row-hover="row => hoverRole(row as RoleRow)"
-             @on-row-click="row => openRole(row as RoleRow)" @add-item="openCreator">
+             @on-row-click="row => openRole(row as RoleRow)" @add-item="openEditor(null)">
     <template #item.name="{ item, index }">
       <span class="flex min-w-0 items-center gap-2.5">
         <InitialsTile :name="item.name" :index="index" />
@@ -38,26 +38,25 @@
           </div>
           <p class="mt-0.5 text-sm text-muted-color">{{ shownRole.description || (shownRole.builtIn ? 'A built-in role. It cannot be changed.' : 'A role of your own.') }}</p>
         </div>
+        <Button v-if="changeable(shownRole)" label="Edit" icon="pi pi-pencil" severity="secondary" outlined class="shrink-0"
+                @click="openEditor(shownRole.role)" />
       </div>
-      <RoleForm ref="detailForm" form-id="role-detail-form" :role="shownRole.role" :catalog="catalog" :roles="roles" :application-id="applicationId"
-                :definitions="definitions" :disabled="!changeable(shownRole)" :save="save" />
-      <div v-if="changeable(shownRole)" class="flex justify-end">
-        <Button type="submit" form="role-detail-form" label="Save role" icon="pi pi-check" size="small" :loading="detailForm?.saving"
-                :disabled="!detailForm?.canSave" />
-      </div>
+      <RoleForm :key="detailVersion" form-id="role-detail-form" :role="shownRole.role" :catalog="catalog" :roles="roles" :application-id="applicationId"
+                :definitions="definitions" disabled :save="save" />
     </div>
   </SteppingDrawer>
 
-  <FormDrawer :visible="creatorVisible" title="New role"
+  <FormDrawer :visible="editorVisible" :title="editing ? 'Edit role' : 'New role'"
               :description="applicationId
                   ? 'A role says what its holders may do with each entity and each service. It is granted on a tenant or on the whole application.'
                   : 'A role bundles permissions; a grant of it on a resource gives them there and on everything inside it.'"
-              @close="creatorVisible = false">
-    <RoleForm ref="newForm" form-id="new-role-form" :role="null" :catalog="catalog" :roles="roles" :application-id="applicationId"
-              :definitions="definitions" :save="create" />
+              @close="editorVisible = false">
+    <RoleForm ref="editorForm" form-id="role-form" :role="editing" :catalog="catalog" :roles="roles" :application-id="applicationId"
+              :definitions="definitions" :save="save" />
     <template #footer>
-      <Button type="button" label="Cancel" severity="secondary" outlined @click="creatorVisible = false" />
-      <Button type="submit" form="new-role-form" label="Create role" icon="pi pi-check" :loading="newForm?.saving" :disabled="!newForm?.canSave" />
+      <Button type="button" label="Cancel" severity="secondary" outlined @click="editorVisible = false" />
+      <Button type="submit" form="role-form" :label="editing ? 'Save role' : 'Create role'" icon="pi pi-check" :loading="editorForm?.saving"
+              :disabled="!editorForm?.canSave" />
     </template>
   </FormDrawer>
 </template>
@@ -89,9 +88,9 @@ interface RoleRow extends DescriptiveIdentifiable {
 }
 
 /**
- * The roles of the organization, or of one application. A role's row opens the role beside the list, with
- * everything it bundles: a built-in role as it is, and a custom one for a member who manages access to change.
- * Such a member also defines new roles, and deletes a custom one once no grant holds it.
+ * The roles of the organization, or of one application. A role's row opens the role beside the list, showing
+ * everything it bundles. A member who manages access defines new roles, changes a custom one in its editor, and
+ * deletes a custom one once no grant holds it.
  */
 const props = defineProps<{
   /** The application whose roles these are; left out for the organization's. */
@@ -125,12 +124,16 @@ const shownRole = computed(() => shownRoles.value.find(row => row.id === selecte
 // every role and the catalog as last read, which a role's form offers its level and permissions from
 const roles = ref<RoleDefinition[]>([])
 const catalog = ref<Record<string, string[]>>({})
-const detailForm = useTemplateRef<InstanceType<typeof RoleForm>>('detailForm')
-const newForm = useTemplateRef<InstanceType<typeof RoleForm>>('newForm')
-const creatorVisible = ref(false)
-// counts the times the New role drawer opened, so a role created after the drawer was closed and opened again
-// leaves the drawer it was not created from open
-let creatorOpening = 0
+const editorForm = useTemplateRef<InstanceType<typeof RoleForm>>('editorForm')
+const editorVisible = ref(false)
+// the role the editor shows, or null for a new one
+const editing = ref<RoleDefinition | null>(null)
+// counts the times the editor opened, so a role saved after the editor was closed and opened again leaves the
+// editor it was not saved from open
+let editorOpening = 0
+// counts the times the open role was read, since its form shows a role as first given and a saved role is read again
+const detailVersion = ref(0)
+watch(() => shownRole.value?.role, () => { detailVersion.value++ })
 
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, () => {
@@ -174,7 +177,7 @@ async function fetchRows(): Promise<RoleRow[]> {
 
 function rowActions(item: RoleRow): MenuItem[] {
   return changeable(item)
-      ? [{ label: 'Edit role', icon: 'pi pi-pencil', command: () => openRole(item) },
+      ? [{ label: 'Edit role', icon: 'pi pi-pencil', command: () => openEditor(item.role) },
          { label: 'Delete role', icon: 'pi pi-trash', command: () => confirmDelete(item.role) }]
       : []
 }
@@ -190,30 +193,21 @@ function describeDefinition(definitionId: string, held: string[]): string {
   return `${definitionName(definitionId, props.definitions ?? [])}: ${verbs.join(', ')}`
 }
 
-function openCreator(): void {
-  creatorOpening++
-  creatorVisible.value = true
+function openEditor(role: RoleDefinition | null): void {
+  editorOpening++
+  editing.value = role
+  editorVisible.value = true
 }
 
 async function save(role: RoleDefinition): Promise<void> {
+  const thisOpening = editorOpening
   await roleSourceOf(props.applicationId).saveRole(role)
-  toast.add({ severity: 'success', summary: 'Role saved', life: 4000 })
-  onChanged()
-}
-
-async function create(role: RoleDefinition): Promise<void> {
-  const thisOpening = creatorOpening
-  await roleSourceOf(props.applicationId).saveRole(role)
-  toast.add({ severity: 'success', summary: 'Role created', life: 4000 })
-  onChanged()
-  if (thisOpening === creatorOpening) {
-    creatorVisible.value = false
-  }
-}
-
-function onChanged(): void {
+  toast.add({ severity: 'success', summary: role.id ? 'Role saved' : 'Role created', life: 4000 })
   refreshTable()
   emit('changed')
+  if (thisOpening === editorOpening) {
+    editorVisible.value = false
+  }
 }
 
 function confirmDelete(role: RoleDefinition): void {

@@ -303,7 +303,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void reportFromANodeHeardAgainOutranksTheSilence() throws Exception {
-        Workload deployed = markedUnreachableBySilence();
+        Workload deployed = markedUnreachable();
 
         // the node's clock says the run started long before the server inferred the silence
         reportAt(deployed.getId(), WorkloadStatus.RUNNING, null, System.currentTimeMillis() - 60_000);
@@ -316,7 +316,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void reportOfAnEndedRunFromANodeHeardAgainReleasesItsRoom() throws Exception {
-        Workload deployed = markedUnreachableBySilence();
+        Workload deployed = markedUnreachable();
 
         reportAt(deployed.getId(), WorkloadStatus.STOPPED, 0, System.currentTimeMillis() - 60_000);
 
@@ -845,6 +845,20 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         assertTrue(nodeUnreachable());
         assertTrue(unreachable(deployed.getId()));
+        return deployed;
+    }
+
+    /**
+     * Deploys a workload and sets the marks a silent node's worker leaves on the node and on the run,
+     * returning the workload. The node's heartbeat stays within the standard, so the master, which
+     * keeps calling the worker for the node, never judges it silent. A look that did would mark the
+     * run as well, and its mark can land after a report the test sends, so a test asserting that a
+     * report cleared the run's mark starts from here.
+     */
+    private Workload markedUnreachable() throws Exception {
+        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
+        assertTrue(await(nodes.setCondition(node(), unreachableCondition(), "heartbeat timeout")));
+        assertTrue(await(workloads.setCondition(deployed.getId(), unreachableCondition(), "heartbeat timeout")));
         return deployed;
     }
 
