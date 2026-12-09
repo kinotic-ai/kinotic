@@ -50,7 +50,7 @@
           <p class="mt-1.5 text-[0.8125rem] text-muted-color">A service the role does not name is closed to its holders.</p>
         </div>
         <div v-if="groups.length > 0">
-          <span class="mb-2 block text-sm font-medium">{{ applicationId ? 'Tenant' : 'Permissions' }}</span>
+          <span class="mb-2 block text-sm font-medium">{{ applicationId ? 'Tenant administration' : 'Permissions' }}</span>
           <div class="rounded-xl border border-surface-200 dark:border-surface-700">
             <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-4 py-3 first:border-t-0 dark:border-surface-800">
               <!-- an application's role has the tenant's group alone, which the section's label names -->
@@ -63,7 +63,11 @@
               </div>
             </fieldset>
           </div>
-          <p v-if="!applicationId" class="mt-1.5 text-[0.8125rem] text-muted-color">{{ selected.length }} selected. Deleting implies editing and editing implies reading.</p>
+          <p class="mt-1.5 text-[0.8125rem] text-muted-color">
+            {{ applicationId
+                ? 'What holders may do for the users of their own tenant: see or manage who its users are, and see or manage their roles and its sign-in providers. The built-in Tenant Admin role holds all of it.'
+                : `${selected.length} selected. Deleting implies editing and editing implies reading.` }}
+          </p>
         </div>
       </div>
     </form>
