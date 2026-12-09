@@ -14,22 +14,22 @@
       </div>
       <EmptyChartCharacter v-else-if="groups.length === 0" class="py-6" title="No groups yet"
                            :hint="manages ? 'Create a group, give it roles and add its members.' : 'An administrator can create groups.'" />
-      <DataTable v-else :value="groups">
-        <Column header="Group" style="width: 30%">
+      <DataTable v-else :value="groups" :table-style="{ tableLayout: 'fixed' }">
+        <Column header="Group" style="width: 28%">
           <template #body="{ data, index }">
-            <span class="flex items-center gap-3">
+            <span class="flex min-w-0 items-center gap-3">
               <InitialsTile :name="data.name" :index="index" />
               <span class="flex min-w-0 flex-col">
                 <span class="flex items-center gap-2">
                   <span class="truncate text-sm text-surface-950 dark:text-surface-0">{{ data.name }}</span>
                   <Tag v-if="data.defaultGroup" value="Default" severity="secondary" />
                 </span>
-                <span v-if="data.description" class="truncate text-xs text-muted-color">{{ data.description }}</span>
+                <span v-if="data.description" class="truncate text-xs text-muted-color" v-tooltip.top="data.description">{{ data.description }}</span>
               </span>
             </span>
           </template>
         </Column>
-        <Column header="Roles" style="width: 30%">
+        <Column header="Roles" style="width: 36%">
           <template #body="{ data }">
             <span v-if="rolesOf(data).length > 0" class="flex flex-wrap gap-1">
               <TableChip v-for="roleId in rolesOf(data)" :key="roleId">{{ roleName(roleId) }}</TableChip>
@@ -37,10 +37,10 @@
             <span v-else class="text-sm text-muted-color">None</span>
           </template>
         </Column>
-        <Column header="Created" style="width: 14%">
+        <Column header="Created" style="width: 12%">
           <template #body="{ data }">{{ data.created ? formatDate(data.created) : '—' }}</template>
         </Column>
-        <Column style="width: 26%">
+        <Column style="width: 24%">
           <template #body="{ data }">
             <div class="flex justify-end gap-1">
               <Button label="Members" icon="pi pi-users" size="small" severity="secondary" text @click="openMembers(data)" />

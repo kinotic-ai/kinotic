@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col">
     <PageHeader title="Check access" description="Ask whether one of the application's users or machines may do something, and see which roles give it." />
-    <NoAccessState v-if="refused" description="No grant you hold reaches this application's access. A member who manages the application's access can grant you access from its Member access page." />
+    <NoAccessState v-if="refused" description="No grant you hold reaches this application's access. A member who manages the application's access can grant you access from its Access page, under Organization members." />
     <Message v-else-if="error" severity="error" :closable="false">{{ error }}</Message>
     <EndUserAccessCheckPanel v-else-if="ready" :tint="TINTS.blue" :application-id="applicationId" :users="members" :search-users="searchMembers"
                              :machines="machines" :roles="roles" :catalog="catalog" :tenants="tenants" :definitions="definitions" :label-of="labelOf"

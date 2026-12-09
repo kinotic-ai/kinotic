@@ -1,20 +1,22 @@
 <template>
-  <DataTable :value="grants">
-    <Column header="Who" :style="{ width: widths.who }">
+  <!-- the Who cell spans every role its subject holds, so a subject is named once -->
+  <DataTable :value="rows" row-group-mode="rowspan" group-rows-by="who">
+    <Column field="who" header="Who" :style="{ width: widths.who }" body-class="align-top">
       <template #body="{ data, index }">
-        <SubjectCell :subject="data.subject" :label="labelOf(data.subject)" :detail="detailOf?.(data.subject)" :index="index" />
+        <SubjectCell :subject="data.grant.subject" :label="labelOf(data.grant.subject)" :detail="detailOf?.(data.grant.subject)" :index="index" />
       </template>
     </Column>
-    <Column header="Role" :style="{ width: widths.role }">
-      <template #body="{ data }"><RoleCell :role="roleOf(data.roleId)" :role-id="data.roleId" /></template>
+    <!-- in a row another row's Who cell spans, the role is the first cell, which the theme insets as the table's edge -->
+    <Column header="Role" :style="{ width: widths.role }" body-class="!ps-3">
+      <template #body="{ data }"><RoleCell :role="roleOf(data.grant.roleId)" :role-id="data.grant.roleId" /></template>
     </Column>
     <Column v-if="$slots.where" :header="whereHeader" :style="{ width: widths.where }">
-      <template #body="{ data }"><slot name="where" :grant="data" /></template>
+      <template #body="{ data }"><slot name="where" :grant="data.grant" /></template>
     </Column>
     <Column v-if="revoke" :style="{ width: widths.actions }">
       <template #body="{ data }">
         <div class="flex justify-end">
-          <Button label="Revoke" icon="pi pi-times" size="small" severity="danger" text @click="confirmRevoke(data)" />
+          <Button label="Revoke" icon="pi pi-times" size="small" severity="danger" text @click="confirmRevoke(data.grant)" />
         </div>
       </template>
     </Column>
@@ -35,7 +37,8 @@ import SubjectCell from '../SubjectCell.vue'
 
 /**
  * The grants of a store as rows: who holds which role, where the grant was made when the `where` slot says so,
- * and, when a `revoke` is given, a button that revokes the grant once the viewer confirms it.
+ * and, when a `revoke` is given, a button that revokes the grant once the viewer confirms it. A subject that
+ * holds several roles is named once, beside all of them.
  */
 const props = defineProps<{
   grants: Grant[]
@@ -62,6 +65,16 @@ const emit = defineEmits<{
 const slots = useSlots()
 const toast = useToast()
 const confirm = useConfirm()
+
+// one row per grant, a subject's grants together where the first of them was listed
+const rows = computed(() => {
+  const bySubject = new Map<string, Grant[]>()
+  for (const grant of props.grants) {
+    const who = `${grant.subject.type}:${grant.subject.id}`
+    bySubject.set(who, [...(bySubject.get(who) ?? []), grant])
+  }
+  return [...bySubject].flatMap(([who, held]) => held.map(grant => ({ who, grant })))
+})
 
 const widths = computed(() => {
   let ret: { who: string, role: string, where?: string, actions?: string }

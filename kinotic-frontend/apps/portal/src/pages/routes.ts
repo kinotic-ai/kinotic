@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { type RouteLocationNormalized, type RouteMeta, type RouteRecordRaw } from 'vue-router'
-import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, LockKeyhole, SearchCheck, Server, Settings, ShieldAlert, ShieldCheck, Table, User, Users, UsersRound, Zap } from '@lucide/vue'
+import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, LockKeyhole, SearchCheck, Settings, ShieldAlert, ShieldCheck, Table, User, Users, UsersRound, Zap } from '@lucide/vue'
 import { apiUrl, ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -230,7 +230,7 @@ const pageRoutes: RouteRecordRaw[] = [
       {
         name: 'application-users',
         path: 'users',
-        meta: { sidebar: applicationItem('Users', Users, 50, 'Access') } as RouteMeta,
+        meta: { sidebar: applicationItem('Users', Users, 50, 'Application users') } as RouteMeta,
         component: () => import('@/pages/MembersPage.vue'),
         props: true
       },
@@ -243,35 +243,28 @@ const pageRoutes: RouteRecordRaw[] = [
       {
         name: 'application-groups',
         path: 'groups',
-        meta: { sidebar: applicationItem('Groups', UsersRound, 52, 'Access') } as RouteMeta,
+        meta: { sidebar: applicationItem('Groups', UsersRound, 52, 'Application users') } as RouteMeta,
         component: () => import('@/pages/GroupsPage.vue'),
         props: true
       },
       {
         name: 'application-roles',
         path: 'roles',
-        meta: { sidebar: applicationItem('Roles', ShieldCheck, 54, 'Access') } as RouteMeta,
+        meta: { sidebar: applicationItem('Roles', ShieldCheck, 54, 'Application users') } as RouteMeta,
         component: () => import('@/pages/RolesPage.vue'),
-        props: true
-      },
-      {
-        name: 'application-machines',
-        path: 'machines',
-        meta: { sidebar: applicationItem('Machines', Server, 60, 'Access') } as RouteMeta,
-        component: () => import('@/pages/MachinesPage.vue'),
         props: true
       },
       {
         name: 'application-check-access',
         path: 'check-access',
-        meta: { sidebar: applicationItem('Check access', SearchCheck, 62, 'Access') } as RouteMeta,
+        meta: { sidebar: applicationItem('Check access', SearchCheck, 62, 'Application users') } as RouteMeta,
         component: () => import('@/pages/ApplicationCheckAccessPage.vue'),
         props: true
       },
       {
         name: 'application-access',
         path: 'access',
-        meta: { sidebar: applicationItem('Member access', LockKeyhole, 65, 'Access') } as RouteMeta,
+        meta: { sidebar: applicationItem('Access', LockKeyhole, 65, 'Organization members') } as RouteMeta,
         component: () => import('@/pages/ApplicationAccessPage.vue'),
         props: true
       },
