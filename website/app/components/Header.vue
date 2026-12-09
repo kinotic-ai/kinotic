@@ -4,6 +4,7 @@ import type { HeaderLink } from '~~/page-meta'
 const SITE_LINKS: HeaderLink[] = [
   { label: 'Home', to: '/' },
   { label: 'Docs', to: '/getting-started/introduction' },
+  { label: 'Blog', to: '/blog' },
   { label: 'Test Reports', to: '/test-results/', external: true },
 ]
 const SITE_CTA: HeaderLink = { label: 'Get Started', to: '/getting-started/quick-start' }

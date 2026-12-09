@@ -10,6 +10,28 @@ The homepage hero, the homepage's closing section and the Quick Start's Cloud ta
 
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 
+## Blog
+
+The blog lives at `/blog`. Each post is a Markdown file in `content/blog/`, and its filename is its URL: `content/blog/introducing-kinotic-cloud.md` is served at `/blog/introducing-kinotic-cloud`. A post goes live when its pull request merges to `develop`, which runs the website deploy.
+
+```md
+---
+title: Introducing Kinotic Cloud
+description: One or two sentences, shown on the blog index and in link previews.
+date: 2026-12-10
+authors:
+  - name: Jane Doe
+    to: https://github.com/janedoe
+    avatar:
+      src: /images/blog/authors/jane-doe.jpg
+image: /images/blog/introducing-kinotic-cloud/cover.png
+---
+
+The post body, in Markdown. Code blocks, callouts and the components in `app/components/content/` work as they do in the docs.
+```
+
+Every post sets `title`, `description`, `date` and `authors`; an author's `to` and `avatar` and the post's cover `image` are optional. Images go under `public/images/blog/`. The blog index lists posts newest first, and the newest is shown full width.
+
 > [!TIP]
 > If you're looking for i18n support, check out the [i18n starter](https://github.com/nuxt-themes/docus/tree/main/.starters/i18n).
 

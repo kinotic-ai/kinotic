@@ -37,9 +37,11 @@ export default defineNuxtConfig({
       routes: ['/V2', '/V3', '/vc', '/pricing', ...Object.keys(docsRedirects)],
     },
   },
-  // The docus sitemap lists content pages only; these are the indexable pages in app/pages.
+  // The docus sitemap lists docs pages only; these are the indexable pages in app/pages, and the
+  // blog source lists the posts.
   sitemap: {
-    urls: ['/', '/privacy', '/terms'],
+    urls: ['/', '/privacy', '/terms', '/blog'],
+    sources: ['/api/__sitemap__/blog'],
   },
   // The only images are the SVG header logos, which IPX has nothing to optimize. Prerendering an
   // /_ipx/ route never completes with @nuxt/image 2.2 (ipx 4) on Nitro 2, which ends `nuxt generate`
