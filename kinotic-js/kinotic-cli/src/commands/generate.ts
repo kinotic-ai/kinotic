@@ -22,6 +22,7 @@ export class Generate extends Command {
     static flags = {
         verbose:    Flags.boolean({char: 'v', description: 'Enable verbose logging', default: false}),
         force:      Flags.boolean({char: 'f', description: 'Force full regeneration, ignoring incremental change detection', default: false}),
+        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked; without it such a service is published with no authorization check', default: false}),
     }
 
     public async run(): Promise<void> {
@@ -40,7 +41,7 @@ export class Generate extends Command {
 
         await codeGenerationService.generateAllEntities(kinoticProjectConfig, flags.verbose, undefined, flags.force)
 
-        await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this)
+        await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
             .generateAll(kinoticProjectConfig, flags.verbose)
 
         this.log(`Code Generation Complete For application: ${kinoticProjectConfig.applicationId}`)

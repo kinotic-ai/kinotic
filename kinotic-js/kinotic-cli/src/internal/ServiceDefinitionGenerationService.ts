@@ -15,7 +15,7 @@ import fsPromises from 'fs/promises'
 import path from 'path'
 import {ClassDeclaration, Decorator, MethodDeclaration, Project, Type} from 'ts-morph'
 import {createConversionContext, IConversionContext} from './converter/IConversionContext'
-import {tsDecoratorToC3Decorator} from './converter/typescript/ConverterUtils'
+import {tsDecoratorToC3Decorator, uncheckedDecorator} from './converter/typescript/ConverterUtils'
 import {TypescriptConversionState} from './converter/typescript/TypescriptConversionState'
 import {ServiceValueToC3Type} from './converter/typescript/ServiceValueToC3Type'
 import {TypescriptConverterStrategy} from './converter/typescript/TypescriptConverterStrategy'
@@ -36,18 +36,26 @@ const WARNINGS_METADATA_KEY = 'warnings'
  * Generates the definition of every service the project publishes, the classes decorated with @Publish under
  * the project's servicesPaths: one function per instance method of the class and the classes it extends, with
  * the parameters a request carries, typed as an entity's properties are, and the AuthzResource, AuthzCheck and
- * AuthzUnchecked declarations of the class and its methods. The definitions are written to the ServiceDefinitions
- * module, which declares them to the runtime so each service registers in the system's service directory as it
- * comes online.
+ * AuthzUnchecked declarations of the class and its methods. A class declaring neither AuthzResource nor
+ * AuthzUnchecked is generated as one marked AuthzUnchecked, with a warning, unless the generation requires every
+ * service to declare its authorization. The definitions are written to the ServiceDefinitions module, which declares
+ * them to the runtime so each service registers in the system's service directory as it comes online.
  */
 export class ServiceDefinitionGenerationService {
 
     private readonly application: string
     private readonly logger: Logger
+    private readonly requireAuthz: boolean
 
-    constructor(application: string, logger: Logger) {
+    /**
+     * @param application the application the services belong to
+     * @param logger where progress and warnings are logged
+     * @param requireAuthz whether a service declaring neither @AuthzResource nor @AuthzUnchecked fails the generation
+     */
+    constructor(application: string, logger: Logger, requireAuthz: boolean) {
         this.application = application
         this.logger = logger
+        this.requireAuthz = requireAuthz
     }
 
     /**
@@ -119,10 +127,15 @@ export class ServiceDefinitionGenerationService {
         if (uncheckedClass && resource) {
             throw new Error(`${service} is marked @AuthzUnchecked beside the @AuthzResource its functions are checked on; mark the functions instead`)
         }
-        // the gateway refuses every function its definition neither checks nor marks unchecked, so a class declaring
-        // neither could never be called through it
-        if (!uncheckedClass && !resource) {
+        // the gateway refuses every function its definition neither checks nor marks unchecked, so the functions of a
+        // class declaring neither are marked unchecked, which serves them as a server without authorization did
+        const undeclared = !uncheckedClass && !resource
+        if (undeclared && this.requireAuthz) {
             throw new Error(`${service} declares no @AuthzResource and is not marked @AuthzUnchecked; declare the resource its functions act on, or mark the class @AuthzUnchecked`)
+        }
+        if (undeclared) {
+            this.logger.warn(`${service} declares no @AuthzResource and is not marked @AuthzUnchecked, so its functions are published with no authorization check. `
+                             + 'Declare the resource its functions act on, or mark the class @AuthzUnchecked.')
         }
         if (resource) {
             ret.addDecorator(authzDecorator(resource, service))
@@ -141,7 +154,7 @@ export class ServiceDefinitionGenerationService {
                 // the runtime serves the methods on the prototype chain, which holds no ES private (#) method
                 if (!method.isOverload() && !method.getName().startsWith('#') && !converted.has(method.getName())) {
                     converted.add(method.getName())
-                    ret.addFunction(this.convertMethod(method, service, uncheckedClass, conversion))
+                    ret.addFunction(this.convertMethod(method, service, uncheckedClass, undeclared, conversion))
                 }
             }
             current = current.getBaseClass()
@@ -152,6 +165,7 @@ export class ServiceDefinitionGenerationService {
     private convertMethod(method: MethodDeclaration,
                           service: string,
                           uncheckedClass: Decorator | undefined,
+                          undeclared: boolean,
                           conversion: IConversionContext<Type, C3Type, TypescriptConversionState>): FunctionDefinition {
         const ret = new FunctionDefinition(method.getName())
         const where = `${method.getName()} on ${service}`
@@ -163,9 +177,14 @@ export class ServiceDefinitionGenerationService {
         if (check && unchecked) {
             throw new Error(`${where} is marked @AuthzUnchecked beside the @AuthzCheck it declares; an unchecked function has no check`)
         }
+        if (undeclared && check) {
+            throw new Error(`${where} declares a check, but the service declares no @AuthzResource for it to be made on`)
+        }
         const authz = check ?? unchecked ?? uncheckedClass
         if (authz) {
             ret.addDecorator(authzDecorator(authz, where))
+        } else if (undeclared) {
+            ret.addDecorator(uncheckedDecorator())
         }
         const parameters = method.getParameters()
         // the context a @Context method takes last is the platform's, not the caller's

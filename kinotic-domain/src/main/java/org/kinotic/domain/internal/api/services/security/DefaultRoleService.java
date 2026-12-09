@@ -14,7 +14,7 @@ import org.kinotic.authz.api.services.RolePermissionsService;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.security.Role;
-import org.kinotic.domain.api.model.security.RoleOwner;
+import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.domain.api.repositories.RoleRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.RoleService;
@@ -44,12 +44,9 @@ public class DefaultRoleService implements RoleService {
     private final AuthzModelService models;
 
     @Override
-    public Future<List<RoleDefinition>> findRoles(RoleOwner owner, AuthzModel model) {
+    public Future<List<RoleDefinition>> findRoles(AccessOwner owner, AuthzModel model) {
         // in name order, with the id ordering roles that share a name so the paging has a unique order
-        return CursorPaging.readAll(pageable -> owner.applicationId() == null
-                                            ? roles.findAllOfOrganization(owner.organizationId(), pageable)
-                                            : roles.findAllForApplication(owner.applicationId(), owner.organizationId(), pageable),
-                                    ROLE_PAGE_SIZE, Sort.by("name", "id"))
+        return CursorPaging.readAll(pageable -> roles.findAllOf(owner, pageable), ROLE_PAGE_SIZE, Sort.by("name", "id"))
                            .compose(rows -> Future.all(rows.stream()
                                                            .map(row -> rolePermissions.findRolePermissions(owner.store(), row.getId())
                                                                                     .map(permissions -> RoleService.definitionOf(row, owner, model, permissions)))
@@ -62,7 +59,7 @@ public class DefaultRoleService implements RoleService {
     }
 
     @Override
-    public Future<Role> requireRole(RoleOwner owner, String roleId) {
+    public Future<Role> requireRole(AccessOwner owner, String roleId) {
         return roles.findById(roleId, owner.organizationId()).map(role -> {
             if (role == null || !Objects.equals(owner.applicationId(), role.getApplicationId())) {
                 throw new IllegalArgumentException("No role of the " + owner.type() + " has id " + roleId);
@@ -72,7 +69,7 @@ public class DefaultRoleService implements RoleService {
     }
 
     @Override
-    public Future<Role> saveRole(RoleOwner owner, RoleDefinition role, String home, Function<Role, Future<Void>> bundle) {
+    public Future<Role> saveRole(AccessOwner owner, RoleDefinition role, String home, Function<Role, Future<Void>> bundle) {
         String roleId = role.id() == null ? AuthzNameUtil.roleId(home, UUID.randomUUID().toString()) : role.id();
         // under the lock a grant and a deletion of the role take, with the role read under it, so an edit that
         // waited for a deletion finds no role and writes none
@@ -94,7 +91,7 @@ public class DefaultRoleService implements RoleService {
     }
 
     @Override
-    public Future<Void> deleteRole(RoleOwner owner, String roleId, AuthzModel model) {
+    public Future<Void> deleteRole(AccessOwner owner, String roleId, AuthzModel model) {
         String role = AuthzNameUtil.roleObject(roleId);
         // under the lock a grant of the role takes, so every grant of it is made before the grants are read here or
         // finds the role gone
@@ -111,7 +108,7 @@ public class DefaultRoleService implements RoleService {
     }
 
     @Override
-    public <T> Future<T> whileRoleKept(RoleOwner owner, AuthzModel model, String roleId, Supplier<Future<T>> grant) {
+    public <T> Future<T> whileRoleKept(AccessOwner owner, AuthzModel model, String roleId, Supplier<Future<T>> grant) {
         return model.roles().containsKey(roleId)
                 ? grant.get()
                 : locks.exclusively(AuthzNameUtil.roleObject(roleId), () -> requireRole(owner, roleId).compose(row -> grant.get()));
@@ -119,8 +116,8 @@ public class DefaultRoleService implements RoleService {
 
     @Override
     public Future<Grant> grant(Application application, Subject subject, String roleId, Resource resource) {
-        RoleOwner owner = RoleOwner.application(application);
-        String member = AuthzGraphUtil.authzSubject(application.getOrganizationId(), subject);
+        AccessOwner owner = AccessOwner.application(application);
+        String member = AuthzNameUtil.userset(subject);
         String object = AuthzGraphUtil.authzObject(application.getOrganizationId(), resource);
         return models.findApplicationModelOfRole(application.getOrganizationId(), application.getId(), roleId).compose(model -> {
             model.requireGrantable(roleId, resource.type());

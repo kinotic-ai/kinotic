@@ -51,8 +51,7 @@ public final class AuthzNameUtil {
 
     /**
      * Who a grant to a subject is made to in a store: a user as {@code user:<id>}, a group as its members,
-     * {@code group:<id>#member}, a tenant as its users, {@code tenant:<id>#member}, an application as its end users,
-     * {@code application:<id>#end_user}.
+     * {@code group:<id>#member}, a tenant as its users, {@code tenant:<id>#member}.
      *
      * @param subject the subject, named as the store holds it
      * @return the user or the userset

@@ -19,9 +19,9 @@ public interface AccessCheckService {
 
     /**
      * Whether a subject holds a permission on an object, and which of the given grants give it: a grant gives it
-     * when its role bundles the permission or one implying it, and it was made to the subject, or to a group, a
-     * tenant or an application whose members, users or end users the subject is one of. The answer reflects every
-     * write that completed before the call.
+     * when its role bundles the permission or one implying it, and it was made to the subject, or to a group or a
+     * tenant whose members or users the subject is one of. The answer reflects every write that completed before
+     * the call.
      *
      * @param store   the store, named as its record is
      * @param model   the model the store runs

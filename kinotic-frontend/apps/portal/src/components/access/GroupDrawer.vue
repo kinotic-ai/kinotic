@@ -32,15 +32,17 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
-import { Kinotic } from '@kinotic-ai/core'
 import { Group } from '@kinotic-ai/management-api'
 import { FormDrawer, showErrorToast } from '@kinotic-ai/frontend-common'
+import { groupSourceOf } from './groupSource'
 
 /** Creates a group, or renames one. */
 const props = defineProps<{
   visible: boolean
   /** The group to rename, or null for a new one. */
   group: Group | null
+  /** The application whose group it is; left out for the organization's. */
+  applicationId?: string
 }>()
 
 const emit = defineEmits<{
@@ -73,7 +75,7 @@ async function submit(): Promise<void> {
   saving.value = true
   try {
     const group = Object.assign(new Group(), props.group ?? {}, { name: name.value.trim(), description: description.value.trim() || null })
-    const saved = await Kinotic.permissions.saveGroup(group)
+    const saved = await groupSourceOf(props.applicationId).saveGroup(group)
     toast.add({ severity: 'success', summary: props.group?.id ? 'Group saved' : 'Group created', life: 4000 })
     emit('saved', saved)
     if (thisOpening === opening) {

@@ -181,6 +181,20 @@ describe('Kinotic JS', () => {
                 expect(bus.registrations()).toHaveLength(1)
             })
 
+            it('registers a service declaring no authorization whose definition marks every function unchecked', () => {
+                // as kinotic sync generates the definition of a class declaring neither a resource nor an unchecked mark
+                const synced = definition('SyncedService', 'findReports', 'generate')
+                synced.functions.forEach(fn => fn.addDecorator(uncheckedMark()))
+                declareServiceDefinitions([synced])
+                const {registry: services, bus} = registry(true)
+
+                services.register(identifier('SyncedService'), new ReportService())
+
+                const registrations = bus.registrations()
+                expect(registrations).toHaveLength(1)
+                expect(registrations[0].serviceDefinition.functions.map((f: any) => f.decorators[0].unchecked)).toEqual([true, true])
+            })
+
             it('refuses a service whose definition declares other authorization than it does', () => {
                 // generated before the service declared its resource
                 declareServiceDefinitions([definition('UnresourcedService', 'findInvoices', 'generate')])

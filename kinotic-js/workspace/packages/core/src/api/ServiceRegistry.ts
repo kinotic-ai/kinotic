@@ -129,12 +129,16 @@ function checkKey(check: any): string {
 // the service as it was declared then
 function authzDrift(definition: ServiceDefinition, serviceInstance: object): string | null {
     const declared = authzDecoratorsOf(serviceInstance, definition.functions.map(f => f.name))
+    // kinotic sync marks every function of a class declaring neither a resource nor an unchecked mark as unchecked
+    const undeclared = !declaresAuthz(serviceInstance)
     let ret: string | null = null
     if (resourceKey(definition.decorators?.find(d => d.type === 'AuthzResource')) !== resourceKey(declared.resource)) {
         ret = 'its @AuthzResource'
     } else {
         for (const fn of definition.functions) {
-            if (ret === null && checkKey(fn.decorators?.find(d => d.type === 'AuthzCheck')) !== checkKey(declared.checks.get(fn.name))) {
+            const generated = checkKey(fn.decorators?.find(d => d.type === 'AuthzCheck'))
+            const instance = checkKey(declared.checks.get(fn.name))
+            if (ret === null && generated !== instance && !(undeclared && instance === 'none' && generated === 'unchecked')) {
                 ret = `the @AuthzCheck or @AuthzUnchecked of ${fn.name}`
             }
         }

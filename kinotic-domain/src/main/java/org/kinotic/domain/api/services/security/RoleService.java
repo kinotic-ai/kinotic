@@ -10,7 +10,7 @@ import org.kinotic.authz.api.model.RolePermissions;
 import org.kinotic.authz.api.model.Subject;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.security.Role;
-import org.kinotic.domain.api.model.security.RoleOwner;
+import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.idl.api.utils.AuthzConstants;
 
 import java.util.List;
@@ -38,7 +38,7 @@ public interface RoleService {
      * @param model       the model the owner's store runs
      * @param permissions what the role bundles in the owner's store
      */
-    static RoleDefinition definitionOf(Role role, RoleOwner owner, AuthzModel model, RolePermissions permissions) {
+    static RoleDefinition definitionOf(Role role, AccessOwner owner, AuthzModel model, RolePermissions permissions) {
         String home = AuthzNameUtil.roleHome(role.getId());
         Set<String> bundled = new TreeSet<>(permissions.permissions());
         bundled.addAll(permissions.servicePermissions());
@@ -54,7 +54,7 @@ public interface RoleService {
      * @param owner the organization or the application
      * @param model the model the owner's store runs
      */
-    Future<List<RoleDefinition>> findRoles(RoleOwner owner, AuthzModel model);
+    Future<List<RoleDefinition>> findRoles(AccessOwner owner, AuthzModel model);
 
     /**
      * The row of the owner's own role {@code roleId}.
@@ -64,7 +64,7 @@ public interface RoleService {
      * @return a future emitting the row, or failing with {@link IllegalArgumentException} when the owner has no
      *         role of its own by that id
      */
-    Future<Role> requireRole(RoleOwner owner, String roleId);
+    Future<Role> requireRole(AccessOwner owner, String roleId);
 
     /**
      * Creates a role of the owner's own, or edits one: its row is written first and then what it bundles, so a role
@@ -78,7 +78,7 @@ public interface RoleService {
      * @return a future emitting the saved row, or failing with {@link IllegalArgumentException} when the owner has
      *         no role of its own by the id
      */
-    Future<Role> saveRole(RoleOwner owner, RoleDefinition role, String home, Function<Role, Future<Void>> bundle);
+    Future<Role> saveRole(AccessOwner owner, RoleDefinition role, String home, Function<Role, Future<Void>> bundle);
 
     /**
      * Deletes a role of the owner's own that no grant holds: what it bundles first and then its row, so a role
@@ -91,7 +91,7 @@ public interface RoleService {
      * @return a future failing with {@link IllegalArgumentException} when the owner has no role of its own by that
      *         id, and with {@link IllegalStateException} when a grant still holds it
      */
-    Future<Void> deleteRole(RoleOwner owner, String roleId, AuthzModel model);
+    Future<Void> deleteRole(AccessOwner owner, String roleId, AuthzModel model);
 
     /**
      * Runs a grant of a role while no edit or deletion of the role is under way, so an edit finds everyone the role
@@ -105,7 +105,7 @@ public interface RoleService {
      * @return what the grant completes with, or a failure with {@link IllegalArgumentException} when the role is
      *         neither built in nor one of the owner's own
      */
-    <T> Future<T> whileRoleKept(RoleOwner owner, AuthzModel model, String roleId, Supplier<Future<T>> grant);
+    <T> Future<T> whileRoleKept(AccessOwner owner, AuthzModel model, String roleId, Supplier<Future<T>> grant);
 
     /**
      * Grants a role on a resource of an application's store: a built-in role of the application's model, or one of

@@ -34,7 +34,8 @@ export class Synchronize extends Command {
         publish:    Flags.boolean({char: 'p', description: 'Publish each Entity after save/update'}),
         verbose:    Flags.boolean({char: 'v', description: 'Enable verbose logging'}),
         dryRun:     Flags.boolean({description: 'Dry run enables verbose logging and does not save any changes to the server'}),
-        force:      Flags.boolean({description: 'Force full regeneration, ignoring incremental change detection', default: false})
+        force:      Flags.boolean({description: 'Force full regeneration, ignoring incremental change detection', default: false}),
+        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked; without it such a service is published with no authorization check', default: false})
     }
 
 
@@ -100,7 +101,7 @@ export class Synchronize extends Command {
                                      flags.force)
 
             // the services' definitions reach the directory from the runtime, as each service comes online
-            await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this)
+            await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
                 .generateAll(kinoticProjectConfig, flags.verbose || flags.dryRun)
 
             // Apply migrations after entity synchronization

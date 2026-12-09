@@ -14,7 +14,6 @@ import org.kinotic.authz.api.model.RolePermissions;
 import org.kinotic.authz.api.model.Subject;
 import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.AccessCheckService;
-import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.authz.api.services.RolePermissionsService;
 import org.kinotic.core.api.crud.Page;
@@ -22,13 +21,13 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ConnectionRevocationService;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.Group;
-import org.kinotic.domain.api.model.security.RoleOwner;
+import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
-import org.kinotic.domain.api.repositories.GroupRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
+import org.kinotic.domain.api.services.security.GroupService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.RoleService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
@@ -38,12 +37,10 @@ import org.kinotic.management.api.services.security.PermissionService;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
@@ -55,11 +52,10 @@ public class DefaultPermissionService implements PermissionService {
     private final SecurityContext securityContext;
     private final AuthzModelService models;
     private final RelationshipService relationships;
-    private final ObjectLockService locks;
     private final AccessCheckService accessChecks;
     private final RolePermissionsService rolePermissions;
     private final RoleService roleService;
-    private final GroupRepository groups;
+    private final GroupService groupService;
     private final ParticipantIdentityService identities;
     private final ConnectionRevocationService connectionRevocationService;
     private final CallerPermissions callerPermissions;
@@ -72,7 +68,7 @@ public class DefaultPermissionService implements PermissionService {
 
     @Override
     public Future<List<RoleDefinition>> findRoles() {
-        RoleOwner owner = RoleOwner.organization(requireOrgParticipant().getOrganizationId());
+        AccessOwner owner = owner();
         return model().compose(model -> roleService.findRoles(owner, model));
     }
 
@@ -101,7 +97,7 @@ public class DefaultPermissionService implements PermissionService {
                     throw new IllegalArgumentException("No permission a role homed at " + home + " can bundle is named '" + permission + "'");
                 }
             }
-            RoleOwner owner = RoleOwner.organization(organizationId);
+            AccessOwner owner = AccessOwner.organization(organizationId);
             RolePermissions permissions = new RolePermissions(role.permissions());
             // every machine the role is granted to is among the holders read here, under the lock a grant of the role
             // takes, or is granted the role as this edit leaves it
@@ -120,62 +116,34 @@ public class DefaultPermissionService implements PermissionService {
     @Override
     public Future<Void> deleteRole(String roleId) {
         Validate.notBlank(roleId, "roleId cannot be blank");
-        RoleOwner owner = RoleOwner.organization(requireOrgParticipant().getOrganizationId());
+        AccessOwner owner = owner();
         return model().compose(model -> roleService.deleteRole(owner, roleId, model));
     }
 
     @Override
     public Future<Page<Group>> findGroups(Pageable pageable) {
         Validate.notNull(pageable, "pageable cannot be null");
-        return groups.findAll(requireOrgParticipant().getOrganizationId(), pageable);
+        return groupService.findGroups(owner(), pageable);
     }
 
     @Override
     public Future<Group> saveGroup(Group group) {
         Validate.notNull(group, "group cannot be null");
         Validate.notBlank(group.getName(), "group name cannot be blank");
-        String organizationId = requireOrgParticipant().getOrganizationId();
-        Future<Group> row = group.getId() == null
-                ? Future.succeededFuture(new Group().setId(UUID.randomUUID().toString()).setOrganizationId(organizationId).setCreated(new Date()))
-                : requireGroup(group.getId(), organizationId);
-        return row.compose(existing -> groups.saveSync(existing.setName(group.getName())
-                                                               .setDescription(group.getDescription())
-                                                               .setUpdated(new Date()),
-                                                       organizationId));
+        return groupService.saveGroup(owner(), group);
     }
 
     @Override
     public Future<Void> deleteGroup(String groupId) {
         Validate.notBlank(groupId, "groupId cannot be blank");
-        String organizationId = requireOrgParticipant().getOrganizationId();
-        return whileGroupKept(groupId, organizationId, () -> model()
-                .compose(model -> relationships.findBindings(SYSTEM, AuthzNameUtil.userset(new Subject(SubjectType.GROUP, groupId)),
-                                                             model.tier(AuthzConstants.ORGANIZATION_TYPE)))
-                .compose(bindings -> {
-                    // a grant is revoked where it was made, so a group a grant still holds stays
-                    if (!bindings.isEmpty()) {
-                        throw new IllegalStateException("Group " + groupId + " is still held by grants; revoke them first");
-                    }
-                    return Future.<Void>succeededFuture();
-                })
-                // its membership first, then the row: a group whose row outlives its members reaches nobody
-                .compose(v -> relationships.removeObject(SYSTEM, AuthzNameUtil.object(AuthzConstants.GROUP_TYPE, groupId)))
-                .compose(v -> groups.deleteByIdSync(groupId, organizationId)));
-    }
-
-    // One caller at a time deletes a group, adds a member to it or grants it a role, so a deletion finds every grant
-    // made to the group, and a grant or a member is never written for a group whose row is gone. The group is read
-    // once the lock is held
-    private <T> Future<T> whileGroupKept(String groupId, String organizationId, Supplier<Future<T>> change) {
-        return locks.exclusively(AuthzNameUtil.object(AuthzConstants.GROUP_TYPE, groupId),
-                                         () -> requireGroup(groupId, organizationId).compose(row -> change.get()));
+        AccessOwner owner = owner();
+        return model().compose(model -> groupService.deleteGroup(owner, groupId, model));
     }
 
     @Override
     public Future<List<OrganizationParticipantIdentity>> findGroupMembers(String groupId) {
         Validate.notBlank(groupId, "groupId cannot be blank");
-        String organizationId = requireOrgParticipant().getOrganizationId();
-        return requireGroup(groupId, organizationId)
+        return groupService.requireGroup(owner(), groupId)
                 .compose(row -> relationships.findMembers(SYSTEM, AuthzNameUtil.object(AuthzConstants.GROUP_TYPE, groupId)))
                 .compose(held -> {
                     List<Future<ParticipantIdentity>> members = new ArrayList<>();
@@ -197,18 +165,15 @@ public class DefaultPermissionService implements PermissionService {
     public Future<Void> addGroupMember(String groupId, String userId) {
         Validate.notBlank(groupId, "groupId cannot be blank");
         Validate.notBlank(userId, "userId cannot be blank");
-        String organizationId = requireOrgParticipant().getOrganizationId();
-        return whileGroupKept(groupId, organizationId, () -> requireMember(userId, organizationId)
-                .compose(v -> relationships.ensure(SYSTEM, List.of(AuthzGraphUtil.groupMember(userId, groupId)))));
+        AccessOwner owner = owner();
+        return requireMember(userId, owner.organizationId()).compose(v -> groupService.addMember(owner, groupId, userId));
     }
 
     @Override
     public Future<Void> removeGroupMember(String groupId, String userId) {
         Validate.notBlank(groupId, "groupId cannot be blank");
         Validate.notBlank(userId, "userId cannot be blank");
-        String organizationId = requireOrgParticipant().getOrganizationId();
-        return requireGroup(groupId, organizationId)
-                .compose(row -> relationships.remove(SYSTEM, List.of(AuthzGraphUtil.groupMember(userId, groupId))));
+        return groupService.removeMember(owner(), groupId, userId);
     }
 
     @Override
@@ -220,10 +185,12 @@ public class DefaultPermissionService implements PermissionService {
         return model().compose(model -> requireGrantable(model, roleId, resource.type(), organizationId)
                 .compose(v -> requireSubject(subject, organizationId))
                 .compose(stored -> requireInOrganization(model, resource, organizationId)
-                        .compose(lineage -> roleService.whileRoleKept(RoleOwner.organization(organizationId), model, roleId, () -> {
+                        .compose(lineage -> roleService.whileRoleKept(AccessOwner.organization(organizationId), model, roleId, () -> {
                             Supplier<Future<String>> bind = () -> relationships.bind(SYSTEM, roleId, AuthzNameUtil.userset(stored),
                                                                                     AuthzGraphUtil.authzObject(organizationId, resource));
-                            return stored.type() == SubjectType.GROUP ? whileGroupKept(stored.id(), organizationId, bind) : bind.get();
+                            return stored.type() == SubjectType.GROUP
+                                    ? groupService.whileGroupKept(AccessOwner.organization(organizationId), stored.id(), bind)
+                                    : bind.get();
                         }))))
                 .map(grantId -> new Grant(grantId, roleId, subject, resource));
     }
@@ -350,7 +317,7 @@ public class DefaultPermissionService implements PermissionService {
             }
             ret = Future.succeededFuture();
         } else {
-            ret = roleService.requireRole(RoleOwner.organization(organizationId), roleId).mapEmpty();
+            ret = roleService.requireRole(AccessOwner.organization(organizationId), roleId).mapEmpty();
         }
         return ret.map(v -> {
             model.requireGrantable(roleId, resourceType);
@@ -364,19 +331,10 @@ public class DefaultPermissionService implements PermissionService {
         if (subject.type() == SubjectType.USER) {
             ret = requireUser(subject.id(), organizationId);
         } else {
-            ret = requireGroup(subject.id(), organizationId).map(subject);
+            // a group of one of the organization's applications is granted to in that application's store
+            ret = groupService.requireGroup(AccessOwner.organization(organizationId), subject.id()).map(subject);
         }
         return ret;
-    }
-
-    // A role of one of the organization's applications is granted in that application's store, never here
-    private Future<Group> requireGroup(String groupId, String organizationId) {
-        return groups.findById(groupId, organizationId).map(group -> {
-            if (group == null) {
-                throw new IllegalArgumentException("No group of the organization has id " + groupId);
-            }
-            return group;
-        });
     }
 
     // A member of the organization or one of its machines, such as a deployment's runtime; an application's user is
@@ -408,6 +366,10 @@ public class DefaultPermissionService implements PermissionService {
 
     private Future<AuthzModel> model() {
         return models.findSystemModel();
+    }
+
+    private AccessOwner owner() {
+        return AccessOwner.organization(requireOrgParticipant().getOrganizationId());
     }
 
     private OrganizationParticipant requireOrgParticipant() {

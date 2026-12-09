@@ -22,7 +22,9 @@ import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.persistence.idl.decorators.QueryDecorator;
+import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.Group;
 import org.kinotic.domain.api.model.security.KinoticAudience;
 import org.kinotic.domain.api.model.security.OwnedOidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
@@ -34,6 +36,7 @@ import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.model.use.UseView;
 import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.GroupRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
@@ -76,6 +79,7 @@ import org.kinotic.management.api.services.MigrationService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.TenantService;
+import org.kinotic.management.api.services.security.ApplicationAccessService;
 import org.kinotic.management.api.services.security.MachineService;
 import org.kinotic.management.api.services.security.MemberService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -98,6 +102,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies that deleting an application runs a job, listed among its organization's job runs, that deletes
  * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
+ * its groups, the default group among them;
  * the view, conversation and preference the User Specific Experience kept for a user;
  * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
  * left by a project that no longer exists among them; the record of the migrations applied to its project; the
@@ -136,6 +141,12 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private MachineService machines;
+
+    @Autowired
+    private ApplicationAccessService applicationAccess;
+
+    @Autowired
+    private GroupRepository groups;
 
     @Autowired
     private InviteService invites;
@@ -245,6 +256,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         String userId = await(asAdministrator(() -> members.findApplicationUsers(appId, Pageable.ofSize(1)))).getContent().getFirst().getId();
         String refreshToken = await(refreshTokens.issue(userId, KinoticAudience.PUBLISHED_SERVICES, "laptop"));
         await(asAdministrator(() -> machines.createMachine("API client", appId)));
+        // a group of its users, beside the default group it was created with
+        await(asAdministrator(() -> applicationAccess.saveGroup(appId, new Group().setName("Managers"))));
+        AccessOwner groupsOwner = new AccessOwner(organization.getId(), appId);
+        assertEquals(2L, totalOf(groups.findAllOf(groupsOwner, Pageable.ofSize(1))));
 
         EntityDefinition published = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, project.getId(), "PersonPublished"))));
         await(asAdministrator(() -> entityDefinitionService.publish(published.getId())));
@@ -298,6 +313,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(asAdministrator(() -> projectService.countForApplication(appId))));
         assertEquals(0L, totalOf(asAdministrator(() -> members.findApplicationUsers(appId, Pageable.ofSize(1)))));
         assertEquals(0L, totalOf(asAdministrator(() -> machines.findMachines(appId, Pageable.ofSize(1)))));
+        assertEquals(0L, totalOf(groups.findAllOf(groupsOwner, Pageable.ofSize(1))));
         // a token that was deleted is unknown, where one that was only revoked would be a reuse
         ExecutionException unknownToken = assertThrows(ExecutionException.class, () -> await(refreshTokens.rotate(refreshToken)));
         assertTrue(unknownToken.getCause().getMessage().contains("Unknown refresh token"), unknownToken.getCause().getMessage());

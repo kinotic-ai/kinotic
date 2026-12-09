@@ -44,9 +44,7 @@ export function tsDecoratorToC3Decorator(decorator: Decorator): C3Decorator | nu
     } else if (decorator.getName() === 'AuthzCheck') {
         ret = authzCheckDecorator(decorator)
     } else if (decorator.getName() === 'AuthzUnchecked') {
-        const unchecked = new AuthzCheckDecorator()
-        unchecked.unchecked = true
-        ret = unchecked
+        ret = uncheckedDecorator()
     } else if (decorator.getName() === 'AuthzResource') {
         ret = authzResourceDecorator(decorator)
     } else if (decorator.getName() === 'Discriminator') {
@@ -188,6 +186,15 @@ export function convertPrecisionToC3Type(decorator: Decorator): C3Type {
     }else{
         throw new Error('Decorator is not Precision decorator')
     }
+}
+
+/**
+ * The declaration that a function is served with no authorization check, as @AuthzUnchecked declares it.
+ */
+export function uncheckedDecorator(): AuthzCheckDecorator {
+    const ret = new AuthzCheckDecorator()
+    ret.unchecked = true
+    return ret
 }
 
 // @AuthzResource('report') or @AuthzResource({value, parent, resourceId, permission, roles}), as the runtime's

@@ -272,10 +272,8 @@ public class GraphSyncTests extends KinoticTestBase {
         Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Sync Users " + suffix(), "graph sync", TenantManagement.SYSTEM)));
         UserParticipantIdentity endUser = await(identityService.createUser(user(TEST_ORG_ID, application.getId()), "Graph-sync-1"));
         String store = AuthzGraphUtil.authzApplicationId(application.getOrganizationId(), application.getId());
-        assertTrue(await(relationships.holds(store, new RelationshipTuple(AuthzNameUtil.object(AuthzConstants.USER_TYPE, endUser.getId()),
-                                                                          AuthzConstants.END_USER_RELATION,
-                                                                          AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, store)))),
-                   "an application user is an end user of its application, in the application's own store");
+        assertTrue(await(relationships.holds(store, AuthzGraphUtil.groupMember(endUser.getId(), AuthzGraphUtil.defaultGroupId(TEST_ORG_ID, application.getId())))),
+                   "an application user is a member of its application's default group, in the application's own store");
     }
 
     @Test
@@ -333,11 +331,11 @@ public class GraphSyncTests extends KinoticTestBase {
         authorize(ENTITIES_SERVICE, "deleteById", bob, row);
         Participant carol = endUser(appId, "tenant-later-" + suffix);
         assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "findById", carol, row)), "a user created afterwards was never admitted to its rows");
-        // one grant on the application, which its administrator finds there and revokes
+        // one grant to the application's default group, which its administrator finds on the application and revokes
         Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
         List<Grant> grants = await(runAsOrganization(() -> access.findGrants(appId, onApplication)));
         assertEquals(1, grants.size());
-        assertEquals(new Subject(SubjectType.APPLICATION, appId), grants.getFirst().subject());
+        assertEquals(new Subject(SubjectType.GROUP, AuthzGraphUtil.defaultGroupId(TEST_ORG_ID, appId)), grants.getFirst().subject());
         assertEquals(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN), grants.getFirst().roleId());
         await(runAsOrganization(() -> access.revoke(appId, onApplication, grants.getFirst().id())));
         assertTrue(awaitUntil(() -> !admitted(ENTITIES_SERVICE, "findById", bob, row)), "the user was still admitted after the revoke");

@@ -40,7 +40,6 @@ public class DefaultAuthzModelGenerator implements AuthzModelGenerator {
     private static final String APPLICATION = AuthzConstants.APPLICATION_TYPE;
     private static final String TENANT = AuthzConstants.TENANT_TYPE;
     private static final String MEMBER = AuthzConstants.MEMBER_RELATION;
-    private static final String END_USER = AuthzConstants.END_USER_RELATION;
     private static final String ROLE = AuthzConstants.ROLE_RELATION;
     private static final String ROLE_BINDING = AuthzConstants.ROLE_BINDING_RELATION;
 
@@ -103,9 +102,9 @@ public class DefaultAuthzModelGenerator implements AuthzModelGenerator {
     private static final Set<String> FIXED_TYPES = Set.of(USER, GROUP, TENANT_DEFINITION, ROLE_PART, ROLE_HOLDERS);
     // the types an application's store places a resource of; any other type in it is one of the application's services
     private static final Set<String> APPLICATION_TYPES = AuthzModelGenerator.APPLICATION_TYPES;
-    // who a binding may be made to: in an application's store a user, every end user of the application or every
-    // user of a tenant, and in the system's a user or the members of a group
-    private static final List<SubjectType> APPLICATION_SUBJECTS = List.of(SubjectType.USER, SubjectType.APPLICATION, SubjectType.TENANT);
+    // who a binding may be made to: in an application's store a user, the members of a group or every user of a
+    // tenant, and in the system's a user or the members of a group
+    private static final List<SubjectType> APPLICATION_SUBJECTS = List.of(SubjectType.USER, SubjectType.GROUP, SubjectType.TENANT);
     private static final List<SubjectType> SYSTEM_SUBJECTS = List.of(SubjectType.USER, SubjectType.GROUP);
 
     @Override
@@ -187,7 +186,6 @@ public class DefaultAuthzModelGenerator implements AuthzModelGenerator {
     private static Map<String, ResourceType> applicationKernel() {
         Map<String, ResourceType> ret = new LinkedHashMap<>();
         ResourceType application = new ResourceType(APPLICATION, null);
-        application.memberships.put(END_USER, Set.of(USER));
         // held by everyone through the one wildcard tuple the store is provisioned with, so a definition
         // under the application is told from one of another application by reading it through the definition
         application.memberships.put(PLACED, Set.of(AuthzConstants.EVERYONE));
