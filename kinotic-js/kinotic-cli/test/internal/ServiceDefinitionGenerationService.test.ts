@@ -436,20 +436,19 @@ export class GreetingService extends BaseGreetingService {
 }
 `
 
-    it('marks the functions of a service declaring no resource and not marked unchecked as unchecked, with a warning', async () => {
+    it('generates a service declaring no resource and not marked unchecked with no authorization declaration, with a warning', async () => {
         writeService(UNDECLARED_SOURCE)
         const warned: string[] = []
 
         const greetings = (await generate(warned)).find(d => d.name === 'GreetingService')!
 
+        // as a CLI older than the declarations generates it, so a server without authorization reads it
         expect(greetings.decorators).to.not.exist
         for (const name of ['greet', 'hello']) {
-            const decorators = fn(greetings, name).decorators!
-            expect(decorators).to.have.length(1)
-            expect((decorators[0] as AuthzCheckDecorator).unchecked).to.equal(true)
+            expect(fn(greetings, name).decorators).to.not.exist
         }
         expect(warned.filter(warning => warning.includes('com.acme.greetings.GreetingService'))).to.have.length(1)
-        expect(warned.join()).to.contain('published with no authorization check')
+        expect(warned.join()).to.contain('refuses to register it')
     })
 
     it('refuses a service declaring no resource and not marked unchecked when authorization is required', async () => {

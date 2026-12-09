@@ -145,7 +145,7 @@ describe('sync entrypoint', () => {
         })
 
         expect(readFileSync(join(baseDir, 'cli-invocations.log'), 'utf-8').trim())
-            .toBe('sync --publish --server http://127.0.0.1:58503')
+            .toBe('sync --publish --requireAuthz --server http://127.0.0.1:58503')
         // The CLI's output is forwarded in color, bun coloring an inspected object only when forced to
         expect(result.stdout).toMatch(/\x1b\[[0-9;]*msynced/)
         expect(result.status).not.toBe(0)

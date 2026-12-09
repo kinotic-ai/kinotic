@@ -291,54 +291,6 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
     }
 
     @Test
-    public void aServiceSyncedWithItsFunctionsMarkedUncheckedIsServedWithNoCheck() throws Exception {
-        await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(TEST_APP_ID, "Sample application", null)));
-        MachineParticipantIdentity runtime = runtime();
-        Participant runtimeCaller = machine(runtime.getId());
-        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
-                                 AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()), AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, TEST_APP_ID))));
-        String name = "ReportService" + suffix();
-        String service = ZONE + "~" + NAMESPACE + "." + name;
-        // a service deployed before services declared their authorization, marked as the migration marks it
-        ServiceDirectoryRecord deployed = new ServiceDirectoryRecord().setUncheckedUntilDeclared(true);
-        deployed.setId(service)
-                .setServiceAddress("srv://" + service)
-                .setOrganizationId(TEST_ORG_ID)
-                .setApplicationId(TEST_APP_ID)
-                .setNamespace(NAMESPACE)
-                .setName(name)
-                .setVersion(VERSION)
-                .setZone(ZONE)
-                .setAdvertised(true)
-                .setServiceDefinition(undeclared(name));
-        await(entries.saveSync(deployed));
-        String tenantId = "tenant-" + suffix();
-        Participant caller = applicationParticipant(tenantId, endUser(tenantId).getId());
-
-        // its project is synced with a function more and still declares nothing, which the CLI generates as every
-        // function marked unchecked
-        AuthzCheckC3Decorator unchecked = new AuthzCheckC3Decorator().setUnchecked(true);
-        ServiceDefinition synced = new ServiceDefinition().setNamespace(NAMESPACE).setName(name);
-        synced.addFunction(function("findReports", unchecked));
-        synced.addFunction(function("generate", unchecked, "name"));
-        synced.addFunction(function("render", unchecked, "name"));
-        ServiceDirectoryEntry entry = entry(TEST_APP_ID, ZONE, synced);
-        assertTrue(awaitUntil(() -> admitted(DIRECTORY_SERVICE, "register", runtimeCaller, List.of(entry))), "the runtime was never admitted");
-        await(runAs(runtimeCaller, () -> directoryService.register(entry)));
-
-        // the directory holds the synced contract, and a caller holding no role is served every function of it
-        assertFalse(await(entries.isUncheckedUntilDeclared(service)));
-        assertTrue(awaitUntil(() -> admitted(service, "render", caller, List.of("q1"))), "the function added by the sync was never served");
-        authorize(service, "generate", caller, List.of("q1"));
-        // a service that was not deployed before is registered the same way
-        String added = "New" + name;
-        ServiceDefinition another = new ServiceDefinition().setNamespace(NAMESPACE).setName(added);
-        another.addFunction(function("generate", unchecked, "name"));
-        await(runAs(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, another))));
-        assertTrue(awaitUntil(() -> admitted(ZONE + "~" + NAMESPACE + "." + added, "generate", caller, List.of("q1"))), "the new service was never served");
-    }
-
-    @Test
     public void aServicePublishedInNoNamespaceIsInItsZonesNamespace() throws Exception {
         await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(TEST_APP_ID, "Sample application", null)));
         MachineParticipantIdentity runtime = runtime();

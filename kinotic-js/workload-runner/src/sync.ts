@@ -92,9 +92,10 @@ async function syncSource(workspaceDir: string, cloneUrl: string, ref: string, t
 }
 
 /**
- * Runs `kinotic sync --publish` over the checkout: generation compiles the entity sources
- * and refreshes the definitions — the projects have no CI of their own, so this deploy run
- * is where a project that does not build gets stopped — then the definitions and migrations
+ * Runs `kinotic sync --publish --requireAuthz` over the checkout: generation compiles the entity
+ * sources and refreshes the definitions — the projects have no CI of their own, so this deploy run
+ * is where a project that does not build, or publishes a service that declares no authorization,
+ * gets stopped — then the definitions and migrations
  * are pushed and every entity is published, leaving it usable for data operations. The CLI
  * authenticates with the machine identity in the environment; the sync is skipped entirely
  * when no credentials are present, so the checkout itself still works against a server the
@@ -111,8 +112,10 @@ async function syncEntities(workspaceDir: string): Promise<void> {
     // --publish creates the backing index for an entity the deploy just introduced; without
     // it the definition lands unpublished and every repository call against it fails. The
     // flag only acts on definitions that are not published yet, so redeploys are a no-op for
-    // entities already serving data.
-    await run('bun', [cliEntry, 'sync', '--publish', '--server', serverUrlFromEnv()], workspaceDir)
+    // entities already serving data. --requireAuthz stops the deploy at a published service that
+    // declares neither a resource nor an unchecked mark, which the server would refuse to register
+    // when the runtime comes up.
+    await run('bun', [cliEntry, 'sync', '--publish', '--requireAuthz', '--server', serverUrlFromEnv()], workspaceDir)
 }
 
 /**

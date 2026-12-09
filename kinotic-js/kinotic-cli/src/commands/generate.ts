@@ -22,7 +22,7 @@ export class Generate extends Command {
     static flags = {
         verbose:    Flags.boolean({char: 'v', description: 'Enable verbose logging', default: false}),
         force:      Flags.boolean({char: 'f', description: 'Force full regeneration, ignoring incremental change detection', default: false}),
-        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked; without it such a service is published with no authorization check', default: false}),
+        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked; without it such a service is generated with no authorization declaration, which a server that checks requests refuses to register', default: false}),
     }
 
     public async run(): Promise<void> {

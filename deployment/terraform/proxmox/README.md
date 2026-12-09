@@ -482,7 +482,7 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
   `user@host` in `local.auto.tfvars`, and stage's is in `stage`.
 - **The first build with authorization** on a stack that has organizations and applications keeps
   them working: the migration marks the services applications already deployed, which stay served
-  with no check until each project declares their authorization, and the system server's seed job, as it starts,
+  with no check until each project is next deployed, and the system server's seed job, as it starts,
   places every organization and application in the authorization graph with every member as an
   organization administrator and every user of an application granted its entity rows
   (`kinotic.authz.seedPriorAccess`, set in the `dev-server` profile). The job is the system's
