@@ -7,6 +7,7 @@ import org.kinotic.authz.api.model.AuthzModel;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Grant;
 import org.kinotic.authz.api.model.RelationshipTuple;
+import org.kinotic.authz.api.model.Subject;
 
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,25 @@ public interface RelationshipService {
      * @return the bindings, each in {@code type:id} form
      */
     Future<List<String>> findBindings(String store, String user, Set<String> boundOn);
+
+    /**
+     * The grants made to a subject, on whichever resource each was made.
+     *
+     * @param store   the store, named as its record is
+     * @param subject who holds them: a user, a group's members or a tenant's users
+     * @param boundOn the types of the resources a grant is made on
+     * @return the grants, each naming the resource it was made on as the store names it
+     */
+    Future<List<Grant>> findGrantsOf(String store, Subject subject, Set<String> boundOn);
+
+    /**
+     * The groups a user is a member of.
+     *
+     * @param store the store, named as its record is
+     * @param user  the user, in {@code type:id} form
+     * @return the ids of the groups
+     */
+    Future<List<String>> findGroupsOf(String store, String user);
 
     /**
      * The members of a group or of a role binding.

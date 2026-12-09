@@ -144,6 +144,18 @@ public final class AuthzNameUtil {
     }
 
     /**
+     * The resource a binding is attached to, which its object is typed and named by.
+     *
+     * @param bindingObject a binding as {@link #bindingObject(String, String)} names it
+     */
+    public static Resource bindingResource(String bindingObject) {
+        String type = typeOf(bindingObject);
+        String id = idOf(bindingObject);
+        return new Resource(type.substring(0, type.length() - AuthzConstants.ROLE_BINDING_TYPE_SUFFIX.length()),
+                            id.substring(0, id.lastIndexOf('/')));
+    }
+
+    /**
      * The id of the grant of a role to a member, on whichever resource it is made: the role's id and the member,
      * {@code project.editor:user:<userId>} or {@code project.editor:group:<groupId>#member}.
      *
