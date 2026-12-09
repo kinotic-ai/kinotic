@@ -100,9 +100,12 @@ watch(() => [props.visible, props.group?.id], ([visible]) => {
 // The drawer may be opened for another group while a read is in flight, so the list is emptied as a read starts
 // and only the latest read's answer, or failure, reaches it
 const startLoad = latestOnly()
+// Whether the list still holds what the latest read from the start gave, which a page read after it follows
+let listKept: () => boolean = () => false
 
 async function load(): Promise<void> {
   const isLatest = startLoad()
+  listKept = isLatest
   loading.value = true
   adding.value = null
   members.value = []
@@ -128,13 +131,11 @@ async function loadMore(): Promise<void> {
   if (!props.group?.id || next.value === null || loadingMore.value) {
     return
   }
-  const groupId = props.group.id
-  const after = next.value
-  // a read from the start, or the drawer opened for another group, replaces the list these members follow
-  const follows = () => props.group?.id === groupId && next.value === after
+  // a read from the start, which the drawer opened for another group makes too, replaces the list these members follow
+  const follows = listKept
   loadingMore.value = true
   try {
-    const found = await source.value.findMembers(groupId, after)
+    const found = await source.value.findMembers(props.group.id, next.value)
     if (follows()) {
       members.value = [...members.value, ...found.members]
       next.value = found.next

@@ -199,10 +199,13 @@ async function loadContext(): Promise<void> {
 
 // The grants table and the grant drawer name a group the groups section created, renamed or deleted
 async function reloadSubjects(): Promise<void> {
+  const applicationId = props.applicationId
   try {
     await loadSubjects()
   } catch (err) {
-    contextFailure.value = err
+    if (applicationId === props.applicationId) {
+      contextFailure.value = err
+    }
   }
 }
 

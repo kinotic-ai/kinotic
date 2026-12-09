@@ -145,12 +145,35 @@ describe('sync entrypoint', () => {
         })
 
         expect(readFileSync(join(baseDir, 'cli-invocations.log'), 'utf-8').trim())
-            .toBe('sync --publish --requireAuthz --server http://127.0.0.1:58503')
+            .toBe('sync --publish --server http://127.0.0.1:58503')
         // The CLI's output is forwarded in color, bun coloring an inspected object only when forced to
         expect(result.stdout).toMatch(/\x1b\[[0-9;]*msynced/)
         expect(result.status).not.toBe(0)
         expect(result.stderr).toContain('[workload-runner] sync failed')
         expect(existsSync(join(workspaceDir, '.kinotic', 'reload'))).toBe(false)
+    }, 30_000)
+
+    it('requires the authorization declarations when the server that started it checks requests', () => {
+        const sha = git(seedDir, 'rev-parse', 'HEAD')
+        const fakeCli = join(baseDir, 'fake-cli.ts')
+        writeFileSync(fakeCli, `import { appendFileSync } from 'node:fs'
+                                appendFileSync('${join(baseDir, 'cli-invocations.log')}', process.argv.slice(2).join(' ') + '\\n')`)
+
+        runSync({
+            GIT_CLONE_URL: `file://${originDir}`,
+            GIT_REF: sha,
+            KINOTIC_WORKSPACE_DIR: workspaceDir,
+            KINOTIC_PROJECT_ID: 'proj-1',
+            KINOTIC_CLI_BIN: fakeCli,
+            KINOTIC_CLIENT_ID: 'machine-1',
+            KINOTIC_CLIENT_SECRET: 'machine-secret',
+            KINOTIC_SERVER_HOST: '127.0.0.1',
+            KINOTIC_SERVER_PORT: '58503',
+            KINOTIC_SYNC_REQUIRE_AUTHZ: 'true',
+        })
+
+        expect(readFileSync(join(baseDir, 'cli-invocations.log'), 'utf-8').trim())
+            .toBe('sync --publish --requireAuthz --server http://127.0.0.1:58503')
     }, 30_000)
 
     it('names the missing half when a client id arrives without its secret', () => {

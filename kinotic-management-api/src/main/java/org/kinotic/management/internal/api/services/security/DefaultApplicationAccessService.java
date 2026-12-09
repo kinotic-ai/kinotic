@@ -89,9 +89,9 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         Validate.isTrue(role.resourceType() == null || CUSTOM_ROLE_HOME.equals(role.resourceType()),
                         "a role of an application is homed at %s, not %s", CUSTOM_ROLE_HOME, role.resourceType());
         // the model as far as the role goes: the permissions it names, and the type its id is homed at
-        return requireApplication(applicationId).compose(application -> modelOf(application,
-                                                                                role.id() == null ? List.of() : List.of(AuthzNameUtil.roleHome(role.id())),
-                                                                                role.permissions()).compose(model -> {
+        return requireWritableApplication(applicationId).compose(application -> modelOf(application,
+                                                                                        role.id() == null ? List.of() : List.of(AuthzNameUtil.roleHome(role.id())),
+                                                                                        role.permissions()).compose(model -> {
             if (role.id() != null && model.roles().containsKey(role.id())) {
                 throw new IllegalArgumentException("Role " + role.id() + " is built in and defined by the model");
             }
@@ -162,7 +162,7 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     public Future<Group> saveGroup(String applicationId, Group group) {
         Validate.notNull(group, "group cannot be null");
         Validate.notBlank(group.getName(), "group name cannot be blank");
-        return requireApplication(applicationId).compose(application -> groupService.saveGroup(AccessOwner.application(application), group));
+        return requireWritableApplication(applicationId).compose(application -> groupService.saveGroup(AccessOwner.application(application), group));
     }
 
     @Override
@@ -351,6 +351,12 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         String organizationId = securityContext.requireParticipant(OrganizationParticipant.class).getOrganizationId();
         return applications.findById(applicationId, organizationId)
                            .map(application -> DomainUtil.requireOwned(application, organizationId, "No application of the organization has id " + applicationId));
+    }
+
+    // A write that stores a record of the application, which its delete job would leave behind once it has deleted them
+    private Future<Application> requireWritableApplication(String applicationId) {
+        String organizationId = securityContext.requireParticipant(OrganizationParticipant.class).getOrganizationId();
+        return applications.requireById(applicationId, organizationId);
     }
 
     // The application's whole model: the system's services its users call and every service its runtimes registered

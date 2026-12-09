@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Resource;
+import org.kinotic.authz.api.model.RoleDefinition;
 import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.common.api.oidc.OidcProviderType;
@@ -89,6 +90,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
@@ -460,6 +462,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         // an entity definition for a project the application does not have has only the application's mark as well
         assertBeingDeleted(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonLate")));
         assertBeingDeleted(() -> machines.createMachine("API client", appId));
+        assertBeingDeleted(() -> applicationAccess.saveGroup(appId, new Group().setName("Latecomers")));
+        assertBeingDeleted(() -> applicationAccess.saveRole(appId, new RoleDefinition(null, "Late role", null, false, null, null, Set.of(), Map.of(), false)));
         assertBeingDeleted(() -> members.addApplicationUser(new AddApplicationUserRequest().setEmail("late-" + suffix() + "@example.test")
                                                                                              .setDisplayName("Pat Late")
                                                                                              .setApplicationId(appId)

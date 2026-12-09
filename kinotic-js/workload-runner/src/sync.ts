@@ -24,6 +24,8 @@ import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
  * - GIT_TOKEN              token authorizing the fetch; omit for a public repository
  * - KINOTIC_WORKSPACE_DIR  the shared checkout directory (default /workspace)
  * - KINOTIC_PROJECT_ID     the project the checkout belongs to; required to report artifacts
+ * - KINOTIC_SYNC_REQUIRE_AUTHZ  'true' when the server that started the workload checks requests, so the sync
+ *                          stops at a published service that declares no authorization
  * - KINOTIC_UI_SERVER_URL  the address a browser reaches the project's application on, handed to
  *                          every UI build as VITE_KINOTIC_HOST, VITE_KINOTIC_PORT and VITE_KINOTIC_USE_SSL
  * - KINOTIC_SERVER_* / KINOTIC_CLIENT_ID / KINOTIC_CLIENT_SECRET — standard Kinotic
@@ -112,10 +114,15 @@ async function syncEntities(workspaceDir: string): Promise<void> {
     // --publish creates the backing index for an entity the deploy just introduced; without
     // it the definition lands unpublished and every repository call against it fails. The
     // flag only acts on definitions that are not published yet, so redeploys are a no-op for
-    // entities already serving data. --requireAuthz stops the deploy at a published service that
-    // declares neither a resource nor an unchecked mark, which the server would refuse to register
-    // when the runtime comes up.
-    await run('bun', [cliEntry, 'sync', '--publish', '--requireAuthz', '--server', serverUrlFromEnv()], workspaceDir)
+    // entities already serving data.
+    const args = ['sync', '--publish']
+    // A server that checks requests refuses to register a published service that declares neither a
+    // resource nor an unchecked mark, so its deploy stops here; a server that checks none registers
+    // such a service, and its deploy syncs it
+    if (process.env.KINOTIC_SYNC_REQUIRE_AUTHZ === 'true') {
+        args.push('--requireAuthz')
+    }
+    await run('bun', [cliEntry, ...args, '--server', serverUrlFromEnv()], workspaceDir)
 }
 
 /**
