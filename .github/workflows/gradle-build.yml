@@ -5,25 +5,14 @@ on:
     branches:
       - develop
       - main
-    paths-ignore: &ignored-paths
-      - 'helm/**'
-      - 'deployment/**'
-      - 'docker-compose/**'
-      - 'docs/**'
-      - 'kinotic-frontend/**'
-      - 'kinotic-js/boxlite-test/**'
-      - 'kinotic-js/firecracker-vmm-manager/**'
-      - 'kinotic-js/kinotic-cli/**'
-      - 'kinotic-js/load-generator/**'
-      - 'website/**'
-  # Runs every suite and the image scan against the merge result before a change lands.
+  # Runs the parts of the pipeline the change needs, as the changes job decides, against the merge
+  # result before a change lands.
   # Staging to ghcr.io needs packages: write, which GitHub withholds from pull requests opened from
   # forks, so those runs fail at staging; push the branch to this repository to build it.
   pull_request:
     branches:
       - develop
       - main
-    paths-ignore: *ignored-paths
   # Nightly full run. This is what refreshes the 5.0.0-SNAPSHOT jars on Sonatype: the publish job
   # below is deliberately off the per-push path because its ~3.5 min of uploads gates nothing else.
   schedule:
@@ -44,11 +33,73 @@ env:
 # unvalidated build. Nothing reads the staged tags except this workflow; ghcr-cleanup.yml prunes
 # them once they are past the window in which a run's jobs might still be re-run.
 jobs:
+  # Decides which parts of the pipeline a change needs. The server pipeline is every job from
+  # migration_image, build, server_images and arm64_images on, and runs for any change outside the
+  # frontend, the CLI and the paths below; js_build compiles the frontend and the CLI when they change.
+  # A scheduled or manual run, or a push whose previous commit cannot be fetched, runs everything.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      server: ${{ steps.paths.outputs.server }}
+      js_projects: ${{ steps.paths.outputs.js_projects }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Classify the changed paths
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          server=false
+          frontend=false
+          cli=false
+          classify() {
+            while IFS= read -r file; do
+              case "$file" in
+                '') ;;
+                kinotic-frontend/*) frontend=true ;;
+                kinotic-js/kinotic-cli/*) cli=true ;;
+                helm/*|deployment/*|docker-compose/*|docs/*|website/*) ;;
+                kinotic-js/boxlite-test/*|kinotic-js/firecracker-vmm-manager/*|kinotic-js/load-generator/*) ;;
+                *) server=true ;;
+              esac
+            done
+          }
+
+          # A pull request is checked out as its merge commit, whose first parent is the base branch
+          if [ "$EVENT" = pull_request ]; then
+            classify < <(git diff --name-only HEAD^1 HEAD)
+          elif [ "$EVENT" = push ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
+            classify < <(git diff --name-only "$BEFORE" HEAD)
+          else
+            server=true
+            frontend=true
+            cli=true
+          fi
+
+          projects=()
+          [ "$frontend" = true ] && projects+=('"kinotic-frontend"')
+          [ "$cli" = true ] && projects+=('"kinotic-js/kinotic-cli"')
+          js_projects="[$(IFS=,; echo "${projects[*]}")]"
+
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "js_projects=$js_projects" >> "$GITHUB_OUTPUT"
+          echo "Server pipeline: $server, JS projects: $js_projects"
+
   # Only the jar and the image — kinotic-migration's tests run in the `build` job with every other
   # module's. Kept separate from `build` because nothing here depends on the main build, so this
   # runs concurrently with it and the staged image is ready when the test jobs need it.
   migration_image:
     name: Migration Image
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -94,6 +145,8 @@ jobs:
   # on the runs that ship them.
   build:
     name: Build
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -135,10 +188,46 @@ jobs:
         with:
           name: build
 
+  # Installs each changed pnpm project from its frozen lockfile and builds it
+  js_build:
+    name: JS Build
+    needs: changes
+    if: ${{ needs.changes.outputs.js_projects != '[]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.changes.outputs.js_projects) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Corepack provides the pnpm version the project's packageManager field pins
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
   # Compiles what the server images need and stages them, without waiting on the unit tests in the
   # build job, so the suites that run against the images start as early as possible.
   server_images:
     name: Server Images
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -198,6 +287,8 @@ jobs:
   # multi-platform tag on promotion; kinotic-server-test runs only in CI, so it has no arm64 build.
   arm64_images:
     name: Arm64 Images
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -245,7 +336,7 @@ jobs:
             docker push "$staged"
           done
 
-  # Elasticsearch + the migration image via compose.kinotic-test.yml. Compiles what it tests itself,
+  # Elasticsearch, Loki + the migration image via compose.kinotic-test.yml. Compiles what it tests itself,
   # so it needs only the migration image and runs alongside the build job.
   kinotic_test:
     name: Kinotic Integration Tests
@@ -324,7 +415,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Generate CycloneDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ env.STAGED_TAG }}
           registry-username: ${{ github.actor }}
@@ -336,7 +427,7 @@ jobs:
 
       - name: Scan SBOM for known vulnerabilities
         id: scan
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ env.SCAN_NAME }}.cdx.json
           fail-build: false
@@ -356,7 +447,7 @@ jobs:
       # everything, this one gates on the findings a dependency upgrade can remediate.
       - name: Fail on Critical vulnerabilities with an available fix
         id: gate
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ env.SCAN_NAME }}.cdx.json
           fail-build: true
@@ -561,9 +652,10 @@ jobs:
 
   # Promotes the staged images and is the single required check for branch protection. Both live
   # here so the promotion is the last thing the pipeline does and can gate on every suite at once.
+  # A change that skips the server pipeline builds no images, so it promotes none.
   results:
     name: Build Result
-    needs: [migration_image, build, server_images, arm64_images, sbom_scan, kinotic_test, js_workspace_tests, e2e_tests, publish]
+    needs: [changes, migration_image, build, js_build, server_images, arm64_images, sbom_scan, kinotic_test, js_workspace_tests, e2e_tests, publish]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
@@ -595,17 +687,21 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_PASSWORD }}
 
-      # Each tag names both platforms, so Docker on an amd64 or an arm64 machine pulls its own build
+      # Each tag names both platforms, so Docker on an amd64 or an arm64 machine pulls its own build.
+      # The version tag moves to each validated build; the sha-<commit> tag stays on it, so a
+      # deployment can pin the build it tested and promote exactly that one
+      # (deployment/terraform/proxmox/redeploy.sh).
       - name: Promote validated images to Docker Hub
         if: ${{ env.PROMOTE == 'true' }}
         run: |
           version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
           for image in kinotic-migration kinotic-server-management kinotic-server-system kinotic-server-app kinotic-sites-edge kinotic-ui; do
             staged="ghcr.io/${{ github.repository_owner }}/${image}:sha-${{ github.sha }}"
-            docker buildx imagetools create -t "kinoticai/${image}:${version}" "$staged" "${staged}-arm64"
+            docker buildx imagetools create -t "kinoticai/${image}:${version}" -t "kinoticai/${image}:sha-${{ github.sha }}" "$staged" "${staged}-arm64"
           done
 
-      # `skipped` is a pass: the publish job is skipped on every develop push by design.
+      # `skipped` is a pass: the publish job is skipped on every develop push by design, and the server
+      # pipeline and js_build are skipped for a change outside their paths.
       - name: Fail if any job failed
         run: |
           failed=false
@@ -615,8 +711,10 @@ jobs:
               *) echo "::error::$1: $2" ; failed=true ;;
             esac
           }
+          check "Changes" "${{ needs.changes.result }}"
           check "Migration image" "${{ needs.migration_image.result }}"
           check "Build" "${{ needs.build.result }}"
+          check "JS build" "${{ needs.js_build.result }}"
           check "Server images" "${{ needs.server_images.result }}"
           check "Arm64 images" "${{ needs.arm64_images.result }}"
           check "SBOM and vulnerability scan" "${{ needs.sbom_scan.result }}"

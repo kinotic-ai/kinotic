@@ -33,7 +33,7 @@ public class RefreshTokenRepository {
     private static final String REVOKE_SCRIPT = "ctx._source.revoked = true";
 
     // a pass skips a token a rotation changes while it runs, which the next pass reads again
-    private static final int MAX_REVOCATION_PASSES = 5;
+    private static final int MAX_PASSES = 5;
 
     private static final String CONSUME_SCRIPT = """
             if (ctx._source.revoked == true) {
@@ -117,6 +117,27 @@ public class RefreshTokenRepository {
         return revokeMatching(identityId, liveTokensOf(identityId), 1);
     }
 
+    /**
+     * Deletes every token of identity {@code identityId}, live or revoked, in every lineage. The tokens are gone
+     * from search when the future completes.
+     */
+    public Future<Void> deleteAllFor(String identityId) {
+        Validate.notBlank(identityId, "identityId cannot be blank");
+        return deleteAllFor(identityId, 1);
+    }
+
+    // A rotation under way changes the token it consumes and writes or deletes its replacement, each of which fails
+    // the pass that meets it. The index is refreshed before the next pass, as in revokeMatching, so that pass reads
+    // the identity's tokens as the rotation left them
+    private Future<Void> deleteAllFor(String identityId, int pass) {
+        Future<Void> deleted = crudServiceTemplate.deleteByQuerySync(INDEX_NAME, b -> b.routing(identityId)
+                                                                                      .query(crudServiceTemplate.termFilter("identityId", identityId)));
+        return pass < MAX_PASSES
+                ? deleted.recover(error -> crudServiceTemplate.syncIndex(INDEX_NAME)
+                                                              .compose(v -> deleteAllFor(identityId, pass + 1)))
+                : deleted;
+    }
+
     private Query liveTokensOf(String identityId) {
         return crudServiceTemplate.composeFilter(crudServiceTemplate.termFilter("identityId", identityId),
                                                  crudServiceTemplate.termFilter("revoked", false));
@@ -135,7 +156,7 @@ public class RefreshTokenRepository {
                                       Future<Void> ret;
                                       if (response.versionConflicts() == null || response.versionConflicts() == 0) {
                                           ret = Future.succeededFuture();
-                                      } else if (pass < MAX_REVOCATION_PASSES) {
+                                      } else if (pass < MAX_PASSES) {
                                           ret = crudServiceTemplate.syncIndex(INDEX_NAME)
                                                                    .compose(v -> revokeMatching(identityId, live, pass + 1));
                                       } else {

@@ -1,15 +1,18 @@
 # ── The development server on Proxmox ────────────────────────────────────────
-# One container per service, on one host. Every service the compose stack runs locally —
-# the org, system and app servers, the one-shot migration, three Elasticsearch nodes, Loki,
-# Tempo, Mimir — is an unprivileged LXC container created from the image compose
-# pulls, with its state in a host directory: the Elasticsearch nodes on a physical disk each.
-# The servers live on the private network; the edge, an HAProxy container on the LAN, takes
-# the router's forwarded 443 and passes each TLS connection, unopened, to the server its SNI
-# names, apart from the license key server's, whose TLS it terminates. The workload nodes are
-# separate machines provisioned with deployment/vm-node; they dial the servers through the edge
-# and the stores on the LAN, and the vm_manager_env output is their configuration.
+# One container per service, on one host, for each stack: production, and stage when var.stage
+# is set. A stack (modules/kinotic-stack) is every service the compose stack runs locally — the
+# management, system and app servers, the one-shot migration, the Elasticsearch nodes, Loki, Tempo,
+# Mimir — each an unprivileged LXC container created from the image compose pulls, with its state
+# in a host directory, on a private network of its own, and with its own Azure environment.
+# Stage follows develop and production runs the release promoted from it (redeploy.sh).
+# The stacks share the edge, an HAProxy container on the LAN that takes the router's forwarded 443
+# and passes each TLS connection, unopened, to the server its SNI names, apart from the license
+# key server's, whose TLS it terminates; production alone runs the license key server. The
+# workload nodes are separate machines provisioned with deployment/vm-node; they dial their
+# stack's servers through the edge and its stores on the LAN, and the stacks output's
+# vm_manager_env is their configuration.
 #
-# Terraform owns what the Proxmox API exposes: the private network, the images, the
+# Terraform owns what the Proxmox API exposes: the private networks, the images, the
 # containers with their mounts, and the files it uploads to the host. The rest —
 # the environment each entrypoint sees, which the API validates as word-keyed and
 # Elasticsearch's dotted settings are not, the console log, the resolvers, and the
@@ -24,31 +27,83 @@ data "terraform_remote_state" "azure" {
   }
 }
 
+# The dev-server Azure root's stage workspace
+data "terraform_remote_state" "azure_stage" {
+  count   = var.stage == null ? 0 : 1
+  backend = "local"
+  config = {
+    path = var.stage.azure_state_path
+  }
+}
+
 locals {
   azure = data.terraform_remote_state.azure.outputs
 
-  edge_ip  = split("/", var.edge_ip)[0]
-  loki_ip  = split("/", var.loki_ip)[0]
-  tempo_ip = split("/", var.tempo_ip)[0]
-  mimir_ip = split("/", var.mimir_ip)[0]
+  edge_ip = split("/", var.edge_ip)[0]
 
-  # The private network: the host is its gateway, the edge takes .10, the ES nodes .11 to .13,
-  # the servers .20, .22 and .23, the migration .21, Summit 42 .24, the license key server .25
-  # and its database .26
-  private_prefix       = split("/", var.private_cidr)[1]
-  private_gateway      = cidrhost(var.private_cidr, 1)
-  edge_private_ip      = cidrhost(var.private_cidr, 10)
-  es_ips               = [for i in range(3) : cidrhost(var.private_cidr, 11 + i)]
-  migration_private_ip = cidrhost(var.private_cidr, 21)
-  license_server_ip    = cidrhost(var.private_cidr, 25)
-  licenses_db_ip       = cidrhost(var.private_cidr, 26)
+  # Production's private network also holds the license key server at .25 and its database at .26
+  license_server_ip = cidrhost(var.private_cidr, 25)
+  licenses_db_ip    = cidrhost(var.private_cidr, 26)
+
+  private_prefix  = split("/", var.private_cidr)[1]
+  private_gateway = cidrhost(var.private_cidr, 1)
 
   # The router forwards the public 443 to the same port on the edge, which serves every name there
   public_port = 443
 
-  compose_dir = "${path.module}/../../docker-compose"
   config_root = "${var.data_dir}/config"
   data_root   = "${var.data_dir}/data"
+
+  # Each stack's own settings; the module derives the rest
+  stacks = merge({
+    production = {
+      name_prefix     = ""
+      vmid_offset     = 0
+      private_network = var.private_network
+      private_cidr    = var.private_cidr
+      loki_ip         = var.loki_ip
+      tempo_ip        = var.tempo_ip
+      mimir_ip        = var.mimir_ip
+      es_data_dirs    = var.es_data_dirs
+      azure           = local.azure
+      vm_nodes        = var.vm_nodes
+      sizing = {
+        es_cores         = var.es_cores
+        es_memory_mb     = var.es_memory_mb
+        server_cores     = var.server_cores
+        server_memory_mb = var.server_memory_mb
+        migration_mb     = 2048
+        loki_mb          = 1024
+        tempo_mb         = 2048
+        mimir_mb         = 2048
+      }
+    }
+    }, var.stage == null ? {} : {
+    # One Elasticsearch node, and every container sized to what a stack with a handful of test
+    # organizations uses, so the host's memory goes to production's workloads
+    stage = {
+      name_prefix     = "stage-"
+      vmid_offset     = 100
+      private_network = var.stage.private_network
+      private_cidr    = var.stage.private_cidr
+      loki_ip         = var.stage.loki_ip
+      tempo_ip        = var.stage.tempo_ip
+      mimir_ip        = var.stage.mimir_ip
+      es_data_dirs    = [var.stage.es_data_dir]
+      azure           = data.terraform_remote_state.azure_stage[0].outputs
+      vm_nodes        = var.stage.vm_nodes
+      sizing = {
+        es_cores         = 2
+        es_memory_mb     = 1536
+        server_cores     = 2
+        server_memory_mb = 2048
+        migration_mb     = 1536
+        loki_mb          = 512
+        tempo_mb         = 768
+        mimir_mb         = 768
+      }
+    }
+  })
 
   # Each image's entrypoint and environment, as its OCI config declares them. Proxmox takes
   # both from the image when it creates the container, and the provider deletes whichever
@@ -127,223 +182,17 @@ locals {
     }
   }
 
-  # The cluster is healthy once all three nodes have joined; the migration and the server
-  # wait for it, and the host reaches the private network directly
-  es_healthy = "curl -sf 'http://${local.es_ips[0]}:9200/_cluster/health?wait_for_nodes=3&wait_for_status=yellow&timeout=30s' >/dev/null"
-
-  # Loki, Tempo and Mimir run the compose stack's config files, with the compose service
-  # names replaced by the containers' addresses, which the servers and the nodes reach them at
-  service_urls = {
-    "http://loki:3100"  = "http://${local.loki_ip}:3100"
-    "http://mimir:9009" = "http://${local.mimir_ip}:9009"
-    "http://tempo:3200" = "http://${local.tempo_ip}:3200"
-  }
-  tempo_config = replace(file("${local.compose_dir}/tempo.yml"), "http://mimir:9009", local.service_urls["http://mimir:9009"])
-
-  es_nodes = { for i in range(3) : "es-${i + 1}" => {
-    vm_id    = 101 + i
-    ip       = local.es_ips[i]
-    data_dir = var.es_data_dirs[i]
-  } }
-
-  # Every setting the docker image turns into -E flags. Security is off: the cluster is
-  # reachable only on the private network, from the containers on it and the host.
-  # -XX:-UseBASE64Intrinsics is Elastic's mitigation for CVE-2026-114938 until a release bundles a fixed JDK.
-  es_env = {
-    "cluster.name"                 = "kinotic"
-    "cluster.initial_master_nodes" = join(",", keys(local.es_nodes))
-    "discovery.seed_hosts"         = join(",", local.es_ips)
-    "node.roles"                   = "master,data,ingest,transform"
-    "xpack.security.enabled"       = "false"
-    "ES_JAVA_OPTS"                 = "-Xms${var.es_memory_mb / 2}m -Xmx${var.es_memory_mb / 2}m -XX:-UseBASE64Intrinsics"
-  }
-
-  es_containers = { for name, node in local.es_nodes : name => {
-    vm_id            = node.vm_id
-    description      = "Elasticsearch ${name}: master-eligible, data on ${node.data_dir}"
-    image            = proxmox_oci_image.elasticsearch.id
-    cores            = var.es_cores
-    memory           = var.es_memory_mb
-    order            = 10
-    start_on_boot    = true
-    run_once         = false
-    interfaces       = [{ bridge = var.private_network, address = "${node.ip}/${local.private_prefix}", gateway = local.private_gateway }]
-    mounts           = [{ volume = node.data_dir, path = "/usr/share/elasticsearch/data", read_only = false }]
-    entrypoint       = local.images.elasticsearch.entrypoint
-    image_env        = local.images.elasticsearch.env
-    env              = merge(local.es_env, { "node.name" = name })
-    privileged_ports = false
-    secrets_env      = null
-    files            = {}
-    uid              = 1000
-    gid              = 0
-    wait_for         = null
-    verify           = null
-    timeout          = 300
-  } }
-
-  management_env = {
-    # the management server's API as a browser reaches it
-    KINOTIC_MANAGEMENTAPI_APIBASEURL = "https://${local.azure.api_hostname}"
-    KINOTIC_MANAGEMENTAPI_LOKIURL    = local.service_urls["http://loki:3100"]
-    KINOTIC_MANAGEMENTAPI_TEMPOURL   = local.service_urls["http://tempo:3200"]
-    KINOTIC_MANAGEMENTAPI_MIMIRURL   = local.service_urls["http://mimir:9009"]
-    # the Turnstile site the portal's find-my-organizations form presents; its secret is in secrets.yml
-    KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY = local.azure.turnstile_site_key
-  }
-
-  # The three servers, and Summit 42 when the dev-server root enables it. Each serves on its own
-  # port on the private network, behind the edge, under the hostnames its certificate carries,
-  # and adds what is its alone to the environment every server shares.
-  servers = merge({
-    kinotic-server-management = {
-      vm_id       = 121
-      private_ip  = cidrhost(var.private_cidr, 20)
-      port        = 58503
-      hostnames   = [local.azure.api_hostname]
-      description = "the organizations' API: the portal, the CLI, MCP hosts, the GitHub webhook"
-      env         = local.management_env
-    }
-    kinotic-server-system = {
-      vm_id       = 122
-      private_ip  = cidrhost(var.private_cidr, 22)
-      port        = 58504
-      hostnames   = [local.azure.system_api_hostname]
-      description = "the system's own API: the system console, the nodes' vm-manager"
-      env = {
-        KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL = "https://${local.azure.system_api_hostname}"
-        KINOTIC_SYSTEMSERVER_CONSOLEBASEURL    = "https://${local.azure.console_hostname}"
-        # What a workload dials, by the name its certificate carries, and the one destination its
-        # egress policy permits; the node pins every server's name to the edge's LAN address
-        # (hosts_entry)
-        KINOTIC_SYSTEMAPI_DEPLOYMENT_MANAGEMENTSERVER_HOST = local.azure.api_hostname
-        KINOTIC_SYSTEMAPI_DEPLOYMENT_MANAGEMENTSERVER_PORT = tostring(local.public_port)
-        KINOTIC_SYSTEMAPI_DEPLOYMENT_APPSERVER_HOST        = local.azure.apps_api_domain
-        KINOTIC_SYSTEMAPI_DEPLOYMENT_APPSERVER_PORT        = tostring(local.public_port)
-        KINOTIC_MANAGEMENTAPI_LOKIURL                      = local.service_urls["http://loki:3100"]
-        KINOTIC_MANAGEMENTAPI_TEMPOURL                     = local.service_urls["http://tempo:3200"]
-        KINOTIC_MANAGEMENTAPI_MIMIRURL                     = local.service_urls["http://mimir:9009"]
-      }
-    }
-    kinotic-server-app = {
-      vm_id       = 123
-      private_ip  = cidrhost(var.private_cidr, 23)
-      port        = 58505
-      hostnames   = [local.azure.apps_api_domain, "*.${local.azure.apps_api_domain}"]
-      description = "every application's API, at <organizationId>--<applicationId>.${local.azure.apps_api_domain}"
-      env = {
-        # the app server provisions no organization's record, and holds no DNS token to do it with
-        KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_ENABLED = "false"
-      }
-    }
-    },
-    # A member of the cluster that runs the management server's modules in process, so it reads the
-    # management server's secrets and takes its environment, with its own certificate. Its UI is on
-    # the sites Worker, which redeploy.sh uploads it to.
-    { for hostname in compact([local.azure.summit42_api_hostname]) : "summit-42" => {
-      vm_id       = 125
-      private_ip  = cidrhost(var.private_cidr, 24)
-      port        = 8080
-      hostnames   = [hostname]
-      description = "the app builder's services and its email sign-up"
-      image       = "kinoticai/summit-42:${var.summit42_version}"
-      mounts = [
-        { volume = "${var.secrets_dir}/kinotic-server-management", path = "/etc/kinotic", read_only = true },
-        { volume = "${var.secrets_dir}/summit-42/certs", path = "/etc/summit-42/certs", read_only = true },
-      ]
-      env = merge(local.management_env, {
-        SUMMIT42_UIBASEURL = "https://${local.azure.summit42_hostname}"
-        # The management server's dev-server profile, which Summit 42's image does not carry
-        SPRING_CONFIG_IMPORT                                    = "optional:file:/etc/kinotic/secrets.yml"
-        KINOTIC_DOMAIN_SYSTEMSECRETS_JWTSIGNINGKEYSPATH         = "/etc/kinotic/platform-secrets/jwt-signing-keys"
-        KINOTIC_DOMAIN_SECRETSTORAGE_BACKEND                    = "AZURE"
-        KINOTIC_MANAGEMENTAPI_ENTITYDEFINITION_NUMBEROFSHARDS   = "1"
-        KINOTIC_MANAGEMENTAPI_ENTITYDEFINITION_NUMBEROFREPLICAS = "1"
-        SUMMIT42_SSL_ENABLED                                    = "true"
-        SUMMIT42_SSL_CERTPATH                                   = "/etc/summit-42/certs/fullchain.pem"
-        SUMMIT42_SSL_KEYPATH                                    = "/etc/summit-42/certs/privkey.pem"
-      })
-  } })
-
-  # Each server's image; Kinotic's three are tagged kinotic_version
-  server_images = { for name, server in local.servers : name => try(server.image, "kinoticai/${name}:${var.kinotic_version}") }
-
-  # The non-secret half of what every server's environment shares: the compose services', the
-  # Azure root's outputs, and the addresses only this root knows. The secret half is merged on
-  # the host. -XX:-UseBASE64Intrinsics keeps Base64 off the AVX-512 decode intrinsic of
-  # CVE-2026-114938, which this host's CPU runs; the images' Liberica JRE is 25.0.5, before the fix in
-  # 25.0.5.1
-  server_env = merge(local.azure.dev_server_env, merge([for i, ip in local.es_ips : {
-    "KINOTIC_DOMAIN_ELASTICCONNECTIONS_${i}_SCHEME" = "http"
-    "KINOTIC_DOMAIN_ELASTICCONNECTIONS_${i}_HOST"   = ip
-    "KINOTIC_DOMAIN_ELASTICCONNECTIONS_${i}_PORT"   = "9200"
-    }]...), {
-    SPRING_PROFILES_ACTIVE       = "dev-server"
-    BPL_JVM_HEAD_ROOM            = "10"
-    JAVA_TOOL_OPTIONS            = "-XX:-UseBASE64Intrinsics -XX:MaxDirectMemorySize=512m -javaagent:/workspace/BOOT-INF/classes/opentelemetry-javaagent.jar --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED"
-    KINOTIC_MAX_OFF_HEAP_MEMORY  = "419430400"
-    KINOTIC_DOMAIN_EMAIL_ENABLED = "true"
-
-    # Every application's API host and the portal, as a browser reaches them; the emailed
-    # verification and invite links open in the portal
-    KINOTIC_DOMAIN_APPAPIBASEURL = "https://${local.azure.apps_api_domain}"
-    KINOTIC_DOMAIN_PORTALBASEURL = "https://${local.azure.portal_hostname}"
-
-    # The servers find each other over their private addresses and form one Ignite cluster
-    KINOTIC_IGNITE_DISCOVERYTYPE  = "LOCAL"
-    KINOTIC_IGNITE_LOCALADDRESSES = join(",", [for server in local.servers : "${server.private_ip}:47500"])
-
-    # No collector: the agent exports each signal to its store's OTLP endpoint, under the
-    # system tenant, which is what the compose collector stamps on the servers' telemetry
-    OTEL_TRACES_EXPORTER                = "otlp"
-    OTEL_METRICS_EXPORTER               = "otlp"
-    OTEL_LOGS_EXPORTER                  = "otlp"
-    OTEL_EXPORTER_OTLP_PROTOCOL         = "http/protobuf"
-    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT  = "http://${local.tempo_ip}:4318/v1/traces"
-    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = "http://${local.mimir_ip}:9009/otlp/v1/metrics"
-    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT    = "http://${local.loki_ip}:3100/otlp/v1/logs"
-    OTEL_EXPORTER_OTLP_HEADERS          = "X-Scope-OrgID=kinotic-system"
-    # jvm.buffer.* and jvm.system.cpu.*, which the agent gates behind this flag
-    OTEL_INSTRUMENTATION_RUNTIME_TELEMETRY_EMIT_EXPERIMENTAL_TELEMETRY = "true"
-    # Bridges Micrometer's global registry, where Vert.x registers its HTTP, WebSocket, event bus and pool meters
-    OTEL_INSTRUMENTATION_MICROMETER_ENABLED = "true"
-    # Names the bare transport spans under each Elasticsearch call and each Loki, Tempo and Mimir query
-    OTEL_INSTRUMENTATION_COMMON_PEER_SERVICE_MAPPING = join(",", concat(
-      [for ip in local.es_ips : "${ip}:9200=elasticsearch"],
-      ["${local.loki_ip}:3100=loki", "${local.tempo_ip}:3200=tempo", "${local.mimir_ip}:9009=mimir"]
-    ))
+  # Every image a container is created from, by the key a container names it with: the stacks' own
+  # images by container name, and the third-party images every stack shares
+  image_ids = merge({ for name, image in proxmox_oci_image.stack : name => image.id }, {
+    elasticsearch = proxmox_oci_image.elasticsearch.id
+    loki          = proxmox_oci_image.loki.id
+    tempo         = proxmox_oci_image.tempo.id
+    mimir         = proxmox_oci_image.mimir.id
   })
 
-  server_containers = { for name, server in local.servers : name => {
-    vm_id         = server.vm_id
-    description   = "${name}: ${server.description}; on :${server.port} with TLS, behind the edge"
-    image         = proxmox_oci_image.server[name].id
-    cores         = var.server_cores
-    memory        = var.server_memory_mb
-    order         = 30
-    start_on_boot = true
-    run_once      = false
-    # The private network alone, for Elasticsearch, the other servers and the edge; the host
-    # routes and source-NATs the rest, Azure and the stores on the LAN among it
-    interfaces = [{ bridge = var.private_network, address = "${server.private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
-    # secrets.yml, the JWT key set and the certificate, placed by sync-secrets.sh and certbot
-    mounts     = try(server.mounts, [{ volume = "${var.secrets_dir}/${name}", path = "/etc/kinotic", read_only = true }])
-    entrypoint = local.images.cnb.entrypoint
-    image_env  = local.images.cnb.env
-    env = merge(local.server_env, server.env, {
-      KINOTIC_IGNITE_LOCALADDRESS = server.private_ip
-      OTEL_SERVICE_NAME           = name
-      OTEL_RESOURCE_ATTRIBUTES    = "service.name=${name},service.instance.id=${name}-${server.vm_id}"
-    })
-    secrets_env      = "${var.secrets_dir}/kinotic-servers.env"
-    files            = {}
-    uid              = 1002
-    gid              = 1001
-    privileged_ports = false
-    wait_for         = local.es_healthy
-    verify           = null
-    timeout          = 300
-  } }
+  stack_containers = { for name, c in merge([for stack in module.stack : stack.containers]...) :
+  name => merge(c, { image = local.image_ids[c.image] }) }
 
   # The license key server rate-limits by the client's address, so the edge terminates TLS for
   # its names and sets X-Forwarded-For, then re-encrypts to it; every other name passes through
@@ -356,115 +205,11 @@ locals {
 
   edge_config = templatefile("${path.module}/haproxy.cfg.tftpl", {
     port       = local.public_port
-    servers    = local.servers
+    servers    = merge([for stack in module.stack : stack.servers]...)
     terminated = { license-key-server = merge(local.license_server, { cert = "/usr/local/etc/haproxy-certs/licenses.pem" }) }
   })
 
-  containers = merge(local.es_containers, local.server_containers, {
-    loki = {
-      vm_id            = 110
-      description      = "Loki: logs, multi-tenant; the node's Alloy and the servers push here"
-      image            = proxmox_oci_image.loki.id
-      cores            = 2
-      memory           = 1024
-      order            = 20
-      start_on_boot    = true
-      run_once         = false
-      interfaces       = [{ bridge = var.bridge, address = var.loki_ip, gateway = var.gateway }]
-      mounts           = [{ volume = "${local.data_root}/loki", path = "/loki", read_only = false }]
-      entrypoint       = local.images.loki.entrypoint
-      image_env        = local.images.loki.env
-      env              = {}
-      privileged_ports = false
-      secrets_env      = null
-      files            = {}
-      uid              = 10001
-      gid              = 10001
-      wait_for         = null
-      verify           = null
-      timeout          = 300
-    }
-    tempo = {
-      vm_id         = 111
-      description   = "Tempo: traces, multi-tenant; span metrics to Mimir"
-      image         = proxmox_oci_image.tempo.id
-      cores         = 2
-      memory        = 1024
-      order         = 20
-      start_on_boot = true
-      run_once      = false
-      interfaces    = [{ bridge = var.bridge, address = var.tempo_ip, gateway = var.gateway }]
-      mounts = [
-        { volume = "${local.config_root}/tempo", path = "/etc/tempo", read_only = true },
-        { volume = "${local.data_root}/tempo", path = "/var/tempo", read_only = false },
-      ]
-      entrypoint       = local.images.tempo.entrypoint
-      image_env        = local.images.tempo.env
-      env              = {}
-      privileged_ports = false
-      secrets_env      = null
-      files            = { "tempo.yml" = local.tempo_config }
-      uid              = 10001
-      gid              = 10001
-      wait_for         = null
-      verify           = null
-      timeout          = 300
-    }
-    mimir = {
-      vm_id         = 112
-      description   = "Mimir: metrics, multi-tenant"
-      image         = proxmox_oci_image.mimir.id
-      cores         = 2
-      memory        = 2048
-      order         = 20
-      start_on_boot = true
-      run_once      = false
-      interfaces    = [{ bridge = var.bridge, address = var.mimir_ip, gateway = var.gateway }]
-      mounts = [
-        { volume = "${local.config_root}/mimir", path = "/etc/mimir", read_only = true },
-        { volume = "${local.data_root}/mimir", path = "/var/mimir", read_only = false },
-      ]
-      entrypoint       = local.images.mimir.entrypoint
-      image_env        = local.images.mimir.env
-      env              = {}
-      privileged_ports = false
-      secrets_env      = null
-      files            = { "mimir.yml" = file("${local.compose_dir}/mimir.yml") }
-      uid              = 10001
-      gid              = 10001
-      wait_for         = null
-      verify           = null
-      timeout          = 300
-    }
-    kinotic-migration = {
-      vm_id         = 120
-      description   = "The one-shot migration: runs to completion against es-1, once per image and configuration"
-      image         = proxmox_oci_image.kinotic_migration.id
-      cores         = 2
-      memory        = 2048
-      order         = 25
-      start_on_boot = false
-      run_once      = true
-      interfaces    = [{ bridge = var.private_network, address = "${local.migration_private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
-      mounts        = []
-      entrypoint    = local.images.cnb.entrypoint
-      image_env     = local.images.cnb.env
-      # No fixture migration applies: no test users, no console samples
-      env = {
-        SPRING_PROFILES_ACTIVE           = "dev-server"
-        KINOTIC_MIGRATION_ELASTIC_SCHEME = "http"
-        KINOTIC_MIGRATION_ELASTIC_HOST   = local.es_ips[0]
-        KINOTIC_MIGRATION_ELASTIC_PORT   = "9200"
-      }
-      privileged_ports = false
-      secrets_env      = null
-      files            = {}
-      uid              = 1002
-      gid              = 1001
-      wait_for         = local.es_healthy
-      verify           = "curl -sf http://${local.es_ips[0]}:9200/migration_history >/dev/null"
-      timeout          = 900
-    }
+  containers = merge(local.stack_containers, {
     licenses-db = {
       vm_id         = 126
       description   = "Postgres: the license key server's database"
@@ -532,11 +277,16 @@ locals {
       start_on_boot = true
       run_once      = false
       # The LAN for peers, GitHub and the nodes, with the address the router reserves for the
-      # fixed MAC; the private network for the servers
-      interfaces = [
-        { bridge = var.bridge, address = "dhcp", gateway = null, mac = var.edge_mac },
-        { bridge = var.private_network, address = "${local.edge_private_ip}/${local.private_prefix}", gateway = null, mac = null },
-      ]
+      # fixed MAC; each stack's private network, at .10, for its servers
+      interfaces = concat(
+        [{ bridge = var.bridge, address = "dhcp", gateway = null, mac = var.edge_mac }],
+        [for stack in values(local.stacks) : {
+          bridge  = stack.private_network
+          address = "${cidrhost(stack.private_cidr, 10)}/${split("/", stack.private_cidr)[1]}"
+          gateway = null
+          mac     = null
+        }]
+      )
       # The certificate it terminates the license key server's names with, placed by certbot
       mounts = [
         { volume = "${local.config_root}/edge", path = "/usr/local/etc/haproxy", read_only = true },
@@ -600,10 +350,37 @@ locals {
   } }
 }
 
-# ── The private network ───────────────────────────────────────────────────────
-# A simple SDN zone: a bridge with no physical port, whose subnet the host gateways and
-# source-NATs, so the Elasticsearch nodes reach the snapshot container in Azure while nothing
-# on the LAN reaches them.
+# ── The stacks ────────────────────────────────────────────────────────────────
+
+module "stack" {
+  source   = "./modules/kinotic-stack"
+  for_each = local.stacks
+
+  name_prefix     = each.value.name_prefix
+  vmid_offset     = each.value.vmid_offset
+  private_network = each.value.private_network
+  private_cidr    = each.value.private_cidr
+  loki_ip         = each.value.loki_ip
+  tempo_ip        = each.value.tempo_ip
+  mimir_ip        = each.value.mimir_ip
+  es_data_dirs    = each.value.es_data_dirs
+  sizing          = each.value.sizing
+  azure           = each.value.azure
+  # The release redeploy.sh deployed to the stack, or the tag develop's builds move to
+  kinotic_version  = try(var.releases[each.key].kinotic, var.kinotic_version)
+  summit42_version = var.summit42_version
+  bridge           = var.bridge
+  gateway          = var.gateway
+  public_port      = local.public_port
+  images           = local.images
+  data_dir         = var.data_dir
+  secrets_dir      = var.secrets_dir
+}
+
+# ── The private networks ──────────────────────────────────────────────────────
+# A simple SDN zone with a VNet per stack: a bridge with no physical port, whose subnet the host
+# gateways and source-NATs, so the Elasticsearch nodes reach the snapshot container in Azure while
+# nothing on the LAN reaches them, and no stack reaches another's.
 
 resource "proxmox_sdn_zone_simple" "private" {
   id    = var.private_network
@@ -611,15 +388,29 @@ resource "proxmox_sdn_zone_simple" "private" {
 }
 
 resource "proxmox_sdn_vnet" "private" {
-  id   = var.private_network
+  for_each = local.stacks
+
+  id   = each.value.private_network
   zone = proxmox_sdn_zone_simple.private.id
 }
 
 resource "proxmox_sdn_subnet" "private" {
-  vnet    = proxmox_sdn_vnet.private.id
-  cidr    = var.private_cidr
-  gateway = local.private_gateway
+  for_each = local.stacks
+
+  vnet    = proxmox_sdn_vnet.private[each.key].id
+  cidr    = each.value.private_cidr
+  gateway = cidrhost(each.value.private_cidr, 1)
   snat    = true
+}
+
+moved {
+  from = proxmox_sdn_vnet.private
+  to   = proxmox_sdn_vnet.private["production"]
+}
+
+moved {
+  from = proxmox_sdn_subnet.private
+  to   = proxmox_sdn_subnet.private["production"]
 }
 
 # SDN objects are pending until the cluster's SDN configuration is applied
@@ -633,21 +424,27 @@ resource "proxmox_sdn_applier" "private" {
 
 # ── Images ────────────────────────────────────────────────────────────────────
 # The images compose pulls, and the edge's HAProxy, as container templates. A tag is pulled
-# once: to pick up a republished SNAPSHOT, replace the image and the containers built from it
-# (README.md).
+# once: a stack moves to a new build by a new tag, its release's (redeploy.sh), and a republished
+# tag is picked up only by replacing the image and the containers built from it (README.md).
 
-resource "proxmox_oci_image" "server" {
-  for_each = local.server_images
+# Each stack's servers and migration
+resource "proxmox_oci_image" "stack" {
+  for_each = merge([for stack in module.stack : stack.kinotic_images]...)
 
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
-  reference    = "docker.io/${each.value}"
+  reference    = "docker.io/${each.value.reference}"
+  file_name    = each.value.file_name
 }
 
-resource "proxmox_oci_image" "kinotic_migration" {
-  node_name    = var.proxmox_node
-  datastore_id = var.files_datastore_id
-  reference    = "docker.io/kinoticai/kinotic-migration:${var.kinotic_version}"
+moved {
+  from = proxmox_oci_image.server
+  to   = proxmox_oci_image.stack
+}
+
+moved {
+  from = proxmox_oci_image.kinotic_migration
+  to   = proxmox_oci_image.stack["kinotic-migration"]
 }
 
 resource "proxmox_oci_image" "elasticsearch" {

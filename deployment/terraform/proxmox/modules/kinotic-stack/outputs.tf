@@ -1,0 +1,53 @@
+output "containers" {
+  description = "Every container of the stack by name, as the root's fleet takes it; image is a key of the root's image ids"
+  value       = local.containers
+}
+
+output "kinotic_images" {
+  description = "The stack's own images by container name: the reference to pull and the file it is kept in, null for the provider's default"
+  value       = local.kinotic_images
+}
+
+output "servers" {
+  description = "Each server by container name, for the edge: its private address, port and hostnames"
+  value = { for name, server in local.servers : "${var.name_prefix}${name}" => {
+    private_ip = server.private_ip
+    port       = server.port
+    hostnames  = server.hostnames
+  } }
+}
+
+output "migration" {
+  description = "The migration container's name and vmid"
+  value       = { name = "${var.name_prefix}kinotic-migration", vm_id = 120 + var.vmid_offset }
+}
+
+output "elasticsearch_url" {
+  description = "The stack's cluster on its private network, which the host reaches directly"
+  value       = "http://${local.es_ips[0]}:9200"
+}
+
+# The machine credentials, which are also the node's identity, go in vm-manager.secrets.env
+# beside it (deployment/vm-node/README.md). The system server is named
+# as its certificate names it, and the node resolves that name to the edge (hosts_entry).
+# Workloads resolve through the node's own dnsmasq on the docker bridge address, which is what
+# lets a hostname in their egress policy be enforced; setup-node.sh prints the node's address.
+output "vm_manager_env" {
+  description = "The stack's nodes' /etc/kinotic/vm-manager.env: its system server and stores as the nodes reach them"
+  value       = <<-EOT
+    KINOTIC_VM_PROVIDER=CLOUD_HYPERVISOR
+    KINOTIC_SERVER_HOST=${var.azure.system_api_hostname}
+    KINOTIC_SERVER_PORT=${var.public_port}
+    KINOTIC_SERVER_USE_SSL=true
+    KINOTIC_WORKLOAD_DATA_DIR=/var/lib/kinotic/workloads
+    KINOTIC_WORKLOAD_DNS=172.17.0.1
+    KINOTIC_LOKI_URL=${local.service_urls["http://loki:3100"]}
+    KINOTIC_TEMPO_URL=http://${local.tempo_ip}:4318
+    KINOTIC_MIMIR_URL=${local.service_urls["http://mimir:9009"]}/otlp
+  EOT
+}
+
+output "server_hostnames" {
+  description = "Each server's first hostname by container name, which the edge routes to it"
+  value       = { for name, server in local.servers : "${var.name_prefix}${name}" => server.hostnames[0] }
+}

@@ -42,7 +42,7 @@ line, no `Co-Authored-By` trailer, no session link, and no other attribution to 
 
 ## Enterprise Features live in `ee` packages
 
-The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). The package name is the license designation, so an `ee` package may hold a single file. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.
+The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). An Enterprise class another module has to reach lives in `api/ee/` as well, mirroring `api/`: the repositories of what the User Specific Experience keeps are in `kinotic-domain`'s `api/ee/repositories`, where the application delete job loads them. The package name is the license designation, whichever module the package is in, so an `ee` package may hold a single file, and a class that moves between modules keeps its `ee` segment. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.
 
 ## Kinotic RPC stands alone
 
@@ -144,15 +144,15 @@ part of the change, and asking for it is always cheaper than the workaround.
 
 While `kinoticVersion` in `gradle.properties` is a `-SNAPSHOT`, no released artifact depends on this code, so there is nothing to stay backwards-compatible with: rename fields, break APIs, and reshape wire contracts freely. Deprecation shims and compatibility fallbacks start when the first release exists — building them sooner is Speculative Generality.
 
-Migrations follow the same rule while the cluster can be rebuilt: a schema change edits the table in `V1__init.sql`, a change to seeded rows edits the environment file that seeds them (`V2__system_identities.demonstration.test.e2e.sql`, `V3__test_org.fixtures.test.e2e.sql`, `V4__e2e_app_fixtures.e2e.sql`, `V5__system_console.fixtures.sql`), and the cluster is rebuilt to take it. Append-only discipline starts with the first release, for the development server with the first peer sign-up (`website/content/04.platform/13.development-server.md`): from then on a change is a new versioned file, never an edit of one already applied, and since Elasticsearch cannot retype a mapped field, a column that changes type is a new column beside the old one, which stays mapped and unused.
+Migrations are the exception: users are onboarding onto the beta, so their data must survive every deploy. A migration that has been applied is never edited, `V1__init.sql` included. A schema change or a change to seeded rows is a new versioned file (`V<n>__<description>.sql`, with environment suffixes when it only applies to some environments). A column is added with `ALTER TABLE ... ADD COLUMN`, and a sub-field of an `OBJECT` column by adding the column again with only the new sub-field, which Elasticsearch merges into the existing mapping. Elasticsearch cannot retype a mapped field, so a column that changes type is a new column beside the old one. The change that adds it carries the existing rows' values into the new column, and the old column then stays mapped and unused.
 
 ## Keep migrations in sync with persisted entities
 
 Every entity stored through an Elasticsearch-backed Repository gets its index mapping from the
 migration DDL in `kinotic-migration/src/main/resources/migrations/`, and mappings are strict — an
 entity field missing from its CREATE TABLE fails the first save of that entity at runtime.
-Whenever you change a persisted entity's fields, update its table in the same change (the
-`CREATE TABLE` in `V1__init.sql` while the cluster can be rebuilt — see above). For DDL syntax and column
+Whenever you change a persisted entity's fields, update its table in the same change, with a new
+versioned migration (see above). For DDL syntax and column
 types, see `website/content/01.apps/09.reference/02.migration-sql-grammar.md` or the
 `kinotic-sql` module.
 
@@ -160,6 +160,26 @@ A `List<POJO>` field is an `OBJECT` column: Elasticsearch stores a list under an
 a query on one sub-field matches across it. `NESTED` is only for a query that must match two
 sub-fields of the same element, and that query must exist in the change that introduces the
 column; the grammar reference explains what each nested element costs.
+
+## Deleting an application or a project deletes all of its data
+
+Everything Kinotic keeps for an application or a project is deleted with it, always, whichever feature
+wrote it, whichever module holds it and whichever license it needs: what the User Specific Experience
+keeps for an application's users goes with the application just as its users and entity data do. Data
+is never left behind because its feature is switched off or unlicensed, or because it is hard to reach
+from the delete.
+
+The two jobs `DeleteJobRunner` runs (`application-delete`, `project-delete`) are where it happens. A
+change that stores something new for an application or a project (an index, a record, a blob, a secret)
+adds its deletion in the same change: a task of the matching job, or a step of the worker that job hands
+off to (`ProjectDeployOrchestrator` removes a project's deployment). It also adds that data to
+`ApplicationDeleteTests`, with the assertion that it is gone. A repository the job has to reach lives
+where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositories`, or its
+`api/ee/repositories` when the data is an Enterprise Feature's, never in the `internal` tree of a module
+the job's server does not run.
+
+Two things outlive a delete: the run of the delete job itself, which is the organization's record of
+it, and a project's GitHub repository, which is the organization's own.
 
 ## Keep docs in sync with code
 

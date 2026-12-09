@@ -8,9 +8,8 @@ import org.kinotic.domain.api.model.StatusConditionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.repositories.WorkloadRepository;
-import org.kinotic.management.api.services.telemetry.LokiClient;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.kinotic.system.api.services.workload.VmManagerProxy;
@@ -20,7 +19,6 @@ import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,15 +33,12 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     // Placements a deploy may make before it gives up on the room concurrent deploys keep taking
     private static final int PLACEMENT_ATTEMPTS = 3;
 
-    // Workload ids one Loki delete request names: the selector travels in the URL
-    private static final int LOG_DELETE_BATCH = 50;
-
     private final VmNodeOrchestrationService nodeOrchestrationService;
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private final VmManagerProxy vmManagerProxy;
     private final VmNodeRepository vmNodeRepository;
     private final WorkloadRepository workloadRepository;
-    private final LokiClient lokiClient;
+    private final WorkloadRemovalService workloadRemovalService;
 
     // A call the bus could not deliver, or whose serving node left, is the earliest sign a node is gone;
     // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
@@ -185,50 +180,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     @Override
     public Future<Void> deleteWorkloads(List<String> workloadIds) {
-        Validate.notEmpty(workloadIds, "Workload ids cannot be empty");
-
-        return Future.all(workloadIds.stream().map(workloadRepository::findById).toList())
-                .compose(found -> {
-                    List<Workload> workloads = found.list();
-                    Future<Void> ret = Future.succeededFuture();
-                    for (int i = 0; i < workloads.size() && ret.succeeded(); i++) {
-                        Workload workload = workloads.get(i);
-                        if (workload == null) {
-                            ret = Future.failedFuture(new IllegalArgumentException("Workload not found: " + workloadIds.get(i)));
-                        } else if (workload.getStatus().isOpen()) {
-                            ret = Future.failedFuture(new IllegalStateException("Workload " + workload.getId() + " is " + workload.getStatus()
-                                    + "; stop or destroy it before deleting it"));
-                        }
-                    }
-                    if (ret.succeeded()) {
-                        // the logs go first: a record without logs is an ended run like any other, while
-                        // logs without a record could never be found again
-                        ret = deleteLogs(workloads)
-                                .compose(v -> Future.all(workloads.stream().map(workload -> workloadRepository.deleteById(workload.getId())).toList()))
-                                // one refresh for the batch, so a listing made right after no longer shows any of them
-                                .compose(v -> workloadRepository.syncIndex());
-                    }
-                    return ret;
-                });
-    }
-
-    // One delete request per organization, in selectors of bounded length: Loki filters every pending
-    // request against every query in the tenant until its compactor has applied it
-    private Future<Void> deleteLogs(List<Workload> workloads) {
-        Map<String, List<String>> idsByTenant = new LinkedHashMap<>();
-        for (Workload workload : workloads) {
-            idsByTenant.computeIfAbsent(TelemetryTenant.of(workload.getOrganizationId()), tenant -> new ArrayList<>()).add(workload.getId());
-        }
-        long now = System.currentTimeMillis();
-        Future<Void> ret = Future.succeededFuture();
-        for (Map.Entry<String, List<String>> tenant : idsByTenant.entrySet()) {
-            List<String> ids = tenant.getValue();
-            for (int from = 0; from < ids.size(); from += LOG_DELETE_BATCH) {
-                List<String> batch = ids.subList(from, Math.min(ids.size(), from + LOG_DELETE_BATCH));
-                ret = ret.compose(v -> lokiClient.delete(tenant.getKey(), TelemetryTenant.workloadLogSelector(batch), 0, now));
-            }
-        }
-        return ret;
+        return workloadRemovalService.deleteAll(workloadIds);
     }
 
     /**

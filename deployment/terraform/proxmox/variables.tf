@@ -50,7 +50,7 @@ variable "bridge" {
 }
 
 variable "private_network" {
-  description = "The name of the SDN zone and VNet the Elasticsearch nodes, the migration, the servers, and the edge's second interface attach to: a bridge with no physical port that the host gateways and source-NATs"
+  description = "The name of the SDN zone, and of production's VNet, which its Elasticsearch nodes, migration and servers, the license key server and its database, and the edge's second interface attach to: a bridge with no physical port that the host gateways and source-NATs"
   type        = string
   default     = "kinotic"
   validation {
@@ -60,7 +60,7 @@ variable "private_network" {
 }
 
 variable "private_cidr" {
-  description = "The private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, Summit 42 .24"
+  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, Summit 42 .24, the license key server .25 and its database .26"
   type        = string
   default     = "10.10.0.0/24"
 }
@@ -76,17 +76,17 @@ variable "edge_mac" {
 }
 
 variable "loki_ip" {
-  description = "Loki's LAN address in CIDR notation"
+  description = "Production's Loki's LAN address in CIDR notation"
   type        = string
 }
 
 variable "tempo_ip" {
-  description = "Tempo's LAN address in CIDR notation"
+  description = "Production's Tempo's LAN address in CIDR notation"
   type        = string
 }
 
 variable "mimir_ip" {
-  description = "Mimir's LAN address in CIDR notation"
+  description = "Production's Mimir's LAN address in CIDR notation"
   type        = string
 }
 
@@ -103,7 +103,7 @@ variable "dns_servers" {
 # ── Disks and directories ─────────────────────────────────────────────────────
 
 variable "es_data_dirs" {
-  description = "Host directories the three Elasticsearch nodes keep their data in, one physical disk each: the ZFS datasets host/prepare-host.sh creates"
+  description = "Host directories production's three Elasticsearch nodes keep their data in, one physical disk each: the ZFS datasets host/prepare-host.sh creates"
   type        = list(string)
   default     = ["/es1/data", "/es2/data", "/es3/data"]
   validation {
@@ -127,13 +127,13 @@ variable "secrets_dir" {
 # ── Images ────────────────────────────────────────────────────────────────────
 
 variable "kinotic_version" {
-  description = "Tag of the three servers' images and kinotic-migration's"
+  description = "The tag develop's builds of the three servers' images and kinotic-migration's move to; a stack with no release in releases runs it, and redeploy.sh resolves it to the build's own sha-<commit> tag"
   type        = string
   default     = "5.0.0-SNAPSHOT"
 }
 
 variable "summit42_version" {
-  description = "Tag of Summit 42's image, which runs when the dev-server Azure root's summit42_enabled is true"
+  description = "Tag of Summit 42's image, which production runs (the dev-server Azure root's settings)"
   type        = string
   default     = "0.1.0-SNAPSHOT"
 }
@@ -208,15 +208,42 @@ variable "azure_state_path" {
 }
 
 variable "vm_nodes" {
-  description = "The ssh targets (user@host) of the nodes redeploy.sh keeps on the vm-manager version at vm_manager_version"
+  description = "The ssh targets (user@host) of production's nodes, which redeploy.sh keeps on its release's vm-manager"
   type        = list(string)
   default     = []
 }
 
 variable "vm_manager_version" {
-  description = "The @kinotic-ai/vm-manager version, or npm dist-tag, the nodes run; a SNAPSHOT server pairs with the beta tag"
+  description = "The @kinotic-ai/vm-manager npm dist-tag stage follows, which production then gets by promotion; a SNAPSHOT server pairs with the beta tag"
   type        = string
   default     = "beta"
+}
+
+# ── Stage ─────────────────────────────────────────────────────────────────────
+
+variable "stage" {
+  description = "The stage stack, which runs beside production and follows develop; null runs production alone. Its stores take three free LAN addresses, its nodes are the ssh targets redeploy.sh keeps on its vm-manager, and its Azure outputs are the dev-server root's stage workspace"
+  type = object({
+    loki_ip          = string
+    tempo_ip         = string
+    mimir_ip         = string
+    vm_nodes         = optional(list(string), [])
+    private_network  = optional(string, "kstage")
+    private_cidr     = optional(string, "10.10.1.0/24")
+    es_data_dir      = optional(string, "/es1/stage")
+    azure_state_path = optional(string, "../azure/dev-server/terraform.tfstate.d/stage/terraform.tfstate")
+  })
+  default = null
+}
+
+variable "releases" {
+  description = "What redeploy.sh last deployed to each stack, by stack name: the sha-<commit> tag of Kinotic's images, the kinotic-frontend tree its UIs were built from, and the vm-manager version its nodes run. redeploy.sh writes it to releases.auto.tfvars.json"
+  type = map(object({
+    kinotic    = string
+    frontend   = optional(string)
+    vm_manager = optional(string)
+  }))
+  default = {}
 }
 
 # ── Workload nodes ────────────────────────────────────────────────────────────

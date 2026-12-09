@@ -74,6 +74,13 @@ public class Project implements ApplicationScoped<String> {
     private RepositoryConnectionStatus repoConnectionStatus;
 
     /**
+     * Whether the project is being deleted: set by the platform when its deletion starts, after which a write of
+     * the project, of its entity definitions or named queries, and a run of its migrations are refused. A value a
+     * caller saves is replaced.
+     */
+    private boolean deleting;
+
+    /**
      * The date and time the project was updated.
      */
     private Date updated;

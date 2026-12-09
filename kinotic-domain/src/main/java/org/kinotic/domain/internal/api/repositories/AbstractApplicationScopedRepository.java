@@ -33,6 +33,16 @@ public abstract class AbstractApplicationScopedRepository<T extends ApplicationS
         return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, applicationIdFilter(applicationId))));
     }
 
+    /**
+     * Deletes every entity of application {@code applicationId}, visible to search when the future completes. Fails
+     * when one was left, such as one saved while the request ran; the others are deleted all the same.
+     */
+    public Future<Void> deleteAllForApplication(String applicationId, String orgId) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.routing(orgId).query(composeOrgFilter(orgId, applicationIdFilter(applicationId))));
+    }
+
     protected Query applicationIdFilter(String applicationId) {
         return termFilter("applicationId", applicationId);
     }

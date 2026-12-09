@@ -1,0 +1,60 @@
+{
+  "name": "@kinotic-ai/app-api",
+  "version": "5.0.0-beta.9",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "module": "./dist/index.js",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./use": {
+      "import": {
+        "types": "./dist/use/index.d.ts",
+        "default": "./dist/use/index.js"
+      },
+      "require": {
+        "types": "./dist/use/index.d.cts",
+        "default": "./dist/use/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "homepage": "https://github.com/kinotic-ai/kinotic",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kinotic-ai/kinotic.git",
+    "directory": "kinotic-js/workspace/packages/app-api"
+  },
+  "license": "Elastic License 2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "bun test --pass-with-no-tests",
+    "coverage": "bun test --coverage --pass-with-no-tests"
+  },
+  "peerDependencies": {
+    "@kinotic-ai/core": "workspace:^"
+  },
+  "dependencies": {
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@kinotic-ai/core": "workspace:*",
+    "@types/bun": "^1.3.9",
+    "typescript": "^5.9.3"
+  }
+}

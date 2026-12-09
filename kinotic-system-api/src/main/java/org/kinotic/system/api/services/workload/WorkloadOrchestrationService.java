@@ -72,7 +72,7 @@ public interface WorkloadOrchestrationService {
 
     /**
      * Deletes a workload's record and every log line it wrote from the organization's log store, the
-     * one way either is removed. A run still open on its node — starting, running, or a stop the node
+     * logs first. A run still open on its node — starting, running, or a stop the node
      * has not answered — is refused: stop or destroy it first.
      *
      * @param workloadId the id of the workload to delete
@@ -84,9 +84,7 @@ public interface WorkloadOrchestrationService {
     /**
      * Deletes the given workloads' records and every log line they wrote, as {@link #deleteWorkload}
      * does for one, with the log store asked once per organization for all of its workloads in the
-     * batch. Any run still open refuses the whole batch before anything is deleted. The retention
-     * sweep calls this for the records whose runs ended longer ago than
-     * {@code kinotic.systemApi.workload.retentionDays}.
+     * batch. Any run still open refuses the whole batch before anything is deleted.
      *
      * @param workloadIds the ids of the workloads to delete
      * @return a future that will complete when the records and their logs are gone, or fail if any run

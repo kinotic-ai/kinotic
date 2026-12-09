@@ -9,6 +9,11 @@
       </template>
     </PageHeader>
 
+    <Message v-if="application?.deleting" severity="warn" :closable="false" class="mb-4">
+      This application is being deleted and takes no changes. If the delete failed, its run under Jobs shows why;
+      delete the application again to finish.
+    </Message>
+
     <DeploymentFailureBanner v-for="project in failedProjects" :key="project.id ?? ''" class="mb-4"
                              :project-name="project.name"
                              :message="deploymentFailures[project.id ?? '']">
@@ -79,7 +84,8 @@
                   <div class="truncate text-sm font-semibold text-surface-950 dark:text-surface-0">{{ project.name }}</div>
                   <div class="truncate text-xs text-muted-color">{{ project.description || 'No description' }}</div>
                 </div>
-                <Tag v-if="project.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
+                <Tag v-if="project.deleting" value="Deleting" severity="warn" />
+                <Tag v-else-if="project.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
                 <Tag v-else-if="project.repoConnectionStatus === RepoStatus.DISCONNECTED" value="Disconnected" severity="danger" />
                 <Tag v-else-if="deploymentStatus[project.id ?? '']"
                      :value="deploymentStatus[project.id ?? '']"
@@ -139,7 +145,7 @@
               <div class="flex items-center gap-1.5 text-xs">
                 <RouterLink :to="`${basePath}/project/${encodeURIComponent(ui.projectId)}`" class="truncate text-muted-color hover:underline">{{ ui.projectId }}</RouterLink>
                 <span class="text-muted-color" aria-hidden="true">·</span>
-                <a :href="ui.url" target="_blank" rel="noopener" class="inline-flex shrink-0 items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-300">
+                <a :href="ui.url" target="_blank" rel="noopener" class="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline">
                   Open site <ArrowUpRight :size="12" :stroke-width="1.75" aria-hidden="true" />
                 </a>
               </div>
@@ -157,6 +163,7 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AppWindow, ArrowUpRight, CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
 import Button from 'primevue/button'
+import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
 import { Kinotic, Pageable } from '@kinotic-ai/core'
@@ -190,7 +197,7 @@ const cardClass = 'rounded-xl border border-surface-200 bg-surface-0 p-5 dark:bo
 // The health bar's buckets, in the order they stack, keyed by the Tag severity a phase maps to
 const HEALTH_BUCKETS = [
   { severity: 'success', label: 'Running', bar: 'bg-green-500' },
-  { severity: 'info', label: 'In progress', bar: 'bg-sky-500' },
+  { severity: 'info', label: 'In progress', bar: 'bg-primary-500' },
   { severity: 'warn', label: 'Needs attention', bar: 'bg-amber-500' },
   { severity: 'danger', label: 'Failed', bar: 'bg-red-500' },
   { severity: 'none', label: 'Not deployed', bar: 'bg-surface-300 dark:bg-surface-600' }

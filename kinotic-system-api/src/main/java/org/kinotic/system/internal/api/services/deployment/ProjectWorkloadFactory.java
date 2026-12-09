@@ -108,13 +108,15 @@ public class ProjectWorkloadFactory {
     /**
      * The runtime workload of one microservice: serves {@code entryPoint} from the checkout
      * mounted read-only at {@code /app} on the node holding it, belonging to the microservice's
-     * deployment.
+     * deployment, and may reach the app server, the destinations the server grants every runtime
+     * workload, and the public addresses of {@code declaredHosts}, the ones the microservice declared.
      */
     public Workload runtime(Project project,
                             String nodeId,
                             String hostDir,
                             MicroserviceDeployment microservice,
                             String entryPoint,
+                            List<String> declaredHosts,
                             MachineProvisionResult credentials) {
         DeploymentProperties deployment = deployment();
         Workload workload = new Workload("project-runtime-" + project.getId() + "-" + microservice.getName(),
@@ -138,6 +140,8 @@ public class ProjectWorkloadFactory {
                                                         .setGuestPath("/app")
                                                         .setReadOnly(true));
         workload.getNetwork().setAllowedHosts(allowedHosts(deployment.getRuntimeAllowedHosts(), deployment.getAppServer()));
+        // the project chose these, so they are kept to the public internet whatever they resolve to
+        workload.getNetwork().setPublicHosts(declaredHosts);
         return workload;
     }
 

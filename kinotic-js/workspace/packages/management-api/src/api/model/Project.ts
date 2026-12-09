@@ -67,6 +67,13 @@ export class Project implements Identifiable<string> {
     public repoConnectionStatus: RepositoryConnectionStatus | null = null
 
     /**
+     * Whether the project is being deleted: set by the platform when its deletion starts, after which
+     * a write of the project, of its entity definitions or named queries, and a run of its migrations
+     * are refused. A value a caller saves is replaced.
+     */
+    public deleting: boolean = false
+
+    /**
      * The date and time the project was updated.
      */
     public updated: string | null = null

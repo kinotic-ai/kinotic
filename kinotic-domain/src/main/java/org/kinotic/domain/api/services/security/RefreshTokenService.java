@@ -59,4 +59,10 @@ public interface RefreshTokenService {
      * under way issue among them.
      */
     Future<Void> revokeAllFor(String identityId);
+
+    /**
+     * Deletes every token of the given identity, live or revoked, which ends all of its sessions: a rotation of
+     * one fails as a rotation of an unknown token does.
+     */
+    Future<Void> deleteAllFor(String identityId);
 }
