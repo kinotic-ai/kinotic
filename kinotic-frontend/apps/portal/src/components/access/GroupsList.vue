@@ -2,7 +2,7 @@
   <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New group"
              empty-state-text="No groups yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedGroup?.id"
              @update:search="tableSearch = $event" @row-hover="row => hoverGroup(row as GroupRow)"
-             @on-row-click="row => openGroup(row as GroupRow)" @add-item="creatorVisible = true">
+             @on-row-click="row => openGroup(row as GroupRow)" @add-item="openEditor(null)">
     <template #item.name="{ item, index }">
       <span class="flex min-w-0 items-center gap-2.5">
         <InitialsTile :name="item.name" :index="index" />
@@ -29,12 +29,13 @@
     <template #title>
       <span v-if="shownGroup" class="truncate text-sm font-medium text-surface-950 dark:text-surface-0">{{ shownGroup.name }}</span>
     </template>
-    <GroupDetail v-if="shownGroup" :group="shownGroup.group" :application-id="applicationId" :tint="tint ?? TINTS.green" :index="Math.max(position - 1, 0)"
-                 :can-manage="manages" :resource-label="resourceLabel" :candidates="members" :search-candidates="searchMembers"
-                 @changed="onChanged" />
+    <!-- the key reads the group again once its editor changed it -->
+    <GroupDetail v-if="shownGroup" :key="detailVersion" :group="shownGroup.group" :application-id="applicationId" :tint="cardTint"
+                 :index="Math.max(position - 1, 0)" :can-manage="manages" :resource-label="resourceLabel" @edit="openEditor(shownGroup.group)" />
   </SteppingDrawer>
 
-  <GroupDrawer v-model:visible="creatorVisible" :application-id="applicationId" @created="onCreated" />
+  <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" :tint="cardTint" :resource-label="resourceLabel"
+               :candidates="candidates" @created="onCreated" @saved="onSaved" @members-changed="detailVersion++" />
 </template>
 
 <script setup lang="ts">
@@ -46,6 +47,7 @@ import { useToast } from 'primevue/usetoast'
 import { type Group, type Resource, SubjectType } from '@kinotic-ai/management-api'
 import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, InitialsTile, SteppingDrawer, TINTS, TableChip, TimePill,
          isAuthorizationError, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
+import type { SubjectSource } from '@kinotic-ai/frontend-common/management'
 import { useManagesAccess } from '@/composables/useAccess'
 import GroupDetail from './GroupDetail.vue'
 import GroupDrawer from './GroupDrawer.vue'
@@ -66,8 +68,9 @@ interface GroupRow extends DescriptiveIdentifiable {
 
 /**
  * The groups of the organization, or of one application, each with the roles it holds. A group's row opens the
- * group beside the list, with its roles and its members, and a member who manages access creates, edits and
- * deletes groups. An application's default group is edited but never deleted.
+ * group beside the list, showing its roles and its members, and a member who manages access creates, edits and
+ * deletes groups, a group's name, description, roles and members all in its editor. An application's default
+ * group is edited but never deleted.
  */
 const props = withDefaults(defineProps<{
   /** The application whose groups these are; left out for the organization's. */
@@ -105,7 +108,15 @@ const { selected: selectedGroup, visible: drawerVisible, position, open: openGro
 // the row as the table holds it now, so a group edited while its drawer is open shows as saved
 const shownGroup = computed(() => shownGroups.value.find(row => row.id === selectedGroup.value?.id) ?? selectedGroup.value)
 
-const creatorVisible = ref(false)
+const cardTint = computed(() => props.tint ?? TINTS.green)
+// who a group's editor can add to it
+const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, search: searchMembers }))
+
+const editorVisible = ref(false)
+// the group the editor shows, or null for a new one
+const editing = ref<Group | null>(null)
+// counts the changes an editor made to a group, each of which has the open group read again
+const detailVersion = ref(0)
 
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, async () => {
@@ -142,7 +153,7 @@ function rowOf(group: Group, roles: string[]): GroupRow {
 function rowActions(item: GroupRow): MenuItem[] {
   const actions: MenuItem[] = []
   if (manages.value) {
-    actions.push({ label: 'Edit group', icon: 'pi pi-pencil', command: () => openGroup(item) })
+    actions.push({ label: 'Edit group', icon: 'pi pi-pencil', command: () => openEditor(item.group) })
     if (!item.defaultGroup) {
       actions.push({ label: 'Delete group', icon: 'pi pi-trash', command: () => confirmDelete(item) })
     }
@@ -155,9 +166,19 @@ function onChanged(): void {
   refreshTable()
 }
 
+function openEditor(group: Group | null): void {
+  editing.value = group
+  editorVisible.value = true
+}
+
+function onSaved(): void {
+  onChanged()
+  detailVersion.value++
+}
+
 function onCreated(group: Group): void {
   onChanged()
-  // a new group holds no role and has no member yet, so it opens for both to be set
+  // the new group opens beside the list, where the table's row replaces this one once it is read again
   openGroup(rowOf(group, []))
 }
 
