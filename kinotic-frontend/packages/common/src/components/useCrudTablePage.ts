@@ -84,6 +84,31 @@ export function filteredPageLoader<D, Row extends DescriptiveIdentifiable>(
   return load
 }
 
+/**
+ * Builds a {@link PageLoader} for a list its service answers whole: reads every row, keeps the ones matching the
+ * search over the given row fields, and answers the page asked for.
+ */
+export function listPageLoader<Row extends DescriptiveIdentifiable>(
+  fetchRows: () => Promise<Row[]>,
+  searchFields: (row: Row) => (string | null | undefined)[]
+): PageLoader {
+  async function load(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
+    let rows = await fetchRows()
+    if (searchText) {
+      const needle = searchText.trim().toLowerCase()
+      rows = rows.filter(row => searchFields(row).some(field => (field ?? '').toLowerCase().includes(needle)))
+    }
+    const start = pageNumberOf(pageable) * pageable.pageSize
+    const page: Page<DescriptiveIdentifiable> = {
+      content: rows.slice(start, start + pageable.pageSize),
+      totalElements: rows.length,
+      cursor: undefined
+    }
+    return new FunctionalIterablePage(pageable, page, (next: Pageable) => load(next, searchText))
+  }
+  return load
+}
+
 /** The zero-based page an offset pageable asks for; the first page for a cursor pageable. */
 export function pageNumberOf(pageable: Pageable): number {
   return (pageable as Pageable & { pageNumber?: number }).pageNumber ?? 0

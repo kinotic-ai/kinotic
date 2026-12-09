@@ -36,7 +36,7 @@
 
       <GrantAccessDrawer v-model:visible="grantDrawerVisible"
                          description="Give a system user or a machine a role on the system, which reaches every organization and worker node on it."
-                         :tabs="grantTabs" :roles="roles" role-hint="The role's permissions reach the system and everything on it."
+                         :tint="TINTS.ink" :tabs="grantTabs" :roles="roles" role-hint="The role's permissions reach the system and everything on it."
                          :grant="grant" @granted="onGranted" />
     </div>
   </div>

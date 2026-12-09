@@ -1,18 +1,18 @@
 <template>
   <FormDrawer :visible="visible" title="Grant access" :description="description" @close="emit('update:visible', false)">
-    <form :id="formId" @submit.prevent="submit">
-      <div class="flex flex-col gap-5">
-        <div>
-          <span class="mb-2 block text-sm font-medium">Who</span>
-          <SelectButton v-model="tabLabel" :options="tabs.map(tab => tab.label)" :allow-empty="false" class="mb-3" />
+    <form :id="formId" class="flex flex-col gap-4" @submit.prevent="submit">
+      <DashboardSection :icon="UserRound" :tint="tint" title="Who" description="Who is given the role.">
+        <div class="flex flex-col gap-3 p-5">
+          <SelectButton v-model="tabLabel" :options="tabs.map(tab => tab.label)" :allow-empty="false" aria-label="What is given the role" />
           <SubjectPicker v-model="picked" :sources="tab ? [tab] : []" :placeholder="tab?.placeholder ?? ''"
                          :empty-message="tab?.emptyMessage ?? ''" />
         </div>
-        <slot />
-        <div>
-          <label :for="roleInputId" class="mb-2 block text-sm font-medium">Role</label>
-          <Select :input-id="roleInputId" v-model="roleId" :options="roles" option-label="name" option-value="id" filter
-                  placeholder="Choose a role" class="w-full">
+      </DashboardSection>
+      <slot />
+      <DashboardSection :icon="ShieldCheck" :tint="tint" title="Role" :description="roleHint">
+        <div class="p-5">
+          <Select v-model="roleId" :options="roles" option-label="name" option-value="id" filter placeholder="Choose a role"
+                  aria-label="Role" class="w-full">
             <template #option="{ option }">
               <div class="flex flex-col">
                 <span class="flex items-center gap-2 text-sm">
@@ -23,9 +23,8 @@
               </div>
             </template>
           </Select>
-          <p v-if="roleHint" class="mt-1.5 text-[0.8125rem] text-muted-color">{{ roleHint }}</p>
         </div>
-      </div>
+      </DashboardSection>
     </form>
 
     <template #footer>
@@ -42,7 +41,9 @@ import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
+import { ShieldCheck, UserRound } from '@lucide/vue'
 import type { Grant, RoleDefinition, Subject } from '@kinotic-ai/management-api'
+import DashboardSection from '../DashboardSection.vue'
 import FormDrawer from '../FormDrawer.vue'
 import { showErrorToast } from '../../util/helpers'
 import { summarizeRole } from '../../util/access'
@@ -51,17 +52,20 @@ import SubjectPicker from './SubjectPicker.vue'
 import type { SubjectPickerTab } from './SubjectPickerTab'
 
 /**
- * Grants a role to a subject picked from one of the picker's tabs, through the given grant call. The default slot
- * sits between the subject and the role, for a picker of where the grant is made.
+ * Grants a role to a subject picked from one of the picker's tabs, through the given grant call: a card for who is
+ * given the role and a card for the role. The default slot sits between the two, for the cards saying where the
+ * grant is made.
  */
 const props = withDefaults(defineProps<{
   visible: boolean
   description: string
+  /** Classes of the cards' icon tiles, one of TINTS. */
+  tint: string
   /** The tabs of the subject picker, the first shown when the drawer opens. */
   tabs: SubjectPickerTab[]
   /** The roles offered. */
   roles: RoleDefinition[]
-  /** What the picked role reaches, shown beneath the role picker. */
+  /** What the picked role reaches, shown under the role card's title. */
   roleHint?: string
   /** Whether everything the slot asks for is picked. */
   ready?: boolean
@@ -78,7 +82,6 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const formId = useId()
-const roleInputId = useId()
 const tabLabel = ref(props.tabs[0]?.label ?? '')
 const picked = ref<SubjectOption | null>(null)
 const roleId = ref<string | null>(null)

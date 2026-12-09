@@ -1,73 +1,51 @@
 <template>
-  <div class="flex flex-col gap-4">
-    <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
+  <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New role"
+             empty-state-text="No roles yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="editorVisible ? editing?.id : undefined"
+             @update:search="tableSearch = $event" @on-row-click="row => open(row as RoleRow)" @add-item="edit(null)">
+    <template #item.name="{ item }">
+      <span class="flex min-w-0 flex-col font-sans">
+        <span class="flex items-center gap-2 text-sm text-surface-950 dark:text-surface-0">
+          <span class="truncate" v-tooltip.top="item.name">{{ item.name }}</span>
+          <Tag v-if="item.builtIn" value="Built-in" severity="secondary" class="shrink-0 !text-[10px]" />
+        </span>
+        <span v-if="item.description" class="truncate text-xs text-muted-color" v-tooltip.top="item.description">{{ item.description }}</span>
+        <span v-if="applicationId && item.role.tenantAssignable" class="text-xs text-muted-color">Granted by tenant administrators</span>
+      </span>
+    </template>
+    <template #item.permissions="{ item }">
+      <span class="flex flex-wrap gap-1">
+        <TableChip v-for="permission in item.permissions" :key="permission">{{ permission }}</TableChip>
+      </span>
+    </template>
+  </CrudTable>
 
-    <DashboardSection :icon="ShieldCheck" :tint="tint ?? TINTS.green" title="Roles" :count="loading ? undefined : roles.length"
-                      :description="applicationId
-                          ? 'A role says what its holders may do with each entity and each service of the application. The built-in roles reach every entity; the application\'s own name the ones they reach.'
-                          : 'A role bundles permissions. The built-in roles come with the system; your organization defines its own from the same catalog.'">
-      <template #actions>
-        <Button v-if="manages" label="New role" icon="pi pi-plus" size="small" @click="edit(null)" />
-      </template>
-      <div v-if="loading" class="flex flex-col gap-2 p-5">
-        <Skeleton v-for="n in 3" :key="n" height="2.5rem" />
-      </div>
-      <DataTable v-else :value="roles">
-        <Column header="Role" style="width: 32%">
-          <template #body="{ data }">
-            <span class="flex flex-col">
-              <span class="flex items-center gap-2 text-sm text-surface-950 dark:text-surface-0">
-                {{ data.name }}
-                <Tag v-if="data.builtIn" value="Built-in" severity="secondary" class="!text-[10px]" />
-              </span>
-              <span v-if="data.description" class="text-xs text-muted-color">{{ data.description }}</span>
-              <span v-if="applicationId && data.tenantAssignable" class="text-xs text-muted-color">Granted by tenant administrators</span>
-            </span>
-          </template>
-        </Column>
-        <Column header="Permissions" style="width: 50%">
-          <template #body="{ data }">
-            <span class="flex flex-wrap gap-1">
-              <TableChip v-for="permission in data.permissions" :key="permission">{{ describePermission(permission) }}</TableChip>
-              <TableChip v-for="(held, definitionId) in data.definitionPermissions" :key="definitionId">{{ describeDefinition(String(definitionId), held) }}</TableChip>
-            </span>
-          </template>
-        </Column>
-        <Column style="width: 18%">
-          <template #body="{ data }">
-            <div v-if="manages && !data.builtIn" class="flex justify-end gap-1">
-              <Button label="Edit" icon="pi pi-pencil" size="small" severity="secondary" text @click="edit(data)" />
-              <Button label="Delete" icon="pi pi-trash" size="small" severity="danger" text @click="confirmDelete(data)" />
-            </div>
-          </template>
-        </Column>
-      </DataTable>
-    </DashboardSection>
-
-    <RoleEditorDrawer v-model:visible="editorVisible" :role="editing" :catalog="catalog" :roles="roles" :application-id="applicationId"
-                      :definitions="definitions" @saved="onSaved" />
-    <ConfirmDialog :group="confirmGroup" />
-  </div>
+  <RoleEditorDrawer v-model:visible="editorVisible" :role="editing" :catalog="catalog" :roles="roles" :application-id="applicationId"
+                    :definitions="definitions" @saved="onSaved" />
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
-import Button from 'primevue/button'
-import ConfirmDialog from 'primevue/confirmdialog'
-import Column from 'primevue/column'
-import DataTable from 'primevue/datatable'
-import Message from 'primevue/message'
-import Skeleton from 'primevue/skeleton'
+import { ref, watch } from 'vue'
+import type { MenuItem } from 'primevue/menuitem'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { ShieldCheck } from '@lucide/vue'
 import type { RoleDefinition } from '@kinotic-ai/management-api'
-import { DashboardSection, TINTS, TableChip, describePermission, permissionLabel, showErrorToast, splitPermission } from '@kinotic-ai/frontend-common'
+import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, TableChip, describePermission, isAuthorizationError, listPageLoader, permissionLabel,
+         showErrorToast, splitPermission, useCrudTablePage } from '@kinotic-ai/frontend-common'
 import { useManagesAccess } from '@/composables/useAccess'
 import { type DefinitionOption, definitionName } from './applicationResources'
 import RoleEditorDrawer from './RoleEditorDrawer.vue'
 import { roleSourceOf } from './roleSource'
+
+/** A role as the table lists it: the role, and what it holds, each permission and each named definition in words. */
+interface RoleRow extends DescriptiveIdentifiable {
+  id: string
+  name: string
+  description: string
+  builtIn: boolean
+  permissions: string[]
+  role: RoleDefinition
+}
 
 /**
  * The roles of the organization, or of one application: the built-in ones, read-only, and the custom ones a
@@ -78,7 +56,6 @@ const props = defineProps<{
   applicationId?: string
   /** The application's entity definitions, which a role of its own names. */
   definitions?: DefinitionOption[]
-  tint?: string
 }>()
 
 const emit = defineEmits<{
@@ -86,42 +63,65 @@ const emit = defineEmits<{
   (e: 'changed'): void
 }>()
 
+const HEADERS: CrudHeader[] = [
+  { field: 'name', header: 'Role', sortable: false, width: '34%' },
+  { field: 'permissions', header: 'Permissions', sortable: false, width: '66%' }
+]
+
 const toast = useToast()
 const confirm = useConfirm()
-// the dialog this list hosts answers its own confirmations only, whatever else on the page hosts one
-const confirmGroup = useId()
-const source = computed(() => roleSourceOf(props.applicationId))
 const manages = useManagesAccess(() => props.applicationId)
 
+const { tableSearch, dataSource, refreshTable, removeRow } =
+    useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.permissions]))
+
+// every role and the catalog as last read, which the editor offers a role's level and permissions from
 const roles = ref<RoleDefinition[]>([])
 const catalog = ref<Record<string, string[]>>({})
-const loading = ref(true)
-const error = ref<string | null>(null)
 const editorVisible = ref(false)
 const editing = ref<RoleDefinition | null>(null)
 
 // the page is kept when the header switches the application in place
-watch(() => props.applicationId, load, { immediate: true })
+watch(() => props.applicationId, refreshTable)
 
-async function load(): Promise<void> {
-  const loadingFrom = source.value
-  loading.value = true
-  error.value = null
+async function fetchRows(): Promise<RoleRow[]> {
+  const source = roleSourceOf(props.applicationId)
   try {
-    const [loadedRoles, loadedCatalog] = await Promise.all([loadingFrom.findRoles(), loadingFrom.findPermissions()])
-    if (loadingFrom === source.value) {
-      // the built-in roles first, then the custom ones, each set by name
-      roles.value = [...loadedRoles].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name))
-      catalog.value = loadedCatalog
-    }
+    const [loadedRoles, loadedCatalog] = await Promise.all([source.findRoles(), source.findPermissions()])
+    roles.value = loadedRoles
+    catalog.value = loadedCatalog
+    // the built-in roles first, then the custom ones, each set by name
+    return [...loadedRoles].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name)).map(role => ({
+      id: role.id!,
+      name: role.name,
+      description: role.description ?? '',
+      builtIn: role.builtIn,
+      permissions: [
+        ...role.permissions.map(describePermission),
+        ...Object.entries(role.definitionPermissions ?? {}).map(([definitionId, held]) => describeDefinition(definitionId, held))
+      ],
+      role
+    }))
   } catch (err) {
-    if (loadingFrom === source.value) {
-      error.value = err instanceof Error ? err.message : String(err)
+    // a refusal is shown by the table in place of its rows
+    if (!isAuthorizationError(err)) {
+      showErrorToast(toast, 'Failed to load the roles', err, { life: 8000 })
     }
-  } finally {
-    if (loadingFrom === source.value) {
-      loading.value = false
-    }
+    throw err
+  }
+}
+
+function rowActions(item: RoleRow): MenuItem[] {
+  return manages.value && !item.builtIn
+      ? [{ label: 'Edit role', icon: 'pi pi-pencil', command: () => edit(item.role) },
+         { label: 'Delete role', icon: 'pi pi-trash', command: () => confirmDelete(item.role) }]
+      : []
+}
+
+// a built-in role cannot be changed, so only a custom role opens
+function open(row: RoleRow): void {
+  if (manages.value && !row.builtIn) {
+    edit(row.role)
   }
 }
 
@@ -137,13 +137,12 @@ function edit(role: RoleDefinition | null): void {
 }
 
 function onSaved(): void {
-  void load()
+  refreshTable()
   emit('changed')
 }
 
 function confirmDelete(role: RoleDefinition): void {
   confirm.require({
-    group: confirmGroup,
     header: 'Delete role',
     message: `Delete ${role.name}? A role a grant still holds cannot be deleted; revoke those grants first.`,
     icon: 'pi pi-exclamation-triangle',
@@ -155,8 +154,8 @@ function confirmDelete(role: RoleDefinition): void {
 
 async function deleteRole(role: RoleDefinition): Promise<void> {
   try {
-    await source.value.deleteRole(role.id!)
-    roles.value = roles.value.filter(listed => listed.id !== role.id)
+    await roleSourceOf(props.applicationId).deleteRole(role.id!)
+    removeRow(role.id!)
     emit('changed')
     toast.add({ severity: 'success', summary: 'Role deleted', life: 4000 })
   } catch (err) {

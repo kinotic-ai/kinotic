@@ -10,7 +10,7 @@
         <div class="flex flex-col gap-5 p-5">
           <div>
             <label for="role-name" class="mb-2 block text-sm font-medium">Name</label>
-            <InputText id="role-name" v-model="name" :placeholder="applicationId ? 'Accountant' : 'Release manager'" autocomplete="off" autofocus class="w-full" />
+            <InputText id="role-name" v-model="name" placeholder="Role name" autocomplete="off" autofocus class="w-full" />
           </div>
           <div>
             <label for="role-description" class="mb-2 flex items-center justify-between text-sm font-medium">
@@ -57,15 +57,15 @@
       <DashboardSection v-if="groups.length > 0" :icon="applicationId ? UsersRound : ShieldCheck" :tint="tint"
                         :title="applicationId ? 'Tenant administration' : 'Permissions'"
                         :description="applicationId
-                            ? 'What holders may do for the users of their own tenant: see or manage who its users are, and see or manage their roles and its sign-in providers. The built-in Tenant Admin role holds all of it.'
+                            ? 'This role may also manage its holder\'s own tenant. Tick these for a role a customer\'s administrator holds, and leave them off for everyone else. The built-in Tenant Admin role has all of them.'
                             : `${selected.length} selected. Deleting implies editing and editing implies reading.`">
         <fieldset v-for="group in groups" :key="group.type" class="border-t border-surface-100 px-5 py-4 first:border-t-0 dark:border-surface-800">
           <!-- an application's role has the tenant's group alone, which the card's title names -->
           <legend v-if="!applicationId" class="float-left mb-2 w-full text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">{{ group.label }}</legend>
-          <div class="clear-both grid gap-2 sm:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+          <div :class="['clear-both grid gap-2 sm:grid-cols-2', applicationId ? '' : '@3xl:grid-cols-3 @5xl:grid-cols-4']">
             <label v-for="option in group.options" :key="option.name" class="flex cursor-pointer items-center gap-2 text-sm text-surface-800 dark:text-surface-100">
               <Checkbox v-model="selected" :value="option.name" />
-              {{ option.label }}
+              {{ applicationId ? tenantLabel(option) : option.label }}
             </label>
           </div>
         </fieldset>
@@ -118,6 +118,13 @@ const props = defineProps<{
 // a role of an application is homed at the tenant, and the rows' permissions are those of the definition's type
 const APPLICATION_ROLE_HOME = TENANT
 const ROWS_TYPE = ENTITY_DEFINITION
+// what each of a tenant's own permissions lets a customer's administrator do in their tenant
+const TENANT_PERMISSION_LABELS: Record<string, string> = {
+  can_read_members: 'See the tenant\'s users',
+  can_manage_members: 'Invite, disable and remove users',
+  can_read_access: 'See users\' roles and the sign-in providers',
+  can_manage_access: 'Give and take roles, set up sign-in providers'
+}
 
 const emit = defineEmits<{
   (e: 'update:visible', visible: boolean): void
@@ -167,6 +174,12 @@ const groups = computed(() => {
   }
   return types.map(type => ({ type, label: typeLabel(type), options: optionsOf(type) }))
 })
+
+// A tenant's permission said as what it lets a customer's administrator do; one a service declared on the tenant keeps its own label
+function tenantLabel(option: { name: string, label: string }): string {
+  const permission = splitPermission(option.name).permission
+  return Object.hasOwn(TENANT_PERMISSION_LABELS, permission) ? TENANT_PERMISSION_LABELS[permission]! : option.label
+}
 
 function optionsOf(type: string): { name: string, label: string }[] {
   return (props.catalog[type] ?? []).map(permission => ({ name: permission, label: permissionLabel(splitPermission(permission).permission) }))

@@ -4,7 +4,7 @@
     position="right"
     modal
     blockScroll
-    :class="['!w-full transition-[width] duration-200', expanded ? 'lg:!w-[min(72rem,92vw)]' : 'sm:!w-[40rem]']"
+    :class="['!w-full transition-[width] duration-200', expanded ? '' : 'sm:!w-[40rem]']"
     :pt="pt"
     @update:visible="onVisibleChange"
   >
@@ -47,7 +47,7 @@ import '../styles/drawer-slide.css'
  * heading of the panel's body, the form in the default slot, and the form's buttons in the
  * {@code footer} slot. The bar and the heading are those of {@code SteppingDrawer} and the page it shows. Emits {@code close} when dismissed by the close
  * button, Escape, or a click on the backdrop. An {@code expandable} drawer has a button in its header
- * that widens it for a form with more to show than the narrow panel holds, and opens narrow each time.
+ * that fills the screen with it, for a form with more to show than the narrow panel holds, and opens narrow each time.
  */
 const props = defineProps<{
   visible: boolean
@@ -61,7 +61,7 @@ const emit = defineEmits<{
 }>()
 
 const expanded = ref(false)
-const expandLabel = computed(() => expanded.value ? 'Narrow the panel' : 'Widen the panel')
+const expandLabel = computed(() => expanded.value ? 'Exit full screen' : 'Full screen')
 
 watch(() => props.visible, visible => {
   if (visible) {

@@ -44,7 +44,7 @@
     </DashboardSection>
 
     <GrantAccessDrawer v-model:visible="grantDrawerVisible" :description="`Give a member or a group a role on this ${resourceTypeLabel}.`"
-                       :tabs="grantTabs" :roles="fittingRoles"
+                       :tint="tint" :tabs="grantTabs" :roles="fittingRoles"
                        :role-hint="`The role's permissions reach this ${resourceTypeLabel} and everything inside it.`"
                        :grant="grant" @granted="onGranted" />
   </div>
