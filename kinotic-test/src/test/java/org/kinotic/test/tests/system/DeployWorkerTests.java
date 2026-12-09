@@ -7,9 +7,11 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.ServiceRegistry;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
+import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.domain.api.model.Requeue;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
@@ -65,7 +67,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The deployment workers against their real repositories: what each answers for an intent it cannot
  * carry out, for a record the commit dropped, and for a removal, what the microservice worker
- * does with a restart, and what the project worker reports once its deployment run has ended. A
+ * does with a restart and with a VM its node did not start, and what the project worker reports
+ * once its deployment run has ended. A
  * worker is called directly where the test asserts its answer, as the reconcile master calls it; a
  * removal, a restart and the end of a run are left to the master running in this context, and the
  * test waits for the record to go, the VM to be replaced, or the outcome to be reported.
@@ -336,6 +339,51 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
+    public void aMicroserviceWhoseNodeWasDownIsStartedOnceTheNodeIsBack() throws Exception {
+        String projectId = "worker-node-back";
+        deployableProject(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        // the project's node is not registered, so the start fails and answers the intent, which the
+        // deploy job and the console read
+        MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                   found -> found.getState().getObserved() != null
+                                                           && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), "the start never failed: " + describe(failed));
+        assertNotNull(failed.getFailureMessage());
+
+        // nothing renews the intent: the master calls the worker again, and the node now takes the start
+        registerNode();
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+
+        assertEquals(1, vmManager.started.size());
+        assertEquals(WorkloadStatus.RUNNING, await(workloads.findById(deployed.getWorkloadId())).getStatus());
+        assertEquals(new DeploymentState(DeploymentStatusType.DEPLOYED, COMMIT), deployed.getState().getObserved());
+        assertNull(deployed.getFailureMessage());
+    }
+
+    @Test
+    public void aMicroserviceWhoseStartWentUnansweredKeepsTheVmItsNodeMayRun() throws Exception {
+        String projectId = "worker-start-unanswered";
+        deployable(projectId);
+        vmManager.failStartWith = new RpcServiceUnavailableException("node left the cluster mid-call");
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        MicroserviceDeployment unreachable = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                        found -> StatusConditions.has(found.getState().getConditions(),
+                                                                                      StatusConditionType.NODE_UNREACHABLE));
+        assertTrue(StatusConditions.has(unreachable.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE),
+                   "the deployment never said its node is unreachable: " + describe(unreachable));
+        assertNotNull(unreachable.getWorkloadId(), "the VM the node may be running is the deployment's");
+        assertEquals(WorkloadStatus.STARTING, await(workloads.findById(unreachable.getWorkloadId())).getStatus());
+        assertEquals(1, await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().size(),
+                     "no second VM is started beside one the node may be running");
+        assertFalse(unreachable.getState().getObserved() != null
+                            && unreachable.getState().getObserved().phase() == DeploymentStatusType.FAILED,
+                    "a start the node may have carried out is not a failure");
+    }
+
+    @Test
     public void anOrphanedUiAnswersTheIntentAndKeepsServing() throws Exception {
         DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT);
         UiDeployment deployment = ui("worker-ui-orphaned", "site", orphaned);
@@ -519,9 +567,22 @@ public class DeployWorkerTests extends KinoticTestBase {
      * with one microservice, {@code api}: everything the microservice worker needs to run a VM.
      */
     private void deployable(String projectId) throws Exception {
+        registerNode();
+        deployableProject(projectId);
+    }
+
+    /** Registers the node {@link #NODE_ID}, served by a stub vm-manager. */
+    private void registerNode() throws Exception {
         await(runAsNode(NODE_ID, () -> nodeOrchestration.registerNode(NodeFixtures.registration(NODE_ID, 4, 4096, 10240))));
         vmManager = new StubVmManager();
         await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
+    }
+
+    /**
+     * A project deployed to the node {@link #NODE_ID}, whether or not it is registered, with the
+     * artifacts of {@link #COMMIT} and one microservice, {@code api}.
+     */
+    private void deployableProject(String projectId) throws Exception {
         projectIds.add(projectId);
         Project project = new Project();
         project.setId(projectId);
