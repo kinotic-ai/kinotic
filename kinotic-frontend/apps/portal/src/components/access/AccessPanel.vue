@@ -16,13 +16,13 @@
     <div class="flex flex-col">
       <h2 class="text-base font-semibold text-surface-950 dark:text-surface-0">Grants</h2>
       <p class="mt-1 mb-4 text-sm text-muted-color">{{ grantsDescription }}</p>
-      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :label-of="labelOf" where-header="Granted on"
-                   :add-label="canManageAccess ? 'Grant access' : undefined" empty-text="No grants here yet"
-                   :revoke="canManageAccess ? revoke : undefined" :revocable="madeHere" :revoke-where="() => 'here'"
+      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :offered-roles="fittingRoles" :tint="tint" :label-of="labelOf"
+                   where-header="Granted on" :add-label="canManageAccess ? 'Grant access' : undefined" empty-text="No grants here yet"
+                   :grant="canManageAccess ? grantOn : undefined" :revoke="canManageAccess ? revoke : undefined" :revocable="madeHere" :revoke-where="() => 'here'"
                    revoke-consequence="They keep whatever other grants reach them." @add="grantDrawerVisible = true">
         <!-- nothing is above the organization, so every grant on it was made here -->
         <template v-if="resource.type !== 'organization'" #where="{ grant }">
-          <span v-if="madeHere(grant)" class="font-sans text-sm text-muted-color">Here</span>
+          <span v-if="madeHere(grant)" class="font-sans text-sm text-muted-color">This {{ resourceTypeLabel }}</span>
           <TableChip v-else :icon="MapPin" :to="accessPath(grant.resource, context) ?? undefined">
             {{ typeLabel(grant.resource.type) }} {{ grant.resource.id }}
           </TableChip>
@@ -56,7 +56,7 @@ import { useSubjects } from './useSubjects'
  */
 const props = defineProps<{
   resource: Resource
-  /** Classes of the check's icon tile, one of TINTS. */
+  /** Classes of the cards' icon tiles, one of TINTS. */
   tint: string
   /** The ids of the ancestors the caller is looking at, for the links to where a grant was made. */
   applicationId?: string
@@ -137,7 +137,11 @@ async function explain(subject: Subject, permission: string): Promise<CheckedAcc
 }
 
 function grant(subject: Subject, roleId: string): Promise<Grant> {
-  return Kinotic.permissions.grant(subject, roleId, props.resource)
+  return grantOn(subject, roleId, props.resource)
+}
+
+function grantOn(subject: Subject, roleId: string, resource: Resource): Promise<Grant> {
+  return Kinotic.permissions.grant(subject, roleId, resource)
 }
 
 function revoke(grant: Grant): Promise<void> {

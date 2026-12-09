@@ -6,9 +6,9 @@
     <div v-else class="flex flex-col gap-4">
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
-      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :label-of="labelOf" :detail-of="subject => optionOf(subject)?.staff"
+      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :tint="TINTS.ink" :label-of="labelOf" :detail-of="subject => optionOf(subject)?.staff"
                    :add-label="canManageAccess ? 'Grant access' : undefined" :empty-text="subjectFilter ? 'No grants for them yet' : 'No grants yet'"
-                   :revoke="canManageAccess ? revoke : undefined"
+                   :grant="canManageAccess ? grant : undefined" :revoke="canManageAccess ? revoke : undefined"
                    revoke-consequence="They lose every permission the role gave them on the system." @add="grantDrawerVisible = true">
         <template v-if="subjectFilter" #toolbar>
           <Button label="Show everyone" icon="pi pi-filter-slash" size="small" severity="secondary" outlined

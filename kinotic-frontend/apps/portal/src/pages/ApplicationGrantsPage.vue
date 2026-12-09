@@ -12,9 +12,9 @@
       <Message v-if="error" severity="error" :closable="false" class="mb-4">{{ error }}</Message>
 
       <p class="mb-4 text-sm text-muted-color">{{ whereDescription }}</p>
-      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :label-of="labelOf" :detail-of="detailOf" where-header="Where"
+      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :tint="TINTS.blue" :label-of="labelOf" :detail-of="detailOf" where-header="Where"
                    :add-label="canManageAccess ? 'Grant access' : undefined" empty-text="No grants here yet"
-                   :revoke="canManageAccess ? revoke : undefined" :revoke-where="grant => `on ${resourceLabel(grant.resource, definitions)}`"
+                   :grant="canManageAccess ? grant : undefined" :revoke="canManageAccess ? revoke : undefined" :revoke-where="grant => `on ${resourceLabel(grant.resource, definitions)}`"
                    revoke-consequence="They keep whatever other grants reach them." @add="grantDrawerVisible = true">
         <template #toolbar>
           <Select v-model="where" :options="whereOptions" option-label="label" option-value="id" editable size="small"
@@ -41,7 +41,7 @@ import Select from 'primevue/select'
 import { MapPin } from '@lucide/vue'
 import { Kinotic } from '@kinotic-ai/core'
 import { type Grant, type Resource, type RoleDefinition, type Subject, SubjectType } from '@kinotic-ai/management-api'
-import { NoAccessState, PageHeader, TableChip, errorMessage, isAuthorizationError, latestOnly } from '@kinotic-ai/frontend-common'
+import { NoAccessState, PageHeader, TINTS, TableChip, errorMessage, isAuthorizationError, latestOnly } from '@kinotic-ai/frontend-common'
 import { GrantsTable } from '@kinotic-ai/frontend-common/management'
 import EndUserGrantDrawer from '@/components/access/EndUserGrantDrawer.vue'
 import { EVERY_DEFINITION, WHOLE_APPLICATION, definitionChoices, grantsDescription, resourceLabel, resourceOf, tenantOf, tenantOption,
@@ -151,6 +151,10 @@ function detailOf(subject: Subject): string {
     ret = machines.value.some(option => option.subject.id === subject.id) ? 'Machine' : 'User'
   }
   return ret
+}
+
+function grant(subject: Subject, roleId: string, resource: Resource): Promise<Grant> {
+  return Kinotic.applicationAccess.grant(props.applicationId, subject, roleId, resource)
 }
 
 function revoke(grant: Grant): Promise<void> {
