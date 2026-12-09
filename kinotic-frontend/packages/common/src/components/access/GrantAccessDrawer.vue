@@ -11,15 +11,17 @@
       <slot />
       <DashboardSection :icon="ShieldCheck" :tint="tint" title="Role" :description="roleHint">
         <div class="p-5">
+          <!-- The list takes the field's width as its least width, so a width of none keeps it as wide as the field
+               and inside the drawer; a summary longer than that is cut off -->
           <Select v-model="roleId" :options="roles" option-label="name" option-value="id" filter placeholder="Choose a role"
-                  aria-label="Role" class="w-full">
+                  aria-label="Role" class="w-full" overlay-class="!w-0">
             <template #option="{ option }">
-              <div class="flex flex-col">
+              <div class="flex min-w-0 flex-col">
                 <span class="flex items-center gap-2 text-sm">
-                  {{ option.name }}
-                  <Tag v-if="option.builtIn" value="Built-in" severity="secondary" class="!text-[10px]" />
+                  <span class="truncate">{{ option.name }}</span>
+                  <Tag v-if="option.builtIn" value="Built-in" severity="secondary" class="shrink-0 !text-[10px]" />
                 </span>
-                <span class="text-xs text-muted-color">{{ summarizeRole(option) }}</span>
+                <span class="truncate text-xs text-muted-color">{{ summarizeRole(option) }}</span>
               </div>
             </template>
           </Select>
