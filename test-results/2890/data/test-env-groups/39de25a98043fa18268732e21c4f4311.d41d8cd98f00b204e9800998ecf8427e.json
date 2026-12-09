@@ -1,0 +1,1 @@
+{"id":"39de25a98043fa18268732e21c4f4311.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.sql.parsers.UpdateStatementParserTest.whenObjectLiteralFieldIsNull_thenMapCarriesNullForThatField","name":"whenObjectLiteralFieldIsNull_thenMapCarriesNullForThatField()","status":"passed","testResultsByEnv":{"default":"37ed99bc74c3246aebbc215490a0766b"}}
