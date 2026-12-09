@@ -1,6 +1,9 @@
 <template>
   <DashboardSection :icon="ShieldCheck" :tint="tint" :title="label" :description="hint">
-    <RoleTickList v-model="held.ticked" :roles="held.roles" :disabled="disabled" />
+    <PickedList v-model="held.picked" :options="held.roles" add-placeholder="Add a role" empty-text="No role yet"
+                none-left-text="No other role can be granted here" :disabled="disabled">
+      <template #item="{ item }"><RoleLabel :role="item" /></template>
+    </PickedList>
     <template v-if="held.elsewhere.length > 0">
       <span class="block border-t border-surface-200 px-5 pt-4 pb-2 text-xs font-semibold uppercase tracking-wider text-surface-500 dark:border-surface-700 dark:text-surface-400">Roles in one place only</span>
       <ul class="divide-y divide-surface-100 dark:divide-surface-800">
@@ -23,19 +26,19 @@
 import Button from 'primevue/button'
 import { MapPin, ShieldCheck } from '@lucide/vue'
 import type { Resource } from '@kinotic-ai/management-api'
-import { DashboardSection, TableChip } from '@kinotic-ai/frontend-common'
-import { RoleTickList } from '@kinotic-ai/frontend-common/management'
+import { DashboardSection, PickedList, TableChip } from '@kinotic-ai/frontend-common'
+import { RoleLabel } from '@kinotic-ai/frontend-common/management'
 import type { HeldRoles } from './useHeldRoles'
 
 /**
- * A card of the roles a person or a group holds, as tick boxes: one per role granted on the whole application or
- * on the organization, then the roles the subject was granted on one part alone, each with the part it names.
+ * A card of the roles a person or a group holds: a picker that adds a role and the list of the roles granted on
+ * the whole application or on the organization, then the roles the subject was granted on one part alone, each with the part it names.
  */
 defineProps<{
   held: HeldRoles
   /** The card's title. */
   label: string
-  /** What ticking a role gives, under the title. */
+  /** What holding a role here gives, under the title. */
   hint: string
   /** Classes of the card's icon tile, one of TINTS. */
   tint: string

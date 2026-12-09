@@ -172,7 +172,7 @@ function edit(group: Group | null): void {
 function confirmDelete(group: GroupRow): void {
   confirm.require({
     header: 'Delete group',
-    message: `Delete ${group.name}? A group that still holds a role cannot be deleted; untick its roles first.`,
+    message: `Delete ${group.name}? A group that still holds a role cannot be deleted; remove its roles first.`,
     icon: 'pi pi-exclamation-triangle',
     acceptProps: { label: 'Delete', severity: 'danger' },
     rejectProps: { label: 'Keep', severity: 'secondary', outlined: true },

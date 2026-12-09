@@ -12,7 +12,7 @@ export interface RoleSource {
   findPermissions(): Promise<Record<string, string[]>>
   saveRole(role: RoleDefinition): Promise<RoleDefinition>
   deleteRole(roleId: string): Promise<void>
-  /** Where a role ticked for a person or a group is granted: the whole application, or the organization. */
+  /** Where a role picked for a person or a group is granted: the whole application, or the organization. */
   home: Resource
   /** The grants made on the {@link home}, to anyone. */
   findHomeGrants(): Promise<Grant[]>

@@ -72,9 +72,9 @@ import HeldRolesField from './HeldRolesField.vue'
 import { useHeldRoles } from './useHeldRoles'
 
 /**
- * One group of the organization, or of an application: who it is, the roles it holds, ticked and unticked by a
- * member who manages access, and its members, added and removed by the same member. A role ticked is granted to
- * the group on the whole application, or on the organization, and one unticked is revoked there; the roles the
+ * One group of the organization, or of an application: who it is, the roles it holds and its members, both
+ * added and removed by a member who manages access. A role added is granted to
+ * the group on the whole application, or on the organization, and one removed is revoked there; the roles the
  * group was granted on one part alone, such as one tenant or one project, are listed and can be removed.
  */
 const props = defineProps<{
@@ -125,11 +125,11 @@ const summary = computed(() => props.applicationId ? 'A group of the application
 const rolesHint = computed(() => {
   let ret: string
   if (!props.applicationId) {
-    ret = 'Every member holds the ticked roles on the organization and everything inside it.'
+    ret = 'Every member holds these roles on the organization and everything inside it.'
   } else if (props.group.defaultGroup) {
-    ret = 'Every user joins this group when created, so the ticked roles are what a new user starts with, each within their own tenant.'
+    ret = 'Every user joins this group when created, so these roles are what a new user starts with, each within their own tenant.'
   } else {
-    ret = 'Every member holds the ticked roles across the application, each within their own tenant.'
+    ret = 'Every member holds these roles across the application, each within their own tenant.'
   }
   return ret
 })

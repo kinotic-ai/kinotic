@@ -15,15 +15,7 @@
                and inside the drawer; a summary longer than that is cut off -->
           <Select v-model="roleId" :options="roles" option-label="name" option-value="id" filter placeholder="Choose a role"
                   aria-label="Role" class="w-full" overlay-class="!w-0">
-            <template #option="{ option }">
-              <div class="flex min-w-0 flex-col">
-                <span class="flex items-center gap-2 text-sm">
-                  <span class="truncate">{{ option.name }}</span>
-                  <Tag v-if="option.builtIn" value="Built-in" severity="secondary" class="shrink-0 !text-[10px]" />
-                </span>
-                <span class="truncate text-xs text-muted-color">{{ summarizeRole(option) }}</span>
-              </div>
-            </template>
+            <template #option="{ option }"><RoleLabel :role="option" /></template>
           </Select>
         </div>
       </DashboardSection>
@@ -41,14 +33,13 @@ import { computed, ref, useId, watch } from 'vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
-import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { ShieldCheck, UserRound } from '@lucide/vue'
 import type { Grant, RoleDefinition, Subject } from '@kinotic-ai/management-api'
 import DashboardSection from '../DashboardSection.vue'
 import FormDrawer from '../FormDrawer.vue'
 import { showErrorToast } from '../../util/helpers'
-import { summarizeRole } from '../../util/access'
+import RoleLabel from './RoleLabel.vue'
 import type { SubjectOption } from './SubjectOption'
 import SubjectPicker from './SubjectPicker.vue'
 import type { SubjectPickerTab } from './SubjectPickerTab'

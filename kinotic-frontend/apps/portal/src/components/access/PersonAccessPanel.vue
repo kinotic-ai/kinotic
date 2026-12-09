@@ -5,23 +5,22 @@
   </div>
   <form v-else class="flex flex-col gap-4" @submit.prevent="save">
     <DashboardSection :icon="UsersRound" :tint="tint" title="Groups"
-                      :description="applicationId ? 'The user holds every role of the groups ticked.' : 'The member holds every role of the groups ticked.'">
-      <p v-if="groups.length === 0" class="px-5 py-4 text-[0.8125rem] text-muted-color">No groups yet. Create one on the Groups page.</p>
-      <div v-else class="divide-y divide-surface-100 dark:divide-surface-800">
-        <label v-for="group in groups" :key="group.id!" :class="['flex items-start gap-3 px-5 py-3', manages ? 'cursor-pointer' : '']">
-          <Checkbox v-model="tickedGroups" :value="group.id" :disabled="!manages" class="mt-0.5" />
+                      :description="applicationId ? 'The user holds every role of the groups they are in.' : 'The member holds every role of the groups they are in.'">
+      <PickedList v-model="pickedGroups" :options="groups" add-placeholder="Add to a group" empty-text="In no group yet"
+                  :none-left-text="groups.length === 0 ? 'No groups yet. Create one on the Groups page.' : 'In every group already'" :disabled="!manages">
+        <template #item="{ item }">
           <span class="flex min-w-0 flex-col gap-1">
             <span class="flex items-center gap-2 text-sm text-surface-950 dark:text-surface-0">
-              {{ group.name }}
-              <Tag v-if="group.defaultGroup" value="Default" severity="secondary" class="!text-[10px]" />
+              <span class="truncate">{{ item.name }}</span>
+              <Tag v-if="item.defaultGroup" value="Default" severity="secondary" class="shrink-0 !text-[10px]" />
             </span>
-            <span v-if="rolesOf(group).length > 0" class="flex flex-wrap gap-1">
-              <TableChip v-for="roleId in rolesOf(group)" :key="roleId">{{ held.roleName(roleId) }}</TableChip>
+            <span v-if="rolesOf(item).length > 0" class="flex flex-wrap gap-1">
+              <TableChip v-for="roleId in rolesOf(item)" :key="roleId">{{ held.roleName(roleId) }}</TableChip>
             </span>
             <span v-else class="text-xs text-muted-color">Holds no role yet</span>
           </span>
-        </label>
-      </div>
+        </template>
+      </PickedList>
     </DashboardSection>
     <HeldRolesField :held="held" label="Roles given directly" :tint="tint" :resource-label="resourceLabel" :disabled="!manages"
                     :hint="applicationId ? 'Held by this user alone, within their own tenant, on top of what their groups give.'
@@ -35,14 +34,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { UsersRound } from '@lucide/vue'
 import { type Grant, type Group, type Resource, type Subject, SubjectType } from '@kinotic-ai/management-api'
-import { DashboardSection, TableChip, errorMessage, settleAll, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
+import { DashboardSection, PickedList, TableChip, errorMessage, settleAll, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
 import { useManagesAccess } from '@/composables/useAccess'
 import { groupSourceOf } from './groupSource'
 import HeldRolesField from './HeldRolesField.vue'
@@ -52,7 +50,7 @@ import { useHeldRoles } from './useHeldRoles'
 /**
  * The access of one person, a member of the organization or a user of an application, as two cards: the groups
  * they are in, each with the roles it holds, and the roles given to the person directly, which a member who
- * manages access ticks and unticks.
+ * manages access adds and removes.
  */
 const props = withDefaults(defineProps<{
   /** The person's id. */
@@ -74,16 +72,16 @@ const held = useHeldRoles(() => props.applicationId)
 const groups = ref<Group[]>([])
 // the grants made to groups across the application, or on the organization
 const groupGrants = ref<Grant[]>([])
-// the ids of the groups the person was in when read, and of the ones ticked
+// the ids of the groups the person was in when read, and of the ones picked
 const memberOf = ref<string[]>([])
-const tickedGroups = ref<string[]>([])
+const pickedGroups = ref<string[]>([])
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 const saving = ref(false)
 
 const subject = computed<Subject>(() => ({ type: SubjectType.USER, id: props.userId }))
-const joined = computed(() => tickedGroups.value.filter(id => !memberOf.value.includes(id)))
-const left = computed(() => memberOf.value.filter(id => !tickedGroups.value.includes(id)))
+const joined = computed(() => pickedGroups.value.filter(id => !memberOf.value.includes(id)))
+const left = computed(() => memberOf.value.filter(id => !pickedGroups.value.includes(id)))
 const changed = computed(() => held.changed || joined.value.length > 0 || left.value.length > 0)
 
 // only the latest load's answer is kept, so the drawer stepping to another person shows that person's access
@@ -107,7 +105,7 @@ async function load(): Promise<void> {
       groups.value = [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
       groupGrants.value = made.filter(grant => grant.subject.type === SubjectType.GROUP)
       memberOf.value = ids
-      tickedGroups.value = [...ids]
+      pickedGroups.value = [...ids]
     }
   } catch (err) {
     if (thisLoad === loads) {

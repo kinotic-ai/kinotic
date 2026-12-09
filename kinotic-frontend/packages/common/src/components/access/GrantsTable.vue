@@ -36,8 +36,11 @@
       </div>
       <form class="flex flex-col gap-4" @submit.prevent="saveRoles">
         <DashboardSection :icon="ShieldCheck" :tint="tint" title="Roles"
-                          :description="changeable(shownRow) ? 'A role ticked is granted here, and one unticked is revoked.' : 'The roles held through this grant. They are changed where the grant was made.'">
-          <RoleTickList v-model="ticked" :roles="offered" :disabled="!changeable(shownRow)" />
+                          :description="changeable(shownRow) ? 'A role added is granted here and one removed is revoked, once saved.' : 'The roles held here. They are changed where they were granted.'">
+          <PickedList v-model="picked" :options="offered" add-placeholder="Add a role" empty-text="No role yet"
+                      none-left-text="No other role can be granted here" :disabled="!changeable(shownRow)">
+            <template #item="{ item }"><RoleLabel :role="item" /></template>
+          </PickedList>
         </DashboardSection>
         <div v-if="changeable(shownRow)" class="flex justify-end">
           <Button type="submit" label="Save roles" icon="pi pi-check" size="small" :loading="saving" :disabled="!changed" />
@@ -63,10 +66,11 @@ import { settleAll, showErrorToast } from '../../util/helpers'
 import CrudTable from '../CrudTable.vue'
 import DashboardSection from '../DashboardSection.vue'
 import InitialsTile from '../InitialsTile.vue'
+import PickedList from '../PickedList.vue'
 import SteppingDrawer from '../SteppingDrawer.vue'
 import SubjectCell from '../SubjectCell.vue'
 import TableChip from '../TableChip.vue'
-import RoleTickList from './RoleTickList.vue'
+import RoleLabel from './RoleLabel.vue'
 import { listPageLoader, useCrudTablePage } from '../useCrudTablePage'
 
 /** A subject's grants on one resource, as the table lists them in one row. */
@@ -80,7 +84,7 @@ interface GrantRow extends DescriptiveIdentifiable {
  * The grants of a store as a list: a row for each subject and the resource its grants were made on, saying who
  * holds which roles, each role a chip, and where the grants were made when the `where` slot says so. The list is
  * searched and paged, and a button starts a new grant when `addLabel` names it. A row opens beside the list with
- * its roles as tick boxes, which a viewer given a `grant` and a `revoke` changes and saves, and a row's menu revokes
+ * its roles, which a viewer given a `grant` and a `revoke` adds to, removes from and saves, and a row's menu revokes
  * each of its grants once the viewer confirms it. The `toolbar` slot holds the page's filters.
  */
 const props = defineProps<{
@@ -88,7 +92,7 @@ const props = defineProps<{
   load: () => Promise<Grant[]>
   /** The roles the grants name, for the name and the permissions of each. */
   roles: RoleDefinition[]
-  /** The roles a row offers as tick boxes; every role when left out. */
+  /** The roles that can be added to a row; every role when left out. */
   offeredRoles?: RoleDefinition[]
   /** Classes of the icon tile of a row's card, one of TINTS. */
   tint: string
@@ -129,11 +133,11 @@ const { selected, visible: drawerVisible, position, open, step, highlighted, hov
 // the row as the table holds it now, so roles saved while the drawer is open show as saved
 const shownRow = computed(() => shownGrantRows.value.find(row => row.id === selected.value?.id) ?? selected.value)
 
-// the ids of the roles ticked in the open row
-const ticked = ref<string[]>([])
+// the ids of the roles picked in the open row
+const picked = ref<string[]>([])
 const saving = ref(false)
 
-// the roles a row can hold, and any it holds beyond them, so every role held shows ticked
+// the roles a row can hold, and any it holds beyond them, so every role held is listed
 const offered = computed(() => {
   const ret = [...props.offeredRoles ?? props.roles]
   for (const grant of shownRow.value?.grants ?? []) {
@@ -147,7 +151,7 @@ const offered = computed(() => {
 
 const changed = computed(() => {
   const held = shownRow.value?.grants.map(grant => grant.roleId) ?? []
-  return ticked.value.length !== held.length || held.some(roleId => !ticked.value.includes(roleId))
+  return picked.value.length !== held.length || held.some(roleId => !picked.value.includes(roleId))
 })
 
 defineExpose({
@@ -203,17 +207,17 @@ function rowActions(row: GrantRow): MenuItem[] {
   return actions
 }
 
-// grants the roles ticked since the row was read and revokes the ones unticked
+// grants the roles added since the row was read and revokes the ones removed
 async function saveRoles(): Promise<void> {
   const row = shownRow.value
   if (!row || !props.grant || !props.revoke) {
     return
   }
   const resource = row.grants[0]!.resource
-  const granted = ticked.value.filter(roleId => !row.grants.some(grant => grant.roleId === roleId))
-  const revoked = row.grants.filter(grant => !ticked.value.includes(grant.roleId))
+  const granted = picked.value.filter(roleId => !row.grants.some(grant => grant.roleId === roleId))
+  const revoked = row.grants.filter(grant => !picked.value.includes(grant.roleId))
   // a row left with no role is no longer listed, so its drawer closes
-  const emptied = ticked.value.length === 0
+  const emptied = picked.value.length === 0
   saving.value = true
   try {
     await settleAll([...granted.map(roleId => props.grant!(row.subject, roleId, resource)), ...revoked.map(grant => props.revoke!(grant))])
@@ -271,6 +275,6 @@ async function revokeConfirmed(grant: Grant): Promise<void> {
 // The drawer shows the roles of the row it is given, and again each time another is: a row stepped to, or the row
 // as read again. Declared last, since it runs at once and reads what is declared above
 watch(shownRow, row => {
-  ticked.value = row?.grants.map(grant => grant.roleId) ?? []
+  picked.value = row?.grants.map(grant => grant.roleId) ?? []
 }, { immediate: true })
 </script>
