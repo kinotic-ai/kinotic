@@ -1,96 +1,78 @@
 <template>
-  <div class="flex flex-col gap-4">
-    <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
+  <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New group"
+             empty-state-text="No groups yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedGroup?.id"
+             @update:search="tableSearch = $event" @row-hover="row => hoverGroup(row as GroupRow)"
+             @on-row-click="row => openGroup(row as GroupRow)" @add-item="edit(null)">
+    <template #item.name="{ item, index }">
+      <span class="flex min-w-0 items-center gap-2.5">
+        <InitialsTile :name="item.name" :index="index" />
+        <span class="truncate" v-tooltip.top="item.name">{{ item.name }}</span>
+        <Tag v-if="item.defaultGroup" value="Default" severity="secondary" class="shrink-0" />
+      </span>
+    </template>
+    <template #item.description="{ item }">
+      <span class="block truncate font-sans" v-tooltip.top="item.description">{{ item.description || '—' }}</span>
+    </template>
+    <template #item.roles="{ item }">
+      <span v-if="item.roles.length > 0" class="flex flex-wrap gap-1">
+        <TableChip v-for="role in item.roles" :key="role">{{ role }}</TableChip>
+      </span>
+      <span v-else class="font-sans text-muted-color">None</span>
+    </template>
+    <template #item.created="{ item }">
+      <TimePill :date="item.created" />
+    </template>
+  </CrudTable>
 
-    <DashboardSection :icon="UsersRound" :tint="tint ?? TINTS.green" title="Groups" :count="loading ? undefined : groups.length"
-                      :description="applicationId
-                          ? 'Every member of a group holds the group\'s roles. Every user joins the default group when created, so its roles are what a new user starts with.'
-                          : 'Every member of a group holds the group\'s roles, for as long as they are in it.'">
-      <template #actions>
-        <Button v-if="manages" label="New group" icon="pi pi-plus" size="small" @click="edit(null)" />
-      </template>
-      <div v-if="loading" class="flex flex-col gap-2 p-5">
-        <Skeleton v-for="n in 2" :key="n" height="2.5rem" />
-      </div>
-      <EmptyChartCharacter v-else-if="groups.length === 0" class="py-6" title="No groups yet"
-                           :hint="manages ? 'Create a group, give it roles and add its members.' : 'An administrator can create groups.'" />
-      <DataTable v-else :value="groups" :table-style="{ tableLayout: 'fixed' }">
-        <Column header="Group" style="width: 28%">
-          <template #body="{ data, index }">
-            <span class="flex min-w-0 items-center gap-3">
-              <InitialsTile :name="data.name" :index="index" />
-              <span class="flex min-w-0 flex-col">
-                <span class="flex items-center gap-2">
-                  <span class="truncate text-sm text-surface-950 dark:text-surface-0">{{ data.name }}</span>
-                  <Tag v-if="data.defaultGroup" value="Default" severity="secondary" />
-                </span>
-                <span v-if="data.description" class="truncate text-xs text-muted-color" v-tooltip.top="data.description">{{ data.description }}</span>
-              </span>
-            </span>
-          </template>
-        </Column>
-        <Column header="Roles" style="width: 36%">
-          <template #body="{ data }">
-            <span v-if="rolesOf(data).length > 0" class="flex flex-wrap gap-1">
-              <TableChip v-for="roleId in rolesOf(data)" :key="roleId">{{ roleName(roleId) }}</TableChip>
-            </span>
-            <span v-else class="text-sm text-muted-color">None</span>
-          </template>
-        </Column>
-        <Column header="Created" style="width: 12%">
-          <template #body="{ data }">{{ data.created ? formatDate(data.created) : '—' }}</template>
-        </Column>
-        <Column style="width: 24%">
-          <template #body="{ data }">
-            <div class="flex justify-end gap-1">
-              <Button label="Members" icon="pi pi-users" size="small" severity="secondary" text @click="openMembers(data)" />
-              <template v-if="manages">
-                <Button label="Edit" icon="pi pi-pencil" size="small" severity="secondary" text @click="edit(data)" />
-                <Button v-if="!data.defaultGroup" label="Delete" icon="pi pi-trash" size="small" severity="danger" text @click="confirmDelete(data)" />
-              </template>
-            </div>
-          </template>
-        </Column>
-      </DataTable>
-    </DashboardSection>
+  <!-- The picked group opens beside the list; the arrows step through the rows the table shows -->
+  <SteppingDrawer v-model:visible="drawerVisible" :position="position" :total="shownGroups.length" @step="stepGroup">
+    <template #title>
+      <span v-if="shownGroup" class="truncate text-sm font-medium text-surface-950 dark:text-surface-0">{{ shownGroup.name }}</span>
+    </template>
+    <GroupDetail v-if="shownGroup" :group="shownGroup.group" :application-id="applicationId" :tint="tint ?? TINTS.green" :index="Math.max(position - 1, 0)"
+                 :can-manage="manages" :resource-label="resourceLabel" :candidates="members" :search-candidates="searchMembers"
+                 @changed="onChanged" @edit="edit(shownGroup.group)" />
+  </SteppingDrawer>
 
-    <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" :resource-label="resourceLabel" @saved="onSaved" />
-    <GroupMembersDrawer v-model:visible="membersVisible" :group="opened" :application-id="applicationId" :can-manage="manages" :candidates="members"
-                        :search-candidates="searchMembers" />
-    <ConfirmDialog :group="confirmGroup" />
-  </div>
+  <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" @saved="onSaved" />
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
-import Button from 'primevue/button'
-import ConfirmDialog from 'primevue/confirmdialog'
-import Column from 'primevue/column'
-import DataTable from 'primevue/datatable'
-import Message from 'primevue/message'
-import Skeleton from 'primevue/skeleton'
+import { computed, ref, watch } from 'vue'
+import type { MenuItem } from 'primevue/menuitem'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { UsersRound } from '@lucide/vue'
-import { type Grant, type Group, type Resource, type RoleDefinition, SubjectType } from '@kinotic-ai/management-api'
-import { DashboardSection, DatetimeUtil, EmptyChartCharacter, InitialsTile, TINTS, TableChip, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
+import { type Group, type Resource, SubjectType } from '@kinotic-ai/management-api'
+import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, InitialsTile, SteppingDrawer, TINTS, TableChip, TimePill,
+         isAuthorizationError, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
 import { useManagesAccess } from '@/composables/useAccess'
+import GroupDetail from './GroupDetail.vue'
 import GroupDrawer from './GroupDrawer.vue'
-import GroupMembersDrawer from './GroupMembersDrawer.vue'
 import { groupSourceOf } from './groupSource'
 import { roleSourceOf } from './roleSource'
 import { useSubjects } from './useSubjects'
 
+/** A group as the table lists it: the group, and the names of the roles it holds across the application, or on the organization. */
+interface GroupRow extends DescriptiveIdentifiable {
+  id: string
+  name: string
+  description: string
+  defaultGroup: boolean
+  created: string | null
+  roles: string[]
+  group: Group
+}
+
 /**
- * The groups of the organization, or of one application, each with the roles it holds across the application or
- * the organization and its members, and, for a member who manages access, creating, editing and deleting them. An
- * application's default group is edited but never deleted.
+ * The groups of the organization, or of one application, each with the roles it holds. A group's row opens the
+ * group beside the list, with its roles and its members, and a member who manages access creates, edits and
+ * deletes groups. An application's default group is edited but never deleted.
  */
 const props = withDefaults(defineProps<{
   /** The application whose groups these are; left out for the organization's. */
   applicationId?: string
-  /** The section's tint; the organization's green when left out. */
+  /** The tint of a group's cards; the organization's green when left out. */
   tint?: string
   /** How a resource a group was granted a role on is named; by its type and id when left out. */
   resourceLabel?: (resource: Resource) => string
@@ -103,31 +85,33 @@ const emit = defineEmits<{
   (e: 'changed'): void
 }>()
 
+const HEADERS: CrudHeader[] = [
+  { field: 'name', header: 'Group', sortable: false, width: '26%' },
+  { field: 'description', header: 'Description', sortable: false, width: '28%', optional: true },
+  { field: 'roles', header: 'Roles', sortable: false, width: '30%' },
+  { field: 'created', header: 'Created', sortable: false, width: '16%', optional: true }
+]
+
 const toast = useToast()
 const confirm = useConfirm()
-// the dialog this list hosts answers its own confirmations only, whatever else on the page hosts one
-const confirmGroup = useId()
 const { members, load: loadSubjects, searchMembers } = useSubjects(() => props.applicationId ?? null)
-
-const source = computed(() => groupSourceOf(props.applicationId))
 const manages = useManagesAccess(() => props.applicationId)
 
-const groups = ref<Group[]>([])
-const roles = ref<RoleDefinition[]>([])
-// the grants made to groups across the application, or on the organization
-const grants = ref<Grant[]>([])
-const loading = ref(true)
-const error = ref<string | null>(null)
+const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
+    useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles]))
+const shownGroups = computed(() => shownRows.value as GroupRow[])
+const { selected: selectedGroup, visible: drawerVisible, position, open: openGroup, step: stepGroup,
+        highlighted: highlightedGroup, hover: hoverGroup } = useSteppingDrawer(shownGroups, group => group.id)
+// the row as the table holds it now, so a group edited while its drawer is open shows as saved
+const shownGroup = computed(() => shownGroups.value.find(row => row.id === selectedGroup.value?.id) ?? selectedGroup.value)
+
 const editorVisible = ref(false)
 const editing = ref<Group | null>(null)
-const membersVisible = ref(false)
-const opened = ref<Group | null>(null)
-
-const formatDate = DatetimeUtil.formatLocaleDate
 
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, async () => {
-  await load()
+  drawerVisible.value = false
+  restartTable()
   try {
     await loadSubjects()
   } catch (err) {
@@ -135,41 +119,49 @@ watch(() => props.applicationId, async () => {
   }
 }, { immediate: true })
 
-async function load(): Promise<void> {
-  const loadingFrom = source.value
-  loading.value = true
-  error.value = null
+async function fetchRows(): Promise<GroupRow[]> {
+  const roleSource = roleSourceOf(props.applicationId)
   try {
-    const roleSource = roleSourceOf(props.applicationId)
-    const [found, defined, made] = await Promise.all([loadingFrom.findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
-    if (loadingFrom === source.value) {
-      // an application's default group first, then the others by name
-      groups.value = [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
-      roles.value = defined
-      grants.value = made.filter(grant => grant.subject.type === SubjectType.GROUP)
-    }
+    const [found, defined, made] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
+    // an application's default group first, then the others by name
+    return [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
+        .map(group => rowOf(group, made.filter(grant => grant.subject.type === SubjectType.GROUP && grant.subject.id === group.id)
+            .map(grant => defined.find(role => role.id === grant.roleId)?.name ?? grant.roleId)))
   } catch (err) {
-    if (loadingFrom === source.value) {
-      error.value = err instanceof Error ? err.message : String(err)
+    // a refusal is shown by the table in place of its rows
+    if (!isAuthorizationError(err)) {
+      showErrorToast(toast, 'Failed to load the groups', err, { life: 8000 })
     }
-  } finally {
-    if (loadingFrom === source.value) {
-      loading.value = false
-    }
+    throw err
   }
 }
 
-function rolesOf(group: Group): string[] {
-  return grants.value.filter(grant => grant.subject.id === group.id).map(grant => grant.roleId)
+function rowOf(group: Group, roles: string[]): GroupRow {
+  return { id: group.id!, name: group.name, description: group.description ?? '', defaultGroup: group.defaultGroup, created: group.created, roles, group }
 }
 
-function roleName(roleId: string): string {
-  return roles.value.find(role => role.id === roleId)?.name ?? roleId
+function rowActions(item: GroupRow): MenuItem[] {
+  const actions: MenuItem[] = []
+  if (manages.value) {
+    actions.push({ label: 'Edit group', icon: 'pi pi-pencil', command: () => edit(item.group) })
+    if (!item.defaultGroup) {
+      actions.push({ label: 'Delete group', icon: 'pi pi-trash', command: () => confirmDelete(item) })
+    }
+  }
+  return actions
 }
 
-async function onSaved(): Promise<void> {
+function onChanged(): void {
   emit('changed')
-  await load()
+  refreshTable()
+}
+
+function onSaved(group: Group, created: boolean): void {
+  onChanged()
+  if (created) {
+    // a new group holds no role and has no member yet, so it opens for both to be set
+    openGroup(rowOf(group, []))
+  }
 }
 
 function edit(group: Group | null): void {
@@ -177,16 +169,10 @@ function edit(group: Group | null): void {
   editorVisible.value = true
 }
 
-function openMembers(group: Group): void {
-  opened.value = group
-  membersVisible.value = true
-}
-
-function confirmDelete(group: Group): void {
+function confirmDelete(group: GroupRow): void {
   confirm.require({
-    group: confirmGroup,
     header: 'Delete group',
-    message: `Delete ${group.name}? A group that still holds a role cannot be deleted; untick its roles in Edit first.`,
+    message: `Delete ${group.name}? A group that still holds a role cannot be deleted; remove its roles first.`,
     icon: 'pi pi-exclamation-triangle',
     acceptProps: { label: 'Delete', severity: 'danger' },
     rejectProps: { label: 'Keep', severity: 'secondary', outlined: true },
@@ -194,10 +180,13 @@ function confirmDelete(group: Group): void {
   })
 }
 
-async function deleteGroup(group: Group): Promise<void> {
+async function deleteGroup(group: GroupRow): Promise<void> {
   try {
-    await source.value.deleteGroup(group.id!)
-    groups.value = groups.value.filter(listed => listed.id !== group.id)
+    await groupSourceOf(props.applicationId).deleteGroup(group.id)
+    removeRow(group.id)
+    if (selectedGroup.value?.id === group.id) {
+      drawerVisible.value = false
+    }
     emit('changed')
     toast.add({ severity: 'success', summary: 'Group deleted', life: 4000 })
   } catch (err) {

@@ -4,12 +4,12 @@ import { settleAll } from '@kinotic-ai/frontend-common'
 import { sameResource } from '@/util/access'
 import { roleSourceOf } from './roleSource'
 
-/** The roles a person or a group holds, as an editor ticks and unticks them. */
+/** The roles a person or a group holds, as an editor adds and removes them. */
 export interface HeldRoles {
-  /** The roles that can be ticked: the ones granted on the whole application, or on the organization. */
+  /** The roles that can be picked: the ones granted on the whole application, or on the organization. */
   roles: RoleDefinition[]
-  /** The ids of the roles ticked. */
-  ticked: string[]
+  /** The ids of the roles picked. */
+  picked: string[]
   /** The grants the subject holds on one part alone, such as one tenant or one project. */
   elsewhere: Grant[]
   /** Whether the editor differs from what the subject holds. */
@@ -23,8 +23,8 @@ export interface HeldRoles {
   /** Reads the roles and what the subject holds; a subject not created yet holds nothing. */
   load(subject: Subject | null): Promise<void>
   /**
-   * Takes the changes as the editor shows them now: the roles ticked since the load, to grant, and the ones
-   * unticked or removed, to revoke.
+   * Takes the changes as the editor shows them now: the roles added since the load, to grant, and the ones
+   * removed, to revoke.
    *
    * @returns a function that makes those changes for a subject, and ends when every one of them has
    */
@@ -32,15 +32,15 @@ export interface HeldRoles {
 }
 
 /**
- * The roles of the organization, or of one application, with the ones a subject holds ticked: a role ticked is
- * granted to the subject on the whole application, or on the organization, and one unticked is revoked there.
+ * The roles of the organization, or of one application, with the ones a subject holds picked: a role added is
+ * granted to the subject on the whole application, or on the organization, and one removed is revoked there.
  *
  * @param applicationId reads the application whose roles these are, or undefined for the organization's
  */
 export function useHeldRoles(applicationId: () => string | undefined): HeldRoles {
   const defined = ref<RoleDefinition[]>([])
   const held = ref<Grant[]>([])
-  const ticked = ref<string[]>([])
+  const picked = ref<string[]>([])
   const removed = ref(new Set<string>())
   // only the latest load's answer is kept, so an editor opened for another subject shows that subject's roles
   let loads = 0
@@ -49,8 +49,8 @@ export function useHeldRoles(applicationId: () => string | undefined): HeldRoles
   const onHome = computed(() => held.value.filter(grant => sameResource(grant.resource, source.value.home)))
   const elsewhere = computed(() => held.value.filter(grant => !sameResource(grant.resource, source.value.home)))
   const changed = computed(() => removed.value.size > 0
-      || ticked.value.length !== onHome.value.length
-      || onHome.value.some(grant => !ticked.value.includes(grant.roleId)))
+      || picked.value.length !== onHome.value.length
+      || onHome.value.some(grant => !picked.value.includes(grant.roleId)))
 
   // a role has one grant to a subject on each resource, so the two name it
   function keyOf(grant: Grant): string {
@@ -61,21 +61,21 @@ export function useHeldRoles(applicationId: () => string | undefined): HeldRoles
     const thisLoad = ++loads
     const roles = source.value
     held.value = []
-    ticked.value = []
+    picked.value = []
     removed.value = new Set()
     const [foundRoles, foundGrants] = await Promise.all([roles.findRoles(), subject ? roles.findGrantsOf(subject) : Promise.resolve([])])
     if (thisLoad === loads) {
       defined.value = foundRoles
       held.value = foundGrants
-      ticked.value = foundGrants.filter(grant => sameResource(grant.resource, roles.home)).map(grant => grant.roleId)
+      picked.value = foundGrants.filter(grant => sameResource(grant.resource, roles.home)).map(grant => grant.roleId)
     }
   }
 
   function plan(): (subject: Subject) => Promise<void> {
     const roles = source.value
-    const granted = ticked.value.filter(roleId => !onHome.value.some(grant => grant.roleId === roleId))
+    const granted = picked.value.filter(roleId => !onHome.value.some(grant => grant.roleId === roleId))
     const revoked = [
-      ...onHome.value.filter(grant => !ticked.value.includes(grant.roleId)),
+      ...onHome.value.filter(grant => !picked.value.includes(grant.roleId)),
       ...elsewhere.value.filter(grant => removed.value.has(keyOf(grant)))
     ]
     return subject => settleAll([...granted.map(roleId => roles.grant(subject, roleId)), ...revoked.map(grant => roles.revoke(grant))])
@@ -83,7 +83,7 @@ export function useHeldRoles(applicationId: () => string | undefined): HeldRoles
 
   return reactive({
     roles: computed(() => defined.value.filter(role => role.grantableOn.includes(source.value.home.type))),
-    ticked,
+    picked,
     elsewhere,
     changed,
     roleName: (roleId: string) => defined.value.find(role => role.id === roleId)?.name ?? roleId,

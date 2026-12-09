@@ -36,6 +36,7 @@ export { default as ConnectionOverlay } from './components/ConnectionOverlay.vue
 export { default as NoAccessState } from './components/NoAccessState.vue'
 export { default as CrudTable } from './components/CrudTable.vue'
 export { default as DashboardSection } from './components/DashboardSection.vue'
+export { default as PickedList } from './components/PickedList.vue'
 export { default as EmptyChartCharacter } from './components/EmptyChartCharacter.vue'
 export { default as FactList } from './components/FactList.vue'
 export { default as InitialsTile } from './components/InitialsTile.vue'

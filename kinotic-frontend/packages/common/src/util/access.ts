@@ -53,10 +53,24 @@ export function permissionLabel(permission: string): string {
   return humanize(permission.startsWith('can_') ? permission.substring(4) : permission)
 }
 
-/** A model permission as a role's permissions list it: entity_definition_can_read is Entity definition: read. */
+/** The permission that stands for every permission of every service of an application, which its built-in administrator holds. */
+export const EVERY_SERVICE_PERMISSION = 'service_permission'
+
+/**
+ * A model permission as a role's permissions list it: entity_definition_can_read is Entity definition: read, and
+ * a permission that names no type is its own name in words.
+ */
 export function describePermission(name: string): string {
   const split = splitPermission(name)
-  return `${typeLabel(split.type)}: ${permissionLabel(split.permission).toLowerCase()}`
+  let ret: string
+  if (name === EVERY_SERVICE_PERMISSION) {
+    ret = 'Every service'
+  } else if (split.type === '') {
+    ret = permissionLabel(split.permission)
+  } else {
+    ret = `${typeLabel(split.type)}: ${permissionLabel(split.permission).toLowerCase()}`
+  }
+  return ret
 }
 
 /**
