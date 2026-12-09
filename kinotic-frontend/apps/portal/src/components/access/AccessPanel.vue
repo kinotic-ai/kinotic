@@ -13,65 +13,50 @@
       </template>
     </AccessCheckPanel>
 
-    <DashboardSection :icon="KeyRound" :tint="tint" title="Grants made here" :count="loading ? undefined : here.length"
-                      :description="`Who holds a role on this ${typeLabel(resource.type).toLowerCase()}, and so on everything inside it.`">
-      <template #actions>
-        <Button v-if="canManageAccess" label="Grant access" icon="pi pi-plus" size="small" @click="grantDrawerVisible = true" />
-      </template>
-      <div v-if="loading" class="flex flex-col gap-2 p-5">
-        <Skeleton v-for="n in 2" :key="n" height="2.5rem" />
-      </div>
-      <EmptyChartCharacter v-else-if="here.length === 0" class="py-6" title="No grants here yet"
-                           :hint="canManageAccess ? 'Grant a member or a group a role to give them access to this and everything inside it.' : 'Access here comes only from grants made above.'" />
-      <GrantsTable v-else :grants="here" :roles="roles" :label-of="labelOf" :revoke="canManageAccess ? revoke : undefined"
-                   :revoke-where="() => 'here'" revoke-consequence="They keep whatever other grants reach them." @revoked="onRevoked" />
-    </DashboardSection>
-
-    <DashboardSection v-if="resource.type !== 'organization'" :icon="ArrowUpFromLine" :tint="tint" title="Inherited from above" :count="loading ? undefined : above.length"
-                      description="Grants made on an ancestor that reach this; each is revoked where it was made.">
-      <div v-if="loading" class="flex flex-col gap-2 p-5">
-        <Skeleton height="2.5rem" />
-      </div>
-      <EmptyChartCharacter v-else-if="above.length === 0" class="py-6" title="Nothing reaches here from above"
-                           hint="A grant on the application or the organization would show here." />
-      <GrantsTable v-else :grants="above" :roles="roles" :label-of="labelOf" where-header="Granted on">
-        <template #where="{ grant }">
-          <TableChip :icon="MapPin" :to="accessPath(grant.resource, context) ?? undefined">
+    <div class="flex flex-col">
+      <h2 class="text-base font-semibold text-surface-950 dark:text-surface-0">Grants</h2>
+      <p class="mt-1 mb-4 text-sm text-muted-color">{{ grantsDescription }}</p>
+      <GrantsTable ref="grantsTable" :load="loadGrants" :roles="roles" :label-of="labelOf" where-header="Granted on"
+                   :add-label="canManageAccess ? 'Grant access' : undefined" empty-text="No grants here yet"
+                   :revoke="canManageAccess ? revoke : undefined" :revocable="madeHere" :revoke-where="() => 'here'"
+                   revoke-consequence="They keep whatever other grants reach them." @add="grantDrawerVisible = true">
+        <!-- nothing is above the organization, so every grant on it was made here -->
+        <template v-if="resource.type !== 'organization'" #where="{ grant }">
+          <span v-if="madeHere(grant)" class="font-sans text-sm text-muted-color">Here</span>
+          <TableChip v-else :icon="MapPin" :to="accessPath(grant.resource, context) ?? undefined">
             {{ typeLabel(grant.resource.type) }} {{ grant.resource.id }}
           </TableChip>
         </template>
       </GrantsTable>
-    </DashboardSection>
+    </div>
 
     <GrantAccessDrawer v-model:visible="grantDrawerVisible" :description="`Give a member or a group a role on this ${resourceTypeLabel}.`"
                        :tint="tint" :tabs="grantTabs" :roles="fittingRoles"
                        :role-hint="`The role's permissions reach this ${resourceTypeLabel} and everything inside it.`"
-                       :grant="grant" @granted="onGranted" />
+                       :grant="grant" @granted="grantsTable?.refresh()" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import Button from 'primevue/button'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import Message from 'primevue/message'
-import Skeleton from 'primevue/skeleton'
-import { ArrowUpFromLine, KeyRound, MapPin } from '@lucide/vue'
+import { MapPin } from '@lucide/vue'
 import { Kinotic } from '@kinotic-ai/core'
 import type { Grant, Resource, RoleDefinition, Subject } from '@kinotic-ai/management-api'
-import { DashboardSection, EmptyChartCharacter, TableChip, latestOnly, permissionLabel, splitPermission, typeLabel } from '@kinotic-ai/frontend-common'
+import { TableChip, latestOnly, permissionLabel, splitPermission, typeLabel } from '@kinotic-ai/frontend-common'
 import { AccessCheckPanel, type CheckedAccess, GrantAccessDrawer, GrantsTable, type SubjectPickerTab } from '@kinotic-ai/frontend-common/management'
 import { useAccess } from '@/composables/useAccess'
-import { accessPath, grantsAbove, grantsOn } from '@/util/access'
+import { accessPath, sameResource } from '@/util/access'
 import { useSubjects } from './useSubjects'
 
 /**
- * The access of a resource: a check of anyone's access, the grants made on the resource, the grants reaching it
- * from its ancestors with a link to where each was made, and, for a member who manages the organization's
- * access, granting and revoking.
+ * The access of a resource: a check of anyone's access, and the list of the grants that reach it, those made on
+ * the resource first and then those made on its ancestors, each with a link to where it was made. A member who
+ * manages the organization's access grants a role here and revokes a grant made here.
  */
 const props = defineProps<{
   resource: Resource
-  /** Classes of the sections' icon tiles, one of TINTS. */
+  /** Classes of the check's icon tile, one of TINTS. */
   tint: string
   /** The ids of the ancestors the caller is looking at, for the links to where a grant was made. */
   applicationId?: string
@@ -81,18 +66,18 @@ const props = defineProps<{
 const { canManageAccess } = useAccess()
 const { members, groups, load: loadSubjects, searchMembers, labelOf } = useSubjects()
 
-const grants = ref<Grant[]>([])
 const roles = ref<RoleDefinition[]>([])
 const catalog = ref<Record<string, string[]>>({})
-const loading = ref(true)
 const error = ref<string | null>(null)
 const grantDrawerVisible = ref(false)
+const grantsTable = useTemplateRef<InstanceType<typeof GrantsTable>>('grantsTable')
 
 const context = computed(() => ({ applicationId: props.applicationId, projectId: props.projectId }))
-const here = computed(() => grantsOn(grants.value, props.resource))
-const above = computed(() => grantsAbove(grants.value, props.resource))
 const fittingRoles = computed(() => roles.value.filter(role => role.grantableOn.includes(props.resource.type)))
 const resourceTypeLabel = computed(() => typeLabel(props.resource.type).toLowerCase())
+const grantsDescription = computed(() => props.resource.type === 'organization'
+    ? 'Who holds a role on the organization, and so on everything inside it.'
+    : `Who holds a role on this ${resourceTypeLabel.value}, and so on everything inside it, and who holds one through a grant made above it. A grant made above is revoked where it was made.`)
 
 // explain answers for a permission of the resource's own type, checked on the resource
 const permissionOptions = computed(() => (catalog.value[props.resource.type] ?? []).map(name => ({
@@ -106,40 +91,43 @@ const grantTabs = computed<SubjectPickerTab[]>(() => [
 ])
 
 // the panel is kept when the header switches the resource in place, so a load may start while an earlier one is
-// in flight; only the latest load's answer, or failure, reaches the panel, and the grants are emptied as a load
-// starts, so a load that fails shows none of another resource's
+// in flight; only the latest load's answer, or failure, reaches the panel
 const startLoad = latestOnly()
 
-watch(() => [props.resource.type, props.resource.id], load, { immediate: true })
+watch(() => [props.resource.type, props.resource.id], () => {
+  grantsTable.value?.refresh()
+  load()
+}, { immediate: true })
 
+// what the check and the grant drawer offer: the roles, the permissions and who can be picked
 async function load(): Promise<void> {
   const isLatest = startLoad()
-  loading.value = true
   error.value = null
-  grants.value = []
   try {
-    const [loadedGrants, loadedRoles, loadedCatalog] = await Promise.all([
-      Kinotic.permissions.findGrants(props.resource),
+    const [loadedRoles, loadedCatalog] = await Promise.all([
       Kinotic.permissions.findRoles(),
       Kinotic.permissions.findPermissions(),
       loadSubjects()
     ])
-    if (!isLatest()) {
-      return
-    }
-    grants.value = loadedGrants
-    roles.value = loadedRoles
-    catalog.value = loadedCatalog
-  } catch (err) {
-    if (!isLatest()) {
-      return
-    }
-    error.value = err instanceof Error ? err.message : String(err)
-  } finally {
     if (isLatest()) {
-      loading.value = false
+      roles.value = loadedRoles
+      catalog.value = loadedCatalog
+    }
+  } catch (err) {
+    if (isLatest()) {
+      error.value = err instanceof Error ? err.message : String(err)
     }
   }
+}
+
+// the grants made on the resource, then those reaching it from above, nearest ancestor first
+async function loadGrants(): Promise<Grant[]> {
+  const found = await Kinotic.permissions.findGrants(props.resource)
+  return [...found.filter(madeHere), ...found.filter(grant => !madeHere(grant))]
+}
+
+function madeHere(grant: Grant): boolean {
+  return sameResource(grant.resource, props.resource)
 }
 
 async function explain(subject: Subject, permission: string): Promise<CheckedAccess> {
@@ -152,15 +140,7 @@ function grant(subject: Subject, roleId: string): Promise<Grant> {
   return Kinotic.permissions.grant(subject, roleId, props.resource)
 }
 
-function onGranted(grant: Grant): void {
-  grants.value = [...grants.value, grant]
-}
-
 function revoke(grant: Grant): Promise<void> {
   return Kinotic.permissions.revoke(props.resource, grant.id)
-}
-
-function onRevoked(grant: Grant): void {
-  grants.value = grants.value.filter(listed => listed.id !== grant.id)
 }
 </script>
