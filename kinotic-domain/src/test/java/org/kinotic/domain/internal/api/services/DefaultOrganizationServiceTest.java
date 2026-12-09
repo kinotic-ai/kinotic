@@ -66,6 +66,15 @@ class DefaultOrganizationServiceTest {
     }
 
     @Test
+    void rejectsNamesThatShadowTheSitesDomainsSubdomains() {
+        for (String name : List.of("Stage", "Apps API")) {
+            assertThrows(IllegalArgumentException.class,
+                         () -> service.beforeSave(new Organization().setName(name)),
+                         "expected '" + name + "' to be rejected");
+        }
+    }
+
+    @Test
     void allowsNamesMatchingTheOtherZones() {
         // an id only ever lands after the app zone prefix, so these cannot collide with a zone
         for (String name : List.of("App API", "OS API", "App")) {
