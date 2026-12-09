@@ -54,6 +54,19 @@ public final class ZoneUtil {
     }
 
     /**
+     * The id a service published in a zone is registered and addressed by: {@code <zone>~<namespace>.<Name>}, or
+     * {@code <zone>~<Name>} for a service published in no namespace.
+     *
+     * @param zone      the zone the service is published in
+     * @param namespace the service's namespace, or null or blank for a service published in none
+     * @param name      the service's name
+     * @return the service's id
+     */
+    public static String serviceId(String zone, String namespace, String name) {
+        return zone + ZONE_DELIMITER + (namespace == null || namespace.isBlank() ? name : namespace + "." + name);
+    }
+
+    /**
      * The zone of an event bus address or CRI, {@code management-api} in
      * {@code srv://scope@management-api~org.kinotic.Service/method}.
      *

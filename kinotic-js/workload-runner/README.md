@@ -39,11 +39,13 @@ micro VMs sharing a host mount, and inotify events do not cross the VM boundary.
 | `GIT_TOKEN` | token authorizing the fetch; omit for a public repository | — |
 | `KINOTIC_WORKSPACE_DIR` | the shared checkout directory | `/workspace` |
 | `KINOTIC_PROJECT_ID` | the project the checkout belongs to, named in the artifact report | required with credentials |
+| `KINOTIC_SYNC_REQUIRE_AUTHZ` | `true` when the server that started the workload checks requests: the sync then runs with `--requireAuthz` and stops at a published service that declares no authorization | — |
 | `KINOTIC_UI_SERVER_URL` | the address a browser reaches the project's application on, handed to every UI build as `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL` under each of the prefixes `VITE_` and `PUBLIC_` | — |
 | `KINOTIC_SERVER_HOST/PORT/USE_SSL`, `KINOTIC_CLIENT_ID`, `KINOTIC_CLIENT_SECRET`, `KINOTIC_ORGANIZATION_ID` | machine identity and management server the CLI and the artifact report connect with; both are skipped when no credentials are present | — |
 | `KINOTIC_CLI_BIN` | overrides the kinotic CLI entry script (development/tests) | resolved from the image install |
 
-Entity sync runs `kinotic sync --publish` over the checkout. The projects have no CI of
+Entity sync runs `kinotic sync --publish` over the checkout, with `--requireAuthz` when
+`KINOTIC_SYNC_REQUIRE_AUTHZ` is `true`. The projects have no CI of
 their own — this deploy run is their pipeline — so the CLI's generation step recompiles the
 entity sources (a project that does not build never reaches the server) and pushes the fresh
 definitions and migrations, authenticated by the machine identity in the environment.

@@ -11,8 +11,13 @@ import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.core.api.utils.ZoneUtil;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.idl.api.schema.ServiceDefinition;
+import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
+import org.kinotic.idl.api.schema.decorators.AuthzResourceC3Decorator;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +35,7 @@ public class DefaultApplicationServiceDirectory implements ApplicationServiceDir
     private final ApplicationRepository applications;
     private final ObjectProvider<ServiceDirectory> directoryProvider;
     private final UseToolCatalog useToolCatalog;
+    private final ServiceDirectoryEntryRepository entries;
 
     @Override
     public Future<Void> register(ServiceDirectoryEntry entry) {
@@ -54,10 +60,32 @@ public class DefaultApplicationServiceDirectory implements ApplicationServiceDir
         Validate.validState(directory != null, "This server holds no service directory to register a service in");
         // the organization is the caller's, whatever the entry names
         entry.setOrganizationId(organizationId);
+        // read before the directory names the zone as the namespace of a service published in none
+        String entryId = ZoneUtil.serviceId(entry.getZone(), namespace, name);
         return applications.requireById(applicationId, organizationId)
-                           .compose(application -> directory.register(entry))
-                           .onSuccess(v -> useToolCatalog.invalidate(new ApplicationKey(organizationId, applicationId)))
-                           .onSuccess(v -> log.info("Registered the service {} of application {} in the directory",
-                                                    entry.getServiceDefinition().getQualifiedName(), applicationId));
+                           .compose(application -> keptAsDeployed(entry.getServiceDefinition(), entryId))
+                           .compose(kept -> kept
+                                   ? Future.<Void>succeededFuture()
+                                   : directory.register(entry)
+                                              .onSuccess(v -> useToolCatalog.invalidate(new ApplicationKey(organizationId, applicationId)))
+                                              .onSuccess(v -> log.info("Registered the service {} of application {} in the directory",
+                                                                       entry.getServiceDefinition().getQualifiedName(), applicationId)));
+    }
+
+    // The runtime of a service deployed before services declared their authorization registers the definition it
+    // was deployed with each time it connects, and a registration refused fails its connection. The directory
+    // keeps the contract it holds for such a service, served unchecked, until one that declares is registered
+    private Future<Boolean> keptAsDeployed(ServiceDefinition definition, String entryId) {
+        boolean declares = definition.containsDecorator(AuthzResourceC3Decorator.class)
+                || definition.getFunctions().stream().anyMatch(function -> function.containsDecorator(AuthzCheckC3Decorator.class));
+        return declares
+                ? Future.succeededFuture(false)
+                : entries.isUncheckedUntilDeclared(entryId)
+                         .onSuccess(kept -> {
+                             if (kept) {
+                                 log.info("The service {} declares no authorization and was deployed before services declared it;"
+                                                  + " it stays served unchecked until its project is synced again", entryId);
+                             }
+                         });
     }
 }

@@ -76,6 +76,8 @@ locals {
         loki_mb          = 1024
         tempo_mb         = 2048
         mimir_mb         = 2048
+        openfga_mb       = 1024
+        openfga_db_mb    = 1536
       }
     }
     }, var.stage == null ? {} : {
@@ -101,6 +103,8 @@ locals {
         loki_mb          = 512
         tempo_mb         = 768
         mimir_mb         = 768
+        openfga_mb       = 512
+        openfga_db_mb    = 512
       }
     }
   })
@@ -136,6 +140,20 @@ locals {
       env = {
         PATH          = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt"
+      }
+    }
+    openfga = {
+      entrypoint = "/openfga run"
+      env = {
+        PATH          = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin"
+        SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt"
+      }
+    }
+    curl = {
+      entrypoint = "/entrypoint.sh curl"
+      env = {
+        PATH           = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        CURL_CA_BUNDLE = "/cacert.pem"
       }
     }
     # The image's docker-entrypoint.sh runs a bare haproxy command with -W -db
@@ -189,6 +207,9 @@ locals {
     loki          = proxmox_oci_image.loki.id
     tempo         = proxmox_oci_image.tempo.id
     mimir         = proxmox_oci_image.mimir.id
+    postgres      = proxmox_oci_image.postgres.id
+    openfga       = proxmox_oci_image.openfga.id
+    curl          = proxmox_oci_image.curl.id
   })
 
   stack_containers = { for name, c in merge([for stack in module.stack : stack.containers]...) :
@@ -236,6 +257,7 @@ locals {
       gid              = 999
       wait_for         = null
       verify           = local.licenses_db_ready
+      done_while       = null
       timeout          = 300
     }
     license-key-server = {
@@ -265,6 +287,7 @@ locals {
       gid              = 10001
       wait_for         = local.licenses_db_ready
       verify           = "curl -skf https://${local.license_server_ip}:58503/health"
+      done_while       = null
       timeout          = 300
     }
     edge = {
@@ -302,11 +325,13 @@ locals {
       gid              = 99
       wait_for         = null
       verify           = null
+      done_while       = null
       timeout          = 300
     }
   })
 
-  # The startup order is the apply order too: Elasticsearch, the stores, the migration, the
+  # The startup order is the apply order too: Elasticsearch, each stack's authorization engine
+  # with its database, schema migration and store creation, the stores, the migration, the
   # servers, and the edge, which opens them to the internet once they are up
   apply_order = [for entry in sort([for name, c in local.containers : format("%02d %s", c.order, name)]) : split(" ", entry)[1]]
 
@@ -346,6 +371,7 @@ locals {
     run_once         = c.run_once
     wait_for         = c.wait_for
     verify           = c.verify
+    done_while       = c.done_while
     timeout          = c.timeout
   } }
 }
@@ -475,6 +501,18 @@ resource "proxmox_oci_image" "postgres" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/library/postgres:${var.postgres_version}"
+}
+
+resource "proxmox_oci_image" "openfga" {
+  node_name    = var.proxmox_node
+  datastore_id = var.files_datastore_id
+  reference    = "docker.io/openfga/openfga:${var.openfga_version}"
+}
+
+resource "proxmox_oci_image" "curl" {
+  node_name    = var.proxmox_node
+  datastore_id = var.files_datastore_id
+  reference    = "docker.io/curlimages/curl:${var.curl_version}"
 }
 
 resource "proxmox_oci_image" "license_key_server" {

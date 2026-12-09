@@ -33,6 +33,9 @@ import type { DescriptiveIdentifiable } from "../types/DescriptiveIdentifiable";
 import { createDebug } from "../util/debug";
 import { isDark as darkMode } from '../composables/useTheme'
 import EmptyChartCharacter from './EmptyChartCharacter.vue'
+import NoAccessState from './NoAccessState.vue'
+import { isAuthorizationError } from '../util/access'
+import { latestOnly } from '../util/latestOnly'
 
 const debug = createDebug('crud-table');
 
@@ -130,6 +133,8 @@ const items = ref<DescriptiveIdentifiable[]>([]);
 const totalItems = ref(0);
 const loading = ref(false);
 const initialSearchCompleted = ref(false);
+// A load the gateway refused: the signed-in user holds no grant that reaches the list
+const refused = ref(false);
 const searchDebounceTimer = ref<ReturnType<typeof setTimeout> | null>(null);
 const activeView = ref<"burger" | "column">("burger");
 const searchText = ref<string | null>("");
@@ -263,6 +268,10 @@ const dataTablePt = computed(() => {
   };
 });
 
+// a search, a page change and a parent's find() can each start a load before the last one answered, so only the
+// latest load's answer, or refusal, is shown
+const startFind = latestOnly();
+
 onMounted(() => {
   const urlSearch = (route.query.search as string) || ''
   loading.value = true
@@ -343,11 +352,8 @@ function handleCardClick(item: Identifiable<string>, index: number) {
   onRowClick({ data: item, index });
 }
 
-// Counts the finds started, so a find another has superseded leaves the table to the latest one
-let findsStarted = 0;
-
 function find() {
-  const thisFind = ++findsStarted;
+  const isLatest = startFind();
   if (!loading.value && props.dataSource) {
     loading.value = true;
   }
@@ -365,11 +371,17 @@ function find() {
 
   queryPromise
     .then((page: Page<Identifiable<string>>) => {
-      if (thisFind !== findsStarted) {
+      if (!isLatest()) {
+        return;
+      }
+      const content = page.content ?? [];
+      // a page past the first that holds no row is one the list no longer reaches, as after its last row was
+      // removed, so the first page is read in its place
+      if (content.length === 0 && options.value.page > 0) {
+        reloadFirstPage();
         return;
       }
       loading.value = false;
-      const content = page.content ?? [];
       // A row deleted a moment ago can still come back while the search index catches up; it stays
       // hidden until a load no longer returns it
       const stale = content.filter((row) => row.id != null && removedIds.has(row.id));
@@ -381,16 +393,25 @@ function find() {
       totalItems.value = Math.max(0, (page.totalElements ?? 0) - stale.length);
       items.value = content.filter((row) => !stale.includes(row));
       initialSearchCompleted.value = true;
+      refused.value = false;
 
       emit("items-count", items.value.length);
     })
 
     .catch((error: unknown) => {
       debug('Error loading data: %O', error);
-      if (thisFind === findsStarted) {
-        loading.value = false;
-        initialSearchCompleted.value = true;
+      if (!isLatest()) {
+        return;
       }
+      refused.value = isAuthorizationError(error);
+      if (refused.value) {
+        // the refusal is shown in place of the rows, so the rows of an earlier load leave with it
+        items.value = [];
+        totalItems.value = 0;
+        emit("items-count", 0);
+      }
+      loading.value = false;
+      initialSearchCompleted.value = true;
     });
 }
 
@@ -404,9 +425,17 @@ function removeRow(id: string) {
   totalItems.value = Math.max(0, totalItems.value - (before - items.value.length));
 }
 
+// Shows another list in place of the one shown, as when the page looks at another application: the rows shown
+// leave at once, so a failed load shows none of the list before, and the first page is read
+function restart() {
+  items.value = [];
+  totalItems.value = 0;
+  reloadFirstPage();
+}
+
 // items: the rows the table currently shows, in their order, for a parent that steps through them;
 // removeRow(id): takes a row a parent just deleted out of view, and keeps it out of reloads
-defineExpose({ find, items, removeRow });
+defineExpose({ find, restart, items, removeRow });
 </script>
 
 <template>
@@ -503,7 +532,8 @@ defineExpose({ find, items, removeRow });
           v-else-if="!loading"
           :class="['flex flex-1 flex-col items-center justify-center py-20', isDark ? 'text-surface-400' : 'text-surface-500']"
         >
-          <EmptyChartCharacter :title="emptyTitle" :hint="emptyHint" />
+          <NoAccessState v-if="refused" class="w-full max-w-[640px]" />
+          <EmptyChartCharacter v-else :title="emptyTitle" :hint="emptyHint" />
         </div>
 
         <TablePaginator
@@ -606,7 +636,8 @@ defineExpose({ find, items, removeRow });
             v-if="!loading && items.length === 0"
             :class="['flex flex-1 items-center justify-center', isDark ? 'text-surface-400' : 'text-surface-500']"
           >
-            <EmptyChartCharacter class="py-16" :title="emptyTitle" :hint="emptyHint" />
+            <NoAccessState v-if="refused" class="my-16 w-full max-w-[640px]" />
+            <EmptyChartCharacter v-else class="py-16" :title="emptyTitle" :hint="emptyHint" />
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { type RouteLocationNormalized, type RouteMeta, type RouteRecordRaw } from 'vue-router'
-import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
+import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, LockKeyhole, SearchCheck, Settings, ShieldAlert, ShieldCheck, Table, User, Users, UsersRound, Zap } from '@lucide/vue'
 import { apiUrl, ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -25,8 +25,8 @@ function applicationItem(label: string, icon: Component, order: number, section?
   return { group: 'application', section, label, icon, order }
 }
 
-function projectItem(label: string, icon: Component, order: number): SidebarItemMeta {
-  return { group: 'project', label, icon, order }
+function projectItem(label: string, icon: Component, order: number, section?: string): SidebarItemMeta {
+  return { group: 'project', section, label, icon, order }
 }
 
 function accountItem(label: string, icon: Component, order: number): SidebarItemMeta {
@@ -120,6 +120,32 @@ const pageRoutes: RouteRecordRaw[] = [
     }
   ]),
 
+  organizationPage('/groups', organizationItem('Groups', UsersRound, 42, 'People & access'), [
+    {
+      name: 'organization-groups',
+      path: '',
+      component: () => import('@/pages/GroupsPage.vue'),
+      props: { applicationId: null }
+    }
+  ]),
+
+  organizationPage('/roles', organizationItem('Roles', ShieldCheck, 44, 'People & access'), [
+    {
+      name: 'organization-roles',
+      path: '',
+      component: () => import('@/pages/RolesPage.vue'),
+      props: { applicationId: null }
+    }
+  ]),
+
+  organizationPage('/access', organizationItem('Access', LockKeyhole, 46, 'People & access'), [
+    {
+      name: 'organization-access',
+      path: '',
+      component: () => import('@/pages/OrganizationAccessPage.vue')
+    }
+  ]),
+
   organizationPage('/organization-settings', organizationItem('Organization settings', Settings, 50, 'Settings'), [
     {
       name: 'organization-settings',
@@ -202,17 +228,37 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
-        name: 'application-users',
-        path: 'users',
-        meta: { sidebar: applicationItem('Users', Users, 50, 'Access') } as RouteMeta,
+        name: 'application-members',
+        path: 'members',
+        meta: { sidebar: applicationItem('Members', Users, 50, 'Application access') } as RouteMeta,
         component: () => import('@/pages/MembersPage.vue'),
         props: true
       },
       {
-        name: 'application-machines',
-        path: 'machines',
-        meta: { sidebar: applicationItem('Machines', Server, 60, 'Access') } as RouteMeta,
-        component: () => import('@/pages/MachinesPage.vue'),
+        name: 'application-grants',
+        path: 'members/grants',
+        component: () => import('@/pages/ApplicationGrantsPage.vue'),
+        props: true
+      },
+      {
+        name: 'application-groups',
+        path: 'groups',
+        meta: { sidebar: applicationItem('Groups', UsersRound, 52, 'Application access') } as RouteMeta,
+        component: () => import('@/pages/GroupsPage.vue'),
+        props: true
+      },
+      {
+        name: 'application-roles',
+        path: 'roles',
+        meta: { sidebar: applicationItem('Roles', ShieldCheck, 54, 'Application access') } as RouteMeta,
+        component: () => import('@/pages/RolesPage.vue'),
+        props: true
+      },
+      {
+        name: 'application-check-access',
+        path: 'check-access',
+        meta: { sidebar: applicationItem('Check access', SearchCheck, 62, 'Application access') } as RouteMeta,
+        component: () => import('@/pages/ApplicationCheckAccessPage.vue'),
         props: true
       },
       {
@@ -269,6 +315,13 @@ const pageRoutes: RouteRecordRaw[] = [
         path: 'vulnerabilities',
         meta: { sidebar: projectItem('Vulnerabilities', ShieldAlert, 50) } as RouteMeta,
         component: () => import('@/pages/VulnerabilitiesPage.vue'),
+        props: true
+      },
+      {
+        name: 'project-settings',
+        path: 'settings',
+        meta: { sidebar: projectItem('Settings', Settings, 60, 'Settings') } as RouteMeta,
+        component: () => import('@/pages/ProjectSettings.vue'),
         props: true
       }
     ]

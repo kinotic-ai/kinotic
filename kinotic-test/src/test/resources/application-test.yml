@@ -13,6 +13,13 @@ kinotic:
     # the bases of the callback URLs OwnedOidcConfigurationService gives and of the URL a UI build is
     # handed (appApiBaseUrl below); no test signs in through one or deploys a UI
     apiBaseUrl: http://localhost:9090
+    entityDefinition:
+      # the test cluster has one node, which assigns no replica, and the indices of every definition the suite
+      # publishes stay under Elasticsearch's limit of 1000 shards only without them
+      numberOfReplicas: 0
+  authz:
+    # the migration seeds the system's staff and the test organization, which the seed jobs place in the graph
+    seedGraph: true
   domain:
     appApiBaseUrl: http://localhost:58505
     # the domain a UI's site is named under; no test deploys a UI

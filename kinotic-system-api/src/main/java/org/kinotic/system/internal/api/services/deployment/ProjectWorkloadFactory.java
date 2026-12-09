@@ -60,6 +60,8 @@ public class ProjectWorkloadFactory {
         workload.getEnvironment().put("GIT_CLONE_URL", token.getCloneUrl());
         workload.getEnvironment().put("GIT_REF", commitSha);
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
+        // The runner image also serves servers that check no request, whose projects declare no authorization
+        workload.getEnvironment().put("KINOTIC_SYNC_REQUIRE_AUTHZ", "true");
         // The UIs are built against the address a browser reaches their application on, which the
         // address the workload itself dials is not
         workload.getEnvironment().put("KINOTIC_UI_SERVER_URL",

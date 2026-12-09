@@ -33,7 +33,7 @@ class DefaultApplicationServiceTest {
 
     private static final String CALLER_ORG = "acme";
 
-    private final DefaultApplicationService service = new DefaultApplicationService(emptyRepository(), null, null, null, null, new KinoticManagementApiProperties(), callerContext(CALLER_ORG));
+    private final DefaultApplicationService service = new DefaultApplicationService(emptyRepository(), null, null, null, null, null, null, null, new KinoticManagementApiProperties(), callerContext(CALLER_ORG), null, null, null);
 
     private static ApplicationRepository emptyRepository() {
         ApplicationRepository repository = mock(ApplicationRepository.class);
@@ -124,7 +124,7 @@ class DefaultApplicationServiceTest {
     void rejectsIdsWhoseApiHostLabelExceedsTheDnsLimit() {
         // the API host label "<org>--<app>" leaves the application the DNS limit less the organization and the separator
         String organizationId = "northwind-traders-international-holdings";
-        DefaultApplicationService longOrgService = new DefaultApplicationService(emptyRepository(), null, null, null, null, new KinoticManagementApiProperties(), callerContext(organizationId));
+        DefaultApplicationService longOrgService = new DefaultApplicationService(emptyRepository(), null, null, null, null, null, null, null, new KinoticManagementApiProperties(), callerContext(organizationId), null, null, null);
         int longest = HostLabelUtil.MAX_HOST_LABEL_LENGTH - organizationId.length() - HostLabelUtil.HOST_LABEL_SEPARATOR.length();
         Application fits = new Application("Orders App", "desc");
         fits.setId("a".repeat(longest));
@@ -182,7 +182,7 @@ class DefaultApplicationServiceTest {
         when(entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE)).thenReturn(licensed);
         ApplicationRepository repository = mock(ApplicationRepository.class);
         when(repository.findById("orders-app", CALLER_ORG)).thenReturn(Future.succeededFuture(stored));
-        return new DefaultApplicationService(repository, null, null, null, entitlementService,
-                                             new KinoticManagementApiProperties(), callerContext(CALLER_ORG));
+        return new DefaultApplicationService(repository, null, null, null, null, null, null, entitlementService,
+                                             new KinoticManagementApiProperties(), callerContext(CALLER_ORG), null, null, null);
     }
 }

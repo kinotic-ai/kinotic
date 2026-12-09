@@ -52,6 +52,17 @@ export function showErrorToast(toast: ToastServiceMethods,
     })
 }
 
+/**
+ * Waits for every request of a batch to end, then fails with the first failure when any failed, so what a caller
+ * does after a failure, such as reading the state again, follows the last of the requests.
+ */
+export async function settleAll(requests: Promise<unknown>[]): Promise<void> {
+    const failed = (await Promise.allSettled(requests)).find(result => result.status === 'rejected')
+    if (failed) {
+        throw failed.reason
+    }
+}
+
 /** The message of a caught error, or the fallback when it carries none. */
 export function errorMessage(err: unknown, fallback: string): string {
     return err instanceof Error && err.message ? err.message : fallback

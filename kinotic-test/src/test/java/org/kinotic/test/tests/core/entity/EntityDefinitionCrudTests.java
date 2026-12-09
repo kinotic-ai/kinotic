@@ -6,6 +6,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch.indices.DataStreamVisibility;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.idl.api.converter.C3ConversionException;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
@@ -46,6 +47,11 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 	private ElasticsearchAsyncClient asyncClient;
 	@Autowired
 	private ObjectMapper objectMapper;
+
+	@BeforeEach
+	public void createSampleProject() throws Exception {
+		await(runAsOrganization(testDataService::createSampleProjectIfNotExist));
+	}
 
 	@Test
 	public void createPublishAndDeleteStructure() throws Exception {

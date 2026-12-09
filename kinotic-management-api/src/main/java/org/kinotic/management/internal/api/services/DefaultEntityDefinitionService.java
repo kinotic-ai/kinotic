@@ -5,35 +5,48 @@ import co.elastic.clients.elasticsearch.indices.DataStreamVisibility;
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.vertx.core.Future;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.authz.api.model.AuthzNameUtil;
+import org.kinotic.authz.api.model.RelationshipTuple;
+import org.kinotic.authz.api.services.AuthzStoreService;
+import org.kinotic.authz.api.services.ObjectLockService;
+import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
+import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.internal.api.services.AbstractProjectScopedService;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.domain.api.config.DomainPersistenceProperties;
+import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.config.EntityDefinitionProperties;
 import org.kinotic.management.api.config.ManagementApiProperties;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.EntityDescriptor;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.internal.api.services.security.CallerPermissions;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.domain.api.cache.CacheEvictionEvent;
+import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.cache.CacheEvictionException;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-
+@Slf4j
 @Component
 public class DefaultEntityDefinitionService extends AbstractProjectScopedService<EntityDefinition>
         implements EntityDefinitionService {
@@ -44,6 +57,9 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     private final EntityDefinitionRepository entityDefinitionRepository;
     private final EntityDefinitionProperties entityDefinitionProperties;
     private final DomainPersistenceProperties domainPersistenceProperties;
+    private final RelationshipService relationships;
+    private final ObjectLockService locks;
+    private final CallerPermissions permissions;
     private final ProjectRepository projects;
     private final ApplicationRepository applications;
 
@@ -53,10 +69,16 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                           EntityDefinitionRepository entityDefinitionRepository,
                                           ManagementApiProperties managementApiProperties,
                                           DomainPersistenceProperties domainPersistenceProperties,
+                                          SecurityContext securityContext,
+                                          RelationshipService relationships,
+                                          ObjectLockService locks,
+                                          CallerPermissions permissions,
                                           ProjectRepository projects,
-                                          ApplicationRepository applications,
-                                          SecurityContext securityContext) {
+                                          ApplicationRepository applications) {
         super(entityDefinitionRepository, securityContext);
+        this.relationships = relationships;
+        this.locks = locks;
+        this.permissions = permissions;
         this.eventService = eventService;
         this.crudServiceTemplate = crudServiceTemplate;
         this.entityDefinitionConversionService = entityDefinitionConversionService;
@@ -85,6 +107,13 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         try {
             // will throw an exception if invalid
             DomainUtil.validateEntityDefinition(entityDefinition);
+            // checked before the lock and the removal below, which name the organization the definition carries
+            // and which the write's own organization check comes too late for
+            String organizationId = requireOrganizationId();
+            if (!organizationId.equals(entityDefinition.getOrganizationId())) {
+                throw new AuthorizationException("Cannot create an entity definition of organization '" + entityDefinition.getOrganizationId()
+                                                 + "' while authenticated as organization '" + organizationId + "'");
+            }
 
             entityDefinition.setApplicationId(entityDefinition.getApplicationId().trim());
             entityDefinition.setProjectId(entityDefinition.getProjectId().trim());
@@ -120,14 +149,68 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
             return Future.failedFuture(e);
         }
 
-        // The base create uses the ES create op-type, so the uniqueness check is atomic at
-        // the shard — a concurrent duplicate fails instead of overwriting.
         return requireNotDeleting(entityDefinition)
-                .compose(createOp)
-                       .recover(ex -> AlreadyExistsException.isCause(ex)
-                               ? Future.failedFuture(new IllegalArgumentException(
-                               "EntityDefinition Application+Name must be unique, '" + entityDefinition.getId() + "' already exists."))
-                               : Future.failedFuture(ex));
+                .compose(v -> requireProject(entityDefinition))
+                .compose(v -> locks.createExclusively(containment(entityDefinition).object(),
+                                                              () -> super.findById(entityDefinition.getId()),
+                                                              () -> removed(entityDefinition),
+                                                              () -> createOp.apply(entityDefinition).compose(this::contained)))
+                .recover(ex -> AlreadyExistsException.isCause(ex)
+                        ? Future.failedFuture(new IllegalArgumentException(
+                        "EntityDefinition Application+Name must be unique, '" + entityDefinition.getId() + "' already exists."))
+                        : Future.failedFuture(ex));
+    }
+
+    // Whoever reads a definition reaches the project it names, so its author names a project of the definition's
+    // application that the author may edit. One refusal answers a missing project, another application's and one
+    // the author may not edit, so it tells the author nothing of a project they cannot reach
+    private Future<Void> requireProject(EntityDefinition entityDefinition) {
+        String projectId = entityDefinition.getProjectId();
+        return projects.findById(projectId, requireOrganizationId())
+                       .compose(project -> project != null && project.getApplicationId().equals(entityDefinition.getApplicationId())
+                               ? permissions.holds(ProjectService.RESOURCE_TYPE, AuthzConstants.CAN_EDIT, projectId)
+                               : Future.succeededFuture(false))
+                       .map(editable -> {
+                           if (!editable) {
+                               throw new IllegalArgumentException("No project of application " + entityDefinition.getApplicationId()
+                                                                          + " that the caller may edit has id " + projectId);
+                           }
+                           return null;
+                       });
+    }
+
+    // The definition's place in the graph, written once the record is: in the system's store, where the
+    // organization's members hold it, and in the application's, where its rows are reached through it. A record
+    // whose place could not be written is removed again, with whatever of its place was written, since nothing
+    // places it later and nobody could reach it, so the create can be made again
+    private Future<EntityDefinition> contained(EntityDefinition entityDefinition) {
+        return relationships.ensure(AuthzStoreService.SYSTEM, List.of(containment(entityDefinition)))
+                .compose(v -> relationships.ensure(storeOf(entityDefinition), List.of(containment(entityDefinition))))
+                .map(entityDefinition)
+                .recover(err -> deleted(entityDefinition)
+                                     .onFailure(deleteErr -> log.warn("Could not remove entity definition {} after its graph placement failed: {}",
+                                                                      entityDefinition.getId(), deleteErr.getMessage()))
+                                     .transform(v -> Future.failedFuture(err)));
+    }
+
+    // The definition leaves both stores with every grant made on it and on its rows within a tenant, so one created
+    // again under its id starts with none. Its rows within a tenant hold the definition's edge once they are granted
+    // on, so the ones granted on are read from the store
+    private Future<Void> removed(EntityDefinition entityDefinition) {
+        String object = containment(entityDefinition).object();
+        String store = storeOf(entityDefinition);
+        return relationships.removeObject(AuthzStoreService.SYSTEM, object)
+                            .compose(v -> relationships.removeObjectsOf(store, object, AuthzConstants.TENANT_DEFINITION_TYPE))
+                            .compose(v -> relationships.removeObject(store, object));
+    }
+
+    private static String storeOf(EntityDefinition entityDefinition) {
+        return AuthzGraphUtil.authzApplicationId(entityDefinition.getOrganizationId(), entityDefinition.getApplicationId());
+    }
+
+    static RelationshipTuple containment(EntityDefinition entityDefinition) {
+        return AuthzGraphUtil.containment(AuthzGraphUtil.authzApplication(entityDefinition.getOrganizationId(), entityDefinition.getApplicationId()),
+                                          AuthzNameUtil.object(EntityDefinitionService.RESOURCE_TYPE, entityDefinition.getId()));
     }
 
     @WithSpan
@@ -142,9 +225,11 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         return deleteAndEvict(entityDefinitionId);
     }
 
+    // The definition is read once the lock is held, so the one deleted is the one stored then: a definition
+    // created under the id after another caller's delete is deleted only if it too is unpublished
     private Future<Void> deleteAndEvict(String entityDefinitionId) {
-        return findById(entityDefinitionId)
-                .compose(entityDefinition -> {
+        return locks.exclusively(AuthzNameUtil.object(EntityDefinitionService.RESOURCE_TYPE, entityDefinitionId),
+                                         () -> super.findById(entityDefinitionId).compose(entityDefinition -> {
 
                     // one that is already gone is the outcome the delete asks for
                     if (entityDefinition == null) {
@@ -156,16 +241,47 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                 .failedFuture(new IllegalStateException("EntityDefinition must be Un-Published before Deleting"));
                     }
 
-                    // publish creates the storage before it records the definition as published, so a publish
-                    // that failed in between left storage under a definition that reads as unpublished.
-                    // Sync delete, then evict: the deletion must be searchable before the
-                    // eviction fires, and the eviction must fire last — either way around,
-                    // a concurrent read could re-cache the old row with no eviction behind it.
-                    // The delete completes once every node holding the caches has evicted.
-                    return deleteStorage(entityDefinition)
-                            .compose(v -> super.deleteByIdSync(entityDefinitionId))
-                            .compose(v -> evict(entityDefinition));
-                });
+                    return deleted(entityDefinition);
+                }));
+    }
+
+    // Publish creates the storage before it records the definition as published, so a publish that failed in
+    // between left storage under a definition that reads as unpublished; the storage goes first. Sync delete, then
+    // evict: the deletion must be searchable before the eviction fires, and the eviction must fire last; either way
+    // around, a concurrent read could re-cache the old row with no eviction behind it. The delete completes once
+    // every node holding the caches has evicted, then the definition leaves the graph. It leaves the graph when the
+    // eviction failed too: the record is deleted by then, so no later delete finds the definition to remove it
+    private Future<Void> deleted(EntityDefinition entityDefinition) {
+        return deleteStorage(entityDefinition)
+                .compose(v -> super.deleteByIdSync(entityDefinition.getId()))
+                .compose(v -> evict(entityDefinition).transform(evicted -> removed(entityDefinition).compose(w -> evicted.succeeded()
+                        ? Future.<Void>succeededFuture()
+                        : Future.failedFuture(evicted.cause()))));
+    }
+
+    // Read before the engine is asked, so a missing id never leaves a denial in the engine's caches for the
+    // record's creation to outlive; the functions the gateway checked on the definition read it with
+    // super.findById
+    @Override
+    public Future<EntityDefinition> findById(String id) {
+        return super.findById(id).compose(entityDefinition -> entityDefinition == null
+                ? Future.succeededFuture(null)
+                : permissions.holds(EntityDefinitionService.RESOURCE_TYPE, AuthzConstants.CAN_READ, id)
+                             .map(held -> held ? entityDefinition : null));
+    }
+
+    // The definitions the caller may read through any grant that reaches them, null for every definition of the
+    // organization
+    @Override
+    protected Future<List<String>> visibleIds() {
+        return permissions.findAccessibleIds(EntityDefinitionService.RESOURCE_TYPE, AuthzConstants.CAN_READ);
+    }
+
+    // A caller reading every definition of the application is answered by one check, without a listing
+    @Override
+    protected Future<List<String>> visibleIdsWithin(String applicationId) {
+        return permissions.holdsThroughout(applicationId, EntityDefinitionService.RESOURCE_TYPE, AuthzConstants.CAN_READ)
+                          .compose(held -> held ? Future.succeededFuture(null) : visibleIds());
     }
 
     @WithSpan
@@ -178,7 +294,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     @WithSpan
     @Override
     public Future<Void> publish(@SpanAttribute("entityDefinitionId") String entityDefinitionId) {
-        return findById(entityDefinitionId)
+        return super.findById(entityDefinitionId)
                 .compose(this::requireNotDeleting)
                 .compose(entityDefinition -> {
                     if (entityDefinition == null) {
@@ -246,7 +362,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
             return Future.failedFuture(e);
         }
 
-        return findById(entityDefinition.getId())
+        return super.findById(entityDefinition.getId())
                 .compose(this::requireNotDeleting)
                 .compose(existingEntityDefinition -> {
                     if (existingEntityDefinition == null) {
@@ -299,7 +415,6 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                         //        (diff the fields and make sure only fields are added and no types are changed)
                         //        Then this could be moved to save the EntityDefinition first with optimistic locking, and if that succeeds then update the mapping
 
-
                         Future<Void> updateFuture;
                         if (descriptor.isStream()) {
                             String templateName = entityDefinition.getItemIndex() + "_tpl";
@@ -328,7 +443,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     @WithSpan
     @Override
     public Future<Void> unPublish(@SpanAttribute("entityDefinitionId") String entityDefinitionId) {
-        return findById(entityDefinitionId)
+        return super.findById(entityDefinitionId)
                 .compose(entityDefinition -> {
                     if (entityDefinition == null) {
                         return Future.failedFuture(

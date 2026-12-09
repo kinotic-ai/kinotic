@@ -50,10 +50,20 @@ export class ApplicationLogin {
     /**
      * Starts a sign-in through an OIDC method; the browser leaves the page for the provider, and returns
      * to {@code /} of the site signed in, or to its {@code /login?error=<code>}.
+     * @param method the method the person chose
+     * @param companyName the company a person signing up founds a tenant for, where the application's tenants
+     *                    are its customers'; a sign-in that finds the person's user ignores it
      */
-    public async continueWith(method: LoginMethod): Promise<void> {
+    public async continueWith(method: LoginMethod, companyName?: string): Promise<void> {
+        const query = new URLSearchParams()
+        if (this.options.tenantId) {
+            query.set('tenantId', this.options.tenantId)
+        }
+        if (companyName) {
+            query.set('companyName', companyName)
+        }
         const response = await this.post('/api/auth/app/login/oidc/start/' + encodeURIComponent(method.configurationId)
-                                         + this.tenantQuery())
+                                         + (query.size > 0 ? '?' + query.toString() : ''))
         if (!response.ok) {
             throw new Error(await errorMessage(response, 'Could not start sign-in'))
         }
@@ -108,13 +118,15 @@ export class ApplicationLogin {
      * @param token the {@code token} parameter of the link, on the UI's {@code /signup/verify} page
      * @param password the password the person chose
      * @param displayName the person's name, at most 200 characters
+     * @param companyName the company the person signs up for, which founds a tenant of its own; required where
+     *                    the application's tenants are its customers'
      * @return the {@link ConnectedInfo} of the connection, or null when the user was created but the
      *         connection could not be opened: the link is spent, so the page sends the person to its
      *         login page to sign in with the new password
      * @throws Error with the server's message when the sign-up was not completed
      */
-    public async completeSignUp(token: string, password: string, displayName?: string): Promise<ConnectedInfo | null> {
-        const response = await this.post('/api/auth/app/signup/complete', { token, password, displayName })
+    public async completeSignUp(token: string, password: string, displayName?: string, companyName?: string): Promise<ConnectedInfo | null> {
+        const response = await this.post('/api/auth/app/signup/complete', { token, password, displayName, companyName })
         if (!response.ok) {
             throw new Error(await errorMessage(response, 'Could not finish sign-up'))
         }
