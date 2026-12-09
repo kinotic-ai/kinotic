@@ -48,7 +48,7 @@ declare module 'vue' {
     ProjectList: typeof import('./src/components/ProjectList.vue')['default']
     PropertyType: typeof import('./src/components/entity-definitions/flow-components/PropertyType.vue')['default']
     RadioButton: typeof import('primevue/radiobutton')['default']
-    RoleEditorDrawer: typeof import('./src/components/access/RoleEditorDrawer.vue')['default']
+    RoleForm: typeof import('./src/components/access/RoleForm.vue')['default']
     RolesList: typeof import('./src/components/access/RolesList.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
