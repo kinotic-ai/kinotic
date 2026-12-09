@@ -1,1 +1,0 @@
-{"id":"2641e23a05a21d4d81f3d5960d479ace.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.management.internal.api.services.github.DefaultGitHubAppInstallationServiceTest.rejectsAStateStagedForAnotherOrganization","name":"rejectsAStateStagedForAnotherOrganization()","status":"passed","testResultsByEnv":{"default":"9f88de543dacb4bb5d72105d6881f505"}}

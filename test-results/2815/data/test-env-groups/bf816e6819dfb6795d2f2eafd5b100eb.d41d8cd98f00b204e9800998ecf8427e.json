@@ -1,1 +1,0 @@
-{"id":"bf816e6819dfb6795d2f2eafd5b100eb.d41d8cd98f00b204e9800998ecf8427e","fullName":"@kinotic-ai/core:test/Session.test.ts#session routes of the RPC test server rejects resume() for a client that holds no login","name":"rejects resume() for a client that holds no login","status":"passed","testResultsByEnv":{"default":"0bd78d8e9f5402155b397fdeea912715"}}
