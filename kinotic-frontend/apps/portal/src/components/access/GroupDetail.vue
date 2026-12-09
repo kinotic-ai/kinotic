@@ -9,17 +9,33 @@
         </div>
         <p class="mt-0.5 text-sm text-muted-color">{{ group.description || summary }}</p>
       </div>
-      <Button v-if="canManage" type="button" label="Edit" icon="pi pi-pencil" size="small" severity="secondary" outlined @click="emit('edit')" />
     </div>
 
-    <Message v-if="rolesError" severity="error" :closable="false">{{ rolesError }}</Message>
-    <div v-else-if="loadingRoles" class="flex flex-col gap-2">
-      <Skeleton v-for="n in 3" :key="n" height="2.25rem" />
-    </div>
-    <form v-else class="flex flex-col gap-4" @submit.prevent="saveRoles">
-      <HeldRolesField :held="held" label="Roles" :hint="rolesHint" :tint="tint" :resource-label="resourceLabel" :disabled="!canManage" />
+    <form class="flex flex-col gap-4" @submit.prevent="save">
+      <DashboardSection :icon="Info" :tint="tint" title="About" description="What the group is called and who it is for.">
+        <div class="flex flex-col gap-5 p-5">
+          <div>
+            <label for="group-detail-name" class="mb-2 block text-sm font-medium">Name</label>
+            <InputText id="group-detail-name" v-model="name" placeholder="Group name" autocomplete="off" :disabled="!canManage" class="w-full" />
+          </div>
+          <div>
+            <label for="group-detail-description" class="mb-2 flex items-center justify-between text-sm font-medium">
+              Description
+              <span class="text-xs font-normal text-muted-color">Optional</span>
+            </label>
+            <Textarea id="group-detail-description" v-model="description" rows="2" auto-resize placeholder="Who is in it" :disabled="!canManage" class="w-full" />
+          </div>
+        </div>
+      </DashboardSection>
+
+      <Message v-if="rolesError" severity="error" :closable="false">{{ rolesError }}</Message>
+      <div v-else-if="loadingRoles" class="flex flex-col gap-2">
+        <Skeleton v-for="n in 3" :key="n" height="2.25rem" />
+      </div>
+      <HeldRolesField v-else :held="held" label="Roles" :hint="rolesHint" :tint="tint" :resource-label="resourceLabel" :disabled="!canManage" />
+
       <div v-if="canManage" class="flex justify-end">
-        <Button type="submit" label="Save roles" icon="pi pi-check" size="small" :loading="savingRoles" :disabled="!held.changed" />
+        <Button type="submit" label="Save group" icon="pi pi-check" size="small" :loading="saving" :disabled="!canSave" />
       </div>
     </form>
 
@@ -59,21 +75,23 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
+import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
-import { type Group, type Resource, type Subject, SubjectType, type UserParticipantIdentity } from '@kinotic-ai/management-api'
-import { UsersRound } from '@lucide/vue'
-import { DashboardSection, EmptyChartCharacter, InitialsTile, errorMessage, latestOnly, showErrorToast } from '@kinotic-ai/frontend-common'
+import { Group, type Resource, type Subject, SubjectType, type UserParticipantIdentity } from '@kinotic-ai/management-api'
+import { Info, UsersRound } from '@lucide/vue'
+import { DashboardSection, EmptyChartCharacter, InitialsTile, errorMessage, latestOnly, settleAll, showErrorToast } from '@kinotic-ai/frontend-common'
 import { type SubjectOption, SubjectPicker, type SubjectSource } from '@kinotic-ai/frontend-common/management'
 import { groupSourceOf } from './groupSource'
 import HeldRolesField from './HeldRolesField.vue'
 import { useHeldRoles } from './useHeldRoles'
 
 /**
- * One group of the organization, or of an application: who it is, the roles it holds and its members, both
- * added and removed by a member who manages access. A role added is granted to
+ * One group of the organization, or of an application: its name and description, the roles it holds and its
+ * members, all changed here by a member who manages access. A role added is granted to
  * the group on the whole application, or on the organization, and one removed is revoked there; the roles the
  * group was granted on one part alone, such as one tenant or one project, are listed and can be removed.
  */
@@ -85,7 +103,7 @@ const props = defineProps<{
   tint: string
   /** The group's place in the list, which picks the avatar's colour as the list does. */
   index: number
-  /** Whether the member may change the group's roles and members. */
+  /** Whether the member may change the group, its roles and its members. */
   canManage: boolean
   /** How a resource a role was granted on is named. */
   resourceLabel: (resource: Resource) => string
@@ -96,10 +114,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** The roles the group holds changed. */
+  /** The group, or the roles it holds, changed. */
   (e: 'changed'): void
-  /** The member asked to change the group's name or description. */
-  (e: 'edit'): void
 }>()
 
 const toast = useToast()
@@ -107,7 +123,9 @@ const source = computed(() => groupSourceOf(props.applicationId))
 const held = useHeldRoles(() => props.applicationId)
 const loadingRoles = ref(true)
 const rolesError = ref<string | null>(null)
-const savingRoles = ref(false)
+const name = ref('')
+const description = ref('')
+const saving = ref(false)
 const members = ref<UserParticipantIdentity[]>([])
 // what reads the members after the ones listed, or null when all of them are
 const next = ref<string | null>(null)
@@ -119,6 +137,9 @@ const adding = ref<SubjectOption | null>(null)
 const removing = ref(new Set<string>())
 
 const subject = computed<Subject>(() => ({ type: SubjectType.GROUP, id: props.group.id! }))
+
+const aboutChanged = computed(() => name.value.trim() !== props.group.name || description.value.trim() !== (props.group.description ?? ''))
+const canSave = computed(() => name.value.trim() !== '' && (aboutChanged.value || held.changed))
 
 const summary = computed(() => props.applicationId ? 'A group of the application\'s users.' : 'A group of the organization\'s members.')
 
@@ -168,21 +189,31 @@ async function loadRoles(): Promise<void> {
   }
 }
 
-async function saveRoles(): Promise<void> {
+async function save(): Promise<void> {
+  if (!canSave.value) {
+    return
+  }
   // the drawer can step to another group while this one is saved, so the changes and the group are taken first
   const saved = subject.value
-  const applyRoles = held.plan()
-  savingRoles.value = true
+  const requests: Promise<unknown>[] = []
+  if (aboutChanged.value) {
+    requests.push(source.value.saveGroup(Object.assign(new Group(), props.group, { name: name.value.trim(), description: description.value.trim() || null })))
+  }
+  const rolesChanged = held.changed
+  if (rolesChanged) {
+    requests.push(held.plan()(saved))
+  }
+  saving.value = true
   try {
-    await applyRoles(saved)
-    toast.add({ severity: 'success', summary: 'Roles saved', life: 4000 })
+    await settleAll(requests)
+    toast.add({ severity: 'success', summary: 'Group saved', life: 4000 })
   } catch (err) {
-    showErrorToast(toast, 'Not all of the roles were saved', err, { life: 8000 })
+    showErrorToast(toast, 'Not all of the group was saved', err, { life: 8000 })
   } finally {
-    savingRoles.value = false
+    saving.value = false
     emit('changed')
     // what was saved and what was not both show as the store holds them
-    if (saved.id === props.group.id) {
+    if (rolesChanged && saved.id === props.group.id) {
       await loadRoles()
     }
   }
@@ -281,8 +312,11 @@ async function remove(member: UserParticipantIdentity): Promise<void> {
   }
 }
 
-// the drawer steps from one group to the next, so both reads start again with each group
+// the drawer steps from one group to the next, so the form and both reads start again with each group; the same
+// group read again after a save keeps what is typed
 watch([() => props.group.id, () => props.applicationId], () => {
+  name.value = props.group.name
+  description.value = props.group.description ?? ''
   void loadRoles()
   void load()
 }, { immediate: true })

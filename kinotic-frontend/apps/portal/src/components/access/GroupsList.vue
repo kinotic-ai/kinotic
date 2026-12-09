@@ -2,7 +2,7 @@
   <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New group"
              empty-state-text="No groups yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedGroup?.id"
              @update:search="tableSearch = $event" @row-hover="row => hoverGroup(row as GroupRow)"
-             @on-row-click="row => openGroup(row as GroupRow)" @add-item="edit(null)">
+             @on-row-click="row => openGroup(row as GroupRow)" @add-item="creatorVisible = true">
     <template #item.name="{ item, index }">
       <span class="flex min-w-0 items-center gap-2.5">
         <InitialsTile :name="item.name" :index="index" />
@@ -31,10 +31,10 @@
     </template>
     <GroupDetail v-if="shownGroup" :group="shownGroup.group" :application-id="applicationId" :tint="tint ?? TINTS.green" :index="Math.max(position - 1, 0)"
                  :can-manage="manages" :resource-label="resourceLabel" :candidates="members" :search-candidates="searchMembers"
-                 @changed="onChanged" @edit="edit(shownGroup.group)" />
+                 @changed="onChanged" />
   </SteppingDrawer>
 
-  <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" @saved="onSaved" />
+  <GroupDrawer v-model:visible="creatorVisible" :application-id="applicationId" @created="onCreated" />
 </template>
 
 <script setup lang="ts">
@@ -105,8 +105,7 @@ const { selected: selectedGroup, visible: drawerVisible, position, open: openGro
 // the row as the table holds it now, so a group edited while its drawer is open shows as saved
 const shownGroup = computed(() => shownGroups.value.find(row => row.id === selectedGroup.value?.id) ?? selectedGroup.value)
 
-const editorVisible = ref(false)
-const editing = ref<Group | null>(null)
+const creatorVisible = ref(false)
 
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, async () => {
@@ -143,7 +142,7 @@ function rowOf(group: Group, roles: string[]): GroupRow {
 function rowActions(item: GroupRow): MenuItem[] {
   const actions: MenuItem[] = []
   if (manages.value) {
-    actions.push({ label: 'Edit group', icon: 'pi pi-pencil', command: () => edit(item.group) })
+    actions.push({ label: 'Edit group', icon: 'pi pi-pencil', command: () => openGroup(item) })
     if (!item.defaultGroup) {
       actions.push({ label: 'Delete group', icon: 'pi pi-trash', command: () => confirmDelete(item) })
     }
@@ -156,17 +155,10 @@ function onChanged(): void {
   refreshTable()
 }
 
-function onSaved(group: Group, created: boolean): void {
+function onCreated(group: Group): void {
   onChanged()
-  if (created) {
-    // a new group holds no role and has no member yet, so it opens for both to be set
-    openGroup(rowOf(group, []))
-  }
-}
-
-function edit(group: Group | null): void {
-  editing.value = group
-  editorVisible.value = true
+  // a new group holds no role and has no member yet, so it opens for both to be set
+  openGroup(rowOf(group, []))
 }
 
 function confirmDelete(group: GroupRow): void {

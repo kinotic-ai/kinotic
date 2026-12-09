@@ -1,10 +1,10 @@
 <template>
-  <FormDrawer :visible="visible" :title="group?.id ? 'Edit group' : 'New group'"
+  <FormDrawer :visible="visible" title="New group"
               description="A group collects people and holds roles: every member holds every role the group does."
               @close="emit('update:visible', false)">
     <form id="group-form" class="flex flex-col gap-4" @submit.prevent="submit">
       <DashboardSection :icon="Info" :tint="tint" title="About"
-                        :description="group?.id ? 'What the group is called and who it is for.' : 'What the group is called and who it is for. Its roles and members are set once it is created.'">
+                        description="What the group is called and who it is for. Its roles and members are set once it is created.">
         <div class="flex flex-col gap-5 p-5">
           <div>
             <label for="group-name" class="mb-2 block text-sm font-medium">Name</label>
@@ -23,7 +23,7 @@
 
     <template #footer>
       <Button type="button" label="Cancel" severity="secondary" outlined @click="emit('update:visible', false)" />
-      <Button type="submit" form="group-form" :label="group?.id ? 'Save' : 'Create group'" icon="pi pi-check" :loading="saving"
+      <Button type="submit" form="group-form" label="Create group" icon="pi pi-check" :loading="saving"
               :disabled="name.trim() === ''" />
     </template>
   </FormDrawer>
@@ -40,19 +40,17 @@ import { Info } from '@lucide/vue'
 import { DashboardSection, FormDrawer, TINTS, showErrorToast } from '@kinotic-ai/frontend-common'
 import { groupSourceOf } from './groupSource'
 
-/** Creates a group, or changes the name and the description of one. */
+/** Creates a group from a name and a description. */
 const props = defineProps<{
   visible: boolean
-  /** The group to edit, or null for a new one. */
-  group: Group | null
   /** The application whose group it is; left out for the organization's. */
   applicationId?: string
 }>()
 
 const emit = defineEmits<{
   (e: 'update:visible', visible: boolean): void
-  /** The group as saved, and whether the save created it. */
-  (e: 'saved', group: Group, created: boolean): void
+  /** The group as created. */
+  (e: 'created', group: Group): void
 }>()
 
 const toast = useToast()
@@ -69,8 +67,8 @@ let opening = 0
 watch(() => props.visible, visible => {
   if (visible) {
     opening++
-    name.value = props.group?.name ?? ''
-    description.value = props.group?.description ?? ''
+    name.value = ''
+    description.value = ''
   }
 })
 
@@ -79,18 +77,17 @@ async function submit(): Promise<void> {
     return
   }
   const thisOpening = opening
-  const created = !props.group?.id
   saving.value = true
   try {
-    const group = Object.assign(new Group(), props.group ?? {}, { name: name.value.trim(), description: description.value.trim() || null })
-    const saved = await groupSourceOf(props.applicationId).saveGroup(group)
-    toast.add({ severity: 'success', summary: created ? 'Group created' : 'Group saved', life: 4000 })
-    emit('saved', saved, created)
+    const group = Object.assign(new Group(), { name: name.value.trim(), description: description.value.trim() || null })
+    const created = await groupSourceOf(props.applicationId).saveGroup(group)
+    toast.add({ severity: 'success', summary: 'Group created', life: 4000 })
+    emit('created', created)
     if (thisOpening === opening) {
       emit('update:visible', false)
     }
   } catch (err) {
-    showErrorToast(toast, 'Failed to save group', err, { life: 8000 })
+    showErrorToast(toast, 'Failed to create group', err, { life: 8000 })
   } finally {
     saving.value = false
   }

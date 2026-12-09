@@ -1,15 +1,24 @@
 import type { Resource, RoleDefinition } from '@kinotic-ai/management-api'
 
+// The model places a project and an entity definition equally far below an application
+const SAME_DEPTH_ORDER = ['project', 'entity_definition']
+
+function typeRank(type: string): number {
+  const at = SAME_DEPTH_ORDER.indexOf(type)
+  return at < 0 ? SAME_DEPTH_ORDER.length : at
+}
+
 /**
  * The home types of the built-in roles, outermost first: a type is above another when a role homed at the other may
- * be granted on it, so the fewer types a home's roles may be granted on, the higher it sits.
+ * be granted on it, so the fewer types a home's roles may be granted on, the higher it sits. Two types equally far
+ * down are in the order members meet them, a project before the entity definitions it holds.
  */
 export function homeTypes(roles: RoleDefinition[]): string[] {
   const reach = new Map<string, number>()
   for (const role of roles.filter(role => role.builtIn)) {
     reach.set(role.resourceType, role.grantableOn.length)
   }
-  return [...reach.keys()].sort((a, b) => reach.get(a)! - reach.get(b)! || a.localeCompare(b))
+  return [...reach.keys()].sort((a, b) => reach.get(a)! - reach.get(b)! || typeRank(a) - typeRank(b) || a.localeCompare(b))
 }
 
 /** The home types whose roles a role homed at the given type may bundle the permissions of: the type and those inside it. */
