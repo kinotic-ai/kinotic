@@ -1,13 +1,13 @@
 <template>
   <div class="flex flex-col">
     <PageHeader title="All grants"
-                description="Every role given in this application and where it applies: to a user, a machine, a group or everyone in a tenant, on the whole application, one tenant or one definition's rows. A user's and a group's roles are easier to set on the Users and Groups pages; a role for a whole tenant or a machine is given here.">
+                description="Every role given in this application and where it applies: to a user, a machine, a group or everyone in a tenant, on the whole application, one tenant or one definition's rows. A user's and a group's roles are easier to set on the Members and Groups pages; a role for a whole tenant or a machine is given here.">
       <template #eyebrow>
-        <RouterLink :to="{ name: 'application-users', params: { applicationId } }" class="hover:text-surface-950 dark:hover:text-surface-0">Users</RouterLink>
+        <RouterLink :to="{ name: 'application-members', params: { applicationId } }" class="hover:text-surface-950 dark:hover:text-surface-0">Members</RouterLink>
       </template>
     </PageHeader>
 
-    <NoAccessState v-if="refused" description="No grant you hold reaches this application's access. A member who manages the application's access can grant you access from its Access page, under Organization members." />
+    <NoAccessState v-if="refused" description="No grant you hold reaches this application's access. A member who manages the application's access can grant you access from its Access page, under Organization access." />
     <div v-else class="flex flex-col gap-4">
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 

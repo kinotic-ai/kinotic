@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col">
-    <PageHeader title="Organization members' access" description="Which members and groups of your organization may work with this application and what is inside it. What the application's own users may do is set under Application users: Users, Groups and Roles." />
+    <PageHeader title="Organization access" description="Which members and groups of your organization may work with this application and what is inside it. What the application's own users may do is set under Application access: Members, Groups and Roles." />
     <AccessPanel :resource="resource" :tint="TINTS.blue" :application-id="applicationId" />
   </div>
 </template>

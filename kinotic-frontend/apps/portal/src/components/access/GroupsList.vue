@@ -57,12 +57,14 @@
     <GroupDrawer v-model:visible="editorVisible" :group="editing" :application-id="applicationId" :resource-label="resourceLabel" @saved="onSaved" />
     <GroupMembersDrawer v-model:visible="membersVisible" :group="opened" :application-id="applicationId" :can-manage="manages" :candidates="members"
                         :search-candidates="searchMembers" />
+    <ConfirmDialog :group="confirmGroup" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import Button from 'primevue/button'
+import ConfirmDialog from 'primevue/confirmdialog'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Message from 'primevue/message'
@@ -103,6 +105,8 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const confirm = useConfirm()
+// the dialog this list hosts answers its own confirmations only, whatever else on the page hosts one
+const confirmGroup = useId()
 const { members, load: loadSubjects, searchMembers } = useSubjects(() => props.applicationId ?? null)
 
 const source = computed(() => groupSourceOf(props.applicationId))
@@ -180,6 +184,7 @@ function openMembers(group: Group): void {
 
 function confirmDelete(group: Group): void {
   confirm.require({
+    group: confirmGroup,
     header: 'Delete group',
     message: `Delete ${group.name}? A group that still holds a role cannot be deleted; untick its roles in Edit first.`,
     icon: 'pi pi-exclamation-triangle',

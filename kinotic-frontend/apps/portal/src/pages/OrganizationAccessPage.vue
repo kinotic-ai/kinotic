@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col">
-    <PageHeader title="Access" description="Who holds a role on your whole organization, and a check of what anyone may do in it. Access to one application or project is on that application's or project's own Access page." />
+    <PageHeader title="Access" description="Which members and groups of your organization hold a role on the whole organization, and a check of what a member or a group may do in it. A role on one application or project alone is given on that application's or project's own Access page." />
     <AccessPanel :resource="{ type: 'organization', id: organizationId }" :tint="TINTS.green" />
   </div>
 </template>

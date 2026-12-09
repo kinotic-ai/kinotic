@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col">
-    <PageHeader :title="title" :description="membersDescription">
+    <PageHeader title="Members" :description="membersDescription">
       <template v-if="props.applicationId !== null" #actions>
         <Button label="All grants" icon="pi pi-list" size="small" severity="secondary" text
                 v-tooltip.bottom="'Every grant in the application, including a role for a whole tenant or a machine'"
@@ -211,9 +211,9 @@ interface TenantOption {
 }
 
 /**
- * Members of the organization (applicationId null) or the users of one application, each pending until they first
- * sign in, whether or not they were sent an invitation. An application's page also holds its machines, the callers
- * that connect to its API with a client id and secret, on a tab of their own.
+ * Members of the organization (applicationId null) or of one application. A person is pending until they first
+ * sign in, whether or not they were sent an invitation. An application's members are its users and its machines,
+ * the callers that connect to its API with a client id and secret, each on a tab of their own.
  */
 const props = withDefaults(defineProps<{
   applicationId?: string | null
@@ -289,13 +289,11 @@ const { selected: selectedMember, visible: drawerVisible, position, open: openMe
         highlighted: highlightedMember, hover: hoverMember } = useSteppingDrawer(shownMembers, member => member.id)
 
 
-// An application's members are its users, which tells them apart from the organization's members
-const title = computed<string>(() => props.applicationId !== null ? 'Users' : 'Members')
 const addLabel = computed<string>(() => props.applicationId !== null ? 'Add user' : 'Add member')
 
 const membersDescription = computed<string>(() => {
   return props.applicationId !== null
-      ? 'Everyone who signs in to this application, including people who have not signed in yet, and the machines that connect to its API.'
+      ? 'The application\'s users, who sign in to it, including people who have not signed in yet, and the machines that connect to its API.'
       : 'Everyone in your organization, including people who have not signed in yet.'
 })
 

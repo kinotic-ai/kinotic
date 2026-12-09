@@ -46,12 +46,14 @@
 
     <RoleEditorDrawer v-model:visible="editorVisible" :role="editing" :catalog="catalog" :roles="roles" :application-id="applicationId"
                       :definitions="definitions" @saved="onSaved" />
+    <ConfirmDialog :group="confirmGroup" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import Button from 'primevue/button'
+import ConfirmDialog from 'primevue/confirmdialog'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Message from 'primevue/message'
@@ -86,6 +88,8 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const confirm = useConfirm()
+// the dialog this list hosts answers its own confirmations only, whatever else on the page hosts one
+const confirmGroup = useId()
 const source = computed(() => roleSourceOf(props.applicationId))
 const manages = useManagesAccess(() => props.applicationId)
 
@@ -139,6 +143,7 @@ function onSaved(): void {
 
 function confirmDelete(role: RoleDefinition): void {
   confirm.require({
+    group: confirmGroup,
     header: 'Delete role',
     message: `Delete ${role.name}? A role a grant still holds cannot be deleted; revoke those grants first.`,
     icon: 'pi pi-exclamation-triangle',

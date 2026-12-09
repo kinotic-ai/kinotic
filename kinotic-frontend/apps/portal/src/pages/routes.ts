@@ -228,43 +228,43 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
-        name: 'application-users',
-        path: 'users',
-        meta: { sidebar: applicationItem('Users', Users, 50, 'Application users') } as RouteMeta,
+        name: 'application-members',
+        path: 'members',
+        meta: { sidebar: applicationItem('Members', Users, 50, 'Application access') } as RouteMeta,
         component: () => import('@/pages/MembersPage.vue'),
         props: true
       },
       {
         name: 'application-grants',
-        path: 'users/grants',
+        path: 'members/grants',
         component: () => import('@/pages/ApplicationGrantsPage.vue'),
         props: true
       },
       {
         name: 'application-groups',
         path: 'groups',
-        meta: { sidebar: applicationItem('Groups', UsersRound, 52, 'Application users') } as RouteMeta,
+        meta: { sidebar: applicationItem('Groups', UsersRound, 52, 'Application access') } as RouteMeta,
         component: () => import('@/pages/GroupsPage.vue'),
         props: true
       },
       {
         name: 'application-roles',
         path: 'roles',
-        meta: { sidebar: applicationItem('Roles', ShieldCheck, 54, 'Application users') } as RouteMeta,
+        meta: { sidebar: applicationItem('Roles', ShieldCheck, 54, 'Application access') } as RouteMeta,
         component: () => import('@/pages/RolesPage.vue'),
         props: true
       },
       {
         name: 'application-check-access',
         path: 'check-access',
-        meta: { sidebar: applicationItem('Check access', SearchCheck, 62, 'Application users') } as RouteMeta,
+        meta: { sidebar: applicationItem('Check access', SearchCheck, 62, 'Application access') } as RouteMeta,
         component: () => import('@/pages/ApplicationCheckAccessPage.vue'),
         props: true
       },
       {
         name: 'application-access',
         path: 'access',
-        meta: { sidebar: applicationItem('Access', LockKeyhole, 65, 'Organization members') } as RouteMeta,
+        meta: { sidebar: applicationItem('Access', LockKeyhole, 65, 'Organization access') } as RouteMeta,
         component: () => import('@/pages/ApplicationAccessPage.vue'),
         props: true
       },
