@@ -106,7 +106,14 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
         if (giteaResponse.getHeader("Content-Length") == null) {
             response.setChunked(true);
         }
-        giteaResponse.pipeTo(response);
+        // Reset rather than end on failure, so a transfer Gitea cut short never reads as complete
+        giteaResponse.pipe()
+                     .endOnFailure(false)
+                     .to(response)
+                     .onFailure(err -> {
+                         log.warn("Relaying Gitea's response failed", err);
+                         response.reset();
+                     });
     }
 
 }
