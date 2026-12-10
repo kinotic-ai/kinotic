@@ -13,6 +13,7 @@ import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
@@ -25,10 +26,13 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.services.ProjectRepoProvisioner;
 import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 @Component
@@ -45,7 +49,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final ProjectRepository projectRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
-    private final ProjectRepoProvisioner repoProvisioner;
+    private final Map<RepoHostType, ProjectRepoProvisioner> repoProvisioners = new EnumMap<>(RepoHostType.class);
+    private final GitHubAppInstallationService installationService;
     private final ApplicationRepository applicationRepository;
     private final DeleteJobRunner deleteJobRunner;
 
@@ -53,14 +58,17 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                  SecurityContext securityContext,
                                  ProjectDeploymentRepository projectDeploymentRepository,
                                  ProjectDependenciesRepository projectDependenciesRepository,
-                                 ProjectRepoProvisioner repoProvisioner,
+                                 List<ProjectRepoProvisioner> repoProvisioners,
+                                 GitHubAppInstallationService installationService,
                                  ApplicationRepository applicationRepository,
                                  DeleteJobRunner deleteJobRunner) {
         super(repository, securityContext);
         this.projectRepository = repository;
         this.projectDeploymentRepository = projectDeploymentRepository;
         this.projectDependenciesRepository = projectDependenciesRepository;
-        this.repoProvisioner = repoProvisioner;
+        repoProvisioners.forEach(provisioner -> this.repoProvisioners.put(provisioner.repositoryHost().getType(), provisioner));
+        Validate.validState(this.repoProvisioners.containsKey(RepoHostType.GITHUB), "No GitHub repository provisioner is registered");
+        this.installationService = installationService;
         this.applicationRepository = applicationRepository;
         this.deleteJobRunner = deleteJobRunner;
     }
@@ -124,6 +132,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return findById(project.getId()).map(stored -> {
             Validate.validState(stored == null || !stored.isDeleting(), "Project %s is being deleted", project.getId());
             if (stored != null) {
+                project.setRepoHost(stored.getRepoHost());
                 project.setRepoFullName(stored.getRepoFullName());
                 project.setRepoId(stored.getRepoId());
                 project.setRepoDefaultBranch(stored.getRepoDefaultBranch());
@@ -136,7 +145,25 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
 
     @Override
     public Future<RepositoryHost> getRepositoryHost() {
-        return Future.succeededFuture(repoProvisioner.repositoryHost());
+        return selectRepoProvisioner().map(ProjectRepoProvisioner::repositoryHost);
+    }
+
+    @Override
+    public Future<List<RepositoryHost>> findRepositoryHosts() {
+        return Future.succeededFuture(repoProvisioners.values().stream().map(ProjectRepoProvisioner::repositoryHost).toList());
+    }
+
+    // GitHub once the caller's organization has linked it, otherwise Gitea where this server runs one
+    private Future<ProjectRepoProvisioner> selectRepoProvisioner() {
+        ProjectRepoProvisioner gitea = repoProvisioners.get(RepoHostType.GITEA);
+        ProjectRepoProvisioner github = repoProvisioners.get(RepoHostType.GITHUB);
+        Future<ProjectRepoProvisioner> ret;
+        if (gitea == null) {
+            ret = Future.succeededFuture(github);
+        } else {
+            ret = installationService.findForCurrentOrg().map(installation -> installation != null ? github : gitea);
+        }
+        return ret;
     }
 
     @Override
@@ -213,6 +240,12 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                         "Project " + projectId + " is not awaiting initialization retry (status "
                         + project.getRepoConnectionStatus() + ")"));
             }
+            ProjectRepoProvisioner repoProvisioner = repoProvisioners.get(project.getRepoHost());
+            if (repoProvisioner == null) {
+                return Future.failedFuture(new IllegalStateException(
+                        "Project " + projectId + " is hosted on " + project.getRepoHost()
+                        + ", which this server is not configured for"));
+            }
             // written to the repository: the service's save keeps the stored repository binding, which the
             // initialization retry changes
             return repoProvisioner.reinitialize(project)
@@ -236,7 +269,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                         return Future.failedFuture(new IllegalArgumentException(
                                 "Project for id " + project.getId() + " already exists"));
                     }
-                    return repoProvisioner.provision(project)
+                    return selectRepoProvisioner()
+                                          .compose(repoProvisioner -> repoProvisioner.provision(project))
                                           .compose(provisioned -> write.apply(provisioned)
                                                   .recover(ex -> AlreadyExistsException.isCause(ex)
                                                           ? Future.failedFuture(new IllegalArgumentException(

@@ -14,11 +14,12 @@
       </TabList>
       <TabPanels>
         <TabPanel value="integrations">
-          <GitHubLinkStatus v-if="repoHost?.type === RepoHostType.GITHUB" return-to="/organization-settings" />
-          <p v-else-if="repoHost" class="text-sm text-surface-700 dark:text-surface-200">
-            Projects' repositories are hosted on this server's Gitea, at
-            <a :href="repoHost.webBaseUrl" target="_blank" rel="noopener" class="underline">{{ repoHost.webBaseUrl }}</a>,
-            so there is nothing to link.
+          <GitHubLinkStatus return-to="/organization-settings" />
+          <p v-if="gitea" class="mt-4 text-sm text-surface-700 dark:text-surface-200">
+            Linking GitHub is optional. Until it is linked, new projects' repositories are created on Kinotic's Gitea, at
+            <a :href="gitea.webBaseUrl" target="_blank" rel="noopener" class="underline">{{ gitea.webBaseUrl }}</a>.
+            Once it is linked, new projects' repositories are created in the linked GitHub account, and existing
+            projects keep theirs.
           </p>
         </TabPanel>
         <TabPanel value="authentication">
@@ -98,7 +99,7 @@ import { PageHeader, TINTS } from '@kinotic-ai/frontend-common'
 import FeatureEmptyState from '@/components/FeatureEmptyState.vue'
 import GitHubLinkStatus from '@/components/GitHubLinkStatus.vue'
 import { RepoHostType, type RepositoryHost } from '@kinotic-ai/management-api'
-import { repositoryHost } from '@/util/repositoryHost'
+import { repositoryHosts } from '@/util/repositoryHost'
 import { SignInProvidersPanel } from '@kinotic-ai/frontend-common/management'
 import { useQueryTab } from '@/composables/useQueryTab'
 import { DOCUMENTATION_URL } from '@/util/externalLinks'
@@ -189,9 +190,9 @@ const upcomingTabs = TABS.filter((tab): tab is SettingsTab & { upcoming: Upcomin
 
 const activeTab = useQueryTab(TABS.map(tab => tab.id))
 
-const repoHost = ref<RepositoryHost | null>(null)
+const gitea = ref<RepositoryHost | null>(null)
 onMounted(async () => {
-  repoHost.value = await repositoryHost()
+  gitea.value = (await repositoryHosts()).find(host => host.type === RepoHostType.GITEA) ?? null
 })
 
 function selectTab(value: string | number): void {

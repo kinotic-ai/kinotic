@@ -141,7 +141,7 @@ import Tag from 'primevue/tag'
 import { Kinotic } from '@kinotic-ai/core'
 import { DeploymentStatusType, type MicroserviceDeployment, type Project, type ProjectDeployment, RepoHostType, type RepositoryHost, RepositoryConnectionStatus, type UiDeployment } from '@kinotic-ai/management-api'
 import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
-import { repositoryHost, repositoryUrl } from '@/util/repositoryHost'
+import { projectRepositoryHost, repositoryUrl } from '@/util/repositoryHost'
 import { createDebug, DatetimeUtil, FactList, HeartbeatIcon, PageHeader, StatCard, TINTS, EmptyChartCharacter, HEARTBEAT_TINTS,
          shortSha } from '@kinotic-ai/frontend-common'
 import { observedPhase, observedPhaseSeverity, deploymentHeartbeat } from '@kinotic-ai/frontend-common/management'
@@ -223,14 +223,13 @@ async function load(): Promise<void> {
   microservices.value = []
   uis.value = []
   try {
-    const [loadedHost, loadedProject, loadedDeployment, loadedMicroservices, loadedUis] = await Promise.all([
-      repositoryHost(),
+    const [loadedProject, loadedDeployment, loadedMicroservices, loadedUis] = await Promise.all([
       Kinotic.projects.findById(props.projectId),
       Kinotic.projects.findDeployment(props.projectId),
       Kinotic.microserviceDeployments.findAllForProject(props.projectId),
       Kinotic.uiDeployments.findAllForProject(props.projectId)
     ])
-    repoHost.value = loadedHost
+    repoHost.value = loadedProject ? await projectRepositoryHost(loadedProject) : null
     project.value = loadedProject
     deployment.value = loadedDeployment
     microservices.value = loadedMicroservices

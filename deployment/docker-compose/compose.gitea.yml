@@ -1,5 +1,5 @@
 # The Git server the demonstration server hosts projects' repositories on, in place of GitHub
-# (kinotic.managementApi.repoHost: GITEA). The management and system servers administer it as the
+# (kinotic.managementApi.gitea). The management and system servers administer it as the
 # account created below, and a person reaches it at http://localhost:3001.
 services:
   kinotic-gitea:

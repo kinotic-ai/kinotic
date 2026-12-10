@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.management.api.model.github.GitHubWebhookEvent;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.internal.api.repositories.GitHubAppInstallationRepository;
@@ -23,7 +24,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Only a push to the default branch of a project's repository is published, as a project push.
+ * Only a push to the default branch of a project's repository, from the host the repository is on, is published, as a
+ * project push.
  */
 public class DefaultGitHubWebhookProcessorTest {
 
@@ -38,6 +40,7 @@ public class DefaultGitHubWebhookProcessorTest {
         Project project = new Project();
         project.setId("proj-1");
         project.setOrganizationId("org-1");
+        project.setRepoHost(RepoHostType.GITHUB);
         ProjectRepository projects = mock(ProjectRepository.class);
         when(projects.findByRepoFullName(anyString())).thenReturn(Future.succeededFuture(List.of(project)));
         EventService eventService = mock(EventService.class);
@@ -59,6 +62,13 @@ public class DefaultGitHubWebhookProcessorTest {
         assertEquals(SHA_2, pushes.get(0).getCommitSha());
     }
 
+    @Test
+    public void aPushFromAnotherHostIsNotPublished() throws Exception {
+        process(push(SHA_1, "refs/heads/main", "main", false).setRepoHost(RepoHostType.GITEA));
+
+        assertEquals(0, pushes.size());
+    }
+
     private void process(GitHubWebhookEvent event) throws Exception {
         processor.process(event).toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
     }
@@ -73,6 +83,6 @@ public class DefaultGitHubWebhookProcessorTest {
     }
 
     private static GitHubWebhookEvent webhook(String eventType, JsonObject payload) {
-        return new GitHubWebhookEvent(eventType, "delivery-1", 1L, "acme/proj", payload);
+        return new GitHubWebhookEvent(eventType, "delivery-1", 1L, "acme/proj", payload, RepoHostType.GITHUB);
     }
 }

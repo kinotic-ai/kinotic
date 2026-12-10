@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.management.api.config.GithubProperties;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.github.GitHubWebhookEvent;
 import org.kinotic.management.api.services.github.GitHubWebhookProcessor;
 import org.springframework.stereotype.Component;
@@ -43,6 +44,8 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
     private static final String HEADER_EVENT = "X-GitHub-Event";
     private static final String HEADER_DELIVERY = "X-GitHub-Delivery";
     private static final String HEADER_SIGNATURE = "X-Hub-Signature-256";
+    // Gitea sends GitHub's headers too, and this one beside them, which GitHub never sends
+    private static final String HEADER_GITEA_EVENT = "X-Gitea-Event";
     private static final String SIGNATURE_PREFIX = "sha256=";
     private static final String HMAC_ALGO = "HmacSHA256";
 
@@ -96,7 +99,8 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
                 return;
             }
 
-            GitHubWebhookEvent event = buildEvent(eventType, deliveryId, payload);
+            RepoHostType repoHost = ctx.request().getHeader(HEADER_GITEA_EVENT) != null ? RepoHostType.GITEA : RepoHostType.GITHUB;
+            GitHubWebhookEvent event = buildEvent(eventType, deliveryId, repoHost, payload);
             // Ack first; processing is best-effort. GitHub's redelivery logic is based on
             // the HTTP response, not the downstream outcome.
             ctx.response().setStatusCode(204).end();
@@ -134,6 +138,7 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
 
     private GitHubWebhookEvent buildEvent(String eventType,
                                           String deliveryId,
+                                          RepoHostType repoHost,
                                           JsonObject payload) {
         JsonObject install = payload.getJsonObject("installation");
         Long installationId = install != null ? install.getLong("id") : null;
@@ -144,6 +149,7 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
                 .setDeliveryId(deliveryId)
                 .setInstallationId(installationId)
                 .setRepoFullName(repoFullName)
+                .setRepoHost(repoHost)
                 .setPayload(payload);
     }
 }

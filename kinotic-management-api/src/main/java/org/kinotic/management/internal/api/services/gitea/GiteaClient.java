@@ -13,6 +13,8 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.Validate;
+import org.kinotic.management.api.config.GiteaProperties;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -24,36 +26,35 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * The calls the system makes to the Gitea server projects' repositories are hosted on, the {@code kinotic-gitea} of
- * {@code deployment/docker-compose/compose.gitea.yml}, through its {@code /api/v1} API as the administrator that
- * compose file creates, or as one of the accounts a repository is read and written through. Each {@code ensure}
- * call succeeds when the thing already exists, so a repeated or retried call is harmless.
+ * The calls the system makes to the Gitea server projects' repositories are hosted on
+ * ({@code kinotic.managementApi.gitea}), through its {@code /api/v1} API as the {@code kinotic_admin} administrator,
+ * or as one of the accounts a repository is read and written through. Each {@code ensure} call succeeds when the
+ * thing already exists, so a repeated or retried call is harmless.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(value = "kinotic.managementApi.repoHost", havingValue = "GITEA")
+@ConditionalOnProperty("kinotic.managementApi.gitea.apiUrl")
 public class GiteaClient {
 
-    /**
-     * Gitea as a person's browser and Git client reach it, its {@code ROOT_URL}: the base of a write token's clone URL
-     * and of the portal's repository links.
-     */
-    static final String WEB_BASE_URL = "http://localhost:3001";
-
-    // Gitea as the servers reach it on the compose network, and the administrator compose.gitea.yml creates
-    private static final String API_URL = "http://kinotic-gitea:3000";
+    // The administrator every deployment's Gitea is created with
     private static final String ADMIN_USERNAME = "kinotic_admin";
-    private static final String ADMIN_PASSWORD = "kinotic-gitea-admin";
     private static final String DEFAULT_BRANCH = "main";
     private static final String TOKEN_NAME_PREFIX = "kinotic-";
     private static final int USER_PAGE_SIZE = 50;
 
     private final Vertx vertx;
+    private final GiteaProperties giteaProperties;
     private WebClient webClient;
 
     @PostConstruct
     public void start() {
+        Validate.notBlank(giteaProperties.getWebBaseUrl(), "kinotic.managementApi.gitea.webBaseUrl is required with apiUrl");
+        Validate.notBlank(giteaProperties.getWorkloadBaseUrl(), "kinotic.managementApi.gitea.workloadBaseUrl is required with apiUrl");
+        Validate.notBlank(giteaProperties.getWebhookBaseUrl(), "kinotic.managementApi.gitea.webhookBaseUrl is required with apiUrl");
+        Validate.notBlank(giteaProperties.getAdminPassword(), "kinotic.managementApi.gitea.adminPassword is required with apiUrl");
+        Validate.notBlank(giteaProperties.getRepositoryAccountPassword(),
+                          "kinotic.managementApi.gitea.repositoryAccountPassword is required with apiUrl");
         webClient = WebClient.create(vertx);
     }
 
@@ -216,11 +217,11 @@ public class GiteaClient {
     }
 
     private HttpRequest<Buffer> asAdmin(HttpMethod method, String uri) {
-        return asUser(method, uri, ADMIN_USERNAME, ADMIN_PASSWORD);
+        return asUser(method, uri, ADMIN_USERNAME, giteaProperties.getAdminPassword());
     }
 
     private HttpRequest<Buffer> asUser(HttpMethod method, String uri, String username, String password) {
-        return webClient.requestAbs(method, API_URL + "/api/v1" + uri)
+        return webClient.requestAbs(method, giteaProperties.getApiUrl() + "/api/v1" + uri)
                         .basicAuthentication(username, password);
     }
 

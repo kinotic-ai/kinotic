@@ -1,11 +1,11 @@
 import type { RepoHostType } from '@/api/model/RepoHostType'
 
 /**
- * Where projects' repositories are hosted.
+ * A host projects' repositories are kept on.
  */
 export interface RepositoryHost {
 
-    /** The host of every project's repository. */
+    /** Which host this is. */
     type: RepoHostType
 
     /**

@@ -7,8 +7,9 @@ import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.management.api.config.GiteaProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
-import org.kinotic.management.api.config.RepoHostType;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.RepositoryConnectionStatus;
@@ -35,17 +36,15 @@ import java.util.Base64;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(value = "kinotic.managementApi.repoHost", havingValue = "GITEA")
+@ConditionalOnProperty("kinotic.managementApi.gitea.apiUrl")
 public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
-
-    // The management server as Gitea reaches it on the compose network
-    private static final String WEBHOOK_URL = "http://kinotic-server-management:58503" + GitHubWebhookProcessor.WEBHOOK_PATH;
 
     private final Vertx vertx;
     private final GiteaClient giteaClient;
     private final GitHubApiClient gitHubApiClient;
     private final ProjectTemplateRenderer templateRenderer;
     private final KinoticManagementApiProperties properties;
+    private final GiteaProperties giteaProperties;
 
     @Override
     public Future<Project> provision(Project project) {
@@ -74,7 +73,7 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
 
     @Override
     public RepositoryHost repositoryHost() {
-        return new RepositoryHost(RepoHostType.GITEA, GiteaClient.WEB_BASE_URL);
+        return new RepositoryHost(RepoHostType.GITEA, giteaProperties.getWebBaseUrl());
     }
 
     /**
@@ -85,7 +84,7 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
         String fullName = project.getRepoFullName();
         return giteaClient.isRepositoryEmpty(fullName)
                           .compose(empty -> empty ? commitTemplate(project) : Future.<Void>succeededFuture())
-                          .compose(v -> giteaClient.ensurePushWebhook(fullName, WEBHOOK_URL,
+                          .compose(v -> giteaClient.ensurePushWebhook(fullName, giteaProperties.getWebhookBaseUrl() + GitHubWebhookProcessor.WEBHOOK_PATH,
                                                                       properties.getManagementApi().getGithub().getWebhookSecret()))
                           .map(v -> {
                               project.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
@@ -119,6 +118,7 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
     }
 
     private Project stamp(Project project, CreatedRepository repo) {
+        project.setRepoHost(RepoHostType.GITEA);
         project.setRepoFullName(repo.fullName());
         project.setRepoId(repo.id());
         project.setRepoDefaultBranch(repo.defaultBranch());
