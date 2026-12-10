@@ -164,6 +164,12 @@ variable "license_server_version" {
   default     = "main"
 }
 
+variable "gitea_version" {
+  description = "Each stack's Gitea, which hosts the repositories of organizations that have not linked GitHub; the rootless image compose.gitea.yml runs"
+  type        = string
+  default     = "28.2.0-rootless"
+}
+
 variable "postgres_version" {
   description = "The license key server's database, Postgres; its major version names the binaries' directory"
   type        = string

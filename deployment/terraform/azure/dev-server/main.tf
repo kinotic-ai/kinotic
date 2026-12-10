@@ -225,26 +225,75 @@ data "azurerm_storage_account_blob_container_sas" "licenses_db_backups" {
   }
 }
 
-# A license is renewed yearly at the longest, so 90 days of nightly dumps reach well past any
-# mistake someone would notice
-resource "azurerm_storage_management_policy" "snapshots" {
-  count = local.settings.license_server ? 1 : 0
+# ── Storage for the Gitea backups ──────────────────────────────────────────────
+# The nightly dump of the stack's Gitea, which holds the only copy of the repositories of the
+# organizations that have not linked GitHub, in a container of the snapshot account. Uploaded with a
+# create-only SAS, as the license database's dumps are.
 
+resource "azurerm_storage_container" "gitea_backups" {
+  name                  = "gitea-backups"
+  storage_account_id    = azurerm_storage_account.snapshots.id
+  container_access_type = "private"
+}
+
+data "azurerm_storage_account_blob_container_sas" "gitea_backups" {
+  connection_string = azurerm_storage_account.snapshots.primary_connection_string
+  container_name    = azurerm_storage_container.gitea_backups.name
+  https_only        = true
+  start             = "2026-12-10T00:00:00Z"
+  expiry            = "2031-12-10T00:00:00Z"
+
+  permissions {
+    read   = false
+    add    = false
+    create = true
+    write  = true
+    delete = false
+    list   = false
+  }
+}
+
+# A license is renewed yearly at the longest, so 90 days of nightly license dumps reach well past any
+# mistake someone would notice; 30 days of Gitea dumps cover a repository deleted or overwritten by
+# mistake, and each holds every repository, so they are kept for less
+resource "azurerm_storage_management_policy" "snapshots" {
   storage_account_id = azurerm_storage_account.snapshots.id
 
-  rule {
-    name    = "expire-licenses-db-backups"
-    enabled = true
-    filters {
-      blob_types   = ["blockBlob"]
-      prefix_match = ["${azurerm_storage_container.licenses_db_backups[0].name}/"]
-    }
-    actions {
-      base_blob {
-        delete_after_days_since_creation_greater_than = 90
+  dynamic "rule" {
+    for_each = azurerm_storage_container.licenses_db_backups
+    content {
+      name    = "expire-licenses-db-backups"
+      enabled = true
+      filters {
+        blob_types   = ["blockBlob"]
+        prefix_match = ["${rule.value.name}/"]
+      }
+      actions {
+        base_blob {
+          delete_after_days_since_creation_greater_than = 90
+        }
       }
     }
   }
+
+  rule {
+    name    = "expire-gitea-backups"
+    enabled = true
+    filters {
+      blob_types   = ["blockBlob"]
+      prefix_match = ["${azurerm_storage_container.gitea_backups.name}/"]
+    }
+    actions {
+      base_blob {
+        delete_after_days_since_creation_greater_than = 30
+      }
+    }
+  }
+}
+
+moved {
+  from = azurerm_storage_management_policy.snapshots[0]
+  to   = azurerm_storage_management_policy.snapshots
 }
 
 moved {
