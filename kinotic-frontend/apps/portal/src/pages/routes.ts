@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { type RouteLocationNormalized, type RouteMeta, type RouteRecordRaw } from 'vue-router'
-import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
+import { Bell, ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
 import { apiUrl, ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -86,6 +86,14 @@ const pageRoutes: RouteRecordRaw[] = [
       path: ':jobRunId',
       component: () => import('@/pages/JobRunPage.vue'),
       props: true
+    }
+  ]),
+
+  organizationPage('/alerts', organizationItem('Alerts', Bell, 22, 'Organization'), [
+    {
+      name: 'alerts',
+      path: '',
+      component: () => import('@/pages/AlertsPage.vue')
     }
   ]),
 
@@ -192,6 +200,13 @@ const pageRoutes: RouteRecordRaw[] = [
         name: 'application-trace',
         path: 'observability/traces/:traceId',
         component: () => import('@/pages/TracePage.vue'),
+        props: true
+      },
+      {
+        name: 'application-alerts',
+        path: 'alerts',
+        meta: { sidebar: applicationItem('Alerts', Bell, 43) } as RouteMeta,
+        component: () => import('@/pages/AlertsPage.vue'),
         props: true
       },
       {

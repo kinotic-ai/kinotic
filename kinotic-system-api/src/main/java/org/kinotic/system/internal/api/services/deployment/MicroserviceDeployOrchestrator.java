@@ -11,6 +11,8 @@ import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
@@ -20,6 +22,7 @@ import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
@@ -68,6 +71,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private final ProjectDeployIdentityService projectDeployIdentityService;
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final ParticipantIdentityService participantIdentityService;
+    private final AlertRepository alertRepository;
 
     @Override
     public WatchedType type() {
@@ -103,6 +107,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                         : Future.<Void>succeededFuture())
                 .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(), desired, current.getState().getGeneration(),
                                                                               "orphaned by the commit"))
+                .compose(v -> clearFailing(current))
                 .map(Requeue.NONE);
     }
 
@@ -205,9 +210,11 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                     Future<Requeue> ret;
                     if (remaining.isPositive()) {
                         Instant restartAt = Instant.now().plus(remaining);
+                        String ended = runEnded(workload) + ", " + failures + " failure(s) since the last deployment";
                         ret = microserviceDeploymentRepository.recordRestartWait(current.getId(),
-                                        runEnded(workload) + ", " + failures + " failure(s) since the last deployment; started again at " + restartAt,
+                                        ended + "; started again at " + restartAt,
                                         Date.from(restartAt))
+                                .compose(v -> raiseFailing(current, ended))
                                 .map(Requeue.after(remaining));
                     } else {
                         ret = deploy(current, desired, target, artifact);
@@ -273,10 +280,52 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
 
     // The record answers the intent with what the microservice is, and why when it is not running as it should
     private Future<Requeue> answered(MicroserviceDeployment current, DeploymentState desired, DeploymentState observed, String failure) {
+        ReconcileState<DeploymentState> state = current.getState();
+        boolean firstAnswer = state.getObservedGeneration() < state.getGeneration();
         return microserviceDeploymentRepository.recordFailure(current.getId(), failure)
-                .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(), observed, current.getState().getGeneration(),
+                .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(), observed, state.getGeneration(),
                                                                               "deploy of " + desired.commitSha()))
+                .compose(v -> {
+                    Future<Void> alerted;
+                    if (observed.phase() == DeploymentStatusType.FAILED) {
+                        alerted = raiseFailing(current, failure);
+                    } else if (firstAnswer) {
+                        alerted = clearFailing(current);
+                    } else {
+                        // a VM started again after it exited answers an intent already answered, and
+                        // may exit again; the alert stays until a new intent is deployed
+                        alerted = Future.succeededFuture();
+                    }
+                    return alerted;
+                })
                 .map(Requeue.NONE);
+    }
+
+    // The alert tells the organization, and what the record reports is what the reconciler acts on, so
+    // an alert that could not be written or deleted does not fail the pass
+    private Future<Void> raiseFailing(MicroserviceDeployment deployment, String reason) {
+        return alertRepository.raise(new Alert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()))
+                                                .setOrganizationId(deployment.getOrganizationId())
+                                                .setApplicationId(deployment.getApplicationId())
+                                                .setProjectId(deployment.getProjectId())
+                                                .setType(AlertType.MICROSERVICE_FAILING)
+                                                .setSubjectId(deployment.getId())
+                                                .setReason("Microservice " + deployment.getName() + ": " + reason)
+                                                .setCreated(new Date()))
+                              .recover(error -> {
+                                  log.warn("Could not raise the alert of microservice {} of project {}",
+                                           deployment.getName(), deployment.getProjectId(), error);
+                                  return Future.succeededFuture();
+                              });
+    }
+
+    private Future<Void> clearFailing(MicroserviceDeployment deployment) {
+        return alertRepository.clear(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()), deployment.getOrganizationId())
+                              .recover(error -> {
+                                  log.warn("Could not clear the alert of microservice {} of project {}",
+                                           deployment.getName(), deployment.getProjectId(), error);
+                                  return Future.succeededFuture();
+                              });
     }
 
     private Future<Requeue> failIntent(MicroserviceDeployment current, DeploymentState desired, String message) {
@@ -303,6 +352,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 .compose(v -> workloadRemovalService.deleteEndedMadeBy(
                         new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId())))
                 .compose(v -> removeMachine(current))
+                .compose(v -> clearFailing(current))
                 .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
                 .map(Requeue.NONE);
     }

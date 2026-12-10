@@ -1,10 +1,19 @@
-import { ExecutionStatus, WorkloadStatus, type JobRun, type Organization, type Workload } from '@kinotic-ai/management-api'
+import { Kinotic } from '@kinotic-ai/core'
+import { AlertType, ExecutionStatus, WorkloadStatus, type Alert, type JobRun, type Organization, type Workload } from '@kinotic-ai/management-api'
 import type { KinoticClusterInfo, VmNode } from '@kinotic-ai/system-api'
 import { DatetimeUtil, shortSha, withoutExceptionPrefix } from '@kinotic-ai/frontend-common'
 import { AttentionType } from './AttentionType'
 import { NodeHealth, nodeHealth, nodeUnreachable as nodeMark } from './nodes'
 import { scopePath, type Scope } from './scope'
 import { nodeUnreachable } from './workloads'
+
+/** What a system user can do about an item from the list itself. */
+export interface AttentionAction {
+    label: string
+    /** What the list says once the action is done. */
+    done: string
+    run: () => Promise<unknown>
+}
 
 /** One thing a system user has to look at, and where it is handled. */
 export interface AttentionItem {
@@ -20,6 +29,8 @@ export interface AttentionItem {
     /** When it happened, relative to now. */
     when: string
     to: string
+    /** The fix the list offers for it, or null when it is handled only on its page. */
+    action: AttentionAction | null
 }
 
 // A full commit sha reads as noise in a one-line title; its first characters identify it
@@ -68,7 +79,13 @@ function failedRuns(runs: JobRun[], scope: Scope): AttentionItem[] {
                    owner: ownerOf({ ...run, projectId: null }, scope),
                    reason: run.error ? withoutExceptionPrefix(run.error) : null,
                    when: relative(run.started),
-                   to: `${scopePath(scope)}/jobs/${encodeURIComponent(run.id ?? '')}`
+                   to: `${scopePath(scope)}/jobs/${encodeURIComponent(run.id ?? '')}`,
+                   // a system job is started by name; an organization's run is started by what it deploys
+                   action: run.organizationId ? null : {
+                       label: 'Run again',
+                       done: `Started ${run.name} again`,
+                       run: () => Kinotic.systemJobs.startSystemJob(run.name)
+                   }
                }))
 }
 
@@ -83,7 +100,8 @@ function failedWorkloads(workloads: Workload[], scope: Scope): AttentionItem[] {
                         owner: ownerOf(workload, scope),
                         reason: workload.exitCode !== null ? `Exited with code ${workload.exitCode}` : null,
                         when: relative(workload.created),
-                        to: `${scopePath(scope)}/workloads/${encodeURIComponent(workload.id ?? '')}`
+                        to: `${scopePath(scope)}/workloads/${encodeURIComponent(workload.id ?? '')}`,
+                        action: null
                     }))
 }
 
@@ -98,7 +116,8 @@ function unreachableWorkloads(workloads: Workload[], scope: Scope): AttentionIte
                         owner: ownerOf(workload, scope),
                         reason: unreachable?.message ?? null,
                         when: unreachable ? relative(unreachable.since) : '',
-                        to: `${scopePath(scope)}/workloads/${encodeURIComponent(workload.id ?? '')}`
+                        to: `${scopePath(scope)}/workloads/${encodeURIComponent(workload.id ?? '')}`,
+                        action: null
                     }))
 }
 
@@ -114,7 +133,8 @@ function unfitNodes(nodes: VmNode[]): AttentionItem[] {
                 owner: null,
                 reason: nodeMark(node)?.message ?? 'Missed its heartbeat; nothing new is placed on it',
                 when: node.lastSeen ? `last seen ${relative(node.lastSeen)}` : '',
-                to: `/worker-nodes/${encodeURIComponent(node.id)}`
+                to: `/worker-nodes/${encodeURIComponent(node.id)}`,
+                action: null
             })
         } else if (health === NodeHealth.DRAINING) {
             ret.push({
@@ -124,11 +144,33 @@ function unfitNodes(nodes: VmNode[]): AttentionItem[] {
                 owner: null,
                 reason: node.healthMessage ?? 'Nothing new is placed on it',
                 when: '',
-                to: `/worker-nodes/${encodeURIComponent(node.id)}`
+                to: `/worker-nodes/${encodeURIComponent(node.id)}`,
+                action: null
             })
         }
     }
     return ret
+}
+
+// An alert stays listed while its problem lasts; one a system user acknowledged says so and offers nothing more
+function refusedPlacements(alerts: Alert[], nodes: VmNode[]): AttentionItem[] {
+    return alerts.filter(alert => alert.type === AlertType.PLACEMENT_REFUSED)
+                 .map(alert => ({
+                     kind: AttentionType.PLACEMENT_REFUSED,
+                     title: alert.subjectId
+                         ? (nodes.find(node => node.id === alert.subjectId)?.name ?? alert.subjectId)
+                         : 'No worker node has room',
+                     badge: alert.acknowledged ? 'acknowledged' : null,
+                     owner: null,
+                     reason: alert.reason,
+                     when: relative(alert.created),
+                     to: alert.subjectId ? `/worker-nodes/${encodeURIComponent(alert.subjectId)}` : '/worker-nodes',
+                     action: alert.acknowledged ? null : {
+                         label: 'Acknowledge',
+                         done: 'Alert acknowledged',
+                         run: () => Kinotic.systemAlerts.acknowledge(alert.id)
+                     }
+                 }))
 }
 
 // A rolling upgrade that stalls leaves a node on another version than the rest
@@ -149,7 +191,8 @@ function versionSkew(cluster: KinoticClusterInfo | null): AttentionItem[] {
                     owner: null,
                     reason: `Runs ${node.version ?? 'an unknown version'}; the other server nodes run ${common ?? 'an unknown version'}`,
                     when: '',
-                    to: '/cluster'
+                    to: '/cluster',
+                    action: null
                 })
             }
         }
@@ -158,15 +201,16 @@ function versionSkew(cluster: KinoticClusterInfo | null): AttentionItem[] {
 }
 
 /**
- * What a system user can act on across the system, failures first: the system jobs whose latest run failed, and
- * the worker nodes, the workloads they strand and the server nodes that need a system user.
+ * What a system user can act on across the system, failures first: the system jobs whose latest run failed, the
+ * system's alerts, and the worker nodes, the workloads they strand and the server nodes that need a system user.
  */
 export function systemAttention(cluster: KinoticClusterInfo | null, nodes: VmNode[], workloads: Workload[],
-                                  runs: JobRun[]): AttentionItem[] {
+                                  runs: JobRun[], alerts: Alert[]): AttentionItem[] {
     const scope: Scope = {}
     return [
         // an organization's failed runs and workloads are its own to fix, and its overview shows them
         ...failedRuns(runs.filter(run => !run.organizationId), scope),
+        ...refusedPlacements(alerts, nodes),
         ...unreachableWorkloads(workloads, scope),
         ...unfitNodes(nodes),
         ...versionSkew(cluster)

@@ -11,7 +11,7 @@
     <!-- The page reads in order of what a system user acts on: what needs me, the system's vital
          signs, how healthy it has been, then what happened -->
     <div class="flex flex-col gap-4">
-      <AttentionList :items="attention" />
+      <AttentionList :items="attention" @changed="load" />
 
       <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <StatCard v-for="stat in stats" :key="stat.label" :icon="stat.icon" :tint="stat.tint" :label="stat.label"
@@ -62,8 +62,8 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { Boxes, Building2, Gauge, LaptopMinimalCheck, Server } from '@lucide/vue'
 
-import { Kinotic } from '@kinotic-ai/core'
-import { ExecutionStatus, WorkloadStatus, type JobRun, type Workload } from '@kinotic-ai/management-api'
+import { Direction, Kinotic, Order, Pageable, Sort } from '@kinotic-ai/core'
+import { ExecutionStatus, WorkloadStatus, type Alert, type JobRun, type Workload } from '@kinotic-ai/management-api'
 import type { KinoticClusterInfo, VmNode } from '@kinotic-ai/system-api'
 import { DashboardSection, HeartbeatIcon, DatetimeUtil, PageHeader, StatCard, TINTS, accentColor, errorMessage, isDark,
          HEARTBEAT_TINTS, HeartbeatState } from '@kinotic-ai/frontend-common'
@@ -82,11 +82,16 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** How far back the runs chart and the recent-runs list look. */
 const RUN_WINDOW_DAYS = 7
 const RECENT_RUN_COUNT = 5
+/** How many of the system's alerts the attention list names. */
+const ALERT_COUNT = 50
+const NEWEST_ALERTS_FIRST = new Sort()
+NEWEST_ALERTS_FIRST.orders = [new Order('created', Direction.DESC)]
 
 const cluster = ref<KinoticClusterInfo | null>(null)
 const nodes = ref<VmNode[]>([])
 const workloads = ref<Workload[]>([])
 const runs = ref<JobRun[]>([])
+const alerts = ref<Alert[]>([])
 const organizationCount = ref<number | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -107,7 +112,7 @@ const nodeStates = computed(() => {
   ]
 })
 
-const attention = computed(() => systemAttention(cluster.value, nodes.value, workloads.value, runs.value))
+const attention = computed(() => systemAttention(cluster.value, nodes.value, workloads.value, runs.value, alerts.value))
 
 const recentRuns = computed(() => runs.value.slice(0, RECENT_RUN_COUNT))
 
@@ -197,6 +202,9 @@ async function load() {
                      .catch(err => failures.push(errorMessage(err, 'Failed to load workloads'))),
     scanJobRuns({ startedSince: new Date(Date.now() - RUN_WINDOW_DAYS * DAY_MS).toISOString() }).then(list => { runs.value = list })
                                                                   .catch(err => failures.push(errorMessage(err, 'Failed to load job runs'))),
+    Kinotic.systemAlerts.findAll(Pageable.create(0, ALERT_COUNT, NEWEST_ALERTS_FIRST))
+           .then(page => { alerts.value = page.content ?? [] })
+           .catch(err => failures.push(errorMessage(err, 'Failed to load alerts'))),
     Kinotic.systemOrganizations.countOrganizations().then(count => { organizationCount.value = count })
            .catch(() => { /* the tile shows an em dash */ })
   ])

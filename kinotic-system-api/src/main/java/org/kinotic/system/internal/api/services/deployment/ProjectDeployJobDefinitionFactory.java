@@ -3,6 +3,8 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import java.util.function.Supplier;
 import org.kinotic.domain.api.model.Reconcilable;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.repositories.SystemAlertRepository;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.model.WatchedParent;
@@ -88,6 +90,7 @@ public class ProjectDeployJobDefinitionFactory {
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final KinoticSystemApiProperties properties;
     private final KinoticManagementApiProperties managementApiProperties;
+    private final SystemAlertRepository systemAlertRepository;
 
     /**
      * Creates the job definition deploying the given commit of the project.
@@ -215,8 +218,12 @@ public class ProjectDeployJobDefinitionFactory {
                         Future<DeployTarget> resolved;
 
                         if (node == null) {
-                            resolved = Future.failedFuture(new IllegalStateException(
-                                    "No available node with sufficient resources to deploy project " + projectId));
+                            IllegalStateException refused = new IllegalStateException(
+                                    "No available node with sufficient resources to deploy project " + projectId);
+                            resolved = systemAlertRepository.raise(AlertType.PLACEMENT_REFUSED, null, refused.getMessage())
+                                                            .onFailure(error -> log.warn("Could not raise the placement alert for project {}",
+                                                                                         projectId, error))
+                                                            .transform(_ -> Future.failedFuture(refused));
                         } else if (node.getWorkloadDataDir() == null) {
                             resolved = Future.failedFuture(new IllegalStateException(
                                     "Node " + node.getId() + " does not advertise a workload data directory"));

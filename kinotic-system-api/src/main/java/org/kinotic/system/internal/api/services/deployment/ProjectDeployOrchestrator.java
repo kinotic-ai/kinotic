@@ -28,7 +28,7 @@ import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
-import org.kinotic.management.api.repositories.VulnerabilityAlertRepository;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
@@ -79,7 +79,7 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
     private final ProjectDeployJobDefinitionFactory jobDefinitionFactory;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
-    private final VulnerabilityAlertRepository vulnerabilityAlertRepository;
+    private final AlertRepository alertRepository;
     private final ProjectRepository projectRepository;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
@@ -265,7 +265,7 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                                 .compose(v -> removeMachine(current.getSyncMachineIdentityId()))
                                 // gone from search before the alerts, so an advisory scan running alongside raises none again
                                 .compose(v -> projectDependenciesRepository.deleteByIdSync(projectId, current.getOrganizationId()))
-                                .compose(v -> vulnerabilityAlertRepository.deleteAllForProject(projectId, current.getOrganizationId()))
+                                .compose(v -> alertRepository.deleteAllForProject(projectId, current.getOrganizationId()))
                                 .compose(v -> projectDeploymentRepository.deleteByIdSync(projectId, current.getOrganizationId()))
                                 .map(Requeue.NONE);
                     } else {

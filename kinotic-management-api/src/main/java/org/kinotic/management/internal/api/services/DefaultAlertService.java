@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.services.vulnerability;
+package org.kinotic.management.internal.api.services;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
@@ -10,10 +10,11 @@ import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.api.utils.DomainUtil;
-import org.kinotic.management.api.model.vulnerability.VulnerabilityAlert;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.vulnerability.VulnerabilityFinding;
-import org.kinotic.management.api.repositories.VulnerabilityAlertRepository;
-import org.kinotic.management.api.services.vulnerability.VulnerabilityAlertService;
+import org.kinotic.management.api.repositories.AlertRepository;
+import org.kinotic.management.api.services.AlertService;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -22,65 +23,67 @@ import java.util.List;
 
 @Component
 @RequiredArgsConstructor
-public class DefaultVulnerabilityAlertService implements VulnerabilityAlertService {
+public class DefaultAlertService implements AlertService {
 
     private static final int PROJECT_PAGE_SIZE = 1_000;
 
-    private static final Comparator<VulnerabilityAlert> MOST_SEVERE_FIRST =
-            Comparator.comparing(VulnerabilityAlert::getFinding, VulnerabilityFinding.MOST_SEVERE_FIRST);
+    private static final Comparator<Alert> MOST_SEVERE_FIRST =
+            Comparator.comparing(Alert::getFinding, VulnerabilityFinding.MOST_SEVERE_FIRST);
+
+    private static final List<AlertType> VULNERABILITIES = List.of(AlertType.VULNERABILITY);
 
     private final SecurityContext securityContext;
-    private final VulnerabilityAlertRepository alertRepository;
+    private final AlertRepository alertRepository;
 
     @Override
-    public Future<List<VulnerabilityAlert>> findAllForProjectMostSevereFirst(String projectId) {
+    public Future<List<Alert>> findVulnerabilitiesMostSevereFirst(String projectId) {
         Validate.notBlank(projectId, "projectId is required");
         String organizationId = requireOrganizationId();
-        return CursorPaging.readAll(pageable -> alertRepository.findAllForProject(projectId, organizationId, pageable),
+        return CursorPaging.readAll(pageable -> alertRepository.findAllForProject(projectId, organizationId, VULNERABILITIES, pageable),
                                   PROJECT_PAGE_SIZE,
                                   Sort.by("id"))
                          .map(found -> {
-                             List<VulnerabilityAlert> ret = new ArrayList<>(found);
+                             List<Alert> ret = new ArrayList<>(found);
                              ret.sort(MOST_SEVERE_FIRST);
                              return ret;
                          });
     }
 
     @Override
-    public Future<Page<VulnerabilityAlert>> findAll(Pageable pageable) {
+    public Future<Page<Alert>> findAll(List<AlertType> types, Pageable pageable) {
         Validate.notNull(pageable, "pageable is required");
-        return alertRepository.findAll(requireOrganizationId(), pageable);
+        return alertRepository.findAll(requireOrganizationId(), types, pageable);
     }
 
     @Override
-    public Future<Page<VulnerabilityAlert>> findAllForApplication(String applicationId, Pageable pageable) {
+    public Future<Page<Alert>> findAllForApplication(String applicationId, List<AlertType> types, Pageable pageable) {
         Validate.notBlank(applicationId, "applicationId is required");
         Validate.notNull(pageable, "pageable is required");
-        return alertRepository.findAllForApplication(applicationId, requireOrganizationId(), pageable);
+        return alertRepository.findAllForApplication(applicationId, requireOrganizationId(), types, pageable);
     }
 
     @Override
-    public Future<Page<VulnerabilityAlert>> findAllForProject(String projectId, Pageable pageable) {
+    public Future<Page<Alert>> findAllForProject(String projectId, List<AlertType> types, Pageable pageable) {
         Validate.notBlank(projectId, "projectId is required");
         Validate.notNull(pageable, "pageable is required");
-        return alertRepository.findAllForProject(projectId, requireOrganizationId(), pageable);
+        return alertRepository.findAllForProject(projectId, requireOrganizationId(), types, pageable);
     }
 
     @Override
-    public Future<Long> countUnacknowledged() {
-        return alertRepository.countUnacknowledged(requireOrganizationId());
+    public Future<Long> countUnacknowledged(List<AlertType> types) {
+        return alertRepository.countUnacknowledged(requireOrganizationId(), types);
     }
 
     @Override
-    public Future<Long> countUnacknowledgedForApplication(String applicationId) {
+    public Future<Long> countUnacknowledgedForApplication(String applicationId, List<AlertType> types) {
         Validate.notBlank(applicationId, "applicationId is required");
-        return alertRepository.countUnacknowledgedForApplication(applicationId, requireOrganizationId());
+        return alertRepository.countUnacknowledgedForApplication(applicationId, requireOrganizationId(), types);
     }
 
     @Override
-    public Future<Long> countUnacknowledgedForProject(String projectId) {
+    public Future<Long> countUnacknowledgedForProject(String projectId, List<AlertType> types) {
         Validate.notBlank(projectId, "projectId is required");
-        return alertRepository.countUnacknowledgedForProject(projectId, requireOrganizationId());
+        return alertRepository.countUnacknowledgedForProject(projectId, requireOrganizationId(), types);
     }
 
     @Override
@@ -88,7 +91,7 @@ public class DefaultVulnerabilityAlertService implements VulnerabilityAlertServi
         Validate.notBlank(alertId, "alertId is required");
         String organizationId = requireOrganizationId();
         return alertRepository.findById(alertId, organizationId)
-                .map(alert -> DomainUtil.requireOwned(alert, organizationId, "Vulnerability alert not found."))
+                .map(alert -> DomainUtil.requireOwned(alert, organizationId, "Alert not found."))
                 .compose(alert -> alertRepository.acknowledge(alert.getId(), organizationId));
     }
 

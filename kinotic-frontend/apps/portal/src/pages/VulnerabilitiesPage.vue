@@ -59,9 +59,9 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { BellDot, ShieldAlert } from '@lucide/vue'
 import { DashboardSection, errorMessage, PageHeader, StatCard, TablePaginator, TimePill, TINTS, usePaging } from '@kinotic-ai/frontend-common'
-import { VulnerabilityFindingsTable } from '@kinotic-ai/frontend-common/management'
+import { VulnerabilityFindingsTable, isVulnerabilityAlert, type VulnerabilityAlert } from '@kinotic-ai/frontend-common/management'
 import { Direction, Kinotic, Order, type Page, Pageable, Sort } from '@kinotic-ai/core'
-import type { VulnerabilityAlert } from '@kinotic-ai/management-api'
+import { AlertType, type Alert } from '@kinotic-ai/management-api'
 
 /**
  * A vulnerability inbox: every alert raised against the SBOMs of the organization's projects (both
@@ -80,35 +80,36 @@ const PAGE_SIZES = [25, 50, 100]
 // how deep into its results a search reads, which every page size above divides, so the last page ends on it
 const DEEPEST_PAGED = 10_000
 // one scan raises many alerts in the same millisecond, so the id orders them for the pages to stay apart
+const VULNERABILITIES = [AlertType.VULNERABILITY]
 const NEWEST_FIRST = new Sort()
 NEWEST_FIRST.orders = [new Order('created', Direction.DESC), new Order('id', Direction.ASC)]
 
 // what the inbox lists, as the page states it and as the service reads it
 const scope = computed(() => {
-  const service = Kinotic.vulnerabilityAlerts
+  const service = Kinotic.alerts
   const { applicationId, projectId } = props
   let ret: {
     sboms: string
-    findPage: (pageable: Pageable) => Promise<Page<VulnerabilityAlert>>
+    findPage: (pageable: Pageable) => Promise<Page<Alert>>
     countUnacknowledged: () => Promise<number>
   }
   if (projectId !== null) {
     ret = {
       sboms: "the project's SBOM",
-      findPage: pageable => service.findAllForProject(projectId, pageable),
-      countUnacknowledged: () => service.countUnacknowledgedForProject(projectId),
+      findPage: pageable => service.findAllForProject(projectId, VULNERABILITIES, pageable),
+      countUnacknowledged: () => service.countUnacknowledgedForProject(projectId, VULNERABILITIES),
     }
   } else if (applicationId !== null) {
     ret = {
       sboms: "the application's projects' SBOMs",
-      findPage: pageable => service.findAllForApplication(applicationId, pageable),
-      countUnacknowledged: () => service.countUnacknowledgedForApplication(applicationId),
+      findPage: pageable => service.findAllForApplication(applicationId, VULNERABILITIES, pageable),
+      countUnacknowledged: () => service.countUnacknowledgedForApplication(applicationId, VULNERABILITIES),
     }
   } else {
     ret = {
       sboms: "your projects' SBOMs",
-      findPage: pageable => service.findAll(pageable),
-      countUnacknowledged: () => service.countUnacknowledged(),
+      findPage: pageable => service.findAll(VULNERABILITIES, pageable),
+      countUnacknowledged: () => service.countUnacknowledged(VULNERABILITIES),
     }
   }
   return ret
@@ -137,7 +138,7 @@ async function load(): Promise<void> {
       loadUnacknowledged(),
     ])
     if (current === latestLoad) {
-      alerts.value = page.content ?? []
+      alerts.value = (page.content ?? []).filter(isVulnerabilityAlert)
       total.value = page.totalElements ?? alerts.value.length
       error.value = null
     }
@@ -163,7 +164,7 @@ async function loadUnacknowledged(): Promise<void> {
 async function acknowledge(alert: VulnerabilityAlert): Promise<void> {
   acknowledging.value = alert.id
   try {
-    await Kinotic.vulnerabilityAlerts.acknowledge(alert.id)
+    await Kinotic.alerts.acknowledge(alert.id)
     alert.acknowledged = true
   } catch (err) {
     error.value = errorMessage(err, 'The alert could not be acknowledged')

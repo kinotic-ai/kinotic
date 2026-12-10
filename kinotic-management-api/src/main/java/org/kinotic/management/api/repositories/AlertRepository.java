@@ -2,6 +2,7 @@ package org.kinotic.management.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.json.JsonData;
 import io.vertx.core.Future;
@@ -12,22 +13,25 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.internal.api.repositories.AbstractApplicationScopedRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.vulnerability.AdvisorySeverity;
-import org.kinotic.management.api.model.vulnerability.VulnerabilityAlert;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Stores the {@link VulnerabilityAlert} of each project, one document per project and advisory
- * keyed by {@code <projectId>~<advisoryId>}.
+ * Stores the {@link Alert}s of every organization, one document per problem: a vulnerability alert
+ * is keyed by {@code <projectId>~<advisoryId>}, every other alert by its type and subject.
  */
 @Component
-public class VulnerabilityAlertRepository extends AbstractApplicationScopedRepository<VulnerabilityAlert> {
+public class AlertRepository extends AbstractApplicationScopedRepository<Alert> {
 
     private static final String ID_SEPARATOR = "~";
 
@@ -54,76 +58,154 @@ public class VulnerabilityAlertRepository extends AbstractApplicationScopedRepos
     private static final JsonData SEVERITY_RANKS = JsonData.of(Stream.of(AdvisorySeverity.values())
                                                                      .collect(Collectors.toMap(Enum::name, Enum::ordinal)));
 
-    public VulnerabilityAlertRepository(CrudServiceTemplate crudServiceTemplate) {
-        super("kinotic_vulnerability_alert", VulnerabilityAlert.class, crudServiceTemplate);
+    public AlertRepository(CrudServiceTemplate crudServiceTemplate) {
+        super("kinotic_alert", Alert.class, crudServiceTemplate);
     }
 
     /**
-     * @return the id of the alert of the advisory against the project
+     * @return the id of the vulnerability alert of the advisory against the project
      */
     public static String alertId(String projectId, String advisoryId) {
         return projectId + ID_SEPARATOR + advisoryId;
     }
 
     /**
-     * Lists the alerts of one of the organization's projects.
-     *
-     * @param pageable the page to return
+     * @param subjectId the record the problem is with, or null when it is with no one record
+     * @return the id of the alert of the given type about the subject
      */
-    public Future<Page<VulnerabilityAlert>> findAllForProject(String projectId, String orgId, Pageable pageable) {
-        Validate.notBlank(projectId, "projectId cannot be blank");
-        Validate.notBlank(orgId, "orgId cannot be blank");
-        return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, termFilter("projectId", projectId))));
+    public static String alertId(AlertType type, String subjectId) {
+        return subjectId == null ? type.name() : type.name() + ID_SEPARATOR + subjectId;
     }
 
     /**
-     * Lists the alerts of the advisories in every organization.
+     * Lists the organization's alerts of the given types.
+     *
+     * @param types    the types to list, empty for every type
+     * @param pageable the page to return
+     */
+    public Future<Page<Alert>> findAll(String orgId, Collection<AlertType> types, Pageable pageable) {
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, typesFilter(types))));
+    }
+
+    /**
+     * Lists the alerts of the given types of one of the organization's applications.
+     *
+     * @param types    the types to list, empty for every type
+     * @param pageable the page to return
+     */
+    public Future<Page<Alert>> findAllForApplication(String applicationId, String orgId, Collection<AlertType> types, Pageable pageable) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, applicationIdFilter(applicationId), typesFilter(types))));
+    }
+
+    /**
+     * Lists the alerts of the given types of one of the organization's projects.
+     *
+     * @param types    the types to list, empty for every type
+     * @param pageable the page to return
+     */
+    public Future<Page<Alert>> findAllForProject(String projectId, String orgId, Collection<AlertType> types, Pageable pageable) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, termFilter("projectId", projectId), typesFilter(types))));
+    }
+
+    /**
+     * Lists the vulnerability alerts of the advisories in every organization.
      *
      * @param pageable the page to return
      */
-    public Future<Page<VulnerabilityAlert>> findAllForAdvisories(Collection<String> advisoryIds, Pageable pageable) {
+    public Future<Page<Alert>> findAllForAdvisories(Collection<String> advisoryIds, Pageable pageable) {
         Validate.notEmpty(advisoryIds, "advisoryIds cannot be empty");
         List<FieldValue> values = advisoryIds.stream().map(FieldValue::of).toList();
         return findAll(pageable, b -> b.query(q -> q.terms(t -> t.field("finding.advisoryId").terms(v -> v.value(values)))));
     }
 
     /**
-     * Lists the alerts of every organization, each holding only its id, organization and project.
+     * Lists the vulnerability alerts of every organization, each holding only its id, organization
+     * and project.
      *
      * @param pageable the page to return; sorted by {@code organizationId} then {@code id}
      */
-    public Future<Page<VulnerabilityAlert>> findAllOfEveryOrganization(CursorPageable pageable) {
-        return findAll(pageable, b -> b.source(src -> src.filter(f -> f.includes("id", "organizationId", "projectId"))));
+    public Future<Page<Alert>> findAllVulnerabilitiesOfEveryOrganization(CursorPageable pageable) {
+        return findAll(pageable, b -> b.query(termFilter("type", AlertType.VULNERABILITY.name()))
+                                       .source(src -> src.filter(f -> f.includes("id", "organizationId", "projectId"))));
     }
 
     /**
-     * Counts the organization's alerts no member has acknowledged.
+     * Counts the organization's alerts of the given types no member has acknowledged.
+     *
+     * @param types the types to count, empty for every type
      */
-    public Future<Long> countUnacknowledged(String orgId) {
+    public Future<Long> countUnacknowledged(String orgId, Collection<AlertType> types) {
         Validate.notBlank(orgId, "orgId cannot be blank");
-        return count(b -> b.routing(orgId).query(composeOrgFilter(orgId, termFilter("acknowledged", false))));
+        return count(b -> b.routing(orgId).query(composeOrgFilter(orgId, termFilter("acknowledged", false), typesFilter(types))));
     }
 
     /**
-     * Counts the alerts of one of the organization's applications no member has acknowledged.
+     * Counts the alerts of the given types of one of the organization's applications no member has
+     * acknowledged.
+     *
+     * @param types the types to count, empty for every type
      */
-    public Future<Long> countUnacknowledgedForApplication(String applicationId, String orgId) {
+    public Future<Long> countUnacknowledgedForApplication(String applicationId, String orgId, Collection<AlertType> types) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");
         return count(b -> b.routing(orgId).query(composeOrgFilter(orgId,
                                                                   applicationIdFilter(applicationId),
-                                                                  termFilter("acknowledged", false))));
+                                                                  termFilter("acknowledged", false),
+                                                                  typesFilter(types))));
     }
 
     /**
-     * Counts the alerts of one of the organization's projects no member has acknowledged.
+     * Counts the alerts of the given types of one of the organization's projects no member has
+     * acknowledged.
+     *
+     * @param types the types to count, empty for every type
      */
-    public Future<Long> countUnacknowledgedForProject(String projectId, String orgId) {
+    public Future<Long> countUnacknowledgedForProject(String projectId, String orgId, Collection<AlertType> types) {
         Validate.notBlank(projectId, "projectId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");
         return count(b -> b.routing(orgId).query(composeOrgFilter(orgId,
                                                                   termFilter("projectId", projectId),
-                                                                  termFilter("acknowledged", false))));
+                                                                  termFilter("acknowledged", false),
+                                                                  typesFilter(types))));
+    }
+
+    /**
+     * Raises the alert. A problem that already has its alert keeps it, with when it was first found
+     * and whether it was acknowledged, and takes the new reason.
+     */
+    public Future<Void> raise(Alert alert) {
+        Validate.notNull(alert, "alert cannot be null");
+        String orgId = alert.getOrganizationId();
+        return findById(alert.getId(), orgId)
+                .compose(stored -> {
+                    Future<Void> ret;
+                    if (stored == null) {
+                        ret = save(alert, orgId).mapEmpty();
+                    } else if (Objects.equals(stored.getReason(), alert.getReason())) {
+                        ret = Future.succeededFuture();
+                    } else {
+                        Map<String, Object> changed = new HashMap<>();
+                        changed.put("reason", alert.getReason());
+                        ret = crudServiceTemplate.partialUpdateSync(indexName,
+                                                                    composeDocumentId(alert.getId(), orgId),
+                                                                    changed,
+                                                                    false,
+                                                                    b -> b.routing(orgId));
+                    }
+                    return ret;
+                });
+    }
+
+    /**
+     * Deletes the alert of a problem that is gone. A problem with no alert is not a failure.
+     */
+    public Future<Void> clear(String id, String orgId) {
+        return deleteById(id, orgId);
     }
 
     /**
@@ -157,7 +239,7 @@ public class VulnerabilityAlertRepository extends AbstractApplicationScopedRepos
                                       if (undeleted == 0) {
                                           ret = Future.succeededFuture();
                                       } else {
-                                          ret = Future.failedFuture(new IllegalStateException(undeleted + " vulnerability alerts of project "
+                                          ret = Future.failedFuture(new IllegalStateException(undeleted + " alerts of project "
                                                                                                       + projectId + " could not be deleted"));
                                       }
                                       return ret;
@@ -165,16 +247,16 @@ public class VulnerabilityAlertRepository extends AbstractApplicationScopedRepos
     }
 
     /**
-     * Stores the first alerts and deletes the second in one request, waiting for both to be visible
+     * Stores the first vulnerability alerts and deletes the second in one request, waiting for both to be visible
      * in search results. An alert already stored takes the new finding and keeps when it was raised.
      * It keeps whether it was acknowledged too, unless the new finding is worse than the stored one,
      * by a higher severity or an affected package the stored one does not list at any version, which
      * leaves it unacknowledged. An alert already gone is not a failure.
      */
-    public Future<Void> saveAndDeleteAll(List<VulnerabilityAlert> saved, List<VulnerabilityAlert> deleted) {
+    public Future<Void> saveAndDeleteAll(List<Alert> saved, List<Alert> deleted) {
         List<BulkOperation> operations = new ArrayList<>(saved.size() + deleted.size());
-        for (VulnerabilityAlert alert : saved) {
-            operations.add(BulkOperation.of(b -> b.<VulnerabilityAlert, Map<String, Object>>update(u -> u
+        for (Alert alert : saved) {
+            operations.add(BulkOperation.of(b -> b.<Alert, Map<String, Object>>update(u -> u
                     .index(indexName)
                     .id(composeDocumentId(alert.getId(), alert.getOrganizationId()))
                     .routing(alert.getOrganizationId())
@@ -192,16 +274,25 @@ public class VulnerabilityAlertRepository extends AbstractApplicationScopedRepos
      * Deletes the alerts, waiting for the deletions to be visible in search results. An alert
      * already gone is not a failure.
      */
-    public Future<Void> deleteAll(List<VulnerabilityAlert> alerts) {
+    public Future<Void> deleteAll(List<Alert> alerts) {
         return crudServiceTemplate.bulkSync(deleteOperations(alerts));
     }
 
-    private List<BulkOperation> deleteOperations(List<VulnerabilityAlert> alerts) {
+    private List<BulkOperation> deleteOperations(List<Alert> alerts) {
         return alerts.stream()
                      .map(alert -> BulkOperation.of(b -> b.delete(d -> d.index(indexName)
                                                                         .id(composeDocumentId(alert.getId(), alert.getOrganizationId()))
                                                                         .routing(alert.getOrganizationId()))))
                      .toList();
+    }
+
+    private Query typesFilter(Collection<AlertType> types) {
+        Query ret = null;
+        if (types != null && !types.isEmpty()) {
+            List<FieldValue> values = types.stream().map(type -> FieldValue.of(type.name())).toList();
+            ret = Query.of(q -> q.terms(t -> t.field("type").terms(v -> v.value(values))));
+        }
+        return ret;
     }
 
 }
