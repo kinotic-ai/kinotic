@@ -250,6 +250,7 @@ export class BoxliteProvider implements IVmProvider {
     }
 
     async recover(): Promise<void> {
+        const hostRebooted = Util.hostRebootedSince(this.stateDir)
         for (const file of readdirSync(this.stateDir)) {
             if (!file.endsWith('.json')) {
                 continue
@@ -262,8 +263,11 @@ export class BoxliteProvider implements IVmProvider {
                 continue
             }
             this.workloads.set(workload.id!, workload)
-            await this.recoverVm(workload)
+            await this.recoverVm(workload, hostRebooted)
         }
+        // recorded only once every workload was recovered, so a recovery cut short is done again
+        // as after a reboot
+        Util.recordHostBoot(this.stateDir)
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
@@ -430,7 +434,7 @@ export class BoxliteProvider implements IVmProvider {
 
     // Reconciles a persisted workload with the actual box state, reattaching when it is
     // still running
-    private async recoverVm(workload: Workload): Promise<void> {
+    private async recoverVm(workload: Workload, hostRebooted: boolean): Promise<void> {
         const id = workload.id!
         try {
             const box = await this.runtime.getInfo(id)
@@ -452,6 +456,10 @@ export class BoxliteProvider implements IVmProvider {
                 this.activeVms.set(id, { box: await this.boxHandle(id), vmId: info.id, logDir })
                 workload.status = WorkloadStatus.RUNNING
                 console.log(`Reattached to running workload ${id} (vm ${info.id})`)
+            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING) {
+                // the guest ended with the host, not on its own, so it has no exit code of its own
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
             } else {
                 // The box ended while no vm-manager was supervising it
                 workload.exitCode = info ? this.readExitCode(info.id) : null

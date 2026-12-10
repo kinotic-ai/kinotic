@@ -166,14 +166,27 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
-     * Counts the workloads made by the given record whose run failed since the given time: what a
-     * worker's restart backoff counts.
+     * Counts the workloads made by the given record whose process exited with a failure since the
+     * given time: the runs that failed on their own, which a worker's crash backoff counts.
      */
-    public Future<Long> countFailedFor(WatchedParent parent, long since) {
+    public Future<Long> countCrashedFor(WatchedParent parent, long since) {
+        return countFailedFor(parent, since, crudServiceTemplate.existsFilter("exitCode"));
+    }
+
+    /**
+     * Counts the workloads made by the given record that failed since the given time without their
+     * process exiting: runs their node could not start, and runs that ended with their node.
+     */
+    public Future<Long> countLostFor(WatchedParent parent, long since) {
+        return countFailedFor(parent, since, crudServiceTemplate.missingFilter("exitCode"));
+    }
+
+    private Future<Long> countFailedFor(WatchedParent parent, long since, Query exitCodeFilter) {
         Validate.notNull(parent, "parent cannot be null");
         String after = Instant.ofEpochMilli(since).toString();
         return count(b -> b.query(composeFilter(termFilter("state.parent", parent.value()),
                                                 termFilter("status", WorkloadStatus.FAILED.name()),
+                                                exitCodeFilter,
                                                 Query.of(q -> q.range(r -> r.date(d -> d.field("updated").gte(after)))))));
     }
 

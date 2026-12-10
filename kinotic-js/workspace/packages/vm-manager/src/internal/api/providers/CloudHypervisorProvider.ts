@@ -187,6 +187,7 @@ export class CloudHypervisorProvider implements IVmProvider {
     }
 
     async recover(): Promise<void> {
+        const hostRebooted = Util.hostRebootedSince(this.stateDir)
         for (const file of readdirSync(this.stateDir)) {
             if (!file.endsWith('.json')) {
                 continue
@@ -199,8 +200,11 @@ export class CloudHypervisorProvider implements IVmProvider {
                 continue
             }
             this.workloads.set(workload.id!, workload)
-            await this.recoverContainer(workload)
+            await this.recoverContainer(workload, hostRebooted)
         }
+        // recorded only once every workload was recovered, so a recovery cut short is done again
+        // as after a reboot
+        Util.recordHostBoot(this.stateDir)
         this.egress.reconcile(new Set(this.containers.keys()))
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
@@ -328,7 +332,7 @@ export class CloudHypervisorProvider implements IVmProvider {
 
     // Reconciles a persisted workload with the actual container state, reattaching when it is
     // still running
-    private async recoverContainer(workload: Workload): Promise<void> {
+    private async recoverContainer(workload: Workload, hostRebooted: boolean): Promise<void> {
         const id = workload.id!
         let info: Docker.ContainerInspectInfo | null = null
         try {
@@ -350,6 +354,10 @@ export class CloudHypervisorProvider implements IVmProvider {
                 workload.status = WorkloadStatus.RUNNING
                 this.exitWatches.set(id, this.watchExit(workload))
                 console.log(`Reattached to running workload ${id} (container ${info.Id.slice(0, 12)})`)
+            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING) {
+                // the guest ended with the host, not on its own, so the code docker gives it is not the guest's
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
             } else {
                 workload.status = this.exitedStatus(workload, info)
                 workload.exitCode = info.State.ExitCode

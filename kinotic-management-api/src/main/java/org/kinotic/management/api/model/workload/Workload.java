@@ -116,10 +116,12 @@ public class Workload implements Watched {
     private WorkloadStatus status = WorkloadStatus.PENDING;
 
     /**
-     * The exit status of the workload's process once it has stopped, null while it has not.
-     * A workload killed by a signal reports 128 plus the signal number, so 137 is a SIGKILL —
-     * which is what a workload that exceeded its memory limit receives, with no chance to shut
-     * down first. FAILED alone does not distinguish that from code that threw.
+     * The exit status of the workload's process once it has exited, null while it runs and for a
+     * run that ended without its process exiting: one its node could not start, and one that
+     * ended with its node, which was deregistered or restarted under it. A FAILED run with an exit
+     * code failed on its own. A workload killed by a signal reports 128 plus the signal number, so
+     * 137 is a SIGKILL — which is what a workload that exceeded its memory limit receives, with no
+     * chance to shut down first. FAILED alone does not distinguish that from code that threw.
      */
     private Integer exitCode;
 

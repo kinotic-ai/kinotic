@@ -1,4 +1,11 @@
-import { renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+// Linux gives every boot of the host a fresh random id here
+const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
+
+// The boot a state directory's workloads were last supervised in, beside their state files
+const RECORDED_BOOT_FILE = 'host-boot-id'
 
 /** Docker Hub's registry API host, which differs from the docker.io name images carry. */
 const DOCKER_HUB_REGISTRY = 'registry-1.docker.io'
@@ -23,6 +30,32 @@ export class Util {
     public static writeJsonAtomically(file: string, value: unknown): void {
         writeFileSync(`${file}.tmp`, JSON.stringify(value))
         renameSync(`${file}.tmp`, file)
+    }
+
+    /**
+     * Whether the host has booted since {@link recordHostBoot} last ran for the state directory,
+     * so every VM its workloads ran in ended with the host. False when the directory has no boot
+     * recorded, and on a host that exposes no boot id.
+     */
+    public static hostRebootedSince(stateDir: string): boolean {
+        const current = Util.currentBootId()
+        const file = join(stateDir, RECORDED_BOOT_FILE)
+        return current !== null && existsSync(file) && readFileSync(file, 'utf-8').trim() !== current
+    }
+
+    /**
+     * Records the host's current boot for the state directory, which {@link hostRebootedSince}
+     * compares against. Does nothing on a host that exposes no boot id.
+     */
+    public static recordHostBoot(stateDir: string): void {
+        const current = Util.currentBootId()
+        if (current !== null) {
+            writeFileSync(join(stateDir, RECORDED_BOOT_FILE), current)
+        }
+    }
+
+    private static currentBootId(): string | null {
+        return existsSync(BOOT_ID_PATH) ? readFileSync(BOOT_ID_PATH, 'utf-8').trim() : null
     }
 
     /**

@@ -344,22 +344,58 @@ public class DeployWorkerTests extends KinoticTestBase {
         deployableProject(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
-        // the project's node is not registered, so the start fails and answers the intent, which the
-        // deploy job and the console read
+        // the project's node is not registered, so the worker answers the intent with why, which the
+        // deploy job and the console read, and starts nothing
         MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
                                                    found -> found.getState().getObserved() != null
                                                            && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
-        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), "the start never failed: " + describe(failed));
-        assertNotNull(failed.getFailureMessage());
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), "the worker never answered: " + describe(failed));
+        assertTrue(failed.getFailureMessage().contains("not taking workloads"), failed.getFailureMessage());
+        assertNull(failed.getWorkloadId(), "no start is made while the node is away");
 
-        // nothing renews the intent: the master calls the worker again, and the node now takes the start
+        // nothing renews the intent: the worker looks again, and the node now takes the start
+        long back = System.currentTimeMillis();
         registerNode();
         MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+        assertTrue(System.currentTimeMillis() - back < 15_000, "the microservice took more than a few seconds to follow its node back");
 
         assertEquals(1, vmManager.started.size());
         assertEquals(WorkloadStatus.RUNNING, await(workloads.findById(deployed.getWorkloadId())).getStatus());
         assertEquals(new DeploymentState(DeploymentStatusType.DEPLOYED, COMMIT), deployed.getState().getObserved());
         assertNull(deployed.getFailureMessage());
+    }
+
+    @Test
+    public void aVmThatEndedWithItsNodeIsReplacedAtOnce() throws Exception {
+        String projectId = "worker-node-lost";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String lost = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        // what the server records for a run whose node was deregistered, and what a node reports for
+        // a run its host's restart ended: a failure with no exit code of the service's own
+        await(workloads.endRunSync(lost, WorkloadStatus.FAILED, null, "deregistration of node " + NODE_ID));
+
+        MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), lost);
+        assertNull(replaced.getRestartAt(), "a run the node lost says nothing of the service, so nothing waits");
+        assertEquals(2, vmManager.started.size());
+    }
+
+    @Test
+    public void aVmWhoseProcessFailedWaitsBeforeItIsReplaced() throws Exception {
+        String projectId = "worker-crash";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String crashed = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        await(workloads.endRunSync(crashed, WorkloadStatus.FAILED, 1, "node report"));
+
+        MicroserviceDeployment waiting = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getRestartAt() != null);
+        assertNotNull(waiting.getRestartAt(), "a crash waits before the next start: " + describe(waiting));
+        assertTrue(waiting.getFailureMessage().contains("exited with code 1"), waiting.getFailureMessage());
+        assertEquals(crashed, waiting.getWorkloadId(), "nothing is started while the crash backoff runs");
+        assertEquals(1, vmManager.started.size());
     }
 
     @Test

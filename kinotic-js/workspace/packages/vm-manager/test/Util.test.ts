@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // Resolution talks to Docker Hub; without a route to it the cases below would only test the network
 const online = await fetch('https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/alpine:pull')
@@ -36,5 +39,42 @@ describe('Util.pinImageReference', () => {
     it('returns a digest reference unchanged', async () => {
         const ref = 'kinoticai/workload-runner@sha256:b4dbb2d4e33fe01761e0c49a670f237a793b72e6cde1cbd0afa6ebe7958ba54a'
         expect(await Util.pinImageReference(ref)).toBe(ref)
+    })
+})
+
+// Boot ids exist on Linux only; elsewhere a reboot is never detected
+const itLinux = existsSync('/proc/sys/kernel/random/boot_id') ? it : it.skip
+
+describe('Util.hostRebootedSince', () => {
+
+    function withStateDir(test: (stateDir: string) => void): void {
+        const stateDir = mkdtempSync(join(tmpdir(), 'vm-manager-boot-'))
+        try {
+            test(stateDir)
+        } finally {
+            rmSync(stateDir, { recursive: true, force: true })
+        }
+    }
+
+    it('detects no reboot for a state directory that recorded none', () => {
+        withStateDir(stateDir => expect(Util.hostRebootedSince(stateDir)).toBeFalse())
+    })
+
+    itLinux('detects no reboot within the boot that was recorded', () => {
+        withStateDir(stateDir => {
+            Util.recordHostBoot(stateDir)
+            expect(Util.hostRebootedSince(stateDir)).toBeFalse()
+        })
+    })
+
+    itLinux('detects a reboot when the directory was last supervised in another boot', () => {
+        withStateDir(stateDir => {
+            // what a vm-manager that ran before the host restarted leaves behind
+            writeFileSync(join(stateDir, 'host-boot-id'), '00000000-0000-0000-0000-000000000000')
+            expect(Util.hostRebootedSince(stateDir)).toBeTrue()
+
+            Util.recordHostBoot(stateDir)
+            expect(Util.hostRebootedSince(stateDir)).toBeFalse()
+        })
     })
 })
