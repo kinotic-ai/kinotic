@@ -21,7 +21,8 @@ public class RepositoryHost {
 
     /**
      * The base URL of the host's web pages as a person's browser reaches it (no trailing slash): a repository's page is
-     * this URL followed by {@code /} and its {@code repoFullName}.
+     * this URL followed by {@code /} and its {@code repoFullName}. Null for the system's Gitea, whose pages are not
+     * published.
      */
     private String webBaseUrl;
 

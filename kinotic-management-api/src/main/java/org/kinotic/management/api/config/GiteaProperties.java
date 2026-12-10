@@ -21,16 +21,18 @@ import lombok.experimental.Accessors;
 public class GiteaProperties {
 
     /**
-     * Base URL of Gitea as the management and system servers reach it (no trailing slash), whose {@code /api/v1} API
-     * they administer it through. Unset, Gitea is not offered and every project's repository is on GitHub.
+     * The path under {@code kinotic.managementApi.apiBaseUrl} at which the management server forwards Git's smart HTTP
+     * requests to Gitea: a repository is cloned and pushed at this URL followed by {@code /<owner>/<repo>.git}, with
+     * a token {@code ProjectRepoCredentialService.issueWriteToken} issued.
      */
-    private String apiUrl;
+    public static final String GIT_PROXY_PATH = "/git";
 
     /**
-     * Base URL of Gitea as a person's browser and Git client reach it, its {@code ROOT_URL} without the trailing
-     * slash: the base of a write token's clone URL and of the portal's repository links.
+     * Base URL of Gitea as the management and system servers reach it (no trailing slash), whose {@code /api/v1} API
+     * they administer it through, and to which the management server forwards Git's requests. Unset, Gitea is not
+     * offered and every project's repository is on GitHub.
      */
-    private String webBaseUrl;
+    private String apiUrl;
 
     /**
      * Base URL of Gitea as a deployment's sync workload reaches it from its micro VM: the base of a read token's

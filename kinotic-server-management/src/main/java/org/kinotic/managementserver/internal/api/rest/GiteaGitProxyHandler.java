@@ -1,0 +1,112 @@
+package org.kinotic.managementserver.internal.api.rest;
+
+import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpClient;
+import io.vertx.core.http.HttpClientResponse;
+import io.vertx.core.http.HttpServerRequest;
+import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.http.RequestOptions;
+import io.vertx.ext.web.Router;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.kinotic.core.api.service.SuppliesGatewayRoutes;
+import org.kinotic.management.api.config.GiteaProperties;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * {@code /git/<owner>/<repo>.git/...}: forwards Git's smart HTTP requests (ref discovery, fetch and push) to the
+ * system's Gitea, so a repository hosted there is cloned and pushed through the management server's API host with a
+ * token {@code ProjectRepoCredentialService.issueWriteToken} issued, and Gitea itself is reachable from the servers
+ * alone. Gitea authorizes each request by its token; any other path answers 404.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+@ConditionalOnProperty("kinotic.managementApi.gitea.apiUrl")
+public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
+
+    // Git's smart HTTP endpoints of one repository, and nothing else Gitea serves
+    private static final Pattern GIT_PATH = Pattern.compile(
+            "^" + GiteaProperties.GIT_PROXY_PATH + "/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.git/(info/refs|git-upload-pack|git-receive-pack)$");
+
+    // The headers Git's smart HTTP protocol depends on, in each direction
+    private static final List<String> REQUEST_HEADERS = List.of(
+            "Authorization", "Content-Type", "Content-Encoding", "Content-Length", "Accept", "Accept-Encoding",
+            "Git-Protocol", "User-Agent");
+    private static final List<String> RESPONSE_HEADERS = List.of(
+            "Content-Type", "Content-Encoding", "Content-Length", "Cache-Control", "Expires", "Pragma",
+            "WWW-Authenticate");
+
+    private final Vertx vertx;
+    private final GiteaProperties giteaProperties;
+    private HttpClient httpClient;
+
+    @PostConstruct
+    public void start() {
+        httpClient = vertx.createHttpClient();
+    }
+
+    @PreDestroy
+    public void stop() {
+        if (httpClient != null) {
+            httpClient.close();
+        }
+    }
+
+    @Override
+    public void mountRoutes(Router router) {
+        router.route(GiteaProperties.GIT_PROXY_PATH + "/*").handler(this::handleGit);
+    }
+
+    private void handleGit(RoutingContext ctx) {
+        HttpServerRequest request = ctx.request();
+        if (!GIT_PATH.matcher(request.path()).matches()) {
+            ctx.response().setStatusCode(404).end();
+            return;
+        }
+        // Held until Gitea's request is open, so no byte of a push is read before it can be forwarded
+        request.pause();
+        String giteaUri = request.uri().substring(GiteaProperties.GIT_PROXY_PATH.length());
+        RequestOptions options = new RequestOptions().setMethod(request.method())
+                                                     .setAbsoluteURI(giteaProperties.getApiUrl() + giteaUri);
+        REQUEST_HEADERS.forEach(name -> {
+            String value = request.getHeader(name);
+            if (value != null) {
+                options.putHeader(name, value);
+            }
+        });
+        httpClient.request(options)
+                  .compose(giteaRequest -> giteaRequest.send(request))
+                  .onSuccess(giteaResponse -> relay(giteaResponse, ctx.response()))
+                  .onFailure(err -> {
+                      log.warn("Forwarding {} {} to Gitea failed", request.method(), request.path(), err);
+                      if (!ctx.response().headWritten()) {
+                          ctx.response().setStatusCode(502).end();
+                      } else {
+                          ctx.response().reset();
+                      }
+                  });
+    }
+
+    private static void relay(HttpClientResponse giteaResponse, HttpServerResponse response) {
+        response.setStatusCode(giteaResponse.statusCode());
+        RESPONSE_HEADERS.forEach(name -> {
+            String value = giteaResponse.getHeader(name);
+            if (value != null) {
+                response.putHeader(name, value);
+            }
+        });
+        if (giteaResponse.getHeader("Content-Length") == null) {
+            response.setChunked(true);
+        }
+        giteaResponse.pipeTo(response);
+    }
+
+}

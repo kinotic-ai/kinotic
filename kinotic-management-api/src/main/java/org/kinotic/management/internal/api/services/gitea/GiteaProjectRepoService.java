@@ -4,7 +4,9 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.config.GiteaProperties;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.ProjectRepoToken;
 import org.kinotic.management.api.model.RepoHostType;
@@ -42,6 +44,7 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
     private final Vertx vertx;
     private final GiteaClient giteaClient;
     private final GiteaProperties giteaProperties;
+    private final KinoticManagementApiProperties properties;
 
     @EventListener
     public void onApplicationReadyEvent(ApplicationReadyEvent event) {
@@ -72,7 +75,9 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
 
     @Override
     public Future<ProjectRepoToken> issueWriteToken(Project project) {
-        return issue(project, GiteaRepoAccess.WRITE, giteaProperties.getWebBaseUrl());
+        String apiBaseUrl = properties.getManagementApi().getApiBaseUrl();
+        Validate.validState(apiBaseUrl != null, "kinotic.managementApi.apiBaseUrl is required to issue a Gitea write token");
+        return issue(project, GiteaRepoAccess.WRITE, apiBaseUrl + GiteaProperties.GIT_PROXY_PATH);
     }
 
     private Future<ProjectRepoToken> issue(Project project, GiteaRepoAccess access, String cloneBaseUrl) {

@@ -73,7 +73,7 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
 
     @Override
     public RepositoryHost repositoryHost() {
-        return new RepositoryHost(RepoHostType.GITEA, giteaProperties.getWebBaseUrl());
+        return new RepositoryHost(RepoHostType.GITEA, null);
     }
 
     /**

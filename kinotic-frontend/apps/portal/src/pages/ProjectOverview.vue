@@ -166,7 +166,7 @@ const basePath = computed(() => `/application/${encodeURIComponent(props.applica
 
 const project = ref<Project | null>(null)
 const repoHost = ref<RepositoryHost | null>(null)
-const repoUrl = computed(() => project.value?.repoFullName && repoHost.value
+const repoUrl = computed(() => project.value?.repoFullName && repoHost.value?.webBaseUrl
     ? repositoryUrl(repoHost.value, project.value.repoFullName)
     : undefined)
 const deployment = ref<ProjectDeployment | null>(null)

@@ -16,9 +16,8 @@
         <TabPanel value="integrations">
           <GitHubLinkStatus return-to="/organization-settings" />
           <p v-if="gitea" class="mt-4 text-sm text-surface-700 dark:text-surface-200">
-            Linking GitHub is optional. Until it is linked, new projects' repositories are created on Kinotic's Gitea, at
-            <a :href="gitea.webBaseUrl" target="_blank" rel="noopener" class="underline">{{ gitea.webBaseUrl }}</a>.
-            Once it is linked, new projects' repositories are created in the linked GitHub account, and existing
+            Linking GitHub is optional. Until it is linked, new projects' repositories are kept by Kinotic, and your AI
+            pushes to them with the access you gave it. Once it is linked, new projects' repositories are created in the linked GitHub account, and existing
             projects keep theirs.
           </p>
         </TabPanel>

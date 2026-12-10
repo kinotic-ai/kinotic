@@ -49,7 +49,6 @@ public class GiteaClient {
 
     @PostConstruct
     public void start() {
-        Validate.notBlank(giteaProperties.getWebBaseUrl(), "kinotic.managementApi.gitea.webBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getWorkloadBaseUrl(), "kinotic.managementApi.gitea.workloadBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getWebhookBaseUrl(), "kinotic.managementApi.gitea.webhookBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getAdminPassword(), "kinotic.managementApi.gitea.adminPassword is required with apiUrl");
