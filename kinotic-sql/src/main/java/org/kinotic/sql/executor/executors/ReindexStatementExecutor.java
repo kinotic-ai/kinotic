@@ -18,6 +18,9 @@ import co.elastic.clients.elasticsearch._types.ErrorCause;
 import co.elastic.clients.elasticsearch._types.Script;
 import co.elastic.clients.elasticsearch._types.ScriptLanguage;
 import co.elastic.clients.elasticsearch._types.SlicesCalculation;
+import co.elastic.clients.json.JsonData;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -114,6 +117,10 @@ public class ReindexStatementExecutor implements StatementExecutor<ReindexStatem
                 if(taskResp.error() != null) {
                     String errorDetails = buildErrorDetails(taskResp.error());
                     future.completeExceptionally(new IllegalStateException("Reindex task failed: " + errorDetails));
+                } else if (leftDocumentsBehind(taskResp.response())) {
+                    // a task that could not copy every document still completes without an error
+                    future.completeExceptionally(new IllegalStateException(
+                            "Reindex task did not copy every document: " + taskResp.response().toJson()));
                 } else {
                     future.complete(true);
                 }
@@ -125,6 +132,17 @@ public class ReindexStatementExecutor implements StatementExecutor<ReindexStatem
                     .execute(() -> pollTaskRecursive(taskId, future, start, timeout));
             }
         });
+    }
+
+    // The result of a completed reindex names the documents it could not write and whether a search timed out
+    private static boolean leftDocumentsBehind(JsonData result) {
+        boolean ret = false;
+        if (result != null) {
+            JsonObject response = result.toJson().asJsonObject();
+            JsonArray failures = response.getJsonArray("failures");
+            ret = (failures != null && !failures.isEmpty()) || response.getBoolean("timed_out", false);
+        }
+        return ret;
     }
 
     private String buildErrorDetails(ErrorCause error) {

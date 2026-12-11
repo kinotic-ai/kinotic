@@ -1,5 +1,5 @@
 import { Kinotic } from '@kinotic-ai/core'
-import { AlertType, ExecutionStatus, WorkloadStatus, type Alert, type JobRun, type Organization, type Workload } from '@kinotic-ai/management-api'
+import { AlertType, ExecutionStatus, WatchedType, WorkloadStatus, type Alert, type JobRun, type Organization, type Workload } from '@kinotic-ai/management-api'
 import type { KinoticClusterInfo, VmNode } from '@kinotic-ai/system-api'
 import { DatetimeUtil, shortSha, withoutExceptionPrefix } from '@kinotic-ai/frontend-common'
 import { AttentionType } from './AttentionType'
@@ -89,9 +89,13 @@ function failedRuns(runs: JobRun[], scope: Scope): AttentionItem[] {
                }))
 }
 
-// A foreground workload's failure is the outcome of the run that started it, which reports it as a failed run
+// A deploy run waits on the foreground workloads it starts for its project and reports their failure as its own
+function reportedByDeployRun(workload: Workload): boolean {
+    return !workload.detached && (workload.state.parent?.startsWith(`${WatchedType.PROJECT_DEPLOYMENT}:`) ?? false)
+}
+
 function failedWorkloads(workloads: Workload[], scope: Scope): AttentionItem[] {
-    return workloads.filter(workload => workload.status === WorkloadStatus.FAILED && workload.detached)
+    return workloads.filter(workload => workload.status === WorkloadStatus.FAILED && !reportedByDeployRun(workload))
                     .slice(0, MAX_PER_KIND)
                     .map(workload => ({
                         kind: AttentionType.FAILED_WORKLOAD,
@@ -202,7 +206,7 @@ function versionSkew(cluster: KinoticClusterInfo | null): AttentionItem[] {
 
 /**
  * What a system user can act on across the system, failures first: the system jobs whose latest run failed, the
- * system's alerts, and the worker nodes, the workloads they strand and the server nodes that need a system user.
+ * system's own failed workloads and alerts, and the worker nodes, the workloads they strand and the server nodes that need a system user.
  */
 export function systemAttention(cluster: KinoticClusterInfo | null, nodes: VmNode[], workloads: Workload[],
                                   runs: JobRun[], alerts: Alert[]): AttentionItem[] {
@@ -210,6 +214,7 @@ export function systemAttention(cluster: KinoticClusterInfo | null, nodes: VmNod
     return [
         // an organization's failed runs and workloads are its own to fix, and its overview shows them
         ...failedRuns(runs.filter(run => !run.organizationId), scope),
+        ...failedWorkloads(workloads.filter(workload => !workload.organizationId), scope),
         ...refusedPlacements(alerts, nodes),
         ...unreachableWorkloads(workloads, scope),
         ...unfitNodes(nodes),

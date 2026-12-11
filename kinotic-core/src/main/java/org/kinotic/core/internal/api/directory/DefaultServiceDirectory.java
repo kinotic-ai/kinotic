@@ -407,7 +407,8 @@ public class DefaultServiceDirectory implements ServiceDirectory, SmartInitializ
     private static Set<String> instanceBoundFunctions(ServiceIdentifier serviceIdentifier, Class<?> serviceInterface) {
         Set<String> ret = new HashSet<>();
         if (serviceIdentifier.scope() != null) {
-            for (Method method : serviceInterface.getMethods()) {
+            // the declaration IdlUtil.serviceFunctions keeps for a name is the one the invoker answers by
+            for (Method method : IdlUtil.serviceFunctions(serviceInterface).values()) {
                 if (AnnotationUtils.findAnnotation(method, ScopeOptional.class) == null) {
                     ret.add(method.getName());
                 }

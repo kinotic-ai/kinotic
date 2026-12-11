@@ -62,7 +62,7 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { Boxes, Building2, Gauge, LaptopMinimalCheck, Server } from '@lucide/vue'
 
-import { Direction, Kinotic, Order, Pageable, Sort } from '@kinotic-ai/core'
+import { Direction, Kinotic, Order, type Page, Pageable, Sort } from '@kinotic-ai/core'
 import { ExecutionStatus, WorkloadStatus, type Alert, type JobRun, type Workload } from '@kinotic-ai/management-api'
 import type { KinoticClusterInfo, VmNode } from '@kinotic-ai/system-api'
 import { DashboardSection, HeartbeatIcon, DatetimeUtil, PageHeader, StatCard, TINTS, accentColor, errorMessage, isDark,
@@ -82,8 +82,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** How far back the runs chart and the recent-runs list look. */
 const RUN_WINDOW_DAYS = 7
 const RECENT_RUN_COUNT = 5
-/** How many of the system's alerts the attention list names. */
-const ALERT_COUNT = 50
+/** How many of the system's alerts one request reads. */
+const ALERT_PAGE_SIZE = 50
 const NEWEST_ALERTS_FIRST = new Sort()
 NEWEST_ALERTS_FIRST.orders = [new Order('created', Direction.DESC)]
 
@@ -137,7 +137,9 @@ const stats = computed<Stat[]>(() => {
   const dayAgo = Date.now() - DAY_MS
   const today = runs.value.filter(run => (DatetimeUtil.toEpochMillis(run.started) ?? 0) >= dayAgo)
   const runningRuns = runs.value.filter(run => run.status === ExecutionStatus.RUNNING).length
-  const failedWorkloads = workloads.value.filter(workload => workload.status === WorkloadStatus.FAILED).length
+  const failed = workloads.value.filter(workload => workload.status === WorkloadStatus.FAILED)
+  const failedWorkloads = failed.length
+  const failedSystemWorkloads = failed.filter(workload => !workload.organizationId).length
   const failedToday = today.filter(run => run.status === ExecutionStatus.FAILED)
   const offlineNodes = nodes.value.length - onlineNodes.value.length
   return [
@@ -165,8 +167,8 @@ const stats = computed<Stat[]>(() => {
       detail: failedWorkloads > 0 ? `running of ${workloads.value.length} · ${failedWorkloads} failed` : `running of ${workloads.value.length}`,
       to: '/workloads',
       icon: markRaw(Boxes),
-      // an organization's failed workload is its own to fix, so the count informs without alarming
-      tint: TINTS.ink
+      // an organization's failed workload is its own to fix, so only the system's own alarm
+      tint: failedSystemWorkloads > 0 ? TINTS.red : TINTS.ink
     },
     {
       label: 'Jobs · 24 h',
@@ -188,6 +190,17 @@ const stats = computed<Stat[]>(() => {
   ]
 })
 
+async function loadAlerts(): Promise<Alert[]> {
+  const ret: Alert[] = []
+  let page: Page<Alert>
+  let number = 0
+  do {
+    page = await Kinotic.systemAlerts.findAll(Pageable.create(number++, ALERT_PAGE_SIZE, NEWEST_ALERTS_FIRST))
+    ret.push(...(page.content ?? []))
+  } while ((page.content?.length ?? 0) === ALERT_PAGE_SIZE)
+  return ret
+}
+
 // Each source loads on its own so one that fails leaves the others standing
 async function load() {
   loading.value = true
@@ -202,8 +215,7 @@ async function load() {
                      .catch(err => failures.push(errorMessage(err, 'Failed to load workloads'))),
     scanJobRuns({ startedSince: new Date(Date.now() - RUN_WINDOW_DAYS * DAY_MS).toISOString() }).then(list => { runs.value = list })
                                                                   .catch(err => failures.push(errorMessage(err, 'Failed to load job runs'))),
-    Kinotic.systemAlerts.findAll(Pageable.create(0, ALERT_COUNT, NEWEST_ALERTS_FIRST))
-           .then(page => { alerts.value = page.content ?? [] })
+    loadAlerts().then(list => { alerts.value = list })
            .catch(err => failures.push(errorMessage(err, 'Failed to load alerts'))),
     Kinotic.systemOrganizations.countOrganizations().then(count => { organizationCount.value = count })
            .catch(() => { /* the tile shows an em dash */ })

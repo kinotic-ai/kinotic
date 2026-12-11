@@ -59,7 +59,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, ref, type Component } from 'vue'
+import { computed, markRaw, ref, shallowRef, type Component } from 'vue'
 import Button from 'primevue/button'
 import { useToast } from 'primevue/usetoast'
 import { Bell, Box, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Gauge, RefreshCw, Server, TriangleAlert } from '@lucide/vue'
@@ -81,7 +81,8 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
-const running = ref<AttentionItem | null>(null)
+// held by identity: a reactive proxy of the item would never equal the item the list renders
+const running = shallowRef<AttentionItem | null>(null)
 
 async function act(item: AttentionItem): Promise<void> {
   if (!item.action) {

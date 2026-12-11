@@ -48,9 +48,9 @@
           </template>
         </Column>
       </DataTable>
-      <p v-if="total !== null && total > alerts.length" class="border-t border-surface-200 px-5 py-3 text-sm text-muted-color dark:border-surface-700">
-        The newest {{ alerts.length.toLocaleString() }} of {{ total.toLocaleString() }} alerts are listed.
-      </p>
+      <TablePaginator v-if="total" class="border-t border-surface-200 px-5 py-3 dark:border-surface-700"
+                      :first="first" :rows="pageSize" :total-records="total"
+                      :rows-per-page-options="PAGE_SIZES" @page="onPage" />
     </DashboardSection>
   </div>
 </template>
@@ -66,7 +66,7 @@ import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { Bell } from '@lucide/vue'
-import { DashboardSection, EmptyChartCharacter, errorMessage, PageHeader, showErrorToast, TimePill, TINTS } from '@kinotic-ai/frontend-common'
+import { DashboardSection, EmptyChartCharacter, errorMessage, PageHeader, showErrorToast, TablePaginator, TimePill, TINTS, usePaging } from '@kinotic-ai/frontend-common'
 import { Direction, Kinotic, Order, type Page, Pageable, Sort } from '@kinotic-ai/core'
 import { AlertType, type Alert } from '@kinotic-ai/management-api'
 
@@ -81,8 +81,7 @@ const props = withDefaults(defineProps<{
   applicationId: null,
 })
 
-/** How many alerts the page lists. */
-const LISTED = 100
+const PAGE_SIZES = [25, 50, 100]
 const NEWEST_FIRST = new Sort()
 NEWEST_FIRST.orders = [new Order('created', Direction.DESC), new Order('id', Direction.ASC)]
 
@@ -130,6 +129,7 @@ const vulnerabilities = ref<number | null>(null)
 const loading = ref(true)
 const acting = ref<string | null>(null)
 const error = ref<string | null>(null)
+const { first, pageSize, page: pageShown, onPage } = usePaging(25, () => void load())
 
 // only the response to the latest request is shown
 let latestLoad = 0
@@ -137,15 +137,21 @@ let latestLoad = 0
 async function load(): Promise<void> {
   const current = ++latestLoad
   loading.value = true
+  // the count is a banner beside the list, so its failure leaves the list standing
+  void scope.value.countVulnerabilities().then(count => {
+    if (current === latestLoad) {
+      vulnerabilities.value = count
+    }
+  }).catch(() => {
+    if (current === latestLoad) {
+      vulnerabilities.value = null
+    }
+  })
   try {
-    const [page, unacknowledged] = await Promise.all([
-      scope.value.findPage(Pageable.create(0, LISTED, NEWEST_FIRST)),
-      scope.value.countVulnerabilities(),
-    ])
+    const page = await scope.value.findPage(Pageable.create(pageShown.value, pageSize.value, NEWEST_FIRST))
     if (current === latestLoad) {
       alerts.value = page.content ?? []
       total.value = page.totalElements ?? alerts.value.length
-      vulnerabilities.value = unacknowledged
       error.value = null
     }
   } catch (err) {
@@ -163,7 +169,7 @@ async function acknowledge(alert: Alert): Promise<void> {
   acting.value = alert.id
   try {
     await Kinotic.alerts.acknowledge(alert.id)
-    alert.acknowledged = true
+    await load()
   } catch (err) {
     showErrorToast(toast, 'The alert could not be acknowledged', err)
   } finally {
@@ -201,6 +207,7 @@ watch(() => props.applicationId, () => {
   total.value = null
   vulnerabilities.value = null
   error.value = null
+  first.value = 0
   void load()
 }, { immediate: true })
 </script>

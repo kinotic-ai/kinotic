@@ -7,6 +7,7 @@ import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.json.JsonData;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.crud.CursorPageable;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -185,20 +186,30 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
                 .compose(stored -> {
                     Future<Void> ret;
                     if (stored == null) {
-                        ret = save(alert, orgId).mapEmpty();
+                        // two raises of one problem can both find no alert; the second to write keeps the
+                        // alert the first created, which a member may have acknowledged since
+                        ret = create(alert, orgId)
+                                .<Void>mapEmpty()
+                                .recover(error -> error instanceof AlreadyExistsException
+                                        ? takeReason(alert)
+                                        : Future.failedFuture(error));
                     } else if (Objects.equals(stored.getReason(), alert.getReason())) {
                         ret = Future.succeededFuture();
                     } else {
-                        Map<String, Object> changed = new HashMap<>();
-                        changed.put("reason", alert.getReason());
-                        ret = crudServiceTemplate.partialUpdateSync(indexName,
-                                                                    composeDocumentId(alert.getId(), orgId),
-                                                                    changed,
-                                                                    false,
-                                                                    b -> b.routing(orgId));
+                        ret = takeReason(alert);
                     }
                     return ret;
                 });
+    }
+
+    private Future<Void> takeReason(Alert alert) {
+        Map<String, Object> changed = new HashMap<>();
+        changed.put("reason", alert.getReason());
+        return crudServiceTemplate.partialUpdateSync(indexName,
+                                                     composeDocumentId(alert.getId(), alert.getOrganizationId()),
+                                                     changed,
+                                                     false,
+                                                     b -> b.routing(alert.getOrganizationId()));
     }
 
     /**

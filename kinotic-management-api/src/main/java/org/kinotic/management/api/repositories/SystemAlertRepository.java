@@ -2,6 +2,7 @@ package org.kinotic.management.api.repositories;
 
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.domain.internal.api.repositories.AbstractRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.alert.Alert;
@@ -54,20 +55,30 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
                 .compose(stored -> {
                     Future<Void> ret;
                     if (stored == null) {
-                        ret = save(new Alert().setId(id)
-                                              .setType(type)
-                                              .setSubjectId(subjectId)
-                                              .setReason(reason)
-                                              .setCreated(new Date())).mapEmpty();
+                        // two raises of one problem can both find no alert; the second to write keeps the
+                        // alert the first created, which a system user may have acknowledged since
+                        ret = create(new Alert().setId(id)
+                                                .setType(type)
+                                                .setSubjectId(subjectId)
+                                                .setReason(reason)
+                                                .setCreated(new Date()))
+                                .<Void>mapEmpty()
+                                .recover(error -> error instanceof AlreadyExistsException
+                                        ? takeReason(id, reason)
+                                        : Future.failedFuture(error));
                     } else if (Objects.equals(stored.getReason(), reason)) {
                         ret = Future.succeededFuture();
                     } else {
-                        Map<String, Object> changed = new HashMap<>();
-                        changed.put("reason", reason);
-                        ret = crudServiceTemplate.partialUpdate(indexName, id, changed, false);
+                        ret = takeReason(id, reason);
                     }
                     return ret;
                 });
+    }
+
+    private Future<Void> takeReason(String id, String reason) {
+        Map<String, Object> changed = new HashMap<>();
+        changed.put("reason", reason);
+        return crudServiceTemplate.partialUpdate(indexName, id, changed, false);
     }
 
     /**
