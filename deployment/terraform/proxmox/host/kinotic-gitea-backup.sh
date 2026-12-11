@@ -3,7 +3,7 @@
 # linked GitHub, and uploads the dump to the Azure container named in that stack's
 # <prefix>gitea-backup.env (sync-secrets.sh), as <prefix>gitea-<UTC time>.tar.gz. The dump is
 # Gitea's own (gitea dump: the repositories, the database and app.ini), taken while it serves.
-# The upload is checked against the dump's size, and a failure at any step fails the unit.
+# An empty dump is refused, and a failure at any step fails the unit.
 #
 # Restore, into the stack's Gitea stopped with its data directories emptied: unpack the dump and
 # follow Gitea's restore steps (https://docs.gitea.com/administration/backup-and-restore), putting
@@ -34,9 +34,9 @@ for prefix in "" "stage-"; do
        > "$dump" \
      && [ "$(stat -c %s "$dump")" -gt 1024 ]; then
     name="${prefix}gitea-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-    # A single Put Blob takes up to 5000 MiB
-    if curl -sS --fail-with-body -X PUT -H 'x-ms-blob-type: BlockBlob' -H 'x-ms-version: 2021-08-06' \
-         --data-binary @"$dump" "$container_url/$name?$sas" >/dev/null; then
+    # Streamed from the file, so the dump is never held in memory; a single Put Blob takes up to 5000 MiB
+    if curl -sS --fail-with-body -T "$dump" -H 'x-ms-blob-type: BlockBlob' -H 'x-ms-version: 2021-08-06' \
+         "$container_url/$name?$sas" >/dev/null; then
       echo "uploaded $name, $(stat -c %s "$dump") bytes"
     else
       echo "uploading $name failed" >&2
