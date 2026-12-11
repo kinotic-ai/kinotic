@@ -640,16 +640,24 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                  false));
     }
 
-    /** Waits for the master's worker to report the microservice deployed with a VM other than the given one. */
+    /**
+     * Waits for the master's worker to report the microservice deployed with a VM other than the given
+     * one, and for that VM to be running.
+     */
     private MicroserviceDeployment awaitDeployed(String id, String previousWorkloadId) throws Exception {
-        MicroserviceDeployment ret = awaitUntil(() -> microservices.findById(id),
-                                                deployment -> deployment.getState().getObserved() != null
-                                                        && deployment.getState().getObserved().phase() == DeploymentStatusType.DEPLOYED
-                                                        && deployment.getWorkloadId() != null
-                                                        && !deployment.getWorkloadId().equals(previousWorkloadId));
-        assertNotNull(ret, "microservice " + id + " is gone");
-        assertNotNull(ret.getWorkloadId(), "the worker never deployed microservice " + id + ": " + describe(ret));
-        return ret;
+        MicroserviceDeployment named = awaitUntil(() -> microservices.findById(id),
+                                                  deployment -> deployment.getState().getObserved() != null
+                                                          && deployment.getState().getObserved().phase() == DeploymentStatusType.DEPLOYED
+                                                          && deployment.getWorkloadId() != null
+                                                          && !deployment.getWorkloadId().equals(previousWorkloadId));
+        assertNotNull(named, "microservice " + id + " is gone");
+        assertNotNull(named.getWorkloadId(), "the worker never deployed microservice " + id + ": " + describe(named));
+        // a replacement is named on the deployment before its start, while the earlier answer still stands
+        Workload running = awaitUntil(() -> workloads.findById(named.getWorkloadId()),
+                                      workload -> workload.getStatus() == WorkloadStatus.RUNNING);
+        assertNotNull(running, "workload " + named.getWorkloadId() + " of microservice " + id + " is gone");
+        assertEquals(WorkloadStatus.RUNNING, running.getStatus(), "the VM of microservice " + id + " never started: " + describe(named));
+        return await(microservices.findById(id));
     }
 
     /** Waits for the master's worker to answer the given generation of the microservice's intent. */
