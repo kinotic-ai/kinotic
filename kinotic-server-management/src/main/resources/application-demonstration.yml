@@ -18,7 +18,6 @@ kinotic:
       # The well-known demonstration credentials compose.gitea.yml creates the administrator with; Gitea answers only
       # on this machine's loopback
       adminPassword: kinotic-gitea-admin
-      repositoryAccountPassword: kinotic-gitea-repository
     # No GitHub App: its webhook secret signs Gitea's push webhooks, and its key is never used
     github:
       webhookSecret: "-"

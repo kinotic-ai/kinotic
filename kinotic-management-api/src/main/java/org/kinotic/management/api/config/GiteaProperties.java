@@ -9,10 +9,9 @@ import lombok.experimental.Accessors;
  * The Gitea server the system hosts the repositories of organizations that have not linked GitHub on. Gitea is
  * offered beside GitHub when {@link #apiUrl} is set; every other field is then required.
  * <p>
- * In Kubernetes and on the development server the secret values ({@link #adminPassword},
- * {@link #repositoryAccountPassword}) are files or entries of the server's secrets, each named after its property
- * (e.g. {@code kinotic.managementApi.gitea.adminPassword}). Bound under {@code kinotic.managementApi.gitea.*} via
- * {@link KinoticManagementApiProperties}.
+ * In Kubernetes and on the development server the secret value {@link #adminPassword} is a file or entry of the
+ * server's secrets, named after its property ({@code kinotic.managementApi.gitea.adminPassword}). Bound under
+ * {@code kinotic.managementApi.gitea.*} via {@link KinoticManagementApiProperties}.
  */
 @Getter
 @Setter
@@ -48,11 +47,5 @@ public class GiteaProperties {
 
     /** Password of Gitea's {@code kinotic_admin} administrator, which the servers administer Gitea as. */
     private String adminPassword;
-
-    /**
-     * Password of the accounts each repository is read and written through. Anyone holding it can sign in to Gitea
-     * as any of them, so it is a secret wherever Gitea is reachable beyond the servers.
-     */
-    private String repositoryAccountPassword;
 
 }

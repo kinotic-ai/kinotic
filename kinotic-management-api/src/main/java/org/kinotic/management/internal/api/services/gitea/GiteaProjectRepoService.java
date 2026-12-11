@@ -54,11 +54,10 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
 
     private void deleteExpiredTokens() {
         long expired = System.currentTimeMillis() - TOKEN_LIFETIME.toMillis();
-        String password = giteaProperties.getRepositoryAccountPassword();
         giteaClient.findAllUsernames()
                    .compose(usernames -> Future.all(usernames.stream()
                                                              .filter(GiteaProjectRepoService::isRepositoryAccount)
-                                                             .map(username -> giteaClient.deleteTokensCreatedBefore(username, password, expired))
+                                                             .map(username -> giteaClient.deleteTokensCreatedBefore(username, expired))
                                                              .toList()))
                    .onFailure(err -> log.warn("Deleting the expired tokens of the Gitea repository accounts failed", err));
     }
@@ -82,10 +81,9 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
 
     private Future<ProjectRepoToken> issue(Project project, GiteaRepoAccess access, String cloneBaseUrl) {
         String username = accountName(project, access);
-        String password = giteaProperties.getRepositoryAccountPassword();
         Instant issuedAt = Instant.now();
-        return giteaClient.ensureCollaborator(project.getRepoFullName(), username, password, access.getPermission())
-                          .compose(v -> giteaClient.createToken(username, password, access.getScope(), TOKEN_LIFETIME))
+        return giteaClient.ensureCollaborator(project.getRepoFullName(), username, access.getPermission())
+                          .compose(v -> giteaClient.createToken(username, access.getScope(), TOKEN_LIFETIME))
                           .map(token -> new ProjectRepoToken(token,
                                                              issuedAt.plus(TOKEN_LIFETIME),
                                                              cloneBaseUrl + "/" + project.getRepoFullName() + ".git",
