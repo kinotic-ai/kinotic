@@ -41,44 +41,59 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
     }
 
     /**
-     * Raises the system's alert of the given type about the subject. A problem that already has its
-     * alert keeps it, with when it was first found and whether it was acknowledged, and takes the
-     * new reason.
-     *
      * @param subjectId the record the problem is with, or null when it is with no one record
-     * @param reason    what went wrong
+     * @return the system's alert of the given type about the subject, or null when it has none
      */
-    public Future<Void> raise(AlertType type, String subjectId, String reason) {
+    public Future<Alert> find(AlertType type, String subjectId) {
         Validate.notNull(type, "type cannot be null");
-        String id = AlertRepository.alertId(type, subjectId);
-        return findById(id)
+        return findById(AlertRepository.alertId(type, subjectId));
+    }
+
+    /**
+     * Raises the system's alert of the given type about the given subject. A problem that already has
+     * its alert keeps it, with when it was first found and whether it was acknowledged, and takes the
+     * new reason and placement request.
+     *
+     * @param alert the alert, with its type, its reason and, when the problem is with one record, its subject
+     */
+    public Future<Void> raise(Alert alert) {
+        Validate.notNull(alert, "alert cannot be null");
+        Validate.notNull(alert.getType(), "type cannot be null");
+        alert.setId(AlertRepository.alertId(alert.getType(), alert.getSubjectId()));
+        alert.setCreated(new Date());
+        return findById(alert.getId())
                 .compose(stored -> {
                     Future<Void> ret;
                     if (stored == null) {
                         // two raises of one problem can both find no alert; the second to write keeps the
                         // alert the first created, which a system user may have acknowledged since
-                        ret = create(new Alert().setId(id)
-                                                .setType(type)
-                                                .setSubjectId(subjectId)
-                                                .setReason(reason)
-                                                .setCreated(new Date()))
+                        ret = create(alert)
                                 .<Void>mapEmpty()
                                 .recover(error -> error instanceof AlreadyExistsException
-                                        ? takeReason(id, reason)
+                                        ? takeOrCreate(alert)
                                         : Future.failedFuture(error));
-                    } else if (Objects.equals(stored.getReason(), reason)) {
+                    } else if (Objects.equals(stored.getReason(), alert.getReason())) {
                         ret = Future.succeededFuture();
                     } else {
-                        ret = takeReason(id, reason);
+                        ret = takeOrCreate(alert);
                     }
                     return ret;
                 });
     }
 
-    private Future<Void> takeReason(String id, String reason) {
+    // The alert read a moment ago may have been cleared since, and the problem found now needs its alert
+    private Future<Void> takeOrCreate(Alert alert) {
         Map<String, Object> changed = new HashMap<>();
-        changed.put("reason", reason);
-        return crudServiceTemplate.partialUpdate(indexName, id, changed, false);
+        changed.put("reason", alert.getReason());
+        changed.put("placementRequest", alert.getPlacementRequest());
+        return crudServiceTemplate.partialUpdate(indexName, alert.getId(), changed, false)
+                                  .recover(error -> CrudServiceTemplate.isMissingDocument(error)
+                                          ? create(alert).<Void>mapEmpty()
+                                                         // raised again by another caller in between
+                                                         .recover(again -> again instanceof AlreadyExistsException
+                                                                 ? Future.succeededFuture()
+                                                                 : Future.failedFuture(again))
+                                          : Future.failedFuture(error));
     }
 
     /**

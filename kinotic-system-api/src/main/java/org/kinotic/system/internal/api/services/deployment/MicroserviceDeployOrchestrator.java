@@ -169,8 +169,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         boolean lastAnswerFailed = state.getObserved() != null && state.getObserved().phase() == DeploymentStatusType.FAILED;
         Future<Requeue> ret;
         if (open && startedAs(current, artifact)) {
-            // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
-            ret = answered(current, desired, new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()), null);
+            ret = running(current, desired, workload, intentSeen);
         } else if (open) {
             // the replacement starts only once the VM holding the old network policy has stopped; a
             // failed stop fails the pass, which the reconciler retries against the same workload
@@ -183,6 +182,22 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             ret = restartAfterBackoff(current, desired, workload, target, artifact);
         } else {
             ret = deploy(current, desired, target, artifact);
+        }
+        return ret;
+    }
+
+    // The running supervisor picks a new commit up through the reload sentinel the sync workload wrote. A VM
+    // started again after it exited answers an intent already answered and may exit again, so its alert is
+    // cleared only once the VM has stayed up for the longest wait between starts
+    private Future<Requeue> running(MicroserviceDeployment current, DeploymentState desired, Workload workload, boolean intentSeen) {
+        DeploymentState deployed = new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha());
+        Duration settling = workload.getCreated() == null ? Duration.ZERO
+                : MAX_RESTART_DELAY.minus(Duration.ofMillis(System.currentTimeMillis() - workload.getCreated().getTime()));
+        Future<Requeue> ret;
+        if (intentSeen && settling.isPositive()) {
+            ret = answered(current, desired, deployed, null).map(Requeue.after(settling));
+        } else {
+            ret = clearFailing(current).compose(v -> answered(current, desired, deployed, null));
         }
         return ret;
     }
@@ -251,6 +266,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
      * be, which waits for the next push or a restart.
      */
     private Future<Requeue> deploy(MicroserviceDeployment current, DeploymentState desired, ProjectDeployment target, MicroserviceArtifact artifact) {
+        boolean restarted = current.getState().getObservedGeneration() >= current.getState().getGeneration();
         return projectRepository.findById(current.getProjectId(), current.getOrganizationId())
                 .compose(project -> {
                     Future<Requeue> ret;
@@ -263,6 +279,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                                                                                      .compose(v -> answered(current, desired,
                                                                                                             new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()),
                                                                                                             null)))
+                                // a VM started again is looked at once more when it has stayed up long enough to clear its alert
+                                .map(restarted ? Requeue.after(MAX_RESTART_DELAY) : Requeue.NONE)
                                 .recover(error -> {
                                     log.error("Microservice {} of project {} could not be deployed", current.getName(), current.getProjectId(), error);
                                     return failIntent(current, desired, error.getMessage());
@@ -290,7 +308,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             alerted = clearFailing(current);
         } else {
             // a VM started again after it exited answers an intent already answered, and
-            // may exit again; the alert stays until a new intent is deployed
+            // may exit again; running(...) clears the alert once it has stayed up
             alerted = Future.succeededFuture();
         }
         // the alert is settled before the intent is reported answered: a pass that could not settle it

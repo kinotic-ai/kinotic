@@ -1,6 +1,5 @@
 package org.kinotic.management.api.repositories;
 
-import co.elastic.clients.elasticsearch._types.Conflicts;
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
@@ -191,25 +190,34 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
                         ret = create(alert, orgId)
                                 .<Void>mapEmpty()
                                 .recover(error -> error instanceof AlreadyExistsException
-                                        ? takeReason(alert)
+                                        ? takeReasonOrCreate(alert)
                                         : Future.failedFuture(error));
                     } else if (Objects.equals(stored.getReason(), alert.getReason())) {
                         ret = Future.succeededFuture();
                     } else {
-                        ret = takeReason(alert);
+                        ret = takeReasonOrCreate(alert);
                     }
                     return ret;
                 });
     }
 
-    private Future<Void> takeReason(Alert alert) {
+    // The alert read a moment ago may have been cleared since, and the problem found now needs its alert
+    private Future<Void> takeReasonOrCreate(Alert alert) {
+        String orgId = alert.getOrganizationId();
         Map<String, Object> changed = new HashMap<>();
         changed.put("reason", alert.getReason());
         return crudServiceTemplate.partialUpdateSync(indexName,
-                                                     composeDocumentId(alert.getId(), alert.getOrganizationId()),
+                                                     composeDocumentId(alert.getId(), orgId),
                                                      changed,
                                                      false,
-                                                     b -> b.routing(alert.getOrganizationId()));
+                                                     b -> b.routing(orgId))
+                                  .recover(error -> CrudServiceTemplate.isMissingDocument(error)
+                                          ? create(alert, orgId).<Void>mapEmpty()
+                                                                // raised again by another caller in between
+                                                                .recover(again -> again instanceof AlreadyExistsException
+                                                                        ? Future.succeededFuture()
+                                                                        : Future.failedFuture(again))
+                                          : Future.failedFuture(error));
     }
 
     /**
@@ -233,28 +241,27 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
     }
 
     /**
-     * Deletes every alert of one of the organization's projects. Fails when one could not be
-     * deleted, such as one a scan was writing at the time; the others are deleted all the same.
+     * Deletes every alert of one of the organization's applications, visible to search on completion.
+     * Fails when one could not be deleted, such as one a scan was writing at the time; the others are
+     * deleted all the same.
+     */
+    public Future<Void> deleteAllForApplication(String applicationId, String orgId) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.routing(orgId)
+                                                                     .query(composeOrgFilter(orgId, applicationIdFilter(applicationId))));
+    }
+
+    /**
+     * Deletes every alert of one of the organization's projects, visible to search on completion.
+     * Fails when one could not be deleted, such as one a scan was writing at the time; the others are
+     * deleted all the same.
      */
     public Future<Void> deleteAllForProject(String projectId, String orgId) {
         Validate.notBlank(projectId, "projectId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");
-        return crudServiceTemplate.deleteByQuery(indexName, b -> b.routing(orgId)
-                                                                 .conflicts(Conflicts.Proceed)
-                                                                 .query(composeOrgFilter(orgId, termFilter("projectId", projectId))))
-                                  .compose(response -> {
-                                      // a conflict or a failure is reported in the response, not as an error
-                                      long conflicts = response.versionConflicts() != null ? response.versionConflicts() : 0;
-                                      long undeleted = conflicts + response.failures().size();
-                                      Future<Void> ret;
-                                      if (undeleted == 0) {
-                                          ret = Future.succeededFuture();
-                                      } else {
-                                          ret = Future.failedFuture(new IllegalStateException(undeleted + " alerts of project "
-                                                                                                      + projectId + " could not be deleted"));
-                                      }
-                                      return ret;
-                                  });
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.routing(orgId)
+                                                                     .query(composeOrgFilter(orgId, termFilter("projectId", projectId))));
     }
 
     /**

@@ -91,7 +91,7 @@ function failedRuns(runs: JobRun[], scope: Scope): AttentionItem[] {
 
 // A deploy run waits on the foreground workloads it starts for its project and reports their failure as its own
 function reportedByDeployRun(workload: Workload): boolean {
-    return !workload.detached && (workload.state.parent?.startsWith(`${WatchedType.PROJECT_DEPLOYMENT}:`) ?? false)
+    return !workload.detached && (workload.state?.parent?.startsWith(`${WatchedType.PROJECT_DEPLOYMENT}:`) ?? false)
 }
 
 function failedWorkloads(workloads: Workload[], scope: Scope): AttentionItem[] {

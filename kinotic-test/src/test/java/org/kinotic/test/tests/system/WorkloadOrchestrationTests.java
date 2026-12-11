@@ -132,12 +132,13 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void refusedPlacementRaisesASystemAlertUntilAWorkloadIsPlacedThere() throws Exception {
+    public void refusedPlacementRaisesASystemAlertUntilItsRoomIsThere() throws Exception {
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setCpus(64))));
         Alert noRoom = awaitPlacementAlert(null, true);
         assertNotNull(noRoom, "a workload no node has room for should raise the alert about no node");
         assertTrue(noRoom.getReason().contains("test-workload"), noRoom.getReason());
         assertNull(noRoom.getOrganizationId());
+        assertEquals(64, noRoom.getPlacementRequest().getCpus());
 
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
         Alert nodeFull = awaitPlacementAlert(NODE_ID, true);
@@ -151,9 +152,25 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
         assertTrue(awaitPlacementAlert(NODE_ID, true).isAcknowledged());
 
+        // a smaller workload fits, and the room the refused one asked for is still not there
         call(() -> orchestration.deployWorkload(newWorkload()));
-        assertNull(awaitPlacementAlert(null, false), "a placement on any node should clear the alert about no node");
-        assertNull(awaitPlacementAlert(NODE_ID, false), "a placement on the node should clear its alert");
+        assertNotNull(awaitPlacementAlert(null, true), "the alert about no node should last while no node has the room");
+        assertNotNull(awaitPlacementAlert(NODE_ID, true), "the node's alert should last while it lacks the room");
+
+        registered(NODE_ID, 128, 4096, 10240);
+        call(() -> orchestration.deployWorkload(newWorkload()));
+        assertNull(awaitPlacementAlert(null, false), "a placement once a node has the room should clear the alert about no node");
+        assertNull(awaitPlacementAlert(NODE_ID, false), "a placement once the node has the room should clear its alert");
+    }
+
+    @Test
+    public void deregisteringANodeClearsItsPlacementAlert() throws Exception {
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        assertNotNull(awaitPlacementAlert(NODE_ID, true));
+
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
+
+        assertNull(awaitPlacementAlert(NODE_ID, false), "an alert about a node that is gone should go with it");
     }
 
     @Test

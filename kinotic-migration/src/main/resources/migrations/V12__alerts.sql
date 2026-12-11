@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS kinotic_alert (
         severity KEYWORD,
         packages JSON NOT INDEXED
     ),
+    placementRequest OBJECT (
+        cpus DOUBLE NOT INDEXED,
+        memoryMb INTEGER NOT INDEXED,
+        diskMb INTEGER NOT INDEXED
+    ),
     created DATE,
     acknowledged BOOLEAN
 );
@@ -39,6 +44,11 @@ CREATE TABLE IF NOT EXISTS kinotic_system_alert (
         type KEYWORD,
         severity KEYWORD,
         packages JSON NOT INDEXED
+    ),
+    placementRequest OBJECT (
+        cpus DOUBLE NOT INDEXED,
+        memoryMb INTEGER NOT INDEXED,
+        diskMb INTEGER NOT INDEXED
     ),
     created DATE,
     acknowledged BOOLEAN

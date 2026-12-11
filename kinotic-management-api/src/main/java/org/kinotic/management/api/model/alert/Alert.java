@@ -56,6 +56,12 @@ public class Alert implements ApplicationScoped<String> {
     private VulnerabilityFinding finding;
 
     /**
+     * The room the last refused workload asked for, for a {@link AlertType#PLACEMENT_REFUSED}; the alert
+     * lasts until that room is there.
+     */
+    private PlacementRequest placementRequest;
+
+    /**
      * When the problem was first found.
      */
     private Date created;

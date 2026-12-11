@@ -67,6 +67,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
 
     private final KinoticSystemApiProperties orchestratorProperties;
     private final VmNodeRepository vmNodeRepository;
+    private final PlacementAlertRecorder placementAlertRecorder;
     private final WorkloadRepository workloadRepository;
     private final EventBusService eventBusService;
     private final SecurityContext securityContext;
@@ -410,6 +411,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                              workload.getId(), nodeId, workload.getStatus());
                     return workloadRepository.endRunSync(workload.getId(), WorkloadStatus.FAILED, null, "deregistration of node " + nodeId).mapEmpty();
                 })
+                .compose(v -> placementAlertRecorder.clearForRemovedNode(nodeId))
                 .compose(v -> vmNodeRepository.deleteByIdSync(nodeId))
                 .map(Requeue.NONE);
     }

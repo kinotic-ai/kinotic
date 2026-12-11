@@ -1,4 +1,5 @@
 import type { AlertType } from '@/api/model/alert/AlertType'
+import type { PlacementRequest } from '@/api/model/alert/PlacementRequest'
 import type { VulnerabilityFinding } from '@/api/model/vulnerability/VulnerabilityFinding'
 
 /**
@@ -41,6 +42,12 @@ export class Alert {
      * The advisory and the project's packages it affects, for a VULNERABILITY.
      */
     public finding: VulnerabilityFinding | null = null
+
+    /**
+     * The room the last refused workload asked for, for a PLACEMENT_REFUSED; the alert lasts until
+     * that room is there.
+     */
+    public placementRequest: PlacementRequest | null = null
 
     /**
      * When the problem was first found.

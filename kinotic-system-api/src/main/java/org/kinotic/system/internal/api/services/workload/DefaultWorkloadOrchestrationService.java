@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.model.alert.AlertType;
-import org.kinotic.management.api.repositories.SystemAlertRepository;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
@@ -41,7 +41,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     private final VmNodeRepository vmNodeRepository;
     private final WorkloadRepository workloadRepository;
     private final WorkloadRemovalService workloadRemovalService;
-    private final SystemAlertRepository systemAlertRepository;
+    private final PlacementAlertRecorder placementAlertRecorder;
 
     // A call the bus could not deliver, or whose serving node left, is the earliest sign a node is gone;
     // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
@@ -71,9 +71,9 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
         return nodeFuture
                 .compose(node -> {
                     log.info("Selected node {} for workload {}", node.getId(), workload.getName());
-                    clearPlacementRefused(node.getId());
+                    clearPlacementAlert(node.getId());
                     if (!pinned) {
-                        clearPlacementRefused(null);
+                        clearPlacementAlert(null);
                     }
 
                     // Assign the workload to the selected node
@@ -295,18 +295,21 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     private Future<VmNode> placementRefused(String nodeId, IllegalStateException error, Workload workload) {
         String reason = "Workload " + workload.getName() + " (" + workload.getCpus() + " CPU, " + workload.getMemoryMb()
                 + " MB memory, " + workload.getDiskSizeMb() + " MB disk) was refused: " + error.getMessage();
-        return systemAlertRepository.raise(AlertType.PLACEMENT_REFUSED, nodeId, reason)
-                                    .onFailure(raiseError -> log.warn("Could not raise the placement alert for workload {}",
-                                                                      workload.getName(), raiseError))
-                                    .transform(_ -> Future.failedFuture(error));
+        PlacementRequest request = new PlacementRequest().setCpus(workload.getCpus())
+                                                         .setMemoryMb(workload.getMemoryMb())
+                                                         .setDiskMb(workload.getDiskSizeMb());
+        return placementAlertRecorder.refused(nodeId, request, reason)
+                                     .onFailure(raiseError -> log.warn("Could not raise the placement alert for workload {}",
+                                                                       workload.getName(), raiseError))
+                                     .transform(_ -> Future.failedFuture(error));
     }
 
     // The placement does not wait on the alert: a workload that has its room is deployed whether or
-    // not an earlier refusal's alert could be deleted
-    private void clearPlacementRefused(String nodeId) {
-        systemAlertRepository.clear(AlertType.PLACEMENT_REFUSED, nodeId)
-                             .onFailure(error -> log.warn("Could not clear the placement alert of {}",
-                                                          nodeId == null ? "the cluster" : "node " + nodeId, error));
+    // not an earlier refusal's alert could be looked at
+    private void clearPlacementAlert(String nodeId) {
+        placementAlertRecorder.clearIfRoom(nodeId)
+                              .onFailure(error -> log.warn("Could not clear the placement alert of {}",
+                                                           nodeId == null ? "the cluster" : "node " + nodeId, error));
     }
 
     /**
