@@ -40,6 +40,8 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
     // Gitea tokens have no expiry of their own, so the expired ones are deleted by a sweep, which bounds how long a
     // token outlives its lifetime
     private static final Duration SWEEP_INTERVAL = Duration.ofMinutes(5);
+    // The Git user a ProjectRepoToken is the password of
+    private static final String TOKEN_USERNAME = "x-access-token";
 
     private final Vertx vertx;
     private final GiteaClient giteaClient;
@@ -77,6 +79,17 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
         String apiBaseUrl = properties.getManagementApi().getApiBaseUrl();
         Validate.validState(apiBaseUrl != null, "kinotic.managementApi.apiBaseUrl is required to issue a Gitea write token");
         return issue(project, GiteaRepoAccess.WRITE, apiBaseUrl + GiteaProperties.GIT_PROXY_PATH);
+    }
+
+    /**
+     * Pushes every branch and tag of the project's repository to the repository {@code target} names, replacing what
+     * that repository holds.
+     *
+     * @param project a project whose repository is on Gitea
+     * @param target  a token that may write to the repository to push to, with its clone URL
+     */
+    public Future<Void> pushRepository(Project project, ProjectRepoToken target) {
+        return giteaClient.pushTo(project.getRepoFullName(), target.getCloneUrl(), TOKEN_USERNAME, target.getToken());
     }
 
     /**

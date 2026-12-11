@@ -2,6 +2,7 @@ package org.kinotic.management.internal.api.services;
 
 import com.github.slugify.Slugify;
 import io.vertx.core.Future;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -27,14 +28,18 @@ import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.services.ProjectRepoProvisioner;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.github.GitHubAppInstallationService;
+import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
+import org.kinotic.management.internal.api.services.github.DefaultGitHubProjectRepoService;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 
+@Slf4j
 @Component
 public class DefaultProjectService extends AbstractApplicationScopedService<Project> implements ProjectService {
 
@@ -51,6 +56,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final ProjectDependenciesRepository projectDependenciesRepository;
     private final Map<RepoHostType, ProjectRepoProvisioner> repoProvisioners = new EnumMap<>(RepoHostType.class);
     private final GitHubAppInstallationService installationService;
+    private final DefaultGitHubProjectRepoService gitHubProjectRepoService;
+    private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
     private final ApplicationRepository applicationRepository;
     private final DeleteJobRunner deleteJobRunner;
 
@@ -60,6 +67,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                  ProjectDependenciesRepository projectDependenciesRepository,
                                  List<ProjectRepoProvisioner> repoProvisioners,
                                  GitHubAppInstallationService installationService,
+                                 DefaultGitHubProjectRepoService gitHubProjectRepoService,
+                                 Optional<GiteaProjectRepoService> giteaProjectRepoService,
                                  ApplicationRepository applicationRepository,
                                  DeleteJobRunner deleteJobRunner) {
         super(repository, securityContext);
@@ -69,6 +78,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         repoProvisioners.forEach(provisioner -> this.repoProvisioners.put(provisioner.repositoryHost().getType(), provisioner));
         Validate.validState(this.repoProvisioners.containsKey(RepoHostType.GITHUB), "No GitHub repository provisioner is registered");
         this.installationService = installationService;
+        this.gitHubProjectRepoService = gitHubProjectRepoService;
+        this.giteaProjectRepoService = giteaProjectRepoService;
         this.applicationRepository = applicationRepository;
         this.deleteJobRunner = deleteJobRunner;
     }
@@ -253,6 +264,51 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                       reinitialized.setUpdated(new Date());
                                       return projectRepository.saveSync(reinitialized, reinitialized.getOrganizationId());
                                   });
+        });
+    }
+
+    @Override
+    public Future<Project> moveRepositoryToGitHub(String projectId) {
+        Validate.notBlank(projectId, "projectId must not be blank");
+        GiteaProjectRepoService gitea = giteaProjectRepoService.orElseThrow(
+                () -> new IllegalStateException("This server hosts no repositories on Gitea"));
+        return findById(projectId).compose(hosted -> {
+            if (hosted == null) {
+                return Future.failedFuture(new IllegalArgumentException(
+                        "Project for id " + projectId + " does not exist"));
+            }
+            if (hosted.isDeleting()) {
+                return Future.failedFuture(new IllegalStateException("Project " + projectId + " is being deleted"));
+            }
+            if (hosted.getRepoHost() != RepoHostType.GITEA) {
+                return Future.failedFuture(new IllegalStateException(
+                        "The repository of project " + projectId + " is on " + hosted.getRepoHost() + ", not on Gitea"));
+            }
+            return installationService.findForCurrentOrg()
+                    .compose(installation -> installation == null
+                            ? Future.<Project>failedFuture(new IllegalStateException(
+                                    "GitHub is not linked for this organization. Link GitHub before moving a repository to it."))
+                            // read again: the provisioner stamps this instance with the GitHub repository, while
+                            // hosted keeps naming the one on Gitea
+                            : findById(projectId))
+                    .compose(moving -> repoProvisioners.get(RepoHostType.GITHUB).provision(moving))
+                    .compose(moved -> gitHubProjectRepoService.issueWriteToken(moved)
+                            // replaces the baseline commit the provisioner gave the new repository
+                            .compose(token -> gitea.pushRepository(hosted, token))
+                            .compose(v -> {
+                                moved.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
+                                moved.setUpdated(new Date());
+                                // written to the repository: the service's save keeps the stored repository binding
+                                return projectRepository.saveSync(moved, moved.getOrganizationId());
+                            }))
+                    // the project is on GitHub by now, so a delete that fails is logged for an operator and the move stands
+                    .compose(saved -> gitea.deleteRepository(hosted)
+                                           .recover(err -> {
+                                               log.error("Project {} moved to GitHub, but deleting its Gitea repository {} failed",
+                                                         projectId, hosted.getRepoFullName(), err);
+                                               return Future.succeededFuture();
+                                           })
+                                           .map(saved));
         });
     }
 
