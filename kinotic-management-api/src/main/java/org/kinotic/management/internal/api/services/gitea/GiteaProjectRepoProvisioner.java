@@ -30,7 +30,7 @@ import java.util.Base64;
  * organization named by the project's organization id, holding one commit of the system's project template
  * ({@code kinotic.managementApi.github.repoTemplate}, downloaded from GitHub) rendered for the project
  * ({@link ProjectTemplateRenderer}). The repository is named {@link ProjectTemplateRenderer#repoName}, and given a
- * push webhook to the management server, signed with {@code kinotic.managementApi.github.webhookSecret}, once its
+ * push webhook to the management server, signed with {@link GitHubWebhookProcessor#giteaWebhookSecret}, once its
  * contents are committed, so a push deploys the project.
  */
 @Slf4j
@@ -85,7 +85,7 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
         return giteaClient.isRepositoryEmpty(fullName)
                           .compose(empty -> empty ? commitTemplate(project) : Future.<Void>succeededFuture())
                           .compose(v -> giteaClient.ensurePushWebhook(fullName, giteaProperties.getWebhookBaseUrl() + GitHubWebhookProcessor.WEBHOOK_PATH,
-                                                                      properties.getManagementApi().getGithub().getWebhookSecret()))
+                                                                      GitHubWebhookProcessor.giteaWebhookSecret(properties.getManagementApi().getGithub().getWebhookSecret())))
                           .map(v -> {
                               project.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
                               log.info("Initialized {} with rendered baseline for project {}", fullName, project.getId());
