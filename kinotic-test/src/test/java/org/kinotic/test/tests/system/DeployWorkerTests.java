@@ -39,6 +39,7 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
+import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.api.services.deployment.DeploymentOperationsService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
@@ -55,6 +56,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -399,24 +401,71 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void aMicroserviceWhoseStartWentUnansweredKeepsTheVmItsNodeMayRun() throws Exception {
+    public void aStartItsNodeTookButNeverAnsweredKeepsThatVm() throws Exception {
         String projectId = "worker-start-unanswered";
-        deployable(projectId);
-        vmManager.failStartWith = new RpcServiceUnavailableException("node left the cluster mid-call");
+        deployableProject(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        // the node is away first, so the intent is answered FAILED before the start is made
+        awaitUntil(() -> microservices.findById(deployment.getId()),
+                   found -> found.getState().getObserved() != null
+                           && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
+
+        // the node takes the start, but its answer is lost on the way back
+        StubVmManager node = new StubVmManager();
+        node.onStart = started -> Future.failedFuture(new RpcServiceUnavailableException("node left the cluster mid-call"));
+        registerNode(node);
 
         MicroserviceDeployment unreachable = awaitUntil(() -> microservices.findById(deployment.getId()),
                                                         found -> StatusConditions.has(found.getState().getConditions(),
                                                                                       StatusConditionType.NODE_UNREACHABLE));
         assertTrue(StatusConditions.has(unreachable.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE),
                    "the deployment never said its node is unreachable: " + describe(unreachable));
-        assertNotNull(unreachable.getWorkloadId(), "the VM the node may be running is the deployment's");
-        assertEquals(WorkloadStatus.STARTING, await(workloads.findById(unreachable.getWorkloadId())).getStatus());
+        String workloadId = unreachable.getWorkloadId();
+        assertNotNull(workloadId, "the VM the node may be running is the deployment's");
+        // the deployment says its node is unreachable only once the node was asked what it holds
+        assertEquals(WorkloadStatus.STARTING, await(workloads.findById(workloadId)).getStatus(),
+                     "a VM the node holds is not settled as ended");
         assertEquals(1, await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().size(),
                      "no second VM is started beside one the node may be running");
-        assertFalse(unreachable.getState().getObserved() != null
-                            && unreachable.getState().getObserved().phase() == DeploymentStatusType.FAILED,
-                    "a start the node may have carried out is not a failure");
+
+        // the node's report that the VM runs answers the intent, replacing the FAILED it was answered with
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(new WorkloadStatusReport()
+                .setWorkloadId(workloadId)
+                .setStatus(WorkloadStatus.RUNNING)
+                .setUpdated(System.currentTimeMillis())))));
+        MicroserviceDeployment deployed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                     found -> found.getState().getObserved() != null
+                                                             && found.getState().getObserved().phase() == DeploymentStatusType.DEPLOYED
+                                                             && !StatusConditions.has(found.getState().getConditions(),
+                                                                                      StatusConditionType.NODE_UNREACHABLE));
+        assertEquals(new DeploymentState(DeploymentStatusType.DEPLOYED, COMMIT), deployed.getState().getObserved(),
+                     "the running VM never answered the intent: " + describe(deployed));
+        assertNull(deployed.getFailureMessage());
+        assertEquals(workloadId, deployed.getWorkloadId());
+        assertEquals(1, node.started.size(), "no second VM is started beside the one the node runs");
+    }
+
+    @Test
+    public void aStartThatNeverReachedItsNodeIsMadeAgain() throws Exception {
+        String projectId = "worker-start-lost";
+        deployable(projectId);
+        vmManager.failStartWith = new RpcServiceUnavailableException("the start was lost on the way to the node");
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        assertTrue(vmManager.reached.await(15, TimeUnit.SECONDS), "the start never reached the stub");
+        vmManager.failStartWith = null;
+
+        // the node does not hold the VM, so the run is settled as lost with it and started again at once
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+
+        assertEquals(1, vmManager.started.size(), "exactly one VM runs");
+        List<Workload> runs = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent();
+        assertTrue(runs.size() >= 2, "the lost start was not settled: " + runs.size() + " runs");
+        for (Workload run : runs) {
+            if (!run.getId().equals(deployed.getWorkloadId())) {
+                assertEquals(WorkloadStatus.FAILED, run.getStatus(), "a start the node never held ended FAILED");
+                assertNull(run.getExitCode(), "a start the node never held has no exit code of its own");
+            }
+        }
     }
 
     @Test
@@ -609,9 +658,14 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     /** Registers the node {@link #NODE_ID}, served by a stub vm-manager. */
     private void registerNode() throws Exception {
-        await(runAsNode(NODE_ID, () -> nodeOrchestration.registerNode(NodeFixtures.registration(NODE_ID, 4, 4096, 10240))));
-        vmManager = new StubVmManager();
+        registerNode(new StubVmManager());
+    }
+
+    /** Registers the node {@link #NODE_ID}, served by the given stub vm-manager, which serves it before the node takes a start. */
+    private void registerNode(StubVmManager stub) throws Exception {
+        vmManager = stub;
         await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.registerNode(NodeFixtures.registration(NODE_ID, 4, 4096, 10240))));
     }
 
     /**

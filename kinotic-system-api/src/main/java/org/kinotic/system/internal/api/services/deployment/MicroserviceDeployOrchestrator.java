@@ -49,7 +49,7 @@ import java.util.UUID;
  * the project's node to take workloads and is made within five seconds of it doing so again, so a
  * microservice is back within seconds of a failed node's return. A VM on a node the platform cannot
  * reach is left alone, since it may well be running, and the deployment says so beside what it
- * reports. A deployment for which the commit dropped the microservice is left as it is, and one
+ * reports; once the node answers again, a VM it turns out not to hold is replaced at once. A deployment for which the commit dropped the microservice is left as it is, and one
  * whose removal was asked for is finalized: its VM stopped, the records and logs of its runs that
  * have ended deleted, its machine identity removed, its record deleted.
  */
@@ -73,6 +73,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     // How often a microservice whose node is not taking workloads looks again: the longest it stays
     // down once the node is back
     private static final Duration NODE_WAIT = Duration.ofSeconds(5);
+
+    // How often a VM its node never answered for is checked against what the node holds
+    private static final Duration UNREACHABLE_SETTLE_WAIT = Duration.ofSeconds(30);
 
     // The deploy job records the commit's artifacts before it writes the intents; an intent ahead of
     // its artifacts is looked at again once the job has caught up
@@ -134,13 +137,16 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
 
     private Future<Requeue> ensureRunning(MicroserviceDeployment current, DeploymentState desired, Workload workload, ProjectDeployment target) {
         Future<Requeue> ret;
-        StatusCondition unreachable = workload == null ? null
+        // only an open run can still be on its node; an ended one keeps the mark it ended with
+        StatusCondition unreachable = workload == null || !workload.getStatus().isOpen() ? null
                 : StatusConditions.find(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE).orElse(null);
         if (unreachable != null) {
             // the VM may well be running on the far side of a partition, so nothing is deployed beside
-            // it; the node's next report, or its deregistration, brings the record back here
-            ret = microserviceDeploymentRepository.setCondition(current.getId(), unreachable, "workload " + workload.getId())
-                                                  .map(Requeue.NONE);
+            // it; a node answering again settles a run it does not hold, which brings the record back
+            // here, and the node's own report or its deregistration settles any other
+            ret = workloadOrchestrationService.settleUnreachable(workload.getId())
+                    .compose(settled -> microserviceDeploymentRepository.setCondition(current.getId(), unreachable, "workload " + workload.getId()))
+                    .map(Requeue.after(UNREACHABLE_SETTLE_WAIT));
         } else if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
             ret = microserviceDeploymentRepository.clearCondition(current.getId(), StatusConditionType.NODE_UNREACHABLE, "workload reachable")
                                                   .compose(cleared -> decide(current, desired, workload, target));
@@ -154,8 +160,11 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         ReconcileState<DeploymentState> state = current.getState();
         boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
         boolean open = workload != null && workload.getStatus().isOpen();
+        // a start that went unanswered may have been answered FAILED before its node said the VM runs
+        boolean runningSinceFailure = workload != null && workload.getStatus() == WorkloadStatus.RUNNING
+                && state.getObserved() != null && state.getObserved().phase() == DeploymentStatusType.FAILED;
         Future<Requeue> ret;
-        if (open && intentSeen) {
+        if (open && intentSeen && !runningSinceFailure) {
             // the running VM answered this intent already; a change to its run brings the record back here
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (target == null || target.getNodeId() == null) {

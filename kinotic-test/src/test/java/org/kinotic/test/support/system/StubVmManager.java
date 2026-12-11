@@ -94,7 +94,7 @@ public class StubVmManager implements VmManager {
 
     @Override
     public Future<List<Workload>> listWorkloads() {
-        return Future.failedFuture(new UnsupportedOperationException());
+        return Future.succeededFuture(List.copyOf(started.values()));
     }
 
     /**

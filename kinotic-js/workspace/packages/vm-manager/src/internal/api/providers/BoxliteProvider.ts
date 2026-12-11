@@ -456,8 +456,10 @@ export class BoxliteProvider implements IVmProvider {
                 this.activeVms.set(id, { box: await this.boxHandle(id), vmId: info.id, logDir })
                 workload.status = WorkloadStatus.RUNNING
                 console.log(`Reattached to running workload ${id} (vm ${info.id})`)
-            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING) {
-                // the guest ended with the host, not on its own, so it has no exit code of its own
+            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING
+                       && (!info || this.readExitCode(info.id) === null)) {
+                // the guest ended with the host, not on its own, so it has no exit code of its own;
+                // a guest that exited before the reboot left its exit record behind
                 workload.status = WorkloadStatus.FAILED
                 workload.exitCode = null
             } else {

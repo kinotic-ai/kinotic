@@ -5,6 +5,7 @@ import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.core.api.exceptions.RpcMissingServiceException;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
@@ -147,6 +148,47 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                     }
                     return ret;
                 });
+    }
+
+    @Override
+    public Future<Void> settleUnreachable(String workloadId) {
+        Validate.notNull(workloadId, "Workload id cannot be null");
+
+        return workloadRepository.findById(workloadId)
+                .compose(workload -> {
+                    Future<Void> ret;
+                    if (workload == null
+                            || !workload.getStatus().isOpen()
+                            || !StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
+                        ret = Future.succeededFuture();
+                    } else {
+                        ret = vmManagerProxy.listWorkloads(workload.getNodeId())
+                                .compose(held -> held.stream().anyMatch(onNode -> workload.getId().equals(onNode.getId()))
+                                        ? Future.<Void>succeededFuture()
+                                        : settleAbsent(workload))
+                                .recover(error -> {
+                                    Future<Void> recovered;
+                                    if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
+                                        // the node is still silent; its report, or its deregistration, settles the run later
+                                        recovered = Future.succeededFuture();
+                                    } else {
+                                        recovered = Future.failedFuture(error);
+                                    }
+                                    return recovered;
+                                });
+                    }
+                    return ret;
+                });
+    }
+
+    // A vm-manager holds a workload from the moment its start arrives until the run's end has been
+    // reported, so a run it does not hold either never reached it or has ended there
+    private Future<Void> settleAbsent(Workload workload) {
+        WorkloadStatus ended = workload.getStatus() == WorkloadStatus.STOPPING ? WorkloadStatus.STOPPED : WorkloadStatus.FAILED;
+        log.warn("Recording workload {} {}: node {} does not hold it after an unanswered call",
+                 workload.getId(), ended, workload.getNodeId());
+        workload.setExitCode(null);
+        return recordRunEnded(workload, ended, "node " + workload.getNodeId() + " does not hold it").mapEmpty();
     }
 
     @Override
