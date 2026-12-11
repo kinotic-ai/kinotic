@@ -232,7 +232,7 @@ deployment's sync workload clone and push through the management server's
 push webhook to the management server's private address. Its repositories and SQLite database are in
 `/var/lib/kinotic/data/<prefix>gitea`, its `app.ini` in `/var/lib/kinotic/data/<prefix>gitea-config`.
 
-Its passwords are generated once per stack, after the Azure root's `gitea_backup_env` output exists:
+Its administrator password is generated once per stack, after the Azure root's `gitea_backup_env` output exists:
 
 ```bash
 ./generate-gitea-secrets.sh production        # or stage
@@ -240,8 +240,8 @@ Its passwords are generated once per stack, after the Azure root's `gitea_backup
 ./sync-secrets.sh production <host>
 ```
 
-The management and system servers read the passwords from `gitea.yml` in their directories, the
-Gitea container its administrator's from `gitea.env`. Gitea keeps the administrator's password it was
+The management and system servers read the password from `gitea.yml` in their directories, the
+Gitea container from `gitea.env`. Gitea keeps the administrator's password it was
 created with, so rotating it means changing it in Gitea as well (`gitea admin user change-password`
 inside the container) before syncing the new files.
 

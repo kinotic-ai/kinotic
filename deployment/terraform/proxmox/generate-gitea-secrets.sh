@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Generates a stack's Gitea passwords as secret files of the operator keychain
+# Generates a stack's Gitea administrator password as secret files of the operator keychain
 # (../dev-server-secret-file.sh), which sync-secrets.sh places in the host's secrets directory.
 # Runs once per stack, beside generate-secrets.sh or on a stack that predates Gitea, and refuses
 # to overwrite what it generated before: Gitea keeps the administrator's password it was created
-# with, and the repository accounts' passwords they were created with.
+# with.
 #
 #   generate-gitea-secrets.sh [production|stage]    production by default
 #
-#   kinotic-server-management/gitea.yml       the administrator's and repository accounts'
-#   kinotic-server-system/gitea.yml           passwords, which application-dev-server.yml imports
+#   kinotic-server-management/gitea.yml       the administrator's password, which
+#   kinotic-server-system/gitea.yml           application-dev-server.yml imports
 #   gitea.env                                 the administrator's password, as the Gitea
 #                                             container's KINOTIC_GITEA_ADMIN_PASSWORD
 #   gitea-backup.env                          where kinotic-gitea-backup uploads the dumps, from
@@ -29,7 +29,6 @@ esac
 
 password() { openssl rand -base64 32 | tr -d '/+=' | cut -c1-32; }
 admin_password="$(password)"
-account_password="$(password)"
 
 for server in kinotic-server-management kinotic-server-system; do
   "$FILES" put "$PREFIX$server/gitea.yml" <<YAML
@@ -38,7 +37,6 @@ kinotic:
   managementApi:
     gitea:
       adminPassword: "$admin_password"
-      repositoryAccountPassword: "$account_password"
 YAML
 done
 echo "KINOTIC_GITEA_ADMIN_PASSWORD=$admin_password" | "$FILES" put "${PREFIX}gitea.env"
