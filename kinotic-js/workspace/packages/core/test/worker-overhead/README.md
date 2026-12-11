@@ -23,14 +23,15 @@ The fake persistence answers each read after `PERSISTENCE_DELAY_MS` (default 3 m
 ## Running it
 
 Pick a host close to where Kinotic runs (Azure `centralus`), so the gateway ↔ Cloudflare round trip is the one
-production would see. The host needs JDK 25, Bun and Docker if the server runs as an image.
+production would see. The test server is a single jar with no other services, so the host needs only JDK 25 and
+Bun; a plain VM or container (a Proxmox LXC or VM works) is enough, and Docker is only needed to run it as an image.
 
 1. **Build the test server** from this branch, at the repository root:
 
    ```bash
-   ./gradlew :kinotic-server-test:bootBuildImage   # image kinoticai/kinotic-server-test:5.0.0-SNAPSHOT
-   # or just the jar
    ./gradlew :kinotic-server-test:bootJar          # kinotic-server-test/build/libs/kinotic-server-test-5.0.0-SNAPSHOT.jar
+   # or, with Docker, as an image
+   ./gradlew :kinotic-server-test:bootBuildImage   # image kinoticai/kinotic-server-test:5.0.0-SNAPSHOT
    ```
 
 2. **Deploy the Worker** with a Cloudflare API token, from `kinotic-js/workspace/packages/core`:
@@ -47,15 +48,17 @@ production would see. The host needs JDK 25, Bun and Docker if the server runs a
    over HTTPS (for example a Cloudflare Tunnel: `cloudflared tunnel --url http://localhost:58503`):
 
    ```bash
-   docker run -d --name kinotic-bench -p 58503:58503 \
-        -e KINOTIC_TESTSERVER_WORKERURL=https://kinotic-worker-overhead.<account subdomain>.workers.dev \
-        kinoticai/kinotic-server-test:5.0.0-SNAPSHOT
-   # or
    KINOTIC_TESTSERVER_WORKERURL=https://kinotic-worker-overhead.<account subdomain>.workers.dev \
      java -XX:MaxDirectMemorySize=512m --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED \
           --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED \
           -jar kinotic-server-test/build/libs/kinotic-server-test-5.0.0-SNAPSHOT.jar
+   # or, as an image
+   docker run -d --name kinotic-bench -p 58503:58503 \
+        -e KINOTIC_TESTSERVER_WORKERURL=https://kinotic-worker-overhead.<account subdomain>.workers.dev \
+        kinoticai/kinotic-server-test:5.0.0-SNAPSHOT
    ```
+
+   The `--add-opens` flags are the ones the server images run with; Ignite fails to start without them.
 
    Check the whole path once: this should answer `{"totalMs":...,"readMs":[...]}`
 
