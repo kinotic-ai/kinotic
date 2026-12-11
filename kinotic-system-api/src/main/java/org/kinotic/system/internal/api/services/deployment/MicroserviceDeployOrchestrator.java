@@ -75,7 +75,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private static final Duration NODE_WAIT = Duration.ofSeconds(5);
 
     // How often a VM its node never answered for is checked against what the node holds
-    private static final Duration UNREACHABLE_SETTLE_WAIT = Duration.ofSeconds(30);
+    private static final Duration UNREACHABLE_SETTLE_WAIT = Duration.ofSeconds(10);
 
     // The deploy job records the commit's artifacts before it writes the intents; an intent ahead of
     // its artifacts is looked at again once the job has caught up

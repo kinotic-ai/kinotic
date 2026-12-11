@@ -66,8 +66,8 @@ public interface WorkloadOrchestrationService {
      * by asking its node's vm-manager which workloads it holds. A run the node does not hold ended
      * there: one that was {@link WorkloadStatus#STOPPING} is recorded {@link WorkloadStatus#STOPPED},
      * any other {@link WorkloadStatus#FAILED} with no exit code, and its room is returned. A run the
-     * node holds is settled by the node's own report. A run that is not marked, or whose node still
-     * does not answer, is left as it is.
+     * node holds is settled by the node's own report. A run that is not marked, that was marked less
+     * than ten seconds ago, or whose node still does not answer, is left as it is.
      *
      * @param workloadId the id of the workload to settle
      * @return a future that will complete once the run is settled or left as it is

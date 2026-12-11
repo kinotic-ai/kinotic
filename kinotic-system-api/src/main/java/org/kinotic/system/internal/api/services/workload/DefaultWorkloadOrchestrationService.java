@@ -20,6 +20,7 @@ import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +34,9 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     // Placements a deploy may make before it gives up on the room concurrent deploys keep taking
     private static final int PLACEMENT_ATTEMPTS = 3;
+
+    // How long a run stays marked unreachable before settleUnreachable reads what its node holds
+    private static final Duration SETTLE_GRACE = Duration.ofSeconds(10);
 
     private final VmNodeOrchestrationService nodeOrchestrationService;
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
@@ -156,10 +160,13 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
         return workloadRepository.findById(workloadId)
                 .compose(workload -> {
+                    StatusCondition unreachable = workload == null || !workload.getStatus().isOpen() ? null
+                            : StatusConditions.find(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE).orElse(null);
                     Future<Void> ret;
-                    if (workload == null
-                            || !workload.getStatus().isOpen()
-                            || !StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
+                    if (unreachable == null
+                            // a call that went unanswered moments ago may still be on its way to the node, and
+                            // the node's list must not be read before it could have arrived
+                            || (unreachable.since() != null && System.currentTimeMillis() - unreachable.since().getTime() < SETTLE_GRACE.toMillis())) {
                         ret = Future.succeededFuture();
                     } else {
                         ret = vmManagerProxy.listWorkloads(workload.getNodeId())
