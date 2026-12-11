@@ -79,6 +79,20 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
         return issue(project, GiteaRepoAccess.WRITE, apiBaseUrl + GiteaProperties.GIT_PROXY_PATH);
     }
 
+    /**
+     * Deletes the project's repository and the accounts it is read and written through, with their tokens. Succeeds
+     * when they are already gone.
+     */
+    public Future<Void> deleteRepository(Project project) {
+        Future<Void> repositoryDeleted = project.getRepoFullName() != null
+                ? giteaClient.deleteRepository(project.getRepoFullName())
+                : Future.succeededFuture();
+        return repositoryDeleted.compose(v -> Future.all(Arrays.stream(GiteaRepoAccess.values())
+                                                               .map(access -> giteaClient.deleteAccount(accountName(project, access)))
+                                                               .toList()))
+                                .mapEmpty();
+    }
+
     private Future<ProjectRepoToken> issue(Project project, GiteaRepoAccess access, String cloneBaseUrl) {
         String username = accountName(project, access);
         Instant issuedAt = Instant.now();

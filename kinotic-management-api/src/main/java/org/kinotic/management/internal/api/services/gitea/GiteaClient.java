@@ -100,6 +100,18 @@ public class GiteaClient {
                         }));
     }
 
+    /** Deletes the repository, when it exists. */
+    public Future<Void> deleteRepository(String fullName) {
+        return send(asAdmin(HttpMethod.DELETE, "/repos/" + fullName), null)
+                .compose(response -> expect(response, "delete the repository " + fullName, 204, 404));
+    }
+
+    /** Deletes the account {@code username} with its tokens, when it exists. */
+    public Future<Void> deleteAccount(String username) {
+        return send(asAdmin(HttpMethod.DELETE, "/admin/users/" + username), null)
+                .compose(response -> expect(response, "delete the account " + username, 204, 404));
+    }
+
     /** Whether the repository has no commit yet. */
     public Future<Boolean> isRepositoryEmpty(String fullName) {
         return send(asAdmin(HttpMethod.GET, "/repos/" + fullName), null)
