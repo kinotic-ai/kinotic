@@ -13,6 +13,8 @@
 #     public address (host/kinotic-dyndns.py, beside this script)
 #   - kinotic-licenses-backup.timer, which uploads a dump of the license key server's database
 #     every night (host/kinotic-licenses-backup.sh, beside this script)
+#   - kinotic-gitea-backup.timer, which uploads a dump of each stack's Gitea every night
+#     (host/kinotic-gitea-backup.sh, beside this script)
 #   - the host's own exposure: SSH by key only, rpcbind off, and the Proxmox firewall admitting
 #     SSH and the web UI from the LAN alone
 #
@@ -149,8 +151,30 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+# Each stack's Gitea is the only copy of the repositories of the organizations that have not linked GitHub
+install -m 0755 "$(dirname "$0")/kinotic-gitea-backup.sh" /usr/local/sbin/kinotic-gitea-backup
+cat > /etc/systemd/system/kinotic-gitea-backup.service <<'UNIT'
+[Unit]
+Description=Upload a dump of each stack's Gitea
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kinotic-gitea-backup
+UNIT
+cat > /etc/systemd/system/kinotic-gitea-backup.timer <<'UNIT'
+[Unit]
+Description=Upload a dump of each stack's Gitea, every night
+
+[Timer]
+OnCalendar=*-*-* 09:45:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
-systemctl enable --now kinotic-keepalive.timer kinotic-dyndns.timer kinotic-licenses-backup.timer >/dev/null 2>&1
+systemctl enable --now kinotic-keepalive.timer kinotic-dyndns.timer kinotic-licenses-backup.timer kinotic-gitea-backup.timer >/dev/null 2>&1
 
 # The host holds every secret: root logs in by key alone, nothing here uses NFS, and the
 # firewall admits only SSH and the web UI, from the LAN the host sits on
