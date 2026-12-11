@@ -82,10 +82,13 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
         // the event loop. ordered=false lets concurrent webhooks run in parallel.
         byte[] bodyBytes = body.getBytes();
         RepoHostType repoHost = ctx.request().getHeader(HEADER_GITEA_EVENT) != null ? RepoHostType.GITEA : RepoHostType.GITHUB;
-        String secret = githubProperties.getWebhookSecret();
+        String webhookSecret = githubProperties.getWebhookSecret();
+        String secret;
         // A missing secret stays null, which verifySignature rejects
-        if (repoHost == RepoHostType.GITEA && secret != null) {
-            secret = GitHubWebhookProcessor.giteaWebhookSecret(secret);
+        if (repoHost == RepoHostType.GITEA && webhookSecret != null) {
+            secret = GitHubWebhookProcessor.giteaWebhookSecret(webhookSecret);
+        } else {
+            secret = webhookSecret;
         }
         Future<Boolean> verify = vertx.executeBlocking(
                 () -> verifySignature(bodyBytes, secret, signature),
