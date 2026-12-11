@@ -92,6 +92,15 @@ export interface IProjectService extends ICrudServiceProxy<Project> {
     retryRepoInitialization(projectId: string): Promise<Project>
 
     /**
+     * Moves a project's repository from the system's Gitea to the GitHub account the organization linked: a
+     * repository of the same name is created there and receives every branch and tag with their history, the project
+     * deploys from it from then on, and its repository on Gitea is deleted.
+     * @param projectId the id of a project whose `repoHost` is `GITEA`
+     * @return Promise emitting the project, hosted on GitHub
+     */
+    moveRepositoryToGitHub(projectId: string): Promise<Project>
+
+    /**
      * This operation makes all the recent writes immediately available for search.
      * @return a Promise that resolves when the operation is complete
      */
@@ -161,6 +170,10 @@ export class ProjectService extends CrudServiceProxy<Project> implements IProjec
 
     public retryRepoInitialization(projectId: string): Promise<Project> {
         return this.serviceProxy.invoke('retryRepoInitialization', [projectId])
+    }
+
+    public moveRepositoryToGitHub(projectId: string): Promise<Project> {
+        return this.serviceProxy.invoke('moveRepositoryToGitHub', [projectId])
     }
 
     public syncIndex(): Promise<void> {

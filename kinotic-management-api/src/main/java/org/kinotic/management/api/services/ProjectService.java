@@ -124,4 +124,18 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
     @McpTool(openWorldHint = true)
     Future<Project> retryRepoInitialization(String projectId);
 
+    /**
+     * Moves a project's repository from the system's Gitea to the GitHub account the organization linked, so its
+     * code can be worked on from anywhere GitHub is reached. A repository of the same name is created in that account
+     * and receives every branch and tag with their history; the project then deploys from it on each push to its
+     * default branch, and its repository on Gitea is deleted.
+     *
+     * @param projectId id of a project whose repository is on Gitea
+     * @return a {@link Future} emitting the project, hosted on GitHub
+     * @throws IllegalStateException when the project's repository is not on Gitea, the organization has not linked
+     *                               GitHub, or the project is being deleted
+     */
+    @McpTool(openWorldHint = true)
+    Future<Project> moveRepositoryToGitHub(String projectId);
+
 }

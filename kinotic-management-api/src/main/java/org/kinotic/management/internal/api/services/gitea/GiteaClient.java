@@ -100,6 +100,38 @@ public class GiteaClient {
                         }));
     }
 
+    /**
+     * Pushes every branch and tag of the repository to the Git repository at {@code remoteUrl}, signing in as
+     * {@code username} with {@code password}, and replaces what that repository holds. Completes when the push has.
+     */
+    public Future<Void> pushTo(String fullName, String remoteUrl, String username, String password) {
+        String mirrorsUri = "/repos/" + fullName + "/push_mirrors";
+        // interval 0 and no sync on commit: Gitea pushes only when asked, by the sync below
+        JsonObject mirror = new JsonObject().put("remote_address", remoteUrl)
+                                            .put("remote_username", username)
+                                            .put("remote_password", password)
+                                            .put("interval", "0")
+                                            .put("sync_on_commit", false);
+        return send(asAdmin(HttpMethod.POST, mirrorsUri), mirror)
+                .compose(created -> expect(created, "add a push mirror to " + fullName, 200)
+                        .map(v -> created.bodyAsJsonObject().getString("remote_name")))
+                .compose(remoteName -> {
+                    String mirrorUri = mirrorsUri + "/" + remoteName;
+                    // Gitea pushes before it answers the sync, and keeps the push's error on the mirror
+                    return send(asAdmin(HttpMethod.POST, mirrorsUri + "-sync"), null)
+                            .compose(synced -> synced.statusCode() == 200
+                                    ? Future.<Void>succeededFuture()
+                                    : send(asAdmin(HttpMethod.GET, mirrorUri), null)
+                                            .compose(found -> Future.<Void>failedFuture(new IllegalStateException(
+                                                    "Gitea could not push " + fullName + " to " + remoteUrl + ": "
+                                                    + (found.statusCode() == 200
+                                                            ? found.bodyAsJsonObject().getString("last_error")
+                                                            : synced.bodyAsString())))))
+                            // the mirror holds the password, so it goes whether or not the push worked
+                            .eventually(() -> send(asAdmin(HttpMethod.DELETE, mirrorUri), null));
+                });
+    }
+
     /** Deletes the repository, when it exists. */
     public Future<Void> deleteRepository(String fullName) {
         return send(asAdmin(HttpMethod.DELETE, "/repos/" + fullName), null)

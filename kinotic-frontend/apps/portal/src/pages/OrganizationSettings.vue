@@ -17,8 +17,8 @@
           <GitHubLinkStatus return-to="/organization-settings" />
           <p v-if="gitea" class="mt-4 text-sm text-surface-700 dark:text-surface-200">
             Linking GitHub is optional. Until it is linked, new projects' repositories are kept by Kinotic, and your AI
-            pushes to them with the access you gave it. Once it is linked, new projects' repositories are created in the linked GitHub account, and existing
-            projects keep theirs.
+            pushes to them with the access you gave it. Once it is linked, new projects' repositories are created in the linked GitHub account, and an existing
+            project keeps its repository until you move it to GitHub from the project's page.
           </p>
         </TabPanel>
         <TabPanel value="authentication">
