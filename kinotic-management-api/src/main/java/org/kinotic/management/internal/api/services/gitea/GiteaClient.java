@@ -19,17 +19,18 @@ import org.kinotic.management.internal.api.services.github.client.CreatedReposit
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 /**
  * The calls the system makes to the Gitea server projects' repositories are hosted on
- * ({@code kinotic.managementApi.gitea}), through its {@code /api/v1} API as the {@code kinotic_admin} administrator,
- * or as one of the accounts a repository is read and written through. Each {@code ensure} call succeeds when the
- * thing already exists, so a repeated or retried call is harmless.
+ * ({@code kinotic.managementApi.gitea}), through its {@code /api/v1} API as the {@code kinotic_admin} administrator.
+ * Each {@code ensure} call succeeds when the thing already exists, so a repeated or retried call is harmless.
  */
 @Slf4j
 @Component
@@ -42,6 +43,7 @@ public class GiteaClient {
     private static final String DEFAULT_BRANCH = "main";
     private static final String TOKEN_NAME_PREFIX = "kinotic-";
     private static final int USER_PAGE_SIZE = 50;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Vertx vertx;
     private final GiteaProperties giteaProperties;
@@ -52,8 +54,6 @@ public class GiteaClient {
         Validate.notBlank(giteaProperties.getWorkloadBaseUrl(), "kinotic.managementApi.gitea.workloadBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getWebhookBaseUrl(), "kinotic.managementApi.gitea.webhookBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getAdminPassword(), "kinotic.managementApi.gitea.adminPassword is required with apiUrl");
-        Validate.notBlank(giteaProperties.getRepositoryAccountPassword(),
-                          "kinotic.managementApi.gitea.repositoryAccountPassword is required with apiUrl");
         webClient = WebClient.create(vertx);
     }
 
@@ -139,12 +139,15 @@ public class GiteaClient {
 
     /**
      * Makes {@code username} a collaborator of the repository with {@code permission} ({@code read} or
-     * {@code write}), creating the account with {@code password} first when it doesn't exist.
+     * {@code write}), creating the account first when it doesn't exist. Nobody signs in as the account: its tokens are
+     * managed by the administrator.
      */
-    public Future<Void> ensureCollaborator(String fullName, String username, String password, String permission) {
+    public Future<Void> ensureCollaborator(String fullName, String username, String permission) {
+        byte[] password = new byte[32];
+        RANDOM.nextBytes(password);
         JsonObject account = new JsonObject().put("username", username)
                                               .put("email", username + "@kinotic.invalid")
-                                              .put("password", password)
+                                              .put("password", HexFormat.of().formatHex(password))
                                               .put("must_change_password", false)
                                               .put("visibility", "private");
         // 409: the account exists from an earlier credential of the same repository
@@ -162,11 +165,11 @@ public class GiteaClient {
      *
      * @return a future emitting the token
      */
-    public Future<String> createToken(String username, String password, String scope, Duration lifetime) {
+    public Future<String> createToken(String username, String scope, Duration lifetime) {
         long now = System.currentTimeMillis();
         String userUri = "/users/" + username + "/tokens";
-        return deleteTokensCreatedBefore(username, password, now - lifetime.toMillis())
-                .compose(v -> send(asUser(HttpMethod.POST, userUri, username, password),
+        return deleteTokensCreatedBefore(username, now - lifetime.toMillis())
+                .compose(v -> send(asAdmin(HttpMethod.POST, userUri),
                                    new JsonObject().put("name", TOKEN_NAME_PREFIX + now + "-" + UUID.randomUUID())
                                                    .put("scopes", new JsonArray().add(scope))))
                 .compose(created -> expect(created, "create a token of " + username, 201)
@@ -174,14 +177,14 @@ public class GiteaClient {
     }
 
     /** Deletes the tokens this client created for {@code username} before {@code instant}, in epoch milliseconds. */
-    public Future<Void> deleteTokensCreatedBefore(String username, String password, long instant) {
+    public Future<Void> deleteTokensCreatedBefore(String username, long instant) {
         String userUri = "/users/" + username + "/tokens";
-        return send(asUser(HttpMethod.GET, userUri, username, password), null)
+        return send(asAdmin(HttpMethod.GET, userUri), null)
                 .compose(listed -> expect(listed, "list the tokens of " + username, 200).map(v -> listed.bodyAsJsonArray()))
                 .compose(tokens -> Future.all(tokens.stream()
                                                     .map(JsonObject.class::cast)
                                                     .filter(token -> createdBefore(token.getString("name"), instant))
-                                                    .map(token -> send(asUser(HttpMethod.DELETE, userUri + "/" + token.getLong("id"), username, password), null))
+                                                    .map(token -> send(asAdmin(HttpMethod.DELETE, userUri + "/" + token.getLong("id")), null))
                                                     .toList()))
                 .mapEmpty();
     }
@@ -215,13 +218,10 @@ public class GiteaClient {
         return ret;
     }
 
+    // Basic authentication: Gitea manages another account's tokens only for a site administrator signed in this way
     private HttpRequest<Buffer> asAdmin(HttpMethod method, String uri) {
-        return asUser(method, uri, ADMIN_USERNAME, giteaProperties.getAdminPassword());
-    }
-
-    private HttpRequest<Buffer> asUser(HttpMethod method, String uri, String username, String password) {
         return webClient.requestAbs(method, giteaProperties.getApiUrl() + "/api/v1" + uri)
-                        .basicAuthentication(username, password);
+                        .basicAuthentication(ADMIN_USERNAME, giteaProperties.getAdminPassword());
     }
 
     private static Future<HttpResponse<Buffer>> send(HttpRequest<Buffer> request, JsonObject body) {

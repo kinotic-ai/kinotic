@@ -10,7 +10,7 @@ catalog:
   '@kinotic-ai/idl': ^5.0.0-beta.6
   '@kinotic-ai/management-api': ^5.0.0-beta.89
   '@kinotic-ai/persistence': ^5.0.0-beta.22
-  '@kinotic-ai/system-api': ^5.0.0-beta.58
+  '@kinotic-ai/system-api': ^5.0.0-beta.59
 
   # The build toolchain the apps and frontend-common's library build share
   '@vitejs/plugin-vue': ^6.0.8
