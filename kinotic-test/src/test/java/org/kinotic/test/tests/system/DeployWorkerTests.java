@@ -460,12 +460,25 @@ public class DeployWorkerTests extends KinoticTestBase {
         assertEquals(1, vmManager.started.size(), "exactly one VM runs");
         List<Workload> runs = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent();
         assertTrue(runs.size() >= 2, "the lost start was not settled: " + runs.size() + " runs");
+        String lost = null;
         for (Workload run : runs) {
             if (!run.getId().equals(deployed.getWorkloadId())) {
                 assertEquals(WorkloadStatus.FAILED, run.getStatus(), "a start the node never held ended FAILED");
                 assertNull(run.getExitCode(), "a start the node never held has no exit code of its own");
+                lost = run.getId();
             }
         }
+
+        // the lost start reaches the node after all: the VM it runs is stopped, and the run stays ended
+        String late = lost;
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(new WorkloadStatusReport()
+                .setWorkloadId(late)
+                .setStatus(WorkloadStatus.RUNNING)
+                .setUpdated(System.currentTimeMillis())))));
+        awaitUntil(() -> Future.succeededFuture(vmManager.stopped.contains(late)), Boolean::booleanValue);
+        assertTrue(vmManager.stopped.contains(late), "the node was never told to stop the VM of the settled start");
+        assertEquals(WorkloadStatus.FAILED, await(workloads.findById(late)).getStatus());
+        assertFalse(vmManager.stopped.contains(deployed.getWorkloadId()), "the replacement keeps running");
     }
 
     @Test

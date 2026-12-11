@@ -32,6 +32,9 @@ public class StubVmManager implements VmManager {
     /** The ids of the workloads the node was told to destroy, in order. */
     public final List<String> destroyed = new CopyOnWriteArrayList<>();
 
+    /** The ids of the workloads the node was told to stop, in order. */
+    public final List<String> stopped = new CopyOnWriteArrayList<>();
+
     /** The held-open reply of the most recent non-detached start. */
     public volatile Promise<Workload> pendingReply;
 
@@ -71,6 +74,7 @@ public class StubVmManager implements VmManager {
 
     @Override
     public Future<Void> stopWorkload(String workloadId) {
+        stopped.add(workloadId);
         reached.countDown();
         Future<Void> ret;
         if (failStopWith != null) {

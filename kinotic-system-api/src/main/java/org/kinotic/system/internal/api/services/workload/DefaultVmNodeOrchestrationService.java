@@ -68,6 +68,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     private final KinoticSystemApiProperties orchestratorProperties;
     private final VmNodeRepository vmNodeRepository;
     private final WorkloadRepository workloadRepository;
+    private final VmManagerProxy vmManagerProxy;
     private final EventBusService eventBusService;
     private final SecurityContext securityContext;
     private final Vertx vertx;
@@ -228,6 +229,16 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                     } else if (!nodeId.equals(workload.getNodeId())) {
                         log.warn("Ignoring status report from node {} for workload {} deployed on node {}",
                                  nodeId, report.getWorkloadId(), workload.getNodeId());
+                        ret = Future.succeededFuture();
+                    } else if (workload.getStatus().isComplete() && report.getStatus().isOpen()) {
+                        // The record ended the run without the node, as a deregistration or the settlement of
+                        // an unanswered start does, so the VM is one nothing accounts for: a start that
+                        // arrived late, or a node back from a deregistration. The node is told to stop it,
+                        // without holding up its report, and its next report repeats this until it has.
+                        log.warn("Stopping workload {} on node {}: the node reports it {} but its run was recorded {}",
+                                 workload.getId(), nodeId, report.getStatus(), workload.getStatus());
+                        vmManagerProxy.stopWorkload(nodeId, workload.getId())
+                                      .onFailure(error -> log.warn("Could not stop workload {} on node {}", workload.getId(), nodeId, error));
                         ret = Future.succeededFuture();
                     } else if (StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
                         // The condition was set from the node's silence, so the report that ends the
