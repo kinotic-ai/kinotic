@@ -37,16 +37,19 @@ import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.WorkloadRemovalService;
+import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.sql.executor.MigrationExecutor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -82,6 +85,7 @@ public class DeleteJobRunner {
     private final MigrationExecutor migrationExecutor;
     private final ServiceDirectoryEntryRepository serviceDirectoryEntryRepository;
     private final WorkloadRemovalService workloadRemovalService;
+    private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
     private final JobRunRepository jobRunRepository;
     private final SecurityContext securityContext;
     private final JobService jobService;
@@ -113,8 +117,8 @@ public class DeleteJobRunner {
      * the project as being deleted, so writes for it are refused, and asks for the removal of its deployment, which
      * the deployment's worker carries out, deleting the records and logs of the deployment's workloads with it. It
      * then deletes the project's named queries, the history of the migrations applied to it, its entity definitions
-     * with their data, its service directory entries, its earlier job runs that have ended, and last the project
-     * itself.
+     * with their data, its service directory entries, its earlier job runs that have ended, its repository when the
+     * system's Gitea hosts it, and last the project itself. A repository on GitHub is the organization's own and stays.
      *
      * @param project     the project to delete
      * @param participant the member of the project's organization who asked for the deletion, whom every task
@@ -192,7 +196,7 @@ public class DeleteJobRunner {
     private JobDefinition projectDeleteJob(Project project, OrganizationParticipant participant) {
         String organizationId = project.getOrganizationId();
         String projectId = project.getId();
-        return JobDefinition.create("Delete project " + project.getName())
+        JobDefinition ret = JobDefinition.create("Delete project " + project.getName())
                 // one name for every project, as for applications
                 .name("project-delete")
                 .version("1")
@@ -211,9 +215,19 @@ public class DeleteJobRunner {
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
-                           () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))))
-                .task(task("Delete the project", "trash-2", participant,
-                           () -> projectRepository.deleteByIdSync(projectId, organizationId)));
+                           () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))));
+        if (project.getRepoHost() == RepoHostType.GITEA) {
+            ret.task(task("Delete the repository", "git-branch", participant, () -> deleteGiteaRepository(project)));
+        }
+        return ret.task(task("Delete the project", "trash-2", participant,
+                             () -> projectRepository.deleteByIdSync(projectId, organizationId)));
+    }
+
+    private Future<Void> deleteGiteaRepository(Project project) {
+        return giteaProjectRepoService
+                .map(service -> service.deleteRepository(project))
+                .orElseGet(() -> Future.failedFuture(new IllegalStateException(
+                        "The repository of project " + project.getId() + " is on Gitea, which this server is not configured for")));
     }
 
     // A run executes on a context of its own, which binds no participant, and the services the tasks call authorize

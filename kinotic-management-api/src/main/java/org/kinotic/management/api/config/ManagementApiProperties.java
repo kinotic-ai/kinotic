@@ -2,7 +2,6 @@ package org.kinotic.management.api.config;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -18,14 +17,11 @@ import lombok.experimental.Accessors;
 @NoArgsConstructor
 public class ManagementApiProperties {
 
-    /**
-     * Where projects' repositories are hosted.
-     */
-    @NotNull
-    private RepoHostType repoHost = RepoHostType.GITHUB;
-
     @Valid
     private GithubProperties github = new GithubProperties();
+
+    @Valid
+    private GiteaProperties gitea = new GiteaProperties();
 
     @Valid
     private EntityDefinitionProperties entityDefinition = new EntityDefinitionProperties();

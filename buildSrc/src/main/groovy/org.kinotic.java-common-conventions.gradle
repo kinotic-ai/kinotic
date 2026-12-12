@@ -153,6 +153,9 @@ dependencyManagement {
 
         dependency "org.apache.maven:maven-artifact:${mavenArtifactVersion}"
 
+        dependency "org.graalvm.polyglot:js-community:${graalvmPolyglotVersion}"
+        dependency "org.graalvm.polyglot:polyglot:${graalvmPolyglotVersion}"
+
         dependency "org.kinotic:vertx-jackson3-codec:${vertxJackson3CodecVersion}"
         dependency "org.kinotic:vertx-stomp-lite:${vertxStompLiteVersion}"
 

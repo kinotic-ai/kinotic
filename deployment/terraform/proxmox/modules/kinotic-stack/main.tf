@@ -15,6 +15,7 @@ locals {
   private_gateway      = cidrhost(var.private_cidr, 1)
   es_ips               = [for i in range(length(var.es_data_dirs)) : cidrhost(var.private_cidr, 11 + i)]
   migration_private_ip = cidrhost(var.private_cidr, 21)
+  gitea_private_ip     = cidrhost(var.private_cidr, 27)
   config_root          = "${var.data_dir}/config"
   data_root            = "${var.data_dir}/data"
   compose_dir          = "${path.module}/../../../../docker-compose"
@@ -91,6 +92,17 @@ locals {
     KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY = var.azure.turnstile_site_key
   }
 
+  # Where the management and system servers reach the stack's Gitea, which hosts the repositories of
+  # organizations that have not linked GitHub; its passwords are in each server's gitea.yml. Nothing
+  # outside the private network reaches Gitea: a person's Git client and a deployment's sync workload
+  # clone and push through the management server's /git, which checks the token each presents, one
+  # the system issued for that repository, and forwards to Gitea with a credential of its own.
+  gitea_env = {
+    KINOTIC_MANAGEMENTAPI_GITEA_APIURL             = "http://${local.gitea_private_ip}:3000"
+    KINOTIC_MANAGEMENTAPI_GITEA_WORKLOADGITBASEURL = "https://${var.azure.api_hostname}/git"
+    KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL     = "https://${cidrhost(var.private_cidr, 20)}:58503"
+  }
+
   # The three servers, and Summit 42 when the stack's Azure root enables it, by image name. Each
   # serves on its own port on the private network, behind the edge, under the hostnames its
   # certificate carries, and adds what is its alone to the environment every server shares.
@@ -101,7 +113,7 @@ locals {
       port        = 58503
       hostnames   = [var.azure.api_hostname]
       description = "the organizations' API: the portal, the CLI, MCP hosts, the GitHub webhook"
-      env         = local.management_env
+      env         = merge(local.management_env, local.gitea_env)
     }
     kinotic-server-system = {
       vm_id       = 122 + var.vmid_offset
@@ -109,7 +121,7 @@ locals {
       port        = 58504
       hostnames   = [var.azure.system_api_hostname]
       description = "the system's own API: the system console, the nodes' vm-manager"
-      env = {
+      env = merge(local.gitea_env, {
         KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL = "https://${var.azure.system_api_hostname}"
         KINOTIC_SYSTEMSERVER_CONSOLEBASEURL    = "https://${var.azure.console_hostname}"
         # What a workload dials, by the name its certificate carries, and the one destination its
@@ -122,7 +134,7 @@ locals {
         KINOTIC_MANAGEMENTAPI_LOKIURL                      = local.service_urls["http://loki:3100"]
         KINOTIC_MANAGEMENTAPI_TEMPOURL                     = local.service_urls["http://tempo:3200"]
         KINOTIC_MANAGEMENTAPI_MIMIRURL                     = local.service_urls["http://mimir:9009"]
-      }
+      })
     }
     kinotic-server-app = {
       vm_id       = 123 + var.vmid_offset
@@ -331,6 +343,68 @@ locals {
       wait_for         = null
       verify           = null
       timeout          = 300
+    }
+    "${var.name_prefix}gitea" = {
+      vm_id         = 113 + var.vmid_offset
+      description   = "Gitea: the repositories of the organizations that have not linked GitHub, on :3000 of the private network alone; the servers administer it and forward Git to it"
+      image         = "gitea"
+      cores         = 2
+      memory        = 1024
+      order         = 20
+      start_on_boot = true
+      run_once      = false
+      interfaces    = [{ bridge = var.private_network, address = "${local.gitea_private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
+      # The repositories and the SQLite database, and the app.ini Gitea completes with the secrets it
+      # generates on its first start, both kept across containers; kinotic-gitea-backup uploads a dump
+      # of them every night
+      mounts = [
+        { volume = "${local.data_root}/${var.name_prefix}gitea", path = "/var/lib/gitea", read_only = false },
+        { volume = "${local.data_root}/${var.name_prefix}gitea-config", path = "/etc/gitea", read_only = false },
+        { volume = "${local.config_root}/${var.name_prefix}gitea", path = "/etc/kinotic-gitea", read_only = true },
+      ]
+      entrypoint = var.images.gitea.entrypoint
+      image_env  = var.images.gitea.env
+      env = {
+        GITEA__security__INSTALL_LOCK         = "true"
+        GITEA__server__ROOT_URL               = "http://${local.gitea_private_ip}:3000/"
+        GITEA__server__DISABLE_SSH            = "true"
+        GITEA__service__DISABLE_REGISTRATION  = "true"
+        GITEA__service__REQUIRE_SIGNIN_VIEW   = "true"
+        # Gitea hosts Git repositories and nothing else: no workflow of a pushed repository is ever
+        # queued for a runner, and no package registry is offered
+        GITEA__actions__ENABLED               = "false"
+        GITEA__packages__ENABLED              = "false"
+        # git's receive.maxInputSize, in bytes: one push carries at most 500 MiB, which bounds how far
+        # past kinotic.managementApi.gitea.organizationStorageLimit an organization's last push takes it
+        GITEA__git_0X2E_config__receive_0X2E_maxInputSize = "524288000"
+        GITEA__database__DB_TYPE              = "sqlite3"
+        GITEA__webhook__ALLOWED_HOST_LIST     = "private"
+        # Push webhooks go to the management server's private address, which its certificate, issued
+        # for its public hostname, does not name; the deliveries are HMAC-signed, and this network
+        # holds only the stack's own containers
+        GITEA__webhook__SKIP_TLS_VERIFY       = "true"
+        KINOTIC_GITEA_ADMIN_USERNAME          = "kinotic_admin"
+      }
+      privileged_ports = false
+      # KINOTIC_GITEA_ADMIN_PASSWORD, the password the servers' gitea.yml holds
+      secrets_env = "${var.secrets_dir}/${var.name_prefix}gitea.env"
+      # compose.gitea.yml's command: the database is migrated and the administrator created before
+      # the server starts, so the servers' first request finds both
+      files = { "start.sh" = <<-EOT
+        set -e
+        gitea -c "$GITEA_APP_INI" migrate
+        gitea -c "$GITEA_APP_INI" admin user list --admin | grep -q " $KINOTIC_GITEA_ADMIN_USERNAME " \
+          || gitea -c "$GITEA_APP_INI" admin user create --admin --must-change-password=false \
+               --username "$KINOTIC_GITEA_ADMIN_USERNAME" --password "$KINOTIC_GITEA_ADMIN_PASSWORD" \
+               --email "$KINOTIC_GITEA_ADMIN_USERNAME@kinotic.invalid"
+        exec gitea -c "$GITEA_APP_INI" web
+      EOT
+      }
+      uid      = 1000
+      gid      = 1000
+      wait_for = null
+      verify   = "curl -sf http://${local.gitea_private_ip}:3000/api/healthz >/dev/null"
+      timeout  = 300
     }
     "${var.name_prefix}kinotic-migration" = {
       vm_id         = 120 + var.vmid_offset

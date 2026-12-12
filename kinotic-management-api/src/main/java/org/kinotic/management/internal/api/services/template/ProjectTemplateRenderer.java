@@ -68,12 +68,14 @@ public class ProjectTemplateRenderer {
     }
 
     /**
-     * The name a project's repository is created with: the project name's slug, slugified as {@code DefaultProjectService}
-     * derives the project id, so a name that passes its id-uniqueness check produces an identically-shaped
-     * repository name, truncated to the length a repository host accepts.
+     * The name a project's repository is created with: the project's id, which is unique among its organization's
+     * projects where the project's name alone is unique only within its application, truncated to the length a
+     * repository host accepts.
+     *
+     * @param project a project whose id is set
      */
     public String repoName(Project project) {
-        String ret = SLUGIFY.slugify(project.getName());
+        String ret = project.getId();
         if (ret.length() > REPO_NAME_MAX) {
             ret = ret.substring(0, REPO_NAME_MAX);
         }

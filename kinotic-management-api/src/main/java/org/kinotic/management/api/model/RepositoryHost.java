@@ -5,10 +5,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
-import org.kinotic.management.api.config.RepoHostType;
 
 /**
- * Where projects' repositories are hosted.
+ * A host projects' repositories are kept on.
  */
 @Getter
 @Setter
@@ -17,12 +16,13 @@ import org.kinotic.management.api.config.RepoHostType;
 @AllArgsConstructor
 public class RepositoryHost {
 
-    /** The host of every project's repository. */
+    /** Which host this is. */
     private RepoHostType type;
 
     /**
      * The base URL of the host's web pages as a person's browser reaches it (no trailing slash): a repository's page is
-     * this URL followed by {@code /} and its {@code repoFullName}.
+     * this URL followed by {@code /} and its {@code repoFullName}. Null for the system's Gitea, whose pages are not
+     * published.
      */
     private String webBaseUrl;
 
