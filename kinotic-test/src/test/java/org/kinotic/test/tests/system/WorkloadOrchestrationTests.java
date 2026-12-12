@@ -21,6 +21,7 @@ import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.PlacementRefusedAlert;
 import org.kinotic.management.api.repositories.SystemAlertRepository;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
@@ -138,7 +139,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertNotNull(noRoom, "a workload no node has room for should raise the alert about no node");
         assertTrue(noRoom.getReason().contains("test-workload"), noRoom.getReason());
         assertNull(noRoom.getOrganizationId());
-        assertEquals(64, noRoom.getPlacementRequest().getCpus());
+        assertEquals(64, assertInstanceOf(PlacementRefusedAlert.class, noRoom).getPlacementRequest().getCpus());
 
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
         Alert nodeFull = awaitPlacementAlert(NODE_ID, true);

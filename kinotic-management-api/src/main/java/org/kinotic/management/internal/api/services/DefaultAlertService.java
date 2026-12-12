@@ -12,6 +12,7 @@ import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.VulnerabilityAlert;
 import org.kinotic.management.api.model.vulnerability.VulnerabilityFinding;
 import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.services.AlertService;
@@ -27,23 +28,21 @@ public class DefaultAlertService implements AlertService {
 
     private static final int PROJECT_PAGE_SIZE = 1_000;
 
-    private static final Comparator<Alert> MOST_SEVERE_FIRST =
-            Comparator.comparing(Alert::getFinding, VulnerabilityFinding.MOST_SEVERE_FIRST);
-
-    private static final List<AlertType> VULNERABILITIES = List.of(AlertType.VULNERABILITY);
+    private static final Comparator<VulnerabilityAlert> MOST_SEVERE_FIRST =
+            Comparator.comparing(VulnerabilityAlert::getFinding, VulnerabilityFinding.MOST_SEVERE_FIRST);
 
     private final SecurityContext securityContext;
     private final AlertRepository alertRepository;
 
     @Override
-    public Future<List<Alert>> findVulnerabilitiesMostSevereFirst(String projectId) {
+    public Future<List<VulnerabilityAlert>> findVulnerabilitiesMostSevereFirst(String projectId) {
         Validate.notBlank(projectId, "projectId is required");
         String organizationId = requireOrganizationId();
-        return CursorPaging.readAll(pageable -> alertRepository.findAllForProject(projectId, organizationId, VULNERABILITIES, pageable),
+        return CursorPaging.readAll(pageable -> alertRepository.findAllVulnerabilitiesForProject(projectId, organizationId, pageable),
                                   PROJECT_PAGE_SIZE,
                                   Sort.by("id"))
                          .map(found -> {
-                             List<Alert> ret = new ArrayList<>(found);
+                             List<VulnerabilityAlert> ret = new ArrayList<>(found);
                              ret.sort(MOST_SEVERE_FIRST);
                              return ret;
                          });

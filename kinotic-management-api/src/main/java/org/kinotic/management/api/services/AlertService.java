@@ -7,6 +7,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.VulnerabilityAlert;
 
 import java.util.List;
 
@@ -29,7 +30,7 @@ public interface AlertService {
      * @param projectId a project belonging to the caller's organization
      * @return a future emitting the alerts, empty when the project has none
      */
-    Future<List<Alert>> findVulnerabilitiesMostSevereFirst(String projectId);
+    Future<List<VulnerabilityAlert>> findVulnerabilitiesMostSevereFirst(String projectId);
 
     /**
      * Lists the alerts of the caller's organization, its inbox.

@@ -176,7 +176,7 @@ import Tag from 'primevue/tag'
 import { DatabaseZap, FolderGit2, Search, Server, ShieldAlert } from '@lucide/vue'
 
 import { Direction, Kinotic, Order, Pageable, Sort, type Page } from '@kinotic-ai/core'
-import { AdvisoryType, PackageEcosystem, type AffectedRange, type VulnerabilityAdvisory, type Alert, type VulnerablePackage } from '@kinotic-ai/management-api'
+import { AdvisoryType, PackageEcosystem, type AffectedRange, type VulnerabilityAdvisory, type VulnerabilityAlert, type VulnerablePackage } from '@kinotic-ai/management-api'
 import type { OsvImportStatus } from '@kinotic-ai/system-api'
 import { DashboardSection, EmptyChartCharacter, PageHeader, StatCard, TablePaginator, TimePill, TINTS, errorMessage, usePaging } from '@kinotic-ai/frontend-common'
 import { advisorySeverityTag, advisoryUrl, packageOf, VulnerablePackageList } from '@kinotic-ai/frontend-common/management'
@@ -347,7 +347,7 @@ function rangeText(range: AffectedRange): string {
 
 // ---- what the selected advisory affects ----
 
-const alerts = ref<Page<Alert> | null>(null)
+const alerts = ref<Page<VulnerabilityAlert> | null>(null)
 const alertsError = ref<string | null>(null)
 const alertsTotal = computed(() => alerts.value?.totalElements ?? 0)
 const { first: alertsFirst, pageSize: alertsPageSize, page: alertsPage, onPage: onAlertsPage } = usePaging(PAGE_SIZES[0], () => { void loadAlerts() })

@@ -3,7 +3,7 @@ package org.kinotic.system.internal.api.services.workload;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.PlacementRefusedAlert;
 import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.repositories.SystemAlertRepository;
@@ -31,10 +31,9 @@ public class PlacementAlertRecorder {
      * @param reason  what was refused and why
      */
     public Future<Void> refused(String nodeId, PlacementRequest request, String reason) {
-        return systemAlertRepository.raise(new Alert().setType(AlertType.PLACEMENT_REFUSED)
-                                                      .setSubjectId(nodeId)
-                                                      .setReason(reason)
-                                                      .setPlacementRequest(request));
+        return systemAlertRepository.raise(new PlacementRefusedAlert().setPlacementRequest(request)
+                                                                      .setSubjectId(nodeId)
+                                                                      .setReason(reason));
     }
 
     /**
@@ -51,13 +50,13 @@ public class PlacementAlertRecorder {
         return systemAlertRepository.find(AlertType.PLACEMENT_REFUSED, nodeId)
                 .compose(alert -> {
                     Future<Void> ret;
-                    if (alert == null) {
-                        ret = Future.succeededFuture();
-                    } else {
-                        ret = hasRoom(nodeId, alert.getPlacementRequest())
+                    if (alert instanceof PlacementRefusedAlert refused) {
+                        ret = hasRoom(nodeId, refused.getPlacementRequest())
                                 .compose(room -> room
                                         ? systemAlertRepository.clear(AlertType.PLACEMENT_REFUSED, nodeId)
                                         : Future.<Void>succeededFuture());
+                    } else {
+                        ret = Future.succeededFuture();
                     }
                     return ret;
                 });

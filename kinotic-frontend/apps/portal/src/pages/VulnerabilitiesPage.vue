@@ -59,9 +59,9 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { BellDot, ShieldAlert } from '@lucide/vue'
 import { DashboardSection, errorMessage, PageHeader, StatCard, TablePaginator, TimePill, TINTS, usePaging } from '@kinotic-ai/frontend-common'
-import { VulnerabilityFindingsTable, isVulnerabilityAlert, type VulnerabilityAlert } from '@kinotic-ai/frontend-common/management'
+import { VulnerabilityFindingsTable, isVulnerabilityAlert } from '@kinotic-ai/frontend-common/management'
 import { Direction, Kinotic, Order, type Page, Pageable, Sort } from '@kinotic-ai/core'
-import { AlertType, type Alert } from '@kinotic-ai/management-api'
+import { AlertType, type Alert, type VulnerabilityAlert } from '@kinotic-ai/management-api'
 
 /**
  * A vulnerability inbox: every alert raised against the SBOMs of the organization's projects (both

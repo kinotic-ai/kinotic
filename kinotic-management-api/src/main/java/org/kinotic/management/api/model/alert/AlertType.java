@@ -6,20 +6,17 @@ package org.kinotic.management.api.model.alert;
 public enum AlertType {
 
     /**
-     * An advisory affects packages of a project's SBOM. Raised for the project's organization and
-     * kept while the advisory affects the project.
+     * A {@link VulnerabilityAlert}.
      */
     VULNERABILITY,
 
     /**
-     * A microservice's deployment failed, or its VM exited. Raised for the project's organization
-     * and kept until the microservice's next deployment succeeds.
+     * A {@link MicroserviceFailingAlert}.
      */
     MICROSERVICE_FAILING,
 
     /**
-     * A workload was refused a place on a worker node for lack of capacity. Raised for the system and
-     * kept until a workload is next placed where this one was refused.
+     * A {@link PlacementRefusedAlert}.
      */
     PLACEMENT_REFUSED
 

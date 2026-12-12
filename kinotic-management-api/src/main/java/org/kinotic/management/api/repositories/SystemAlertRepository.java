@@ -7,12 +7,15 @@ import org.kinotic.domain.internal.api.repositories.AbstractRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.PlacementRefusedAlert;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Stores the {@link Alert}s of the system, one document per problem keyed by its type and subject.
@@ -76,7 +79,7 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
                     } else if (Objects.equals(stored.getReason(), alert.getReason())) {
                         ret = Future.succeededFuture();
                     } else {
-                        ret = takeOrCreate(alert, !Objects.equals(stored.getPlacementRequest(), alert.getPlacementRequest()));
+                        ret = takeOrCreate(alert, !placementRequestOf(stored).equals(placementRequestOf(alert)));
                     }
                     return ret;
                 });
@@ -86,7 +89,7 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
     private Future<Void> takeOrCreate(Alert alert, boolean unacknowledge) {
         Map<String, Object> changed = new HashMap<>();
         changed.put("reason", alert.getReason());
-        changed.put("placementRequest", alert.getPlacementRequest());
+        placementRequestOf(alert).ifPresent(request -> changed.put("placementRequest", request));
         if (unacknowledge) {
             changed.put("acknowledged", false);
         }
@@ -98,6 +101,12 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
                                                                  ? Future.succeededFuture()
                                                                  : Future.failedFuture(again))
                                           : Future.failedFuture(error));
+    }
+
+    private static Optional<PlacementRequest> placementRequestOf(Alert alert) {
+        return alert instanceof PlacementRefusedAlert refused
+                ? Optional.ofNullable(refused.getPlacementRequest())
+                : Optional.empty();
     }
 
     /**

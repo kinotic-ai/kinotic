@@ -2,6 +2,7 @@ import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import { FunctionalIterablePage, type IKinotic, type IServiceProxy, type IterablePage, type Page, type Pageable } from '@kinotic-ai/core'
 import type { Alert } from '@/api/model/alert/Alert'
 import type { AlertType } from '@/api/model/alert/AlertType'
+import type { VulnerabilityAlert } from '@/api/model/alert/VulnerabilityAlert'
 
 /**
  * The alerts of the caller's organization: what needs a member's attention in its applications and
@@ -18,7 +19,7 @@ export interface IAlertService {
      * keeps the alerts of its earlier SBOM until its next SBOM replaces them.
      * @param projectId a project belonging to the caller's organization
      */
-    findVulnerabilitiesMostSevereFirst(projectId: string): Promise<Alert[]>
+    findVulnerabilitiesMostSevereFirst(projectId: string): Promise<VulnerabilityAlert[]>
 
     /**
      * Lists the alerts of the caller's organization, its inbox.
@@ -84,7 +85,7 @@ export class AlertService implements IAlertService {
         this.serviceProxy = kinotic.serviceProxy(`${MANAGEMENT_API_ZONE}~org.kinotic.management.api.services.AlertService`)
     }
 
-    public findVulnerabilitiesMostSevereFirst(projectId: string): Promise<Alert[]> {
+    public findVulnerabilitiesMostSevereFirst(projectId: string): Promise<VulnerabilityAlert[]> {
         return this.serviceProxy.invoke('findVulnerabilitiesMostSevereFirst', [projectId])
     }
 

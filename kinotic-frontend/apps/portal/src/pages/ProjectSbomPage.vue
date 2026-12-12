@@ -97,9 +97,9 @@ import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { GitCommitHorizontal, ListTree, Package, Server, ShieldAlert, Wrench } from '@lucide/vue'
 import { DashboardSection, errorMessage, PageHeader, shortSha, StatCard, TablePaginator, TINTS, EmptyChartCharacter, usePagedList } from '@kinotic-ai/frontend-common'
-import { countSevere, isVulnerabilityAlert, packageOf, VulnerabilityFindingsTable, type VulnerabilityAlert } from '@kinotic-ai/frontend-common/management'
+import { countSevere, packageOf, VulnerabilityFindingsTable } from '@kinotic-ai/frontend-common/management'
 import { Kinotic } from '@kinotic-ai/core'
-import type { Alert, ProjectDependencies, ProjectDeployment } from '@kinotic-ai/management-api'
+import type { ProjectDependencies, ProjectDeployment, VulnerabilityAlert } from '@kinotic-ai/management-api'
 
 /**
  * The project's SBOM, the one of the dependencies of the last synced commit: how many packages it
@@ -192,7 +192,7 @@ const { first, pageSize, pageItems: pageRows, onPage } = usePagedList(visibleRow
 async function load(): Promise<void> {
   try {
     // the SBOM shows without its alerts when they cannot be read
-    const raised = Kinotic.alerts.findVulnerabilitiesMostSevereFirst(props.projectId).catch((err: unknown): Alert[] => {
+    const raised = Kinotic.alerts.findVulnerabilitiesMostSevereFirst(props.projectId).catch((err: unknown): VulnerabilityAlert[] => {
       alertsError.value = errorMessage(err, "The SBOM's vulnerabilities could not be checked")
       return []
     })
@@ -200,7 +200,7 @@ async function load(): Promise<void> {
                                              Kinotic.projects.findDependencies(props.projectId)])
     deployment.value = found
     dependencies.value = tree
-    alerts.value = (await raised).filter(isVulnerabilityAlert)
+    alerts.value = await raised
   } catch (err) {
     error.value = errorMessage(err, 'The SBOM could not be loaded')
   } finally {

@@ -13,6 +13,7 @@ import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.MicroserviceFailingAlert;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
@@ -324,14 +325,14 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     }
 
     private Future<Void> raiseFailing(MicroserviceDeployment deployment, String reason) {
-        return alertRepository.raise(new Alert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()))
-                                                .setOrganizationId(deployment.getOrganizationId())
-                                                .setApplicationId(deployment.getApplicationId())
-                                                .setProjectId(deployment.getProjectId())
-                                                .setType(AlertType.MICROSERVICE_FAILING)
-                                                .setSubjectId(deployment.getId())
-                                                .setReason("Microservice " + deployment.getName() + ": " + reason)
-                                                .setCreated(new Date()));
+        Alert alert = new MicroserviceFailingAlert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()))
+                                                    .setOrganizationId(deployment.getOrganizationId())
+                                                    .setApplicationId(deployment.getApplicationId())
+                                                    .setProjectId(deployment.getProjectId())
+                                                    .setSubjectId(deployment.getId())
+                                                    .setReason("Microservice " + deployment.getName() + ": " + reason)
+                                                    .setCreated(new Date());
+        return alertRepository.raise(alert);
     }
 
     private Future<Void> clearFailing(MicroserviceDeployment deployment) {

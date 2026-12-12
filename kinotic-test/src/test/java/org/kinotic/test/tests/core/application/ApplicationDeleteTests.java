@@ -62,6 +62,7 @@ import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.MicroserviceFailingAlert;
 import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
@@ -528,14 +529,13 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     private Alert failingAlert(String applicationId, String projectId) {
         String deploymentId = "deployment-" + suffix();
-        return new Alert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deploymentId))
-                          .setOrganizationId(organization.getId())
-                          .setApplicationId(applicationId)
-                          .setProjectId(projectId)
-                          .setType(AlertType.MICROSERVICE_FAILING)
-                          .setSubjectId(deploymentId)
-                          .setReason("Exited with code 1")
-                          .setCreated(new Date());
+        return new MicroserviceFailingAlert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deploymentId))
+                                             .setOrganizationId(organization.getId())
+                                             .setApplicationId(applicationId)
+                                             .setProjectId(projectId)
+                                             .setSubjectId(deploymentId)
+                                             .setReason("Exited with code 1")
+                                             .setCreated(new Date());
     }
 
     private static long totalOf(Future<? extends Page<?>> page) throws Exception {

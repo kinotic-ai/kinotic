@@ -2,6 +2,7 @@ package org.kinotic.management.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.json.JsonData;
 import io.vertx.core.Future;
@@ -15,6 +16,7 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.vulnerability.AdvisorySeverity;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.VulnerabilityAlert;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -23,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -57,6 +60,8 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
     // The most severe ranks lowest
     private static final JsonData SEVERITY_RANKS = JsonData.of(Stream.of(AdvisorySeverity.values())
                                                                      .collect(Collectors.toMap(Enum::name, Enum::ordinal)));
+
+    private static final Query VULNERABILITIES = Query.of(q -> q.term(t -> t.field("type").value(AlertType.VULNERABILITY.name())));
 
     public AlertRepository(CrudServiceTemplate crudServiceTemplate) {
         super("kinotic_alert", Alert.class, crudServiceTemplate);
@@ -113,14 +118,25 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
     }
 
     /**
+     * Lists the vulnerability alerts of one of the organization's projects.
+     *
+     * @param pageable the page to return
+     */
+    public Future<Page<VulnerabilityAlert>> findAllVulnerabilitiesForProject(String projectId, String orgId, Pageable pageable) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return findVulnerabilities(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, termFilter("projectId", projectId), VULNERABILITIES)));
+    }
+
+    /**
      * Lists the vulnerability alerts of the advisories in every organization.
      *
      * @param pageable the page to return
      */
-    public Future<Page<Alert>> findAllForAdvisories(Collection<String> advisoryIds, Pageable pageable) {
+    public Future<Page<VulnerabilityAlert>> findAllForAdvisories(Collection<String> advisoryIds, Pageable pageable) {
         Validate.notEmpty(advisoryIds, "advisoryIds cannot be empty");
         List<FieldValue> values = advisoryIds.stream().map(FieldValue::of).toList();
-        return findAll(pageable, b -> b.query(q -> q.terms(t -> t.field("finding.advisoryId").terms(v -> v.value(values)))));
+        return findVulnerabilities(pageable, b -> b.query(q -> q.terms(t -> t.field("finding.advisoryId").terms(v -> v.value(values)))));
     }
 
     /**
@@ -129,9 +145,14 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
      *
      * @param pageable the page to return; sorted by {@code organizationId} then {@code id}
      */
-    public Future<Page<Alert>> findAllVulnerabilitiesOfEveryOrganization(CursorPageable pageable) {
-        return findAll(pageable, b -> b.query(termFilter("type", AlertType.VULNERABILITY.name()))
-                                       .source(src -> src.filter(f -> f.includes("id", "organizationId", "projectId"))));
+    public Future<Page<VulnerabilityAlert>> findAllVulnerabilitiesOfEveryOrganization(CursorPageable pageable) {
+        return findVulnerabilities(pageable, b -> b.query(VULNERABILITIES)
+                                                   // the type is what the document is deserialized by
+                                                   .source(src -> src.filter(f -> f.includes("id", "type", "organizationId", "projectId"))));
+    }
+
+    private Future<Page<VulnerabilityAlert>> findVulnerabilities(Pageable pageable, Consumer<SearchRequest.Builder> builderConsumer) {
+        return crudServiceTemplate.search(indexName, pageable, VulnerabilityAlert.class, builderConsumer);
     }
 
     /**
@@ -271,10 +292,10 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
      * by a higher severity or an affected package the stored one does not list at any version, which
      * leaves it unacknowledged. An alert already gone is not a failure.
      */
-    public Future<Void> saveAndDeleteAll(List<Alert> saved, List<Alert> deleted) {
+    public Future<Void> saveAndDeleteAll(List<VulnerabilityAlert> saved, List<VulnerabilityAlert> deleted) {
         List<BulkOperation> operations = new ArrayList<>(saved.size() + deleted.size());
-        for (Alert alert : saved) {
-            operations.add(BulkOperation.of(b -> b.<Alert, Map<String, Object>>update(u -> u
+        for (VulnerabilityAlert alert : saved) {
+            operations.add(BulkOperation.of(b -> b.<VulnerabilityAlert, Map<String, Object>>update(u -> u
                     .index(indexName)
                     .id(composeDocumentId(alert.getId(), alert.getOrganizationId()))
                     .routing(alert.getOrganizationId())
@@ -292,11 +313,11 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
      * Deletes the alerts, waiting for the deletions to be visible in search results. An alert
      * already gone is not a failure.
      */
-    public Future<Void> deleteAll(List<Alert> alerts) {
+    public Future<Void> deleteAll(List<? extends Alert> alerts) {
         return crudServiceTemplate.bulkSync(deleteOperations(alerts));
     }
 
-    private List<BulkOperation> deleteOperations(List<Alert> alerts) {
+    private List<BulkOperation> deleteOperations(List<? extends Alert> alerts) {
         return alerts.stream()
                      .map(alert -> BulkOperation.of(b -> b.delete(d -> d.index(indexName)
                                                                         .id(composeDocumentId(alert.getId(), alert.getOrganizationId()))

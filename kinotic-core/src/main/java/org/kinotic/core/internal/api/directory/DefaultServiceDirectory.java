@@ -384,7 +384,7 @@ public class DefaultServiceDirectory implements ServiceDirectory, SmartInitializ
                                              ServiceDefinition serviceDefinition,
                                              Map<String, ObjectC3Type> referenceResolver) {
         List<McpToolDefinition> tools = toolsOf(serviceIdentifier.qualifiedName(),
-                                                instanceBoundFunctions(serviceIdentifier, serviceInterface),
+                                                functionsRequiringScope(serviceIdentifier, serviceInterface),
                                                 serviceDefinition,
                                                 referenceResolver);
         return new ServiceDirectoryEntry()
@@ -401,10 +401,10 @@ public class DefaultServiceDirectory implements ServiceDirectory, SmartInitializ
     }
 
     /**
-     * The names of a scoped service's functions that only the instance a call names may answer: every function
-     * not annotated {@link ScopeOptional}. An unscoped service has none.
+     * The names of a scoped service's functions that can only be called with a scope, which names the instance
+     * to answer: every function not annotated {@link ScopeOptional}. An unscoped service has none.
      */
-    private static Set<String> instanceBoundFunctions(ServiceIdentifier serviceIdentifier, Class<?> serviceInterface) {
+    private static Set<String> functionsRequiringScope(ServiceIdentifier serviceIdentifier, Class<?> serviceInterface) {
         Set<String> ret = new HashSet<>();
         if (serviceIdentifier.scope() != null) {
             // the declaration IdlUtil.serviceFunctions keeps for a name is the one the invoker answers by
@@ -421,12 +421,12 @@ public class DefaultServiceDirectory implements ServiceDirectory, SmartInitializ
      * The MCP tools of a service's functions, one per function carrying the tool decorator, named and
      * addressed under the service's qualified name at its unscoped address.
      *
-     * @param instanceBoundFunctions the functions that only an instance named by its scope may answer
-     * @throws IllegalStateException when a tool's function streams its result, is bound to an instance, or two
+     * @param functionsRequiringScope the functions that can only be called with a scope
+     * @throws IllegalStateException when a tool's function streams its result, requires a scope, or two
      *                               tools share a name
      */
     private List<McpToolDefinition> toolsOf(String qualifiedName,
-                                            Set<String> instanceBoundFunctions,
+                                            Set<String> functionsRequiringScope,
                                             ServiceDefinition serviceDefinition,
                                             Map<String, ObjectC3Type> referenceResolver) {
         List<McpToolDefinition> tools = new ArrayList<>();
@@ -450,10 +450,10 @@ public class DefaultServiceDirectory implements ServiceDirectory, SmartInitializ
                 }
                 // a tool call names no instance, so it reaches a scoped service at the shared unscoped address,
                 // where only the ScopeOptional functions are answered
-                if (instanceBoundFunctions.contains(function.getName())) {
+                if (functionsRequiringScope.contains(function.getName())) {
                     throw new IllegalStateException("@McpTool function '" + function.getName() + "' on service " + qualifiedName
-                                                            + " is answered only by the instance a call names, and a tool call names"
-                                                            + " none; annotate it @ScopeOptional if any instance can answer it");
+                                                            + " requires a scope naming the instance to answer, and a tool call"
+                                                            + " carries none; annotate it @ScopeOptional if any instance can answer it");
                 }
 
                 String toolName = KinoticUtil.mcpToolName(qualifiedName, function.getName());
