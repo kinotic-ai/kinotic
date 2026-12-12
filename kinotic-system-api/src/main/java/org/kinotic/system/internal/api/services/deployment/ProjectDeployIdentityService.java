@@ -14,6 +14,7 @@ import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.springframework.stereotype.Component;
 
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -73,7 +74,9 @@ public class ProjectDeployIdentityService {
     public Future<MachineProvisionResult> issueRuntimeCredentials(Project project, MicroserviceDeployment deployment) {
         Validate.notNull(project, "project is required");
         Validate.notNull(deployment, "deployment is required");
-        return issue(newMachine(project, MachineType.APP_RUNTIME, "runtime " + deployment.getName()), deployment.getMachineIdentityId(), identityId -> {
+        MachineParticipantIdentity runtime = newMachine(project, MachineType.APP_RUNTIME, "runtime " + deployment.getName());
+        runtime.setRuntimeApplicationId(project.getApplicationId());
+        return issue(runtime, deployment.getMachineIdentityId(), identityId -> {
             deployment.setMachineIdentityId(identityId);
             return microserviceDeploymentRepository.recordMachine(deployment.getId(), identityId);
         });
@@ -90,8 +93,13 @@ public class ProjectDeployIdentityService {
                     .compose(identity -> {
                         Future<MachineProvisionResult> issued;
                         if (identity instanceof MachineParticipantIdentity machine) {
-                            issued = identityService.rotateMachineSecret(identityId)
-                                                    .map(secret -> new MachineProvisionResult(machine, secret));
+                            // a runtime's identity that names no application, or another than the
+                            // project's, is given the project's: it decides whose configurations it reads
+                            Future<?> named = Objects.equals(machine.getRuntimeApplicationId(), unsaved.getRuntimeApplicationId())
+                                    ? Future.succeededFuture()
+                                    : identityService.save(machine.setRuntimeApplicationId(unsaved.getRuntimeApplicationId()));
+                            issued = named.compose(v -> identityService.rotateMachineSecret(identityId))
+                                          .map(secret -> new MachineProvisionResult(machine, secret));
                         } else {
                             // an org member may remove a project's machine from the console; the
                             // recorded id then points at nothing and the deployment provisions

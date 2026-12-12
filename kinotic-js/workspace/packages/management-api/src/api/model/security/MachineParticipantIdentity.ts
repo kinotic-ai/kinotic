@@ -21,4 +21,9 @@ export class MachineParticipantIdentity extends ParticipantIdentity {
      * What the machine is for; set when it is provisioned.
      */
     public machineType: MachineType | null = null
+
+    /**
+     * The application an APP_RUNTIME machine runs a microservice of, or null for any other machine.
+     */
+    public runtimeApplicationId: string | null = null
 }

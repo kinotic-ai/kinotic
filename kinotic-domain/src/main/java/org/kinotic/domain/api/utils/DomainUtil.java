@@ -93,6 +93,8 @@ public class DomainUtil {
     private static final String RESERVED_ID_PREFIX = "kinotic";
     /** The participant metadata key of the name a participant is shown by. */
     public static final String DISPLAY_NAME_METADATA_KEY = "displayName";
+    /** The participant metadata key of the application a runtime machine runs a microservice of. */
+    public static final String RUNTIME_APPLICATION_ID_METADATA_KEY = "runtimeApplicationId";
     private static final String ENTITY_DOCUMENT_ID_SEPARATOR = ":";
     // the labels the platform itself holds under its domains, which an organization's subdomain must never shadow;
     // the path segments the organization login's own routes claim under /api/auth/org/login/, which an
@@ -537,8 +539,12 @@ public class DomainUtil {
                 metadata.put(DISPLAY_NAME_METADATA_KEY,
                              delegate.getDisplayName() != null ? delegate.getDisplayName() : delegate.getId());
             }
-            case MachineParticipantIdentity machine ->
-                    metadata.put(DISPLAY_NAME_METADATA_KEY, machine.getDisplayName());
+            case MachineParticipantIdentity machine -> {
+                metadata.put(DISPLAY_NAME_METADATA_KEY, machine.getDisplayName());
+                if (machine.getRuntimeApplicationId() != null) {
+                    metadata.put(RUNTIME_APPLICATION_ID_METADATA_KEY, machine.getRuntimeApplicationId());
+                }
+            }
         }
         return Map.copyOf(metadata);
     }
