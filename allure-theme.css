@@ -2,7 +2,7 @@
    canvas, and the mint and red accents from website/app/app.css. The publish_test_report job in
    .github/workflows/allure-report.yml copies this file into each report and links it from
    index.html, and these declarations override the report's design tokens of the same names.
-   The fonts load from the website's /fonts/ on kinotic.ai, whose _headers allows the reports' origin. */
+   The fonts load from the website's /fonts/ on kinotic.ai, whose _headers allows any origin. */
 
 @font-face {
   font-family: 'Inter';

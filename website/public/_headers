@@ -10,9 +10,11 @@
   ! Cache-Control
   Cache-Control: public, max-age=0, must-revalidate
 
-# The Allure reports on kinotic-ai.github.io load the site's fonts (allure-theme.css)
-/fonts/*
-  Access-Control-Allow-Origin: https://kinotic-ai.github.io
+# Any origin may read the site's files: the Allure reports on kinotic-ai.github.io load its fonts
+# (allure-theme.css), and browser clients read documents such as /oauth/grok-build-client.json and
+# /openapi.json
+/*
+  Access-Control-Allow-Origin: *
 
 # The install script, read by `curl -fsSL https://kinotic.ai/install | sh` and by people in a browser
 /install

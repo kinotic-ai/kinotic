@@ -96,7 +96,8 @@ TF_VAR_google_client_secret=... TF_VAR_github_client_secret=... TF_VAR_cloudflar
 ```
 
 This creates the platform zone on Cloudflare with the email records, the website's records and
-its www redirect (`global/website.tf`), the Entra ID app registrations, and the platform Key Vault holding the secrets the servers mount. Once the servers
+its www redirect (`global/website.tf`; a zone that already has a redirect rule needs its ruleset
+imported first, as that file says), the Entra ID app registrations, and the platform Key Vault holding the secrets the servers mount. Once the servers
 run, a system user installs the license key on the system console's License page (see the Enterprise License
 page of the docs); until then the servers store no new secret in Key Vault.
 

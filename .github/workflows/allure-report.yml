@@ -106,9 +106,10 @@ jobs:
             --history-limit "${RETAINED_RUNS}" \
             --output "$report"
           # Allure has no option for a custom stylesheet, so the theme is linked into index.html by hand;
-          # the icon, the website's own, linked after Allure's, replaces its favicon.
+          # the icon, the website's own, linked after Allure's, replaces its favicon. The noindex tag keeps
+          # the report out of search results, since kinotic-ai.github.io serves no robots.txt rule for it.
           cp allure-theme.css "$report/kinotic-theme.css"
-          sed -i 's#</head>#<link rel="stylesheet" href="kinotic-theme.css"><link rel="icon" type="image/svg+xml" href="https://kinotic.ai/favicon.svg"></head>#' "$report/index.html"
+          sed -i 's#</head>#<meta name="robots" content="noindex"><link rel="stylesheet" href="kinotic-theme.css"><link rel="icon" type="image/svg+xml" href="https://kinotic.ai/favicon.svg"></head>#' "$report/index.html"
           mkdir -p allure-history/test-results
           # --history-limit caps what generate reads back, but Allure only appends to history.jsonl
           # and never truncates it; drop the entries past the limit that nothing will read again.

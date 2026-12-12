@@ -25,7 +25,9 @@ resource "cloudflare_dns_record" "website_www" {
   comment = "Redirected to the apex by the zone's redirect rule"
 }
 
-# The zone's one Single Redirects ruleset
+# The zone's one Single Redirects ruleset. A zone holds one ruleset per phase, so a redirect rule made
+# in the dashboard means the ruleset already exists: import it (an import block with its id) and carry
+# its rules over here before the first apply, or the create fails.
 resource "cloudflare_ruleset" "redirects" {
   zone_id = cloudflare_zone.main.id
   name    = "Redirects"
