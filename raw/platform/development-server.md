@@ -2383,7 +2383,7 @@ root as Proxmox catches up.
 - Loki, Tempo, and Mimir are on the LAN without authentication, because the nodes' Alloy ships
 to them from the LAN. A VLAN holding the host and the nodes is the change to make if the LAN
 is not trusted.
-- The compose stack runs Elasticsearch 9.5.1 and the ECK values pin 9.0.2. The cloud cluster
+- The compose stack and the ECK values both run Elasticsearch 9.6.0. The cloud cluster
 must be at or above the development server's version on restore day.
 - Tempo and Mimir are in compose and not in Helm. When the charts gain them nothing changes on
 the development server; until then the cloud has no trace or metric history to migrate into,
