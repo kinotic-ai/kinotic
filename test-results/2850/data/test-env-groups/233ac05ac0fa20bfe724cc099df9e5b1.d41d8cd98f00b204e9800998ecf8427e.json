@@ -1,1 +1,0 @@
-{"id":"233ac05ac0fa20bfe724cc099df9e5b1.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.core.security.OAuthGrantTests.deletingTheIdentityDeletesItsRefreshTokens","name":"deletingTheIdentityDeletesItsRefreshTokens()","status":"passed","testResultsByEnv":{"default":"321d03389e7a75a479a9f901d25d7209"}}
