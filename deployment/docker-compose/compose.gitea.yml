@@ -11,6 +11,9 @@ services:
       GITEA__server__DISABLE_SSH: "true"
       GITEA__service__DISABLE_REGISTRATION: "true"
       GITEA__database__DB_TYPE: sqlite3
+      # Gitea hosts Git repositories and nothing else
+      GITEA__actions__ENABLED: "false"
+      GITEA__packages__ENABLED: "false"
       # Push webhooks go to the management server on the compose network
       GITEA__webhook__ALLOWED_HOST_LIST: private,loopback
       # The account the servers administer Gitea with, the well-known demonstration administrator GiteaClient signs

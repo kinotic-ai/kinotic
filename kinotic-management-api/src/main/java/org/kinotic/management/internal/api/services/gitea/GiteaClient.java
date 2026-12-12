@@ -42,6 +42,9 @@ public class GiteaClient {
     private static final String ADMIN_USERNAME = "kinotic_admin";
     private static final String DEFAULT_BRANCH = "main";
     private static final String TOKEN_NAME_PREFIX = "kinotic-";
+    // The glob that names every branch, nested ones included, and the one that names every tag
+    private static final String ALL_BRANCHES = "**";
+    private static final String ALL_TAGS = "*";
     private static final int USER_PAGE_SIZE = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -134,6 +137,41 @@ public class GiteaClient {
                                     .onFailure(err -> log.error("The push mirror {} of {} was not deleted",
                                                                 remoteName, fullName, err)));
                 });
+    }
+
+    /**
+     * Refuses every push to the repository: no branch or tag is created, moved or deleted until
+     * {@link #allowPushes}. Fetches and {@link #pushTo} go on working.
+     */
+    public Future<Void> denyPushes(String fullName) {
+        JsonObject branches = new JsonObject().put("rule_name", ALL_BRANCHES).put("enable_push", false);
+        // a tag protection needs someone it lets through, and the administrator pushes no tags
+        JsonObject tags = new JsonObject().put("name_pattern", ALL_TAGS)
+                                          .put("whitelist_usernames", new JsonArray().add(ADMIN_USERNAME));
+        // 403: Gitea's answer for a protection that exists, from a move that was interrupted
+        return send(asAdmin(HttpMethod.POST, "/repos/" + fullName + "/branch_protections"), branches)
+                .compose(created -> expect(created, "protect the branches of " + fullName, 201, 403))
+                .compose(v -> send(asAdmin(HttpMethod.POST, "/repos/" + fullName + "/tag_protections"), tags))
+                .compose(created -> expect(created, "protect the tags of " + fullName, 201, 403));
+    }
+
+    /** Accepts pushes to the repository again, after {@link #denyPushes}. */
+    public Future<Void> allowPushes(String fullName) {
+        String tagProtectionsUri = "/repos/" + fullName + "/tag_protections";
+        return send(asAdmin(HttpMethod.DELETE, "/repos/" + fullName + "/branch_protections/" + ALL_BRANCHES), null)
+                .compose(deleted -> expect(deleted, "unprotect the branches of " + fullName, 204, 404))
+                .compose(v -> send(asAdmin(HttpMethod.GET, tagProtectionsUri), null))
+                .compose(listed -> expect(listed, "list the tag protections of " + fullName, 200)
+                        .map(v -> listed.bodyAsJsonArray()))
+                .compose(protections -> Future.all(
+                        protections.stream()
+                                   .map(JsonObject.class::cast)
+                                   .filter(protection -> ALL_TAGS.equals(protection.getString("name_pattern")))
+                                   .map(protection -> send(asAdmin(HttpMethod.DELETE,
+                                                                   tagProtectionsUri + "/" + protection.getLong("id")), null)
+                                           .compose(deleted -> expect(deleted, "unprotect the tags of " + fullName, 204, 404)))
+                                   .toList()))
+                .mapEmpty();
     }
 
     /** Deletes the repository, when it exists. */

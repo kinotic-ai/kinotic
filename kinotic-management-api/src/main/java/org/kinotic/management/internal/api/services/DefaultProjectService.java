@@ -275,16 +275,24 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return findById(projectId).compose(hosted -> {
             requireMovable(hosted, projectId);
             return provisionOnGitHub(projectId)
-                    .compose(moved -> gitHubProjectRepoService.issueWriteToken(moved)
+                    // pushes are refused from here on, so a commit made during the move fails at its author
+                    // and is never left behind on Gitea
+                    .compose(moved -> gitea.denyPushes(hosted)
+                            .compose(v -> gitHubProjectRepoService.issueWriteToken(moved))
                             // replaces the baseline commit the provisioner gave the new repository
                             .compose(token -> gitea.pushRepository(hosted, token))
                             .compose(v -> bindToRepository(projectId, moved))
-                            // the provisioner refuses a name that exists, so the caller is told what a second attempt needs
-                            .recover(err -> Future.failedFuture(new IllegalStateException(
-                                    "The repository " + moved.getRepoFullName() + " was created on GitHub, but project "
-                                    + projectId + " could not be moved to it and stays on Kinotic's host. Delete that"
-                                    + " repository on GitHub before moving the project again. Cause: " + err.getMessage(),
-                                    err))))
+                            .recover(err -> gitea.allowPushes(hosted)
+                                    .onFailure(refused -> log.error(
+                                            "Project {} stays on Gitea, but its repository {} still refuses pushes",
+                                            projectId, hosted.getRepoFullName(), refused))
+                                    // the provisioner refuses a name that exists, so the caller is told what a
+                                    // second attempt needs
+                                    .transform(allowed -> Future.<Project>failedFuture(new IllegalStateException(
+                                            "The repository " + moved.getRepoFullName() + " was created on GitHub, but project "
+                                            + projectId + " could not be moved to it and stays on Kinotic's host. Delete that"
+                                            + " repository on GitHub before moving the project again. Cause: " + err.getMessage(),
+                                            err)))))
                     // the project is on GitHub by now, so a delete that fails is logged for an operator and the move stands
                     .compose(saved -> gitea.deleteRepository(hosted)
                                            .recover(err -> {

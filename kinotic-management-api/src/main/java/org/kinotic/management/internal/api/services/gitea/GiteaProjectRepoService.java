@@ -40,8 +40,6 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
     // Gitea tokens have no expiry of their own, so the expired ones are deleted by a sweep, which bounds how long a
     // token outlives its lifetime
     private static final Duration SWEEP_INTERVAL = Duration.ofMinutes(5);
-    // The Git user a ProjectRepoToken is the password of
-    private static final String TOKEN_USERNAME = "x-access-token";
 
     private final Vertx vertx;
     private final GiteaClient giteaClient;
@@ -89,7 +87,20 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
      * @param target  a token that may write to the repository to push to, with its clone URL
      */
     public Future<Void> pushRepository(Project project, ProjectRepoToken target) {
-        return giteaClient.pushTo(project.getRepoFullName(), target.getCloneUrl(), TOKEN_USERNAME, target.getToken());
+        return giteaClient.pushTo(project.getRepoFullName(), target.getCloneUrl(), GiteaProperties.GIT_TOKEN_USERNAME, target.getToken());
+    }
+
+    /**
+     * Refuses every push to the project's repository until {@link #allowPushes}, so what
+     * {@link #pushRepository} copies is everything the repository will ever hold.
+     */
+    public Future<Void> denyPushes(Project project) {
+        return giteaClient.denyPushes(project.getRepoFullName());
+    }
+
+    /** Accepts pushes to the project's repository again. */
+    public Future<Void> allowPushes(Project project) {
+        return giteaClient.allowPushes(project.getRepoFullName());
     }
 
     /**

@@ -26,6 +26,9 @@ public class GiteaProperties {
      */
     public static final String GIT_PROXY_PATH = "/git";
 
+    /** The Git user a repository's token is the password of, the only one the management server forwards to Gitea. */
+    public static final String GIT_TOKEN_USERNAME = "x-access-token";
+
     /**
      * Base URL of Gitea as the management and system servers reach it (no trailing slash), whose {@code /api/v1} API
      * they administer it through, and to which the management server forwards Git's requests. Unset, Gitea is not

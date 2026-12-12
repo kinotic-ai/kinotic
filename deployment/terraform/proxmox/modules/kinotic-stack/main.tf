@@ -369,6 +369,10 @@ locals {
         GITEA__server__DISABLE_SSH            = "true"
         GITEA__service__DISABLE_REGISTRATION  = "true"
         GITEA__service__REQUIRE_SIGNIN_VIEW   = "true"
+        # Gitea hosts Git repositories and nothing else: no workflow of a pushed repository is ever
+        # queued for a runner, and no package registry is offered
+        GITEA__actions__ENABLED               = "false"
+        GITEA__packages__ENABLED              = "false"
         GITEA__database__DB_TYPE              = "sqlite3"
         GITEA__webhook__ALLOWED_HOST_LIST     = "private"
         # Push webhooks go to the management server's private address, which its certificate, issued

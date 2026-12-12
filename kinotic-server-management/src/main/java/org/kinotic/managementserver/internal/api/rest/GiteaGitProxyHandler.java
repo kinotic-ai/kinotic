@@ -3,6 +3,7 @@ package org.kinotic.managementserver.internal.api.rest;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpClientResponse;
+import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.http.PoolOptions;
@@ -18,6 +19,8 @@ import org.kinotic.management.api.config.GiteaProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -25,7 +28,8 @@ import java.util.regex.Pattern;
  * {@code /git/<owner>/<repo>.git/...}: forwards Git's smart HTTP requests (ref discovery, fetch and push) to the
  * system's Gitea, so a repository hosted there is cloned and pushed through the management server's API host with a
  * token {@code ProjectRepoCredentialService.issueWriteToken} issued, and Gitea itself is reachable from the servers
- * alone. Gitea authorizes each request by its token; any other path answers 404.
+ * alone. Gitea authorizes each request by its token, presented as the password of
+ * {@link GiteaProperties#GIT_TOKEN_USERNAME}; a credential of any other user answers 401 and any other path 404.
  */
 @Slf4j
 @Component
@@ -75,6 +79,13 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
             ctx.response().setStatusCode(404).end();
             return;
         }
+        // Gitea takes any account's password for Git, its administrator's included, so only a credential presented
+        // the way a repository's token is reaches it
+        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (authorization != null && !presentsToken(authorization)) {
+            ctx.response().setStatusCode(401).putHeader("WWW-Authenticate", "Basic realm=\"Kinotic\"").end();
+            return;
+        }
         // Held until Gitea's request is open, so no byte of a push is read before it can be forwarded
         request.pause();
         String giteaUri = request.uri().substring(GiteaProperties.GIT_PROXY_PATH.length());
@@ -97,6 +108,21 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
                           ctx.response().reset();
                       }
                   });
+    }
+
+    // Whether the header is HTTP Basic for GIT_TOKEN_USERNAME, whose password Gitea reads as a token
+    private static boolean presentsToken(String authorization) {
+        boolean ret = false;
+        if (authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
+            try {
+                String credentials = new String(Base64.getDecoder().decode(authorization.substring(6).trim()),
+                                                StandardCharsets.UTF_8);
+                ret = credentials.startsWith(GiteaProperties.GIT_TOKEN_USERNAME + ":");
+            } catch (IllegalArgumentException e) {
+                // not Base64: no credential
+            }
+        }
+        return ret;
     }
 
     private static void relay(HttpClientResponse giteaResponse, HttpServerResponse response) {
