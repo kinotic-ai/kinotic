@@ -15,14 +15,7 @@ export default defineNuxtConfig({
   site: {
     url: 'https://kinotic.ai',
   },
-  // Keep the published Allure test reports out of search indexes. They live at /test-results/ on
-  // this same domain but aren't content we want crawled. @nuxtjs/robots is provided by the docus
-  // layer; this emits `Disallow: /test-results/` into the generated robots.txt.
-  robots: {
-    disallow: ['/test-results/'],
-  },
-  // The agent-discovery AI policy gives each AI crawler its own `Allow: /` group, which overrides the
-  // /test-results/ Disallow for those crawlers, and it declares `ai-train=yes` in robots.txt.
+  // The agent-discovery AI policy declares `ai-train=yes` in robots.txt.
   agentDiscovery: {
     robots: { aiPolicy: false },
   },

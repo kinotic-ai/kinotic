@@ -10,6 +10,14 @@ The homepage hero, the homepage's closing section and the Quick Start's Cloud ta
 
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 
+## Deployment
+
+`.github/workflows/website-deploy.yml` builds the site with `bun run generate` on every push to `develop` that changes `website/`, and deploys `.output/public` to the `kinotic-website` Worker with `wrangler deploy`, as `wrangler.jsonc` configures it. Cloudflare serves the site from Workers static assets at kinotic.ai: each page at its path without a trailing slash, and `404.html` with a 404 status for any other path. `public/_headers` sets response headers, and `public/_redirects` holds the redirects, among them `/test-results` to the Allure reports on GitHub Pages. The zone's records and the redirect from www.kinotic.ai are in `deployment/terraform/azure/global/website.tf`.
+
+The workflow reads two repository secrets: `CLOUDFLARE_API_TOKEN`, a token from the Edit Cloudflare Workers template limited to the Cloudflare account and the kinotic.ai zone, and `CLOUDFLARE_ACCOUNT_ID`.
+
+To check the built site the way Cloudflare serves it, run `bunx wrangler dev` after `bun run generate`.
+
 > [!TIP]
 > If you're looking for i18n support, check out the [i18n starter](https://github.com/nuxt-themes/docus/tree/main/.starters/i18n).
 
