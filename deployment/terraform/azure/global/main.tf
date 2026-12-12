@@ -265,6 +265,11 @@ resource "azuread_application" "kinotic_platform" {
     id_token {
       name = "preferred_username"
     }
+    # whether the email's domain is verified by the account's tenant, which proves a work or school
+    # account's email to organization sign-up
+    id_token {
+      name = "xms_edov"
+    }
   }
 }
 

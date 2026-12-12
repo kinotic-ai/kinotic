@@ -232,7 +232,8 @@ deployment's sync workload clone and push through the management server's
 push webhook to the management server's private address. Its repositories and SQLite database are in
 `/var/lib/kinotic/data/<prefix>gitea`, its `app.ini` in `/var/lib/kinotic/data/<prefix>gitea-config`.
 
-Its administrator password is generated once per stack, after the Azure root's `gitea_backup_env` output exists:
+Its administrator password is generated once per stack, after the Azure root's `gitea_backup_env` output exists
+and before the stack's `terraform apply`: the management and system servers start only with the password in place.
 
 ```bash
 ./generate-gitea-secrets.sh production        # or stage

@@ -27,26 +27,14 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
 import { apiUrl } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
+import { useSignUpProviders } from '@/composables/useSignUpProviders'
 
 const { trackSignUp } = useSignUpAnalytics()
 
 // GitHub until the server answers, since every deployment that offers this page registers it
-const providers = ref<string[]>(['github'])
-
-onMounted(async () => {
-  try {
-    const res = await fetch(apiUrl('/api/auth/org/login/providers'), { credentials: 'same-origin' })
-    if (res.ok) {
-      const data = await res.json()
-      if (Array.isArray(data) && data.length > 0) providers.value = data
-    }
-  } catch {
-    // unreachable: the GitHub button stays
-  }
-})
+const providers = useSignUpProviders(['github'])
 </script>

@@ -273,44 +273,12 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         GiteaProjectRepoService gitea = giteaProjectRepoService.orElseThrow(
                 () -> new IllegalStateException("This server hosts no repositories on Gitea"));
         return findById(projectId).compose(hosted -> {
-            if (hosted == null) {
-                return Future.failedFuture(new IllegalArgumentException(
-                        "Project for id " + projectId + " does not exist"));
-            }
-            if (hosted.isDeleting()) {
-                return Future.failedFuture(new IllegalStateException("Project " + projectId + " is being deleted"));
-            }
-            if (hosted.getRepoHost() != RepoHostType.GITEA) {
-                return Future.failedFuture(new IllegalStateException(
-                        "The repository of project " + projectId + " is on " + hosted.getRepoHost() + ", not on Gitea"));
-            }
-            return installationService.findForCurrentOrg()
-                    .compose(installation -> installation == null
-                            ? Future.<Project>failedFuture(new IllegalStateException(
-                                    "GitHub is not linked for this organization. Link GitHub before moving a repository to it."))
-                            // read again: the provisioner stamps this instance with the GitHub repository, while
-                            // hosted keeps naming the one on Gitea
-                            : findById(projectId))
-                    .compose(moving -> repoProvisioners.get(RepoHostType.GITHUB).provision(moving))
+            requireMovable(hosted, projectId);
+            return provisionOnGitHub(projectId)
                     .compose(moved -> gitHubProjectRepoService.issueWriteToken(moved)
                             // replaces the baseline commit the provisioner gave the new repository
                             .compose(token -> gitea.pushRepository(hosted, token))
-                            // the save replaces the stored project, so the binding goes onto the project as it is
-                            // after the push, which keeps what was saved meanwhile and refuses one marked for deletion
-                            .compose(v -> findById(projectId))
-                            .compose(current -> {
-                                if (current == null || current.isDeleting()) {
-                                    throw new IllegalStateException("Project " + projectId + " is being deleted");
-                                }
-                                current.setRepoHost(moved.getRepoHost());
-                                current.setRepoFullName(moved.getRepoFullName());
-                                current.setRepoId(moved.getRepoId());
-                                current.setRepoDefaultBranch(moved.getRepoDefaultBranch());
-                                current.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
-                                current.setUpdated(new Date());
-                                // written to the repository: the service's save keeps the stored repository binding
-                                return projectRepository.saveSync(current, current.getOrganizationId());
-                            })
+                            .compose(v -> bindToRepository(projectId, moved))
                             // the provisioner refuses a name that exists, so the caller is told what a second attempt needs
                             .recover(err -> Future.failedFuture(new IllegalStateException(
                                     "The repository " + moved.getRepoFullName() + " was created on GitHub, but project "
@@ -325,6 +293,65 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                                return Future.succeededFuture();
                                            })
                                            .map(saved));
+        });
+    }
+
+    /**
+     * Refuses a project whose repository cannot move to GitHub: one that is missing or being deleted, one hosted
+     * elsewhere than Gitea, and one whose repository is not connected, which has nothing complete to push.
+     */
+    private static void requireMovable(Project hosted, String projectId) {
+        if (hosted == null) {
+            throw new IllegalArgumentException("Project for id " + projectId + " does not exist");
+        }
+        if (hosted.isDeleting()) {
+            throw new IllegalStateException("Project " + projectId + " is being deleted");
+        }
+        if (hosted.getRepoHost() != RepoHostType.GITEA) {
+            throw new IllegalStateException(
+                    "The repository of project " + projectId + " is on " + hosted.getRepoHost() + ", not on Gitea");
+        }
+        if (hosted.getRepoConnectionStatus() != RepositoryConnectionStatus.CONNECTED) {
+            throw new IllegalStateException(
+                    "The repository of project " + projectId + " is " + hosted.getRepoConnectionStatus()
+                    + ". Only a connected repository can move to GitHub.");
+        }
+    }
+
+    /**
+     * Creates the GitHub repository of the given project in the organization's linked GitHub account.
+     *
+     * @return the project stamped with that repository, which is not saved
+     */
+    private Future<Project> provisionOnGitHub(String projectId) {
+        return installationService.findForCurrentOrg()
+                .compose(installation -> installation == null
+                        ? Future.<Project>failedFuture(new IllegalStateException(
+                                "GitHub is not linked for this organization. Link GitHub before moving a repository to it."))
+                        // read again: the provisioner stamps the instance it is given, and the caller's keeps
+                        // naming the repository on Gitea
+                        : findById(projectId))
+                .compose(moving -> repoProvisioners.get(RepoHostType.GITHUB).provision(moving));
+    }
+
+    /**
+     * Saves the stored project with the repository of {@code moved}, keeping everything else that is stored.
+     */
+    private Future<Project> bindToRepository(String projectId, Project moved) {
+        // the save replaces the stored project, so the binding goes onto the project as it is after the push,
+        // which keeps what was saved meanwhile and refuses one marked for deletion
+        return findById(projectId).compose(current -> {
+            if (current == null || current.isDeleting()) {
+                throw new IllegalStateException("Project " + projectId + " is being deleted");
+            }
+            current.setRepoHost(moved.getRepoHost());
+            current.setRepoFullName(moved.getRepoFullName());
+            current.setRepoId(moved.getRepoId());
+            current.setRepoDefaultBranch(moved.getRepoDefaultBranch());
+            current.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
+            current.setUpdated(new Date());
+            // written to the repository: the service's save keeps the stored repository binding
+            return projectRepository.saveSync(current, current.getOrganizationId());
         });
     }
 

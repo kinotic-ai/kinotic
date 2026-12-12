@@ -102,6 +102,7 @@ import { type IUserState } from '@/states/IUserState'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
+import { requiresGitHubLink } from '@/util/repositoryHost'
 import type { CompleteOrgRequest } from '@kinotic-ai/management-api'
 import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath } from '@/pages/login/organizationLogin'
 
@@ -113,7 +114,8 @@ import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath
  * establishes the browser session, which we then use to open the realtime connection. For a founder who
  * signed up with GitHub, a "Connect GitHub" step then explains the repository-access authorization before
  * sending the tab into the GitHub App install, so the new org's projects go to their GitHub account. Any
- * other founder goes to the landing page, and Kinotic hosts their projects' repositories.
+ * other founder sees that step only on a deployment that keeps repositories on GitHub alone, and otherwise
+ * goes to the landing page, where Kinotic hosts their projects' repositories.
  */
 const orgName = ref('')
 const orgDescription = ref('')
@@ -187,7 +189,8 @@ async function handleSubmit() {
     trackSignUp('cloud_signup_completed', 'social')
     // The org and admin user are created and the session established; connect with it.
     await userState.login()
-    if (route.query.provider === 'github') {
+    // any other founder links GitHub here only where it is the one host this deployment keeps repositories on
+    if (route.query.provider === 'github' || await requiresGitHubLink().catch(() => false)) {
       // Explain the second GitHub round-trip (repository access) before redirecting —
       // landing on GitHub again unannounced right after authorizing reads as an error.
       step.value = 'connect'
