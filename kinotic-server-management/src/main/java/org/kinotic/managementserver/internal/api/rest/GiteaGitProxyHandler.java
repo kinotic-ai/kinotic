@@ -5,6 +5,7 @@ import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.http.PoolOptions;
 import io.vertx.core.http.RequestOptions;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
@@ -44,13 +45,16 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
             "Content-Type", "Content-Encoding", "Content-Length", "Cache-Control", "Expires", "Pragma",
             "WWW-Authenticate");
 
+    // A clone or push holds its connection to Gitea for the whole transfer, and one more than this waits for one to end
+    private static final int MAX_GITEA_CONNECTIONS = 50;
+
     private final Vertx vertx;
     private final GiteaProperties giteaProperties;
     private HttpClient httpClient;
 
     @PostConstruct
     public void start() {
-        httpClient = vertx.createHttpClient();
+        httpClient = vertx.createHttpClient(new PoolOptions().setHttp1MaxSize(MAX_GITEA_CONNECTIONS));
     }
 
     @PreDestroy
