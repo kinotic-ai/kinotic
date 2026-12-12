@@ -1,0 +1,14 @@
+# Response headers for the website Worker's static assets (wrangler.jsonc); Cloudflare reads this
+# file at deploy and never serves it.
+
+# Hashed bundles, whose names change whenever their content does
+/_nuxt/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The Allure reports on kinotic-ai.github.io load the site's fonts (allure-theme.css)
+/fonts/*
+  Access-Control-Allow-Origin: https://kinotic-ai.github.io
+
+# The install script, read by `curl -fsSL https://kinotic.ai/install | sh` and by people in a browser
+/install
+  Content-Type: text/plain; charset=utf-8

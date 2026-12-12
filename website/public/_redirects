@@ -1,0 +1,5 @@
+# Redirects for the website Worker (wrangler.jsonc); Cloudflare reads this file at deploy and never
+# serves it. The Allure reports are published to GitHub Pages by .github/workflows/allure-report.yml,
+# and these keep the links to them on kinotic.ai, such as earlier commits' Test Report statuses, working.
+/test-results https://kinotic-ai.github.io/kinotic/test-results/ 301
+/test-results/* https://kinotic-ai.github.io/kinotic/test-results/:splat 301

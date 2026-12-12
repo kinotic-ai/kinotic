@@ -95,8 +95,8 @@ TF_VAR_google_client_secret=... TF_VAR_github_client_secret=... TF_VAR_cloudflar
   terraform apply
 ```
 
-This creates the platform zone on Cloudflare with the email records, the Entra ID app
-registrations, and the platform Key Vault holding the secrets the servers mount. Once the servers
+This creates the platform zone on Cloudflare with the email records, the website's records and
+its www redirect (`global/website.tf`), the Entra ID app registrations, and the platform Key Vault holding the secrets the servers mount. Once the servers
 run, a system user installs the license key on the system console's License page (see the Enterprise License
 page of the docs); until then the servers store no new secret in Key Vault.
 
@@ -191,7 +191,7 @@ terraform apply -var="beta_mode=false"
 
 | Resource | Terraform | Lifecycle |
 |---|---|---|
-| The platform zone (kinotic.ai) on Cloudflare, with the email records | `global/` | Permanent |
+| The platform zone (kinotic.ai) on Cloudflare, with the email records and the website's records and www redirect | `global/` | Permanent |
 | Entra ID App Registrations | `global/` | Permanent |
 | Azure Communication Services (email) | `global/` | Permanent |
 | Key Vault (system secrets) | `global/` | Permanent |

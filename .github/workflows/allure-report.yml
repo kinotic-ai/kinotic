@@ -7,7 +7,7 @@ on:
     workflows: ["Build and Publish"]
     types: [completed]
 
-# Shared group with website-deploy.yml prevents concurrent gh-pages pushes.
+# One publish at a time, so two reports never push to gh-pages concurrently.
 concurrency:
   group: gh-pages-deploy
   cancel-in-progress: false
@@ -69,17 +69,19 @@ jobs:
 
       # The deploy below replaces the whole branch (keep_files:false) so the prune step can actually
       # delete report folders — peaceiris only ever adds files when keep_files is true. Replacing
-      # means the publish dir must start as a copy of what is already on gh-pages, or the website,
-      # CNAME and .nojekyll would be dropped along with the stale reports.
+      # means the publish dir must start with the reports already on gh-pages, or they would be dropped
+      # along with the stale ones. Only test-results/ is carried over, so the branch holds the reports
+      # alone; peaceiris adds .nojekyll on each deploy.
       - name: Seed publish dir from current gh-pages
         run: |
           mkdir -p allure-history
           if [ -d gh-pages ] && [ -n "$(ls -A gh-pages 2>/dev/null)" ]; then
-            rm -rf gh-pages/.git
-            cp -a gh-pages/. allure-history/
+            if [ -d gh-pages/test-results ]; then
+              cp -a gh-pages/test-results allure-history/
+            fi
           elif git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
             # The checkout above is continue-on-error; seeding an empty publish dir from a failed
-            # checkout would wipe the live site on deploy, so fail instead.
+            # checkout would wipe the published reports on deploy, so fail instead.
             echo "gh-pages exists but was not checked out; refusing to publish an empty branch." >&2
             exit 1
           fi
@@ -104,9 +106,9 @@ jobs:
             --history-limit "${RETAINED_RUNS}" \
             --output "$report"
           # Allure has no option for a custom stylesheet, so the theme is linked into index.html by hand;
-          # the icon, linked after Allure's, replaces its favicon.
+          # the icon, the website's own, linked after Allure's, replaces its favicon.
           cp allure-theme.css "$report/kinotic-theme.css"
-          sed -i 's#</head>#<link rel="stylesheet" href="kinotic-theme.css"><link rel="icon" type="image/svg+xml" href="/favicon.svg"></head>#' "$report/index.html"
+          sed -i 's#</head>#<link rel="stylesheet" href="kinotic-theme.css"><link rel="icon" type="image/svg+xml" href="https://kinotic.ai/favicon.svg"></head>#' "$report/index.html"
           mkdir -p allure-history/test-results
           # --history-limit caps what generate reads back, but Allure only appends to history.jsonl
           # and never truncates it; drop the entries past the limit that nothing will read again.
@@ -116,8 +118,8 @@ jobs:
       # exposing report pages to search engines.
       - name: Write latest-report redirect
         run: |
-          # Relative redirect (host-agnostic for the kinotic.ai domain) to the newest run; mkdir
-          # guarantees a target even if generate produced nothing.
+          # Relative redirect to the newest run, independent of the host and path the reports are
+          # served at; mkdir guarantees a target even if generate produced nothing.
           mkdir -p allure-history/test-results
           cat > allure-history/test-results/index.html <<EOF
           <!doctype html>
@@ -134,8 +136,7 @@ jobs:
 
       # The README's build badge. GitHub's own badge is fixed green/red, so the state is published
       # as a shields endpoint document in the brand's colors instead. It rides along with the report
-      # because this workflow already runs after every build, red or green, and /test-results is the
-      # one tree website-deploy folds back in when it replaces the branch. The prune below only
+      # because this workflow already runs after every build, red or green. The prune below only
       # deletes numbered run folders, so the file survives it.
       #
       # Anything but a finished develop build leaves the published state standing: a cancelled run is
@@ -188,4 +189,4 @@ jobs:
           description: 'Report published'
           state: 'success'
           sha: ${{ github.event.workflow_run.head_sha }}
-          target_url: https://kinotic.ai/test-results/${{ github.event.workflow_run.run_number }}
+          target_url: https://kinotic-ai.github.io/kinotic/test-results/${{ github.event.workflow_run.run_number }}
