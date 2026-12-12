@@ -9,6 +9,7 @@ const docsRedirects: Record<string, string> = {
 
 export default defineNuxtConfig({
   extends: ['docus'],
+  modules: ['nuxt-link-checker'],
   // Canonical site URL for nuxt-site-config consumers (robots, sitemap, OG images, canonical
   // links). Without it they fall back to http://localhost, which leaks into the deployed
   // robots.txt Sitemap line and OG/canonical URLs.
@@ -30,6 +31,11 @@ export default defineNuxtConfig({
       routes: ['/V2', '/V3', '/vc', '/pricing', ...Object.keys(docsRedirects)],
     },
   },
+  // Fails `nuxt generate` on a link to a page that does not exist, or to a heading that does not
+  // exist on the link's own page.
+  linkChecker: {
+    failOnError: true,
+  },
   // The docus sitemap lists content pages only; these are the indexable pages in app/pages.
   sitemap: {
     urls: ['/', '/privacy', '/terms'],
@@ -39,6 +45,13 @@ export default defineNuxtConfig({
   // early without writing /sitemap.xml, so images are served as-is.
   image: {
     provider: 'none',
+  },
+  hooks: {
+    // Every page would otherwise prefetch the chunks of all pages and lazy components.
+    // NuxtLink still prefetches the pages whose links are on screen.
+    'build:manifest': (manifest) => {
+      for (const resource of Object.values(manifest)) resource.prefetch = false
+    },
   },
   runtimeConfig: {
     public: {

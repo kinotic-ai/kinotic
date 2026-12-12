@@ -1,6 +1,9 @@
 <script setup>
 definePageMeta({ layout: 'home', header: false, footer: false })
-useHead({ title: 'Terms of Service' })
+usePageSeo({
+  title: 'Terms of Service',
+  description: 'The terms that apply when you use Kinotic.',
+})
 </script>
 
 <template>
