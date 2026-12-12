@@ -5,6 +5,11 @@
 /_nuxt/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The build manifest keeps its name across builds, and Nuxt polls it to detect a new deployment
+/_nuxt/builds/latest.json
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
+
 # The Allure reports on kinotic-ai.github.io load the site's fonts (allure-theme.css)
 /fonts/*
   Access-Control-Allow-Origin: https://kinotic-ai.github.io
