@@ -2,6 +2,7 @@
 export enum AttentionType {
     FAILED_RUN = 'failed-run',
     FAILED_WORKLOAD = 'failed-workload',
+    PLACEMENT_REFUSED = 'placement-refused',
     WORKLOAD_ON_SILENT_NODE = 'workload-on-silent-node',
     UNREACHABLE_NODE = 'unreachable-node',
     DRAINING_NODE = 'draining-node',

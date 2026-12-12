@@ -38,6 +38,7 @@ import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepoHostType;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
@@ -68,6 +69,7 @@ public class DeleteJobRunner {
 
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
+    private final AlertRepository alertRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
@@ -185,6 +187,8 @@ public class DeleteJobRunner {
                                                                   .compose(v -> deleteEntityDefinitions(definitions)))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForApplication(applicationId, organizationId)))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForApplication(applicationId, organizationId)))
                 .task(task("Delete workload records and logs", "scroll-text", participant,
                            () -> workloadRemovalService.deleteEndedForApplication(applicationId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
@@ -214,6 +218,8 @@ public class DeleteJobRunner {
                                                              this::deleteEntityDefinitions))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, organizationId)))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForProject(projectId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
                            () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))));
         if (project.getRepoHost() == RepoHostType.GITEA) {

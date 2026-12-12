@@ -19,7 +19,7 @@ import { MachineService, type IMachineService } from '@/api/services/security/IM
 import { OwnedPasswordConfigurationService, type IOwnedPasswordConfigurationService } from '@/api/services/security/IOwnedPasswordConfigurationService'
 import { GitHubAppInstallationService, type IGitHubAppInstallationService } from '@/api/services/IGitHubAppInstallationService'
 import { JobMonitoringService, type IJobMonitoringService } from '@/api/services/IJobMonitoringService'
-import { VulnerabilityAlertService, type IVulnerabilityAlertService } from '@/api/services/IVulnerabilityAlertService'
+import { AlertService, type IAlertService } from '@/api/services/IAlertService'
 
 export interface IManagementApiExtension {
     applications: IApplicationService
@@ -42,7 +42,7 @@ export interface IManagementApiExtension {
     ownedPasswordConfigurations: IOwnedPasswordConfigurationService
     machines: IMachineService
     githubAppInstallations: IGitHubAppInstallationService
-    vulnerabilityAlerts: IVulnerabilityAlertService
+    alerts: IAlertService
 }
 
 export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
@@ -68,7 +68,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             ownedPasswordConfigurations: new OwnedPasswordConfigurationService(kinotic),
             machines: new MachineService(kinotic),
             githubAppInstallations: new GitHubAppInstallationService(kinotic),
-            vulnerabilityAlerts: new VulnerabilityAlertService(kinotic),
+            alerts: new AlertService(kinotic),
         }
     }
 }

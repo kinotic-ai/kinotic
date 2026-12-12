@@ -36,6 +36,9 @@ import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.services.deployment.DeploymentOperationsService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
@@ -113,6 +116,9 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Autowired
     private WorkloadRepository workloads;
+
+    @Autowired
+    private AlertRepository alerts;
 
     @Autowired
     private ParticipantIdentityService identities;
@@ -236,6 +242,25 @@ public class DeployWorkerTests extends KinoticTestBase {
         // the VM started with the dropped commit's hosts holds none of them once orphaned
         assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(run)).getStatus());
         assertEquals(run, answered.getWorkloadId(), "the record keeps the run it stopped");
+    }
+
+    @Test
+    public void aFailingMicroserviceHasAnAlertUntilItIsRemoved() throws Exception {
+        MicroserviceDeployment deployment = microservice("worker-alert", "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String alertId = AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId());
+
+        await(microserviceWorker.reconcile(deployment));
+
+        Alert alert = await(alerts.findById(alertId, TEST_ORG_ID));
+        assertNotNull(alert, "a microservice whose intent failed should have its alert");
+        assertEquals(deployment.getProjectId(), alert.getProjectId());
+        assertEquals(deployment.getId(), alert.getSubjectId());
+        assertTrue(alert.getReason().contains("no deployment target"), alert.getReason());
+
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        awaitGone(() -> alerts.findById(alertId, TEST_ORG_ID), "alert " + alertId);
     }
 
     @Test
