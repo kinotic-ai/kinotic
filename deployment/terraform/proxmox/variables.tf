@@ -140,7 +140,7 @@ variable "summit42_version" {
 
 variable "elasticsearch_version" {
   type    = string
-  default = "9.5.1"
+  default = "9.6.0"
 }
 
 variable "loki_version" {
