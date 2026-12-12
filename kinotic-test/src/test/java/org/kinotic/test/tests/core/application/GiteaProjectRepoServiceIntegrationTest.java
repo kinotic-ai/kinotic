@@ -12,9 +12,12 @@ import org.kinotic.management.api.config.GiteaProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.ProjectRepoToken;
+import org.kinotic.management.api.services.GiteaStorageService;
+import org.kinotic.management.internal.api.services.gitea.DefaultGiteaStorageService;
 import org.kinotic.management.internal.api.services.gitea.GiteaClient;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
+import org.springframework.util.unit.DataSize;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -28,6 +31,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.UUID;
@@ -37,24 +41,28 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Exercises {@link GiteaProjectRepoService} against a real Gitea, the image compose.gitea.yml runs: what deleting a
  * project's repository leaves behind, which the {@code project-delete} job relies on, and what a repository refuses
- * and still does while a move to another host copies it. Skips when Docker is unavailable.
+ * and still does while a move to another host copies it, and when an organization has used its storage. Skips when
+ * Docker is unavailable.
  */
 class GiteaProjectRepoServiceIntegrationTest {
 
     private static final String ADMIN_PASSWORD = "kinotic-gitea-admin";
     // Gitea as its own container reaches it, which is where it pushes a repository to in these tests
     private static final String GITEA_FROM_ITSELF = "http://localhost:3000";
+    private static final DataSize STORAGE_LIMIT = DataSize.ofKilobytes(256);
 
     private static GenericContainer<?> gitea;
     private static Vertx vertx;
     private static GiteaClient giteaClient;
     private static GiteaProjectRepoService repoService;
+    private static GiteaProperties giteaProperties;
     private static String giteaUrl;
     private static final HttpClient http = HttpClient.newHttpClient();
 
@@ -84,10 +92,11 @@ class GiteaProjectRepoServiceIntegrationTest {
 
         giteaUrl = "http://" + gitea.getHost() + ":" + gitea.getMappedPort(3000);
         vertx = Vertx.vertx();
-        GiteaProperties giteaProperties = new GiteaProperties().setApiUrl(giteaUrl)
-                                                               .setWorkloadBaseUrl(giteaUrl)
-                                                               .setWebhookBaseUrl(giteaUrl)
-                                                               .setAdminPassword(ADMIN_PASSWORD);
+        giteaProperties = new GiteaProperties().setApiUrl(giteaUrl)
+                                               .setWorkloadBaseUrl(giteaUrl)
+                                               .setWebhookBaseUrl(giteaUrl)
+                                               .setAdminPassword(ADMIN_PASSWORD)
+                                               .setOrganizationStorageLimit(STORAGE_LIMIT);
         KinoticManagementApiProperties properties = new KinoticManagementApiProperties();
         properties.getManagementApi().setApiBaseUrl(giteaUrl);
         giteaClient = new GiteaClient(vertx, giteaProperties);
@@ -176,6 +185,29 @@ class GiteaProjectRepoServiceIntegrationTest {
 
         assertTrue(await(giteaClient.isRepositoryEmpty(target.getRepoFullName())));
         assertEquals("[]", adminBody("/api/v1/repos/" + project.getRepoFullName() + "/push_mirrors").trim());
+    }
+
+    @Test
+    void anOrganizationHasRoomUntilItsRepositoriesReachTheLimit() throws Exception {
+        GiteaStorageService storageService = new DefaultGiteaStorageService(giteaClient, giteaProperties);
+        Project project = projectWithRepository("org-" + suffix());
+        assertTrue(await(storageService.hasRoom(project.getOrganizationId())));
+        assertTrue(await(storageService.hasRoom("org-" + suffix())), "an organization Gitea does not know has room");
+
+        byte[] incompressible = new byte[2 * (int) STORAGE_LIMIT.toBytes()];
+        new SecureRandom().nextBytes(incompressible);
+        JsonObject file = new JsonObject().put("operation", "create")
+                                          .put("path", "large.bin")
+                                          .put("content", Base64.getEncoder().encodeToString(incompressible));
+        await(giteaClient.changeFiles(project.getRepoFullName(), "main", "Add large.bin", new JsonArray().add(file)));
+
+        // Gitea measures a repository after the commit that grew it
+        boolean hasRoom = true;
+        for (int attempt = 0; attempt < 60 && hasRoom; attempt++) {
+            Thread.sleep(500);
+            hasRoom = await(storageService.hasRoom(project.getOrganizationId()));
+        }
+        assertFalse(hasRoom);
     }
 
     /** A project of a new organization whose repository holds one commit. */

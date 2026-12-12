@@ -14,6 +14,8 @@ services:
       # Gitea hosts Git repositories and nothing else
       GITEA__actions__ENABLED: "false"
       GITEA__packages__ENABLED: "false"
+      # git's receive.maxInputSize, in bytes: one push carries at most 500 MiB
+      GITEA__git_0X2E_config__receive_0X2E_maxInputSize: "524288000"
       # Push webhooks go to the management server on the compose network
       GITEA__webhook__ALLOWED_HOST_LIST: private,loopback
       # The account the servers administer Gitea with, the well-known demonstration administrator GiteaClient signs

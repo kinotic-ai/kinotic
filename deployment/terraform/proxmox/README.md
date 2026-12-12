@@ -229,7 +229,9 @@ network reaches it, and it has no hostname, certificate or edge route: the manag
 servers administer it at `http://<.27>:3000`, and a person's Git client, a coding agent and a
 deployment's sync workload clone and push through the management server's
 `https://<api hostname>/git`, which forwards Git's requests to it for a repository's token alone, never
-for an account's password. Gitea Actions and its package registry are switched off. Gitea delivers each repository's
+for an account's password. Gitea Actions and its package registry are switched off, one push carries at most
+500 MiB, and the management server refuses the pushes of an organization whose repositories hold
+`kinotic.managementApi.gitea.organizationStorageLimit` (1 GB) together. Gitea delivers each repository's
 push webhook to the management server's private address. Its repositories and SQLite database are in
 `/var/lib/kinotic/data/<prefix>gitea`, its `app.ini` in `/var/lib/kinotic/data/<prefix>gitea-config`.
 

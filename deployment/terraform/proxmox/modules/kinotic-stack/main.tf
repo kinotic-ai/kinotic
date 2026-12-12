@@ -373,6 +373,9 @@ locals {
         # queued for a runner, and no package registry is offered
         GITEA__actions__ENABLED               = "false"
         GITEA__packages__ENABLED              = "false"
+        # git's receive.maxInputSize, in bytes: one push carries at most 500 MiB, which bounds how far
+        # past kinotic.managementApi.gitea.organizationStorageLimit an organization's last push takes it
+        GITEA__git_0X2E_config__receive_0X2E_maxInputSize = "524288000"
         GITEA__database__DB_TYPE              = "sqlite3"
         GITEA__webhook__ALLOWED_HOST_LIST     = "private"
         # Push webhooks go to the management server's private address, which its certificate, issued

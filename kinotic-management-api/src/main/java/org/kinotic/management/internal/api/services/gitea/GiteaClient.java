@@ -46,6 +46,7 @@ public class GiteaClient {
     private static final String ALL_BRANCHES = "**";
     private static final String ALL_TAGS = "*";
     private static final int USER_PAGE_SIZE = 50;
+    private static final int REPOSITORY_PAGE_SIZE = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Vertx vertx;
@@ -273,6 +274,38 @@ public class GiteaClient {
                                                     .map(token -> send(asAdmin(HttpMethod.DELETE, userUri + "/" + token.getLong("id")), null))
                                                     .toList()))
                 .mapEmpty();
+    }
+
+    /**
+     * The size in bytes of the repositories of the organization {@code name} together, as Gitea last measured each;
+     * 0 for an organization that doesn't exist.
+     */
+    public Future<Long> findOrganizationSize(String name) {
+        return findOrganizationSize(name, 1, 0L);
+    }
+
+    // Gitea pages the repository list; an empty page ends it
+    private Future<Long> findOrganizationSize(String name, int page, long found) {
+        return send(asAdmin(HttpMethod.GET, "/orgs/" + name + "/repos?limit=" + REPOSITORY_PAGE_SIZE + "&page=" + page), null)
+                .compose(response -> {
+                    Future<Long> ret;
+                    if (response.statusCode() == 404) {
+                        ret = Future.succeededFuture(found);
+                    } else {
+                        ret = expect(response, "list the repositories of " + name, 200).compose(v -> {
+                            JsonArray repositories = response.bodyAsJsonArray();
+                            // Gitea reports a repository's size in KiB
+                            long size = repositories.stream()
+                                                    .map(JsonObject.class::cast)
+                                                    .mapToLong(repository -> repository.getLong("size", 0L) * 1024)
+                                                    .sum();
+                            return repositories.isEmpty()
+                                    ? Future.succeededFuture(found)
+                                    : findOrganizationSize(name, page + 1, found + size);
+                        });
+                    }
+                    return ret;
+                });
     }
 
     /** The login names of every account on the server. */

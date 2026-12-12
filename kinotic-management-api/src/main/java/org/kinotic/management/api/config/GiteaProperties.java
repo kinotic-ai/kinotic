@@ -1,5 +1,6 @@
 package org.kinotic.management.api.config;
 
+import org.springframework.util.unit.DataSize;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -50,5 +51,11 @@ public class GiteaProperties {
 
     /** Password of Gitea's {@code kinotic_admin} administrator, which the servers administer Gitea as. */
     private String adminPassword;
+
+    /**
+     * How much the repositories of one organization may hold together on Gitea. An organization at or over it is
+     * refused every push until it moves a project to GitHub or deletes one.
+     */
+    private DataSize organizationStorageLimit = DataSize.ofGigabytes(1);
 
 }
