@@ -144,6 +144,14 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertTrue(repoService.permits(write, project.getRepoFullName(), true));
         assertFalse(repoService.permits(write, other.getRepoFullName(), false));
         assertFalse(repoService.permits(write, other.getRepoFullName(), true));
+        // names that hold the repository's, or that Gitea reads as it or as something of it
+        String name = project.getRepoFullName();
+        assertFalse(repoService.permits(write, name + ".wiki", false));
+        assertFalse(repoService.permits(write, name + "-2", false));
+        assertFalse(repoService.permits(write, "x" + name, false));
+        assertFalse(repoService.permits(write, name.substring(0, name.length() - 1), false));
+        assertFalse(repoService.permits(write, name.toUpperCase(), false));
+        assertFalse(repoService.permits(write, name.replace("/", "/../" + project.getOrganizationId() + "/"), false));
     }
 
     @Test

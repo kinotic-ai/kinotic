@@ -119,7 +119,10 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
 
     private void forward(RoutingContext ctx) {
         HttpServerRequest request = ctx.request();
-        String giteaUri = request.uri().substring(GiteaProperties.GIT_PROXY_PATH.length());
+        // Built from the path that was matched and granted, never from the request target as it was sent, which may
+        // be an absolute URI
+        String giteaUri = request.path().substring(GiteaProperties.GIT_PROXY_PATH.length())
+                          + (request.query() != null ? "?" + request.query() : "");
         RequestOptions options = new RequestOptions().setMethod(request.method())
                                                      .setAbsoluteURI(giteaProperties.getApiUrl() + giteaUri);
         REQUEST_HEADERS.forEach(name -> {

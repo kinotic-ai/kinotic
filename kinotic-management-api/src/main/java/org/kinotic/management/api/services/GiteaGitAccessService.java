@@ -14,7 +14,8 @@ public interface GiteaGitAccessService {
      * Says whether a token grants a Git request for a repository.
      *
      * @param token        what Git presented as its password
-     * @param repoFullName the {@code owner/name} of the repository the request is for
+     * @param repoFullName the {@code owner/name} of the repository the request is for, spelled as the clone URL
+     *                     issued with the token spells it
      * @param push         whether the request pushes to the repository; otherwise it fetches from it
      * @return whether the system issued the token for that repository, with the access the request needs, less than
      *         an hour ago

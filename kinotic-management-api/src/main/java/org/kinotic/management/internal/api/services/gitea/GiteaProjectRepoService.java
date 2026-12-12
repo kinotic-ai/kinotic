@@ -76,8 +76,8 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, GiteaGit
                     String[] parts = new String(claims, StandardCharsets.UTF_8).split(CLAIM_SEPARATOR, 3);
                     GiteaRepoAccess access = GiteaRepoAccess.valueOf(parts[0]);
                     ret = Instant.now().getEpochSecond() < Long.parseLong(parts[1])
-                          // Gitea reads a repository's name without regard to case
-                          && parts[2].equalsIgnoreCase(repoFullName)
+                          // the name as it was issued: Gitea also answers to other spellings of it, which grant nothing
+                          && parts[2].equals(repoFullName)
                           && (!push || access == GiteaRepoAccess.WRITE);
                 }
             } catch (IllegalArgumentException e) {
