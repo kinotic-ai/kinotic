@@ -81,6 +81,11 @@ variable "apps_api_domains" {
   type        = list(string)
 }
 
+variable "management_api_domains" {
+  description = "Every environment's management API hostname, api.<domain> for production and stage-api.<domain> for stage: each management server answers the callback of the Microsoft organization sign-up registration at it, so an Entra sign-up fails with a redirect URI mismatch where one is missing"
+  type        = list(string)
+}
+
 # Operator-supplied: the OAuth client_secret issued by Google Cloud Console for the
 # Kinotic social-signup OAuth client. Provide via `TF_VAR_google_client_secret`
 # at apply time — never commit a value here. After the first apply the AKV secret is
@@ -212,16 +217,20 @@ resource "azuread_application" "kinotic_platform" {
     requested_access_token_version = 2
   }
 
-  # Web-platform redirect URIs — used by the server-side OIDC flow. The registration is the
-  # system's APP_SOCIAL row "entra-platform" (V1__init.sql), offered at application logins
-  # only, so every flow through it returns to the app server's shared host, the one redirect
-  # URI the registration needs per environment (ApplicationSocialLoginHandler). Microsoft
-  # permits http://localhost:* for dev without HTTPS: the last URI is a developer's app
-  # server on its api-gateway port.
+  # Web-platform redirect URIs — used by the server-side OIDC flow. The registration is two of
+  # the system's rows. The APP_SOCIAL row "entra-platform" (V1__init.sql) is offered at
+  # application logins, so every flow through it returns to the app server's shared host
+  # (ApplicationSocialLoginHandler). The ORG_SIGNUP row "entra-signup"
+  # (V15__org_signup_google_microsoft.sql) is offered at organization sign-up and login, so every
+  # flow through it returns to the management server. Microsoft permits http://localhost:* for
+  # dev without HTTPS: those URIs are a developer's app server and management server on their
+  # api-gateway ports.
   web {
     redirect_uris = concat(
       [for domain in var.apps_api_domains : "https://${domain}/api/auth/app/login/social/callback/entra-platform"],
       ["http://localhost:58505/api/auth/app/login/social/callback/entra-platform"],
+      [for domain in var.management_api_domains : "https://${domain}/api/auth/org/login/social/callback/entra-signup"],
+      ["http://localhost:58503/api/auth/org/login/social/callback/entra-signup"],
     )
     implicit_grant {
       access_token_issuance_enabled = false

@@ -422,7 +422,8 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
 ### Setting it up
 
 1. **The Azure side.** In `../azure/dev-server`, the `stage` workspace, then the `global` root's
-   `apps_api_domains`, which lists stage's app server for the shared Entra registration:
+   `apps_api_domains` and `management_api_domains`, which list stage's app server and management
+   server for the shared Entra registration:
 
    ```bash
    cd ../azure/dev-server

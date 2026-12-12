@@ -106,13 +106,14 @@ import type { CompleteOrgRequest } from '@kinotic-ai/management-api'
 import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath } from '@/pages/login/organizationLogin'
 
 /**
- * Lands here after the GitHub registration's callback, `/api/auth/org/login/social/callback/:configId`, redirects with `?token=<verificationToken>`
+ * Lands here after a sign-up registration's callback, `/api/auth/org/login/social/callback/:configId`, redirects with `?token=<verificationToken>&provider=<key>`
  * (a {@code PendingRegistration}). The organizations the identity already signs in to, if any, are offered first, so a
  * person who meant to sign in goes to one of their logins instead. The user supplies an org name; we POST to
  * `/api/auth/org/signup/social/complete`, the backend creates the Organization + admin ParticipantIdentity and
- * establishes the browser session, which we then use to open the realtime connection. A
- * "Connect GitHub" step then explains the repository-access authorization before sending the
- * tab into the GitHub App install so the new org is project-ready.
+ * establishes the browser session, which we then use to open the realtime connection. For a founder who
+ * signed up with GitHub, a "Connect GitHub" step then explains the repository-access authorization before
+ * sending the tab into the GitHub App install, so the new org's projects go to their GitHub account. Any
+ * other founder goes to the landing page, and Kinotic hosts their projects' repositories.
  */
 const orgName = ref('')
 const orgDescription = ref('')
@@ -186,9 +187,13 @@ async function handleSubmit() {
     trackSignUp('cloud_signup_completed', 'social')
     // The org and admin user are created and the session established; connect with it.
     await userState.login()
-    // Explain the second GitHub round-trip (repository access) before redirecting —
-    // landing on GitHub again unannounced right after authorizing reads as an error.
-    step.value = 'connect'
+    if (route.query.provider === 'github') {
+      // Explain the second GitHub round-trip (repository access) before redirecting —
+      // landing on GitHub again unannounced right after authorizing reads as an error.
+      step.value = 'connect'
+    } else {
+      await KINOTIC_UI.navigate('/')
+    }
   } catch (err) {
     displayError(err instanceof Error ? err.message : 'Sign-up failed')
   } finally {

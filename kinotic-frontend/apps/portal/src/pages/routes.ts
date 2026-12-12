@@ -44,7 +44,7 @@ function organizationPage(path: string, sidebar: SidebarItemMeta, children: Rout
 }
 
 // Sends the browser to the sign-up page the management server offers: the email and password form where it offers
-// one, as a demonstration server does, and GitHub's otherwise. A server that cannot be asked leaves the page as asked for.
+// one, as a demonstration server does, and the providers' otherwise. A server that cannot be asked leaves the page as asked for.
 async function toOfferedSignUp(to: RouteLocationNormalized): Promise<true | string> {
   let offered: string | null = null
   try {
@@ -291,7 +291,7 @@ const pageRoutes: RouteRecordRaw[] = [
   },
   {
     path: '/signup',
-    component: () => import('@/pages/signup/GithubSignup.vue'),
+    component: () => import('@/pages/signup/ProviderSignup.vue'),
     beforeEnter: toOfferedSignUp,
     meta: { authenticationRequired: false } as RouteMeta
   },
