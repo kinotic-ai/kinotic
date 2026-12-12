@@ -176,20 +176,17 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
-     * The workloads made by the given record that failed since the given time with one of the given
-     * failure types, newest first.
+     * The workloads made by the given record that failed since the given time, newest first.
      *
      * @param parent the record that made the workloads
      * @param since  the earliest end to include, in epoch milliseconds
-     * @param types  the failure types to include
      * @param limit  the most workloads to return
      * @return the failed workloads, the most recently ended first
      */
-    public Future<List<Workload>> findFailedFor(WatchedParent parent, long since, Set<WorkloadFailureType> types, int limit) {
+    public Future<List<Workload>> findFailedFor(WatchedParent parent, long since, int limit) {
         Validate.notNull(parent, "parent cannot be null");
-        Validate.notEmpty(types, "types cannot be empty");
         return findAll(Pageable.create(0, limit, null),
-                       b -> b.query(composeFilter(failedFor(parent, since), failureTypeIn(types)))
+                       b -> b.query(failedFor(parent, since))
                              .sort(so -> so.field(f -> f.field("updated").order(SortOrder.Desc))))
                 .map(Page::getContent);
     }

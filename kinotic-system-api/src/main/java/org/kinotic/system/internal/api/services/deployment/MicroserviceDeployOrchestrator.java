@@ -73,8 +73,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private static final Duration BACKOFF_DELAY = Duration.ofSeconds(10);
     private static final Duration MAX_BACKOFF_DELAY = Duration.ofMinutes(5);
     private static final Duration BACKOFF_RESET = Duration.ofMinutes(10);
-    // ten seconds doubled five times passes the cap, so older failures cannot lengthen the wait
-    private static final int BACKOFF_HISTORY = 6;
+    // ten seconds doubled five times passes the cap, so six backed-off failures are enough; the history
+    // also holds the losses between them
+    private static final int BACKOFF_HISTORY = 20;
 
     // How long a VM its node lost, or whose start went unanswered, waits once the prompt restart was lost too, and
     // the longest it waits; losses older than the window no longer count, so a node back from an
@@ -236,7 +237,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     // failing service costs a VM every five minutes at most; a new intent counts from zero
     private Future<Requeue> restartAfterBackoff(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                                 ProjectDeployment target, MicroserviceArtifact artifact) {
-        return workloadRepository.findFailedFor(madeBy(current), current.getState().getDesiredAt(), BACKED_OFF, BACKOFF_HISTORY)
+        return workloadRepository.findFailedFor(madeBy(current), current.getState().getDesiredAt(), BACKOFF_HISTORY)
                 .compose(failures -> {
                     long attempts = failuresInARow(failures);
                     return restartAfter(current, desired, workload, target, artifact,
@@ -245,13 +246,16 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 });
     }
 
-    // The failures newest first, up to and including one whose run stayed up long enough to reset
-    // the count; a failure before the current intent is not counted, so a restart asked for since
-    // the last failure starts the microservice at once
+    // The backed-off failures newest first, up to and including the first run of any failure type that
+    // stayed up long enough to reset the count; a failure before the current intent is not counted, so a
+    // restart asked for since the last failure starts the microservice at once
     private static long failuresInARow(List<Workload> failures) {
         long ret = 0;
         for (Workload failure : failures) {
-            ret++;
+            boolean backedOff = failure.getFailure() != null && BACKED_OFF.contains(failure.getFailure().type());
+            if (backedOff) {
+                ret++;
+            }
             if (ranFor(failure).compareTo(BACKOFF_RESET) >= 0) {
                 break;
             }
