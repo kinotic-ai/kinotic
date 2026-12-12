@@ -99,7 +99,10 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
         // Held until Gitea's request is open, so no byte of a push is read before it can be forwarded
         request.pause();
         String endpoint = path.group("endpoint");
-        if (RECEIVE_PACK.equals(endpoint) || RECEIVE_PACK.equals(request.getParam("service"))) {
+        boolean push = RECEIVE_PACK.equals(endpoint) || RECEIVE_PACK.equals(request.getParam("service"));
+        // A request with no credential costs Gitea a 401 and nothing else, so only one that presents a token is
+        // worth a look at the organization's storage
+        if (push && authorization != null) {
             giteaStorageService.hasRoom(path.group("owner"))
                                .onSuccess(hasRoom -> {
                                    if (hasRoom) {

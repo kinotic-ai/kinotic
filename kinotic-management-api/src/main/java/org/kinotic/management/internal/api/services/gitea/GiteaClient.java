@@ -42,6 +42,9 @@ public class GiteaClient {
     private static final String ADMIN_USERNAME = "kinotic_admin";
     private static final String DEFAULT_BRANCH = "main";
     private static final String TOKEN_NAME_PREFIX = "kinotic-";
+    // Gitea's scope for every part of its API
+    private static final String ADMIN_TOKEN_SCOPE = "all";
+    private static final Duration ADMIN_TOKEN_LIFETIME = Duration.ofHours(1);
     // The glob that names every branch, nested ones included, and the one that names every tag
     private static final String ALL_BRANCHES = "**";
     private static final String ALL_TAGS = "*";
@@ -52,6 +55,8 @@ public class GiteaClient {
     private final Vertx vertx;
     private final GiteaProperties giteaProperties;
     private WebClient webClient;
+    private volatile String adminToken;
+    private volatile long adminTokenRefreshAt;
 
     @PostConstruct
     public void start() {
@@ -71,11 +76,11 @@ public class GiteaClient {
     /** Creates the organization {@code name}, private, when it doesn't exist. */
     public Future<Void> ensureOrganization(String name) {
         JsonObject body = new JsonObject().put("username", name).put("visibility", "private");
-        return send(asAdmin(HttpMethod.POST, "/orgs"), body).compose(created -> {
+        return send(HttpMethod.POST, "/orgs", body).compose(created -> {
             Future<Void> ret;
             if (created.statusCode() == 422) {
                 // Gitea answers 422 for an organization that exists and for a name it refuses, so the lookup decides
-                ret = send(asAdmin(HttpMethod.GET, "/orgs/" + name), null)
+                ret = send(HttpMethod.GET, "/orgs/" + name, null)
                         .compose(found -> found.statusCode() == 200
                                 ? Future.<Void>succeededFuture()
                                 : expect(created, "create the organization " + name, 201));
@@ -95,7 +100,7 @@ public class GiteaClient {
         if (description != null && !description.isBlank()) {
             body.put("description", description);
         }
-        return send(asAdmin(HttpMethod.POST, "/orgs/" + owner + "/repos"), body)
+        return send(HttpMethod.POST, "/orgs/" + owner + "/repos", body)
                 .compose(response -> expect(response, "create the repository " + owner + "/" + name, 201)
                         .map(v -> {
                             JsonObject repo = response.bodyAsJsonObject();
@@ -116,23 +121,23 @@ public class GiteaClient {
                                             .put("remote_password", password)
                                             .put("interval", "0")
                                             .put("sync_on_commit", false);
-        return send(asAdmin(HttpMethod.POST, mirrorsUri), mirror)
+        return send(HttpMethod.POST, mirrorsUri, mirror)
                 .compose(created -> expect(created, "add a push mirror to " + fullName, 200)
                         .map(v -> created.bodyAsJsonObject().getString("remote_name")))
                 .compose(remoteName -> {
                     String mirrorUri = mirrorsUri + "/" + remoteName;
                     // Gitea pushes before it answers the sync, and keeps the push's error on the mirror
-                    return send(asAdmin(HttpMethod.POST, mirrorsUri + "-sync"), null)
+                    return send(HttpMethod.POST, mirrorsUri + "-sync", null)
                             .compose(synced -> synced.statusCode() == 200
                                     ? Future.<Void>succeededFuture()
-                                    : send(asAdmin(HttpMethod.GET, mirrorUri), null)
+                                    : send(HttpMethod.GET, mirrorUri, null)
                                             .compose(found -> Future.<Void>failedFuture(new IllegalStateException(
                                                     "Gitea could not push " + fullName + " to " + remoteUrl + ": "
                                                     + (found.statusCode() == 200
                                                             ? found.bodyAsJsonObject().getString("last_error")
                                                             : synced.bodyAsString())))))
                             // the mirror holds the password, so it goes whether or not the push worked
-                            .eventually(() -> send(asAdmin(HttpMethod.DELETE, mirrorUri), null)
+                            .eventually(() -> send(HttpMethod.DELETE, mirrorUri, null)
                                     .compose(deleted -> expect(deleted, "delete the push mirror of " + fullName, 204, 404))
                                     // eventually drops this failure, and the mirror left behind holds the password
                                     .onFailure(err -> log.error("The push mirror {} of {} was not deleted",
@@ -150,26 +155,26 @@ public class GiteaClient {
         JsonObject tags = new JsonObject().put("name_pattern", ALL_TAGS)
                                           .put("whitelist_usernames", new JsonArray().add(ADMIN_USERNAME));
         // 403: Gitea's answer for a protection that exists, from a move that was interrupted
-        return send(asAdmin(HttpMethod.POST, "/repos/" + fullName + "/branch_protections"), branches)
+        return send(HttpMethod.POST, "/repos/" + fullName + "/branch_protections", branches)
                 .compose(created -> expect(created, "protect the branches of " + fullName, 201, 403))
-                .compose(v -> send(asAdmin(HttpMethod.POST, "/repos/" + fullName + "/tag_protections"), tags))
+                .compose(v -> send(HttpMethod.POST, "/repos/" + fullName + "/tag_protections", tags))
                 .compose(created -> expect(created, "protect the tags of " + fullName, 201, 403));
     }
 
     /** Accepts pushes to the repository again, after {@link #denyPushes}. */
     public Future<Void> allowPushes(String fullName) {
         String tagProtectionsUri = "/repos/" + fullName + "/tag_protections";
-        return send(asAdmin(HttpMethod.DELETE, "/repos/" + fullName + "/branch_protections/" + ALL_BRANCHES), null)
+        return send(HttpMethod.DELETE, "/repos/" + fullName + "/branch_protections/" + ALL_BRANCHES, null)
                 .compose(deleted -> expect(deleted, "unprotect the branches of " + fullName, 204, 404))
-                .compose(v -> send(asAdmin(HttpMethod.GET, tagProtectionsUri), null))
+                .compose(v -> send(HttpMethod.GET, tagProtectionsUri, null))
                 .compose(listed -> expect(listed, "list the tag protections of " + fullName, 200)
                         .map(v -> listed.bodyAsJsonArray()))
                 .compose(protections -> Future.all(
                         protections.stream()
                                    .map(JsonObject.class::cast)
                                    .filter(protection -> ALL_TAGS.equals(protection.getString("name_pattern")))
-                                   .map(protection -> send(asAdmin(HttpMethod.DELETE,
-                                                                   tagProtectionsUri + "/" + protection.getLong("id")), null)
+                                   .map(protection -> send(HttpMethod.DELETE,
+                                                                   tagProtectionsUri + "/" + protection.getLong("id"), null)
                                            .compose(deleted -> expect(deleted, "unprotect the tags of " + fullName, 204, 404)))
                                    .toList()))
                 .mapEmpty();
@@ -177,19 +182,19 @@ public class GiteaClient {
 
     /** Deletes the repository, when it exists. */
     public Future<Void> deleteRepository(String fullName) {
-        return send(asAdmin(HttpMethod.DELETE, "/repos/" + fullName), null)
+        return send(HttpMethod.DELETE, "/repos/" + fullName, null)
                 .compose(response -> expect(response, "delete the repository " + fullName, 204, 404));
     }
 
     /** Deletes the account {@code username} with its tokens, when it exists. */
     public Future<Void> deleteAccount(String username) {
-        return send(asAdmin(HttpMethod.DELETE, "/admin/users/" + username), null)
+        return send(HttpMethod.DELETE, "/admin/users/" + username, null)
                 .compose(response -> expect(response, "delete the account " + username, 204, 404));
     }
 
     /** Whether the repository has no commit yet. */
     public Future<Boolean> isRepositoryEmpty(String fullName) {
-        return send(asAdmin(HttpMethod.GET, "/repos/" + fullName), null)
+        return send(HttpMethod.GET, "/repos/" + fullName, null)
                 .compose(response -> expect(response, "find the repository " + fullName, 200)
                         .map(v -> response.bodyAsJsonObject().getBoolean("empty", false)));
     }
@@ -197,13 +202,13 @@ public class GiteaClient {
     /** Commits {@code files}, Gitea's file operations, to {@code branch} of the repository in one commit. */
     public Future<Void> changeFiles(String fullName, String branch, String message, JsonArray files) {
         JsonObject body = new JsonObject().put("branch", branch).put("message", message).put("files", files);
-        return send(asAdmin(HttpMethod.POST, "/repos/" + fullName + "/contents"), body)
+        return send(HttpMethod.POST, "/repos/" + fullName + "/contents", body)
                 .compose(response -> expect(response, "commit to " + fullName, 201));
     }
 
     /** Gives the repository a push webhook delivering to {@code url}, signed with {@code secret}, when it has none. */
     public Future<Void> ensurePushWebhook(String fullName, String url, String secret) {
-        return send(asAdmin(HttpMethod.GET, "/repos/" + fullName + "/hooks"), null).compose(found -> {
+        return send(HttpMethod.GET, "/repos/" + fullName + "/hooks", null).compose(found -> {
             Future<Void> ret;
             boolean exists = found.statusCode() == 200
                     && found.bodyAsJsonArray().stream()
@@ -217,7 +222,7 @@ public class GiteaClient {
                         .put("active", true)
                         .put("events", new JsonArray().add("push"))
                         .put("config", new JsonObject().put("url", url).put("content_type", "json").put("secret", secret));
-                ret = send(asAdmin(HttpMethod.POST, "/repos/" + fullName + "/hooks"), body)
+                ret = send(HttpMethod.POST, "/repos/" + fullName + "/hooks", body)
                         .compose(response -> expect(response, "add the webhook of " + fullName, 201));
             }
             return ret;
@@ -238,9 +243,9 @@ public class GiteaClient {
                                               .put("must_change_password", false)
                                               .put("visibility", "private");
         // 409: the account exists from an earlier credential of the same repository
-        return send(asAdmin(HttpMethod.POST, "/admin/users"), account)
+        return send(HttpMethod.POST, "/admin/users", account)
                 .compose(created -> expect(created, "create the account " + username, 201, 409))
-                .compose(v -> send(asAdmin(HttpMethod.PUT, "/repos/" + fullName + "/collaborators/" + username),
+                .compose(v -> send(HttpMethod.PUT, "/repos/" + fullName + "/collaborators/" + username,
                                    new JsonObject().put("permission", permission)))
                 .compose(response -> expect(response, "add " + username + " to " + fullName, 204));
     }
@@ -256,8 +261,7 @@ public class GiteaClient {
         long now = System.currentTimeMillis();
         String userUri = "/users/" + username + "/tokens";
         return deleteTokensCreatedBefore(username, now - lifetime.toMillis())
-                .compose(v -> send(asAdmin(HttpMethod.POST, userUri),
-                                   new JsonObject().put("name", TOKEN_NAME_PREFIX + now + "-" + UUID.randomUUID())
+                .compose(v -> sendWithPassword(HttpMethod.POST, userUri, new JsonObject().put("name", TOKEN_NAME_PREFIX + now + "-" + UUID.randomUUID())
                                                    .put("scopes", new JsonArray().add(scope))))
                 .compose(created -> expect(created, "create a token of " + username, 201)
                         .map(v -> created.bodyAsJsonObject().getString("sha1")));
@@ -266,12 +270,12 @@ public class GiteaClient {
     /** Deletes the tokens this client created for {@code username} before {@code instant}, in epoch milliseconds. */
     public Future<Void> deleteTokensCreatedBefore(String username, long instant) {
         String userUri = "/users/" + username + "/tokens";
-        return send(asAdmin(HttpMethod.GET, userUri), null)
+        return sendWithPassword(HttpMethod.GET, userUri, null)
                 .compose(listed -> expect(listed, "list the tokens of " + username, 200).map(v -> listed.bodyAsJsonArray()))
                 .compose(tokens -> Future.all(tokens.stream()
                                                     .map(JsonObject.class::cast)
                                                     .filter(token -> createdBefore(token.getString("name"), instant))
-                                                    .map(token -> send(asAdmin(HttpMethod.DELETE, userUri + "/" + token.getLong("id")), null))
+                                                    .map(token -> sendWithPassword(HttpMethod.DELETE, userUri + "/" + token.getLong("id"), null))
                                                     .toList()))
                 .mapEmpty();
     }
@@ -286,7 +290,7 @@ public class GiteaClient {
 
     // Gitea pages the repository list; an empty page ends it
     private Future<Long> findOrganizationSize(String name, int page, long found) {
-        return send(asAdmin(HttpMethod.GET, "/orgs/" + name + "/repos?limit=" + REPOSITORY_PAGE_SIZE + "&page=" + page), null)
+        return send(HttpMethod.GET, "/orgs/" + name + "/repos?limit=" + REPOSITORY_PAGE_SIZE + "&page=" + page, null)
                 .compose(response -> {
                     Future<Long> ret;
                     if (response.statusCode() == 404) {
@@ -315,7 +319,7 @@ public class GiteaClient {
 
     // Gitea pages the account list; an empty page ends it
     private Future<List<String>> findUsernames(int page, List<String> found) {
-        return send(asAdmin(HttpMethod.GET, "/admin/users?limit=" + USER_PAGE_SIZE + "&page=" + page), null)
+        return send(HttpMethod.GET, "/admin/users?limit=" + USER_PAGE_SIZE + "&page=" + page, null)
                 .compose(response -> expect(response, "list the accounts", 200).map(v -> response.bodyAsJsonArray()))
                 .compose(users -> {
                     users.stream().map(JsonObject.class::cast).forEach(user -> found.add(user.getString("login")));
@@ -337,10 +341,50 @@ public class GiteaClient {
         return ret;
     }
 
+    private Future<HttpResponse<Buffer>> send(HttpMethod method, String uri, JsonObject body) {
+        return sendWithToken(method, uri, body).compose(response -> {
+            Future<HttpResponse<Buffer>> ret;
+            if (response.statusCode() == 401) {
+                // Gitea no longer holds the token, as after a restore from a backup, so the call is made with a new one
+                adminTokenRefreshAt = 0;
+                ret = sendWithToken(method, uri, body);
+            } else {
+                ret = Future.succeededFuture(response);
+            }
+            return ret;
+        });
+    }
+
+    private Future<HttpResponse<Buffer>> sendWithToken(HttpMethod method, String uri, JsonObject body) {
+        return adminToken().compose(token -> send(request(method, uri).putHeader("Authorization", "token " + token), body));
+    }
+
     // Basic authentication: Gitea manages another account's tokens only for a site administrator signed in this way
-    private HttpRequest<Buffer> asAdmin(HttpMethod method, String uri) {
-        return webClient.requestAbs(method, giteaProperties.getApiUrl() + "/api/v1" + uri)
-                        .basicAuthentication(ADMIN_USERNAME, giteaProperties.getAdminPassword());
+    private Future<HttpResponse<Buffer>> sendWithPassword(HttpMethod method, String uri, JsonObject body) {
+        return send(request(method, uri).basicAuthentication(ADMIN_USERNAME, giteaProperties.getAdminPassword()), body);
+    }
+
+    // Gitea hashes a password on every request that presents one, which costs it some 80 ms of a core, and looks a
+    // token up in a tenth of that, so the administrator's calls present a token of its own. The token is replaced at
+    // half its lifetime, and createToken deletes the ones older than the whole of it, so one in use is never deleted.
+    private Future<String> adminToken() {
+        long now = System.currentTimeMillis();
+        Future<String> ret;
+        if (now < adminTokenRefreshAt) {
+            ret = Future.succeededFuture(adminToken);
+        } else {
+            ret = createToken(ADMIN_USERNAME, ADMIN_TOKEN_SCOPE, ADMIN_TOKEN_LIFETIME).map(token -> {
+                // the token first: a reader that sees the new time finds the new token
+                adminToken = token;
+                adminTokenRefreshAt = now + ADMIN_TOKEN_LIFETIME.toMillis() / 2;
+                return token;
+            });
+        }
+        return ret;
+    }
+
+    private HttpRequest<Buffer> request(HttpMethod method, String uri) {
+        return webClient.requestAbs(method, giteaProperties.getApiUrl() + "/api/v1" + uri);
     }
 
     private static Future<HttpResponse<Buffer>> send(HttpRequest<Buffer> request, JsonObject body) {
