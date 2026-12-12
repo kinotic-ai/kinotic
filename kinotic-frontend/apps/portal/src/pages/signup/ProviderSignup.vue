@@ -5,7 +5,7 @@
 
       <p class="mb-4 max-w-88 text-center leading-normal text-muted-color text-[0.9375rem]">
         Sign up with GitHub to keep your projects' repositories in your own GitHub account.
-        With Google or Microsoft, Kinotic hosts them for you, and you can move them to GitHub later.
+        With Google or Microsoft, Kinotic hosts them for you where it offers hosting, and you can move them to GitHub later.
       </p>
 
       <div class="w-full max-w-80 flex flex-col gap-3 mt-2 mb-6">

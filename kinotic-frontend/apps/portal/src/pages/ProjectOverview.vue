@@ -225,6 +225,8 @@ watch(() => props.projectId, () => {
 }, { immediate: true })
 
 async function load(): Promise<void> {
+  // the page is reused for the next project, so a load that ends after the page moved on is dropped
+  const projectId = props.projectId
   loading.value = true
   error.value = null
   project.value = null
@@ -233,29 +235,40 @@ async function load(): Promise<void> {
   uis.value = []
   try {
     const [loadedProject, loadedDeployment, loadedMicroservices, loadedUis] = await Promise.all([
-      Kinotic.projects.findById(props.projectId),
-      Kinotic.projects.findDeployment(props.projectId),
-      Kinotic.microserviceDeployments.findAllForProject(props.projectId),
-      Kinotic.uiDeployments.findAllForProject(props.projectId)
+      Kinotic.projects.findById(projectId),
+      Kinotic.projects.findDeployment(projectId),
+      Kinotic.microserviceDeployments.findAllForProject(projectId),
+      Kinotic.uiDeployments.findAllForProject(projectId)
     ])
-    repoHost.value = loadedProject ? await projectRepositoryHost(loadedProject) : null
+    const loadedRepoHost = loadedProject ? await projectRepositoryHost(loadedProject) : null
     // an organization's next project goes to GitHub once it has linked it
-    gitHubLinked.value = loadedProject?.repoHost === RepoHostType.GITEA
+    const loadedGitHubLinked = loadedProject?.repoHost === RepoHostType.GITEA
         && (await repositoryHost()).type === RepoHostType.GITHUB
-    project.value = loadedProject
-    deployment.value = loadedDeployment
-    microservices.value = loadedMicroservices
-    uis.value = loadedUis
+    if (projectId === props.projectId) {
+      repoHost.value = loadedRepoHost
+      gitHubLinked.value = loadedGitHubLinked
+      project.value = loadedProject
+      deployment.value = loadedDeployment
+      microservices.value = loadedMicroservices
+      uis.value = loadedUis
+    }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
+    if (projectId === props.projectId) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
-    loading.value = false
+    if (projectId === props.projectId) {
+      loading.value = false
+    }
   }
 }
 
 function confirmMoveToGitHub(): void {
-  // the page is reused for the next project, so the move keeps the id it was confirmed for
-  const projectId = props.projectId
+  // the page is reused for the next project, so the move keeps the id of the project it was confirmed for
+  const projectId = project.value?.id
+  if (!projectId || projectId !== props.projectId) {
+    return
+  }
   confirm.require({
     header: 'Move the repository to GitHub',
     message: 'A repository of the same name is created in your linked GitHub account with every branch, tag and '
