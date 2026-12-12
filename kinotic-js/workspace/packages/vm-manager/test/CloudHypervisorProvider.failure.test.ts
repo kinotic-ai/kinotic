@@ -6,12 +6,16 @@ import type Docker from 'dockerode'
 import { Workload, WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
-// The start fails at its first Docker call, the image lookup, and a stop that reaches Docker at all
-// fails the test
+// The start fails at its first Docker call, the image lookup, so the cleanup that follows finds no
+// container; a stop that reaches Docker fails the test
 const PULL_FAILURE = new Error('pull access denied for acme/api')
 const docker = {
     listImages: () => { throw PULL_FAILURE },
-    getContainer: () => { throw new Error('docker was asked to stop a run that had ended') },
+    getContainer: () => ({
+        remove: async () => { throw Object.assign(new Error('no such container'), { statusCode: 404 }) },
+        stop: async () => { throw new Error('docker was asked to stop a run that had ended') },
+        inspect: async () => { throw new Error('docker was asked to stop a run that had ended') },
+    }),
 } as unknown as Docker
 
 describe('CloudHypervisorProvider failures', () => {

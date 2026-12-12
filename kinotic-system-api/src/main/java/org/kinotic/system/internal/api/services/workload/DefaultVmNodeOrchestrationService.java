@@ -251,19 +251,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                         ret = workloadRepository.clearCondition(workload.getId(), StatusConditionType.NODE_UNREACHABLE, "node " + nodeId)
                                              .compose(cleared -> applyReport(nodeId, workload, report));
                     } else if (workload.getStatus() == report.getStatus()) {
-                        // Same state; still adopt an exit code the record lacks — stopWorkload
-                        // records STOPPED before the node's exit-code-bearing report arrives — and the
-                        // node's account of a failure, which is more precise than the one the server
-                        // recorded from a refused start
-                        boolean exitCodeArrived = report.getExitCode() != null && workload.getExitCode() == null;
-                        boolean failureArrived = report.getFailure() != null && !report.getFailure().equals(workload.getFailure());
-                        if (exitCodeArrived || failureArrived) {
-                            ret = workloadRepository.updateRunSync(workload.getId(), workload.getStatus(), report.getExitCode(),
-                                                                   report.getFailure(), "node " + nodeId)
-                                                 .mapEmpty();
-                        } else {
-                            ret = Future.succeededFuture();
-                        }
+                        ret = adoptRunDetail(nodeId, workload, report);
                     } else if (!report.getStatus().isAfter(workload.getStatus())) {
                         // A run only moves forward, so a report of an earlier state is a snapshot the
                         // node took before the record's last transition, whichever clock stamped it
@@ -284,10 +272,34 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         Future<Void> ret;
         if (report.getStatus().isComplete()) {
             ret = workloadRepository.endRunSync(workload.getId(), report.getStatus(), report.getExitCode(), report.getFailure(), "node " + nodeId)
-                                 .compose(ended -> ended ? vmNodeRepository.releaseSync(nodeId, workload) : Future.succeededFuture());
+                                 .compose(ended -> ended
+                                         ? vmNodeRepository.releaseSync(nodeId, workload)
+                                         // another writer ended the run since the read, as the server does
+                                         // for a start the node refused, and the node's detail still applies
+                                         : workloadRepository.findById(workload.getId())
+                                                             .compose(current -> current != null && current.getStatus() == report.getStatus()
+                                                                     ? adoptRunDetail(nodeId, current, report)
+                                                                     : Future.succeededFuture()));
         } else {
             ret = workloadRepository.updateRunSync(workload.getId(), report.getStatus(), report.getExitCode(), report.getFailure(), "node " + nodeId)
                                  .mapEmpty();
+        }
+        return ret;
+    }
+
+    // For a report of the status the record holds: adopts an exit code the record lacks, as
+    // stopWorkload records STOPPED before the node's exit-code-bearing report arrives, and the node's
+    // account of a failure, which is more precise than the one the server recorded from a refused start
+    private Future<Void> adoptRunDetail(String nodeId, Workload workload, WorkloadStatusReport report) {
+        boolean exitCodeArrived = report.getExitCode() != null && workload.getExitCode() == null;
+        boolean failureArrived = report.getFailure() != null && !report.getFailure().equals(workload.getFailure());
+        Future<Void> ret;
+        if (exitCodeArrived || failureArrived) {
+            ret = workloadRepository.updateRunSync(workload.getId(), workload.getStatus(), report.getExitCode(),
+                                                   report.getFailure(), "node " + nodeId)
+                                 .mapEmpty();
+        } else {
+            ret = Future.succeededFuture();
         }
         return ret;
     }

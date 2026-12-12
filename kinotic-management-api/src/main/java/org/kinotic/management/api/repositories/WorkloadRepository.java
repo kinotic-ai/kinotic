@@ -41,8 +41,13 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     private static final WatchedIndex WATCHED = new WatchedIndex(WatchedType.WORKLOAD, "kinotic_workload");
 
     // The run's fields are the node's; the state the platform keeps is touched the way every other
-    // write touches it, in the same shard operation
+    // write touches it, in the same shard operation. A write that keeps the status only adds detail to
+    // it, an exit code or the node's account of a failure, so updated stays the time the status was
+    // reached, which a restart's backoff counts from
     private static final String RECORD_RUN = """
+            if (ctx._source.status != params.status) {
+                ctx._source.updated = params.updated;
+            }
             ctx._source.status = params.status;
             if (params.exitCode != null) {
                 ctx._source.exitCode = params.exitCode;
@@ -50,7 +55,6 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             if (params.failure != null) {
                 ctx._source.failure = params.failure;
             }
-            ctx._source.updated = params.updated;
             touched(ctx._source, state(ctx._source), params);
             """;
 

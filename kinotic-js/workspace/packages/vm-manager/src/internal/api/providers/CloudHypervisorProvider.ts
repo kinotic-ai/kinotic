@@ -258,6 +258,10 @@ export class CloudHypervisorProvider implements IVmProvider {
             workload.status = WorkloadStatus.FAILED
             workload.failure = Util.startFailure(error)
             this.containers.delete(id)
+            // a step after container.start() can fail with the guest already up, and a run recorded
+            // FAILED holds no VM, which stop() relies on
+            await this.removeContainer(id).catch(removeError =>
+                console.error(`Failed to remove the container of workload ${id} after its start failed:`, removeError))
             throw error
         } finally {
             this.starting.delete(id)

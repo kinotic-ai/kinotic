@@ -162,7 +162,7 @@ export class Workload implements Watched {
     public created: string | null = null
 
     /**
-     * The date and time the workload was last updated.
+     * The date and time the workload's run reached its current status.
      */
     public updated: string | null = null
 

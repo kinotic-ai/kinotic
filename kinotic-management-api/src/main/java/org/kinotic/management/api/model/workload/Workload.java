@@ -176,7 +176,7 @@ public class Workload implements Watched {
     private Date created;
 
     /**
-     * The date and time the workload was last updated.
+     * The date and time the workload's run reached its current status.
      */
     private Date updated;
 

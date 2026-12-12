@@ -246,7 +246,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     }
 
     // The failures newest first, up to and including one whose run stayed up long enough to reset
-    // the count; the run just failed is among them, so the count is at least one
+    // the count; a failure before the current intent is not counted, so a restart asked for since
+    // the last failure starts the microservice at once
     private static long failuresInARow(List<Workload> failures) {
         long ret = 0;
         for (Workload failure : failures) {
@@ -255,7 +256,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 break;
             }
         }
-        return Math.max(ret, 1);
+        return ret;
     }
 
     private static Duration ranFor(Workload workload) {

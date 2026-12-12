@@ -474,6 +474,10 @@ export class BoxliteProvider implements IVmProvider {
                 workload.status = WorkloadStatus.FAILED
                 workload.exitCode = null
                 workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' }
+            } else if (!info && workload.status !== WorkloadStatus.STOPPING) {
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The box is gone' }
             } else {
                 // The box ended while no vm-manager was supervising it
                 workload.exitCode = info ? this.readExitCode(info.id) : null
@@ -509,6 +513,8 @@ export class BoxliteProvider implements IVmProvider {
             } else {
                 exitCode = info ? this.readExitCode(info.id) : null
                 status = this.exitedStatus(workload, exitCode)
+                // a box whose record is gone left no exit of its own
+                gone = !info
             }
         } catch {
             // The box is gone while the workload record says it should be live
@@ -523,7 +529,7 @@ export class BoxliteProvider implements IVmProvider {
         if (status !== workload.status || exitCode !== workload.exitCode) {
             workload.status = status
             workload.exitCode = exitCode
-            workload.failure = gone
+            workload.failure = gone && status === WorkloadStatus.FAILED
                     ? { type: WorkloadFailureType.NODE_LOST, message: 'The box is gone' }
                     : Util.exitFailure(status)
             workload.updated = new Date().toISOString()
