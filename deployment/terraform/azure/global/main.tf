@@ -71,7 +71,7 @@ variable "cloudflare_account_id" {
 }
 
 variable "cloudflare_api_token" {
-  description = "The token this root creates the platform zone with: Zone edit on the account, DNS and zone settings edit on the zone. Set it in local.auto.tfvars or TF_VAR_cloudflare_api_token"
+  description = "The token this root creates the platform zone with: Zone edit on the account, and DNS, zone settings and Single Redirect edit on the zone. Set it in local.auto.tfvars or TF_VAR_cloudflare_api_token"
   type        = string
   sensitive   = true
 }
