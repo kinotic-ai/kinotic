@@ -295,16 +295,21 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                     .compose(moved -> gitHubProjectRepoService.issueWriteToken(moved)
                             // replaces the baseline commit the provisioner gave the new repository
                             .compose(token -> gitea.pushRepository(hosted, token))
-                            // the save replaces the stored project, so one marked for deletion during the push stays as it is
+                            // the save replaces the stored project, so the binding goes onto the project as it is
+                            // after the push, which keeps what was saved meanwhile and refuses one marked for deletion
                             .compose(v -> findById(projectId))
                             .compose(current -> {
                                 if (current == null || current.isDeleting()) {
                                     throw new IllegalStateException("Project " + projectId + " is being deleted");
                                 }
-                                moved.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
-                                moved.setUpdated(new Date());
+                                current.setRepoHost(moved.getRepoHost());
+                                current.setRepoFullName(moved.getRepoFullName());
+                                current.setRepoId(moved.getRepoId());
+                                current.setRepoDefaultBranch(moved.getRepoDefaultBranch());
+                                current.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
+                                current.setUpdated(new Date());
                                 // written to the repository: the service's save keeps the stored repository binding
-                                return projectRepository.saveSync(moved, moved.getOrganizationId());
+                                return projectRepository.saveSync(current, current.getOrganizationId());
                             })
                             // the provisioner refuses a name that exists, so the caller is told what a second attempt needs
                             .recover(err -> Future.failedFuture(new IllegalStateException(
