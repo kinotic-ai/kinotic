@@ -80,6 +80,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                     return persistRedacted(workload)
                             // the reservation is the workload's; a record that cannot be written hands it back
                             .recover(error -> vmNodeRepository.releaseSync(node.getId(), workload)
+                                                           .onSuccess(_ -> placementAlertRecorder.roomChanged(node.getId()))
                                                            .transform(_ -> Future.failedFuture(error)))
                             .compose(savedWorkload ->
                                 // Dispatch to the VmManager on the selected node. For a

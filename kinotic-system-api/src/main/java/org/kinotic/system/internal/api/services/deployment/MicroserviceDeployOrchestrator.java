@@ -279,15 +279,20 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                     } else {
                         ret = deployWorkload(project, current, target, artifact)
                                 .compose(workload -> microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(),
-                                                                                                     entryPointOf(artifact), artifact.allowedHosts())
-                                                                                     .compose(v -> answered(current, desired,
-                                                                                                            new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()),
-                                                                                                            null)))
-                                // a VM started again is looked at once more when it has stayed up long enough to clear its alert
-                                .map(restarted ? Requeue.after(MAX_RESTART_DELAY) : Requeue.NONE)
-                                .recover(error -> {
-                                    log.error("Microservice {} of project {} could not be deployed", current.getName(), current.getProjectId(), error);
-                                    return failIntent(current, desired, error.getMessage());
+                                                                                                     entryPointOf(artifact), artifact.allowedHosts()))
+                                // only a VM that could not be started fails the intent; an answer that cannot
+                                // be written fails the pass, which is retried with the VM in place
+                                .transform(started -> {
+                                    Future<Requeue> answer;
+                                    if (started.succeeded()) {
+                                        answer = answered(current, desired, new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()), null)
+                                                // a VM started again is looked at once more when it has stayed up long enough to clear its alert
+                                                .map(restarted ? Requeue.after(MAX_RESTART_DELAY) : Requeue.NONE);
+                                    } else {
+                                        log.error("Microservice {} of project {} could not be deployed", current.getName(), current.getProjectId(), started.cause());
+                                        answer = failIntent(current, desired, started.cause().getMessage());
+                                    }
+                                    return answer;
                                 });
                     }
                     return ret;

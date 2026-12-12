@@ -14,14 +14,32 @@ import org.springframework.stereotype.Component;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 
 /**
  * Stores the {@link Alert}s of the system, one document per problem keyed by its type and subject.
  */
 @Component
 public class SystemAlertRepository extends AbstractRepository<Alert> {
+
+    private static final String SAME_REQUEST = """
+            def stored = ctx._source.placementRequest;
+            def asked = params.placementRequest;
+            boolean same = stored == null
+                    ? asked == null
+                    : asked != null && stored.cpus == asked.cpus && stored.memoryMb == asked.memoryMb && stored.diskMb == asked.diskMb;
+            """;
+    private static final String TAKE = SAME_REQUEST + """
+            if (same && ctx._source.reason == params.reason) {
+                ctx.op = 'noop';
+            } else {
+                ctx._source.reason = params.reason;
+                if (!same) {
+                    ctx._source.placementRequest = asked;
+                    ctx._source.acknowledged = false;
+                }
+            }
+            """;
+    private static final String CLEAR_IF_SAME = SAME_REQUEST + "ctx.op = same ? 'delete' : 'noop';";
 
     public SystemAlertRepository(CrudServiceTemplate crudServiceTemplate) {
         super("kinotic_system_alert", Alert.class, crudServiceTemplate);
@@ -65,48 +83,50 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
         Validate.notNull(alert.getType(), "type cannot be null");
         alert.setId(AlertRepository.alertId(alert.getType(), alert.getSubjectId()));
         alert.setCreated(new Date());
-        return findById(alert.getId())
-                .compose(stored -> {
-                    Future<Void> ret;
-                    if (stored == null) {
-                        // two raises of one problem can both find no alert; the second to write keeps the
-                        // alert the first created, which a system user may have acknowledged since
-                        ret = create(alert)
-                                .<Void>mapEmpty()
-                                .recover(error -> error instanceof AlreadyExistsException
-                                        ? takeOrCreate(alert, false)
-                                        : Future.failedFuture(error));
-                    } else if (Objects.equals(stored.getReason(), alert.getReason())) {
-                        ret = Future.succeededFuture();
-                    } else {
-                        ret = takeOrCreate(alert, !placementRequestOf(stored).equals(placementRequestOf(alert)));
-                    }
-                    return ret;
-                });
+        return take(alert)
+                .recover(error -> CrudServiceTemplate.isMissingDocument(error)
+                        ? create(alert).<Void>mapEmpty()
+                                       // raised by another caller in between, whose alert takes this one's
+                                       .recover(raced -> raced instanceof AlreadyExistsException
+                                               ? take(alert)
+                                               : Future.failedFuture(raced))
+                        : Future.failedFuture(error));
     }
 
-    // The alert read a moment ago may have been cleared since, and the problem found now needs its alert
-    private Future<Void> takeOrCreate(Alert alert, boolean unacknowledge) {
-        Map<String, Object> changed = new HashMap<>();
-        changed.put("reason", alert.getReason());
-        placementRequestOf(alert).ifPresent(request -> changed.put("placementRequest", request));
-        if (unacknowledge) {
-            changed.put("acknowledged", false);
-        }
-        return crudServiceTemplate.partialUpdate(indexName, alert.getId(), changed, false)
+    // One shard operation compares the stored request and writes, so an acknowledgement made between a
+    // read and a write cannot be carried over to other room
+    private Future<Void> take(Alert alert) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("reason", alert.getReason());
+        params.put("placementRequest", placementRequestOf(alert));
+        return crudServiceTemplate.scriptedUpdate(indexName, alert.getId(), TAKE, params, null).mapEmpty();
+    }
+
+    private static Map<String, Object> placementRequestOf(Alert alert) {
+        return alert instanceof PlacementRefusedAlert refused && refused.getPlacementRequest() != null
+                ? asParam(refused.getPlacementRequest())
+                : null;
+    }
+
+    private static Map<String, Object> asParam(PlacementRequest request) {
+        return Map.of("cpus", request.getCpus(), "memoryMb", request.getMemoryMb(), "diskMb", request.getDiskMb());
+    }
+
+    /**
+     * Deletes the system's {@link AlertType#PLACEMENT_REFUSED} alert about the subject when the room it
+     * holds is the given request.
+     *
+     * @param subjectId the node the alert is about, or null for the alert about no node
+     * @param request   the room the alert is expected to hold
+     * @return true when the subject has no such alert left, and false when its alert holds other room
+     */
+    public Future<Boolean> clearPlacementRefused(String subjectId, PlacementRequest request) {
+        Validate.notNull(request, "request cannot be null");
+        return crudServiceTemplate.scriptedUpdate(indexName, AlertRepository.alertId(AlertType.PLACEMENT_REFUSED, subjectId),
+                                                  CLEAR_IF_SAME, Map.of("placementRequest", asParam(request)), null)
                                   .recover(error -> CrudServiceTemplate.isMissingDocument(error)
-                                          ? create(alert).<Void>mapEmpty()
-                                                         // raised again by another caller in between
-                                                         .recover(again -> again instanceof AlreadyExistsException
-                                                                 ? Future.succeededFuture()
-                                                                 : Future.failedFuture(again))
+                                          ? Future.succeededFuture(true)
                                           : Future.failedFuture(error));
-    }
-
-    private static Optional<PlacementRequest> placementRequestOf(Alert alert) {
-        return alert instanceof PlacementRefusedAlert refused
-                ? Optional.ofNullable(refused.getPlacementRequest())
-                : Optional.empty();
     }
 
     /**

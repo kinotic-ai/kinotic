@@ -160,7 +160,9 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         // a different workload refused there is a new problem to look at
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(32))));
-        assertFalse(awaitPlacementAlert(NODE_ID, true).isAcknowledged());
+        PlacementRefusedAlert changed = awaitPlacementRequest(NODE_ID, 32);
+        assertEquals(32, changed.getPlacementRequest().getCpus(), "the alert should hold the room last refused");
+        assertFalse(changed.isAcknowledged());
 
         registered(NODE_ID, 128, 4096, 10240);
         assertNull(awaitPlacementAlert(null, false), "the alert about no node should clear once a node has the room");
@@ -842,6 +844,17 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         while ((found != null) != expected && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
             found = placementAlert(nodeId);
+        }
+        return found;
+    }
+
+    // an alert's write is searchable after the index's next refresh, so the changed alert is waited for
+    private PlacementRefusedAlert awaitPlacementRequest(String nodeId, double cpus) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        PlacementRefusedAlert found = assertInstanceOf(PlacementRefusedAlert.class, placementAlert(nodeId));
+        while (found.getPlacementRequest().getCpus() != cpus && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            found = assertInstanceOf(PlacementRefusedAlert.class, placementAlert(nodeId));
         }
         return found;
     }

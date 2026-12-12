@@ -85,7 +85,8 @@ const RECENT_RUN_COUNT = 5
 /** How many of the system's alerts one request reads. */
 const ALERT_PAGE_SIZE = 50
 const NEWEST_ALERTS_FIRST = new Sort()
-NEWEST_ALERTS_FIRST.orders = [new Order('created', Direction.DESC)]
+// the id orders alerts raised in the same millisecond, so a cursor tells them apart
+NEWEST_ALERTS_FIRST.orders = [new Order('created', Direction.DESC), new Order('id', Direction.ASC)]
 
 const cluster = ref<KinoticClusterInfo | null>(null)
 const nodes = ref<VmNode[]>([])
@@ -190,14 +191,15 @@ const stats = computed<Stat[]>(() => {
   ]
 })
 
+// Read by cursor: an alert that clears between two reads moves no other alert out of the pages still to come
 async function loadAlerts(): Promise<Alert[]> {
   const ret: Alert[] = []
-  let page: Page<Alert>
-  let number = 0
+  let cursor: string | null = null
   do {
-    page = await Kinotic.systemAlerts.findAll(Pageable.create(number++, ALERT_PAGE_SIZE, NEWEST_ALERTS_FIRST))
+    const page: Page<Alert> = await Kinotic.systemAlerts.findAll(Pageable.createWithCursor(cursor, ALERT_PAGE_SIZE, NEWEST_ALERTS_FIRST))
     ret.push(...(page.content ?? []))
-  } while ((page.content?.length ?? 0) === ALERT_PAGE_SIZE)
+    cursor = page.cursor ?? null
+  } while (cursor !== null)
   return ret
 }
 

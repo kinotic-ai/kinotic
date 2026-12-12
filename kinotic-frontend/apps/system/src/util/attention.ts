@@ -58,11 +58,11 @@ function ownerOf(run: { organizationId: string | null; applicationId: string | n
 }
 
 // A job's latest run supersedes its earlier ones, so only a job whose latest run failed still has a failure to
-// look at; runs arrive newest first, and a job is its name within the organization it runs for
+// look at; runs arrive newest first, and a job is its name within the organization, application and project it runs for
 function failedRuns(runs: JobRun[], scope: Scope): AttentionItem[] {
     const latest = new Map<string, JobRun>()
     for (const run of runs) {
-        const job = `${run.organizationId ?? ''}/${run.name}`
+        const job = [run.organizationId, run.applicationId, run.projectId, run.name].map(part => part ?? '').join('/')
         if (!latest.has(job)) {
             latest.set(job, run)
         }

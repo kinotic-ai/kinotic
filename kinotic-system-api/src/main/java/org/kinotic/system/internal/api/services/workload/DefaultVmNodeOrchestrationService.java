@@ -90,6 +90,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 // the registration is the node's own word that it is up, ahead of its first heartbeat
                 .compose(node -> vmNodeRepository.reportObserved(nodeId, ONLINE, node.getState().getGeneration(), "registration"))
                 .compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "registration"))
+                // looked at once the node is taking workloads, which the room it reported waits on
+                .onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
                 .compose(v -> vmNodeRepository.findById(nodeId));
     }
 
@@ -119,7 +121,6 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 .compose(recorded -> {
                     Future<Void> ret;
                     if (recorded) {
-                        placementAlertRecorder.roomChanged(nodeId);
                         ret = Future.succeededFuture();
                     } else if (attempt < INVENTORY_ATTEMPTS) {
                         log.info("Room on node {} was taken or returned while it registered, rebuilding its free capacity again", nodeId);
@@ -171,6 +172,10 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                             // the heartbeat ends whatever silence or undelivered call the condition was inferred from
                             written = written.compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "heartbeat")
                                                                        .mapEmpty());
+                        }
+                        if (reportChanged || marked) {
+                            // the node may be taking workloads again, with room a refused one waits on
+                            written = written.onSuccess(v -> placementAlertRecorder.roomChanged(nodeId));
                         }
                         ret = written.compose(v -> reportChanged || marked
                                 ? vmNodeRepository.findById(nodeId)

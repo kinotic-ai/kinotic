@@ -51,10 +51,13 @@ public class PlacementAlertRecorder {
                 .compose(alert -> {
                     Future<Void> ret;
                     if (alert instanceof PlacementRefusedAlert refused) {
-                        ret = hasRoom(nodeId, refused.getPlacementRequest())
+                        PlacementRequest request = refused.getPlacementRequest();
+                        ret = hasRoom(nodeId, request)
                                 .compose(room -> room
-                                        ? systemAlertRepository.clear(AlertType.PLACEMENT_REFUSED, nodeId)
-                                        : Future.<Void>succeededFuture());
+                                        ? systemAlertRepository.clearPlacementRefused(nodeId, request)
+                                        : Future.succeededFuture(true))
+                                // a refusal raised since the read holds other room, which is looked at in turn
+                                .compose(settled -> settled ? Future.<Void>succeededFuture() : clearIfRoom(nodeId));
                     } else {
                         ret = Future.succeededFuture();
                     }

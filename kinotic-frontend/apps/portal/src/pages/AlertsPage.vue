@@ -48,8 +48,11 @@
           </template>
         </Column>
       </DataTable>
-      <TablePaginator v-if="total" class="border-t border-surface-200 px-5 py-3 dark:border-surface-700"
-                      :first="first" :rows="pageSize" :total-records="total"
+      <p v-if="total !== null && total > DEEPEST_PAGED" class="border-t border-surface-200 px-5 py-3 text-sm text-muted-color dark:border-surface-700">
+        The newest {{ DEEPEST_PAGED.toLocaleString() }} of {{ total.toLocaleString() }} alerts are listed.
+      </p>
+      <TablePaginator v-if="paged" class="border-t border-surface-200 px-5 py-3 dark:border-surface-700"
+                      :first="first" :rows="pageSize" :total-records="paged"
                       :rows-per-page-options="PAGE_SIZES" @page="onPage" />
     </DashboardSection>
   </div>
@@ -82,6 +85,8 @@ const props = withDefaults(defineProps<{
 })
 
 const PAGE_SIZES = [25, 50, 100]
+// how deep into its results a search reads, which every page size above divides, so the last page ends on it
+const DEEPEST_PAGED = 10_000
 const NEWEST_FIRST = new Sort()
 NEWEST_FIRST.orders = [new Order('created', Direction.DESC), new Order('id', Direction.ASC)]
 
@@ -129,6 +134,8 @@ const vulnerabilities = ref<number | null>(null)
 const loading = ref(true)
 const acting = ref<string | null>(null)
 const error = ref<string | null>(null)
+// the alerts the paginator offers pages for
+const paged = computed(() => Math.min(total.value ?? 0, DEEPEST_PAGED))
 const { first, pageSize, page: pageShown, onPage } = usePaging(25, () => void load())
 
 // only the response to the latest request is shown
@@ -153,6 +160,11 @@ async function load(): Promise<void> {
       alerts.value = page.content ?? []
       total.value = page.totalElements ?? alerts.value.length
       error.value = null
+      if (paged.value > 0 && first.value >= paged.value) {
+        // the alerts of the page shown cleared, so the last page that still has any is read
+        first.value = Math.floor((paged.value - 1) / pageSize.value) * pageSize.value
+        void load()
+      }
     }
   } catch (err) {
     if (current === latestLoad) {
