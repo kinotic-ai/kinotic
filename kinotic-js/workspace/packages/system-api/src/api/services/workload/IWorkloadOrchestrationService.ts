@@ -2,8 +2,8 @@ import { SYSTEM_API_ZONE, Workload } from '@kinotic-ai/management-api'
 import type { IKinotic, IServiceProxy } from '@kinotic-ai/core'
 
 /**
- * Orchestrates workload deployment across the cluster, acting as the intermediary between
- * clients and the VmManager on each node. For querying workloads use {@link IWorkloadService}.
+ * Orchestrates workload deployment across the cluster: places each workload on a node and records it,
+ * and the node runs what is assigned to it. For querying workloads use {@link IWorkloadService}.
  */
 export interface IWorkloadOrchestrationService {
 
@@ -11,34 +11,36 @@ export interface IWorkloadOrchestrationService {
      * Deploys a new workload to an appropriate node in the cluster. A workload carrying a
      * nodeId is deployed to that node instead, failing when the node is not registered, not
      * taking workloads, or lacks the capacity the workload requires. When the workload is not
-     * detached the returned Promise resolves only once the run has ended — STOPPED or
-     * FAILED, with the exit code set; otherwise it resolves as soon as the workload is
-     * started.
+     * detached the returned Promise resolves only once the run has ended — STOPPED or FAILED,
+     * with the exit code set — and rejects when its node stops answering first; otherwise it
+     * resolves once the workload is assigned to its node, which starts it.
      * @param workload the workload configuration to deploy
      * @return a Promise resolving to the deployed workload (including assigned nodeId and id)
      */
     deployWorkload(workload: Workload): Promise<Workload>
 
     /**
-     * Stops a running workload.
+     * Asks a workload's node to stop it: the workload is STOPPING until its node has stopped and
+     * removed the VM, and then STOPPED, with its room returned. A workload that has ended is left as it is.
      * @param workloadId the id of the workload to stop
-     * @return a Promise that resolves when the workload has been stopped
+     * @return a Promise that resolves once the stop is asked for
      */
     stopWorkload(workloadId: string): Promise<void>
 
     /**
-     * Destroys a workload's VM on its node, with its disk, and returns its room. A run still open is
-     * recorded STOPPED. The record stays as the run's outcome, and its logs stay in the log store,
-     * until deleteWorkload.
-     * @param workloadId the id of the workload to destroy
-     * @return a Promise that resolves when the VM has been destroyed
+     * Asks for each of the workloads to be stopped, as stopWorkload does, and tells whether any of them
+     * still waits for its node to stop it. A workload that has ended or no longer exists waits for
+     * nothing, and neither does one whose node is marked unreachable: that node stops it once it
+     * answers again.
+     * @param workloadIds the ids of the workloads to stop
+     * @return a Promise resolving to true while any of them waits for its node to stop it
      */
-    destroyWorkload(workloadId: string): Promise<void>
+    stopWorkloads(workloadIds: string[]): Promise<boolean>
 
     /**
      * Deletes a workload's record and every log line it wrote from the organization's log store, the
-     * logs first. A run still open on its node — starting, running, or a stop the node
-     * has not answered — is refused: stop or destroy it first.
+     * logs first. A workload still open on its node — starting, running, restarting, or a stop the
+     * node has not answered — is refused: stop it first.
      * @param workloadId the id of the workload to delete
      * @return a Promise that resolves when the record and its logs are gone, or rejects if the run is
      *         still open
@@ -73,8 +75,8 @@ export class WorkloadOrchestrationService implements IWorkloadOrchestrationServi
         return this.serviceProxy.invoke('stopWorkload', [workloadId])
     }
 
-    public destroyWorkload(workloadId: string): Promise<void> {
-        return this.serviceProxy.invoke('destroyWorkload', [workloadId])
+    public stopWorkloads(workloadIds: string[]): Promise<boolean> {
+        return this.serviceProxy.invoke('stopWorkloads', [workloadIds])
     }
 
     public deleteWorkload(workloadId: string): Promise<void> {

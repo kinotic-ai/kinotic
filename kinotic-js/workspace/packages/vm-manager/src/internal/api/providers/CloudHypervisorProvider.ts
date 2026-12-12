@@ -12,7 +12,8 @@ import type { OtlpEndpoint } from '@/internal/api/model/OtlpEndpoint'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 import { VmProviderType } from '@kinotic-ai/system-api'
-import { Workload, WorkloadStatus, NetworkMode, PortProtocol } from '@kinotic-ai/management-api'
+import { Workload, WorkloadFailureType, WorkloadStatus, NetworkMode, PortProtocol } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 
 /**
  * The Docker runtime that boots each container as a Cloud Hypervisor micro VM. Registered in
@@ -187,6 +188,7 @@ export class CloudHypervisorProvider implements IVmProvider {
     }
 
     async recover(): Promise<void> {
+        const hostRebooted = Util.hostRebootedSince(this.stateDir)
         for (const file of readdirSync(this.stateDir)) {
             if (!file.endsWith('.json')) {
                 continue
@@ -199,19 +201,23 @@ export class CloudHypervisorProvider implements IVmProvider {
                 continue
             }
             this.workloads.set(workload.id!, workload)
-            await this.recoverContainer(workload)
+            await this.recoverContainer(workload, hostRebooted)
         }
+        // recorded only once every workload was recovered, so a recovery cut short is done again
+        // as after a reboot
+        Util.recordHostBoot(this.stateDir)
         this.egress.reconcile(new Set(this.containers.keys()))
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload): Promise<Workload> {
+    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
         workload.created = new Date().toISOString()
         workload.updated = new Date().toISOString()
         workload.exitCode = null
+        workload.failure = null
 
         this.workloads.set(id, workload)
         // STARTING is persisted first so a crash mid-boot is visible to recover()
@@ -224,9 +230,15 @@ export class CloudHypervisorProvider implements IVmProvider {
             // enforce is a node fault rather than a limit of what it can do
             this.mounts.requireEnforceableQuotas(workload)
             this.mounts.applyQuotas(workload)
-            await this.ensureImage(workload.image)
+            try {
+                await this.ensureImage(workload.image)
+            } catch (error) {
+                throw new ImagePullError(error)
+            }
             // A container left by a previous run of this workload would collide on the name
             await this.removeContainer(id)
+            // issued after the pull, so a URL with a short life is not spent waiting on the registry
+            const secrets = await issueSecrets()
 
             const otlp = await this.issueEndpoint(workload)
             this.requireEnforcement(workload, otlp !== null)
@@ -235,7 +247,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             const container = await this.docker.createContainer(
                 this.buildCreateOptions(workload,
                                         this.networkModeOf(workload, otlp !== null),
-                                        AlloyManager.guestEnvironment(workload, otlp?.listenAddress ?? '', otlp)))
+                                        AlloyManager.guestEnvironment(workload, secrets, otlp?.listenAddress ?? '', otlp)))
             await container.start()
 
             const info = await container.inspect()
@@ -246,7 +258,12 @@ export class CloudHypervisorProvider implements IVmProvider {
             this.exitWatches.set(id, this.watchExit(workload))
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
+            workload.failure = Util.startFailure(error)
             this.containers.delete(id)
+            // a step after container.start() can fail with the guest already up; when this removal
+            // fails too, stop() stops the guest that is left
+            await this.removeContainer(id).catch(removeError =>
+                console.error(`Failed to remove the container of workload ${id} after its start failed:`, removeError))
             throw error
         } finally {
             this.starting.delete(id)
@@ -265,13 +282,28 @@ export class CloudHypervisorProvider implements IVmProvider {
 
     async stop(workloadId: string): Promise<void> {
         const workload = this.requireWorkload(workloadId)
+        // a run that has ended keeps its outcome, so stopping it again succeeds and changes nothing
+        if (workload.status === WorkloadStatus.STOPPED) {
+            return
+        }
+        if (workload.status === WorkloadStatus.FAILED) {
+            await this.stopLeftoverGuest(workloadId)
+            return
+        }
 
         workload.status = WorkloadStatus.STOPPING
         workload.updated = new Date().toISOString()
         this.persist(workload)
 
         const container = this.docker.getContainer(workloadId)
-        await container.stop({ t: STOP_TIMEOUT_SECONDS })
+        try {
+            await container.stop({ t: STOP_TIMEOUT_SECONDS })
+        } catch (error) {
+            // docker answers 304 for a container whose guest exited before the stop reached it
+            if ((error as { statusCode?: number }).statusCode !== 304) {
+                throw error
+            }
+        }
         workload.exitCode = (await container.inspect()).State.ExitCode
         this.egress.release(workloadId)
 
@@ -328,7 +360,7 @@ export class CloudHypervisorProvider implements IVmProvider {
 
     // Reconciles a persisted workload with the actual container state, reattaching when it is
     // still running
-    private async recoverContainer(workload: Workload): Promise<void> {
+    private async recoverContainer(workload: Workload, hostRebooted: boolean): Promise<void> {
         const id = workload.id!
         let info: Docker.ContainerInspectInfo | null = null
         try {
@@ -350,13 +382,20 @@ export class CloudHypervisorProvider implements IVmProvider {
                 workload.status = WorkloadStatus.RUNNING
                 this.exitWatches.set(id, this.watchExit(workload))
                 console.log(`Reattached to running workload ${id} (container ${info.Id.slice(0, 12)})`)
+            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING) {
+                // the guest ended with the host, not on its own, so the code docker gives it is not the guest's
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' }
             } else {
                 workload.status = this.exitedStatus(workload, info)
                 workload.exitCode = info.State.ExitCode
+                workload.failure = Util.exitFailure(workload.status)
             }
         } catch (error) {
             console.error(`Failed to reattach workload ${id}:`, error)
             workload.status = WorkloadStatus.FAILED
+            workload.failure = { type: WorkloadFailureType.NODE_LOST, message: `The VM could not be reattached: ${(error as Error).message}` }
         }
         workload.updated = new Date().toISOString()
         this.persist(workload)
@@ -373,6 +412,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         }
         let status: WorkloadStatus
         let exitCode: number | null = workload.exitCode
+        let gone = false
         try {
             const info = await this.docker.getContainer(workload.id!).inspect()
             if (info.State.Running) {
@@ -384,6 +424,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         } catch {
             // The container is gone while the workload record says it should be live
             status = WorkloadStatus.FAILED
+            gone = true
         }
         // destroy() can tear the workload down while inspect is in flight; persisting here
         // would resurrect the state file it removed
@@ -393,6 +434,9 @@ export class CloudHypervisorProvider implements IVmProvider {
         if (status !== workload.status || exitCode !== workload.exitCode) {
             workload.status = status
             workload.exitCode = exitCode
+            workload.failure = gone
+                    ? { type: WorkloadFailureType.NODE_LOST, message: 'The container is gone' }
+                    : Util.exitFailure(status)
             workload.updated = new Date().toISOString()
             this.egress.release(workload.id!)
             this.persist(workload)
@@ -541,6 +585,19 @@ export class CloudHypervisorProvider implements IVmProvider {
             await this.docker.getContainer(workloadId).remove({ force: true, v: true })
         } catch (error) {
             if ((error as { statusCode?: number }).statusCode !== 404) {
+                throw error
+            }
+        }
+    }
+
+    // A failed run keeps its outcome; only a guest its start could not remove is still up
+    private async stopLeftoverGuest(workloadId: string): Promise<void> {
+        try {
+            await this.docker.getContainer(workloadId).stop({ t: STOP_TIMEOUT_SECONDS })
+        } catch (error) {
+            // 404: the run left no container; 304: its guest is not running
+            const statusCode = (error as { statusCode?: number }).statusCode
+            if (statusCode !== 404 && statusCode !== 304) {
                 throw error
             }
         }

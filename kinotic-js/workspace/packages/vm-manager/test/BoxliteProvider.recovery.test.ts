@@ -6,6 +6,8 @@ import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 import { BoxliteProvider } from '@/internal/api/providers/BoxliteProvider'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 
+const NO_SECRETS = async () => ({})
+
 // Real boxlite VMs need virtualization: Hypervisor.framework on macOS, /dev/kvm on Linux.
 // The boxlite runtime aborts the whole process on unsupported hosts, so the gate must be
 // checked without touching boxlite — and it must check rw access, not existence: GitHub
@@ -71,7 +73,7 @@ describe('BoxliteProvider recovery and restart', () => {
         // Generation 1: start a detached workload, then abandon the provider without
         // stopping anything — the VM keeps running, modelling a crashed vm-manager
         const first = new BoxliteProvider(boxliteHome, logsDir, stateDir, dataDir, onStatusChanged)
-        const started = await first.start(longRunningWorkload())
+        const started = await first.start(longRunningWorkload(), NO_SECRETS)
         startedIds.push(started.id!)
         expect(started.status).toBe(WorkloadStatus.RUNNING)
         const [target] = await first.listTelemetryTargets()

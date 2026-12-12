@@ -43,6 +43,8 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * Deploys a project whenever a commit lands on its repository's default branch, and keeps it
@@ -239,7 +241,8 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
 
     /**
      * Asks for the removal of every microservice and UI deployment of the project and waits for their
-     * workers to finish, then stops the sync, publish and SBOM workloads, deletes the records and logs of
+     * workers to finish, then stops the sync, publish and SBOM workloads and waits for their nodes to
+     * stop them, unless a node is not answering, then deletes the records and logs of
      * the workloads the deployment made that have ended, the project's service directory entries, removes
      * the sync machine and deletes the SBOM, its vulnerability alerts and the record. What is already gone
      * is not a failure.
@@ -255,19 +258,14 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                     Future<Requeue> ret;
                     if (microservices.isEmpty() && uis.isEmpty()) {
                         log.info("Removing the deployment of project {}: its children are gone", projectId);
-                        ret = stop(current.getSyncWorkloadId())
-                                .compose(v -> stop(current.getUiPublishWorkloadId()))
-                                .compose(v -> stop(current.getSbomWorkloadId()))
-                                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
-                                        new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, current.getOrganizationId(), projectId)))
-                                // a microservice registers its services for as long as it runs, so they go once its VM has
-                                .compose(v -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, current.getOrganizationId()))
-                                .compose(v -> removeMachine(current.getSyncMachineIdentityId()))
-                                // gone from search before the alerts, so an advisory scan running alongside raises none again
-                                .compose(v -> projectDependenciesRepository.deleteByIdSync(projectId, current.getOrganizationId()))
-                                .compose(v -> vulnerabilityAlertRepository.deleteAllForProject(projectId, current.getOrganizationId()))
-                                .compose(v -> projectDeploymentRepository.deleteByIdSync(projectId, current.getOrganizationId()))
-                                .map(Requeue.NONE);
+                        // a stop the node has yet to carry out holds the removal, so every record and log goes with it
+                        ret = workloadOrchestrationService.stopWorkloads(Stream.of(current.getSyncWorkloadId(), current.getUiPublishWorkloadId(),
+                                                                                   current.getSbomWorkloadId())
+                                                                               .filter(Objects::nonNull)
+                                                                               .toList())
+                                .compose(stopping -> stopping
+                                        ? Future.succeededFuture(Requeue.after(CHILDREN_WAIT))
+                                        : deleteRemains(current));
                     } else {
                         // asked once each; a child whose removal was already asked for keeps its request
                         Future<Void> asked = Future.succeededFuture();
@@ -283,23 +281,18 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                 });
     }
 
-    // The node removes what the ended run leaves, and the record stays; a record already deleted is
-    // nothing to stop
-    private Future<Void> stop(String workloadId) {
-        Future<Void> ret;
-        if (workloadId == null) {
-            ret = Future.succeededFuture();
-        } else {
-            ret = workloadRepository.findById(workloadId)
-                    .compose(workload -> workload != null
-                            ? workloadOrchestrationService.stopWorkload(workloadId)
-                            : Future.succeededFuture())
-                    .recover(error -> {
-                        log.warn("Workload {} could not be stopped: {}", workloadId, error.getMessage());
-                        return Future.succeededFuture();
-                    });
-        }
-        return ret;
+    // What the deployment leaves once its children and workloads are gone
+    private Future<Requeue> deleteRemains(ProjectDeployment current) {
+        String projectId = current.getId();
+        return workloadRemovalService.deleteEndedMadeBy(new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, current.getOrganizationId(), projectId))
+                // a microservice registers its services for as long as it runs, so they go once its VM has
+                .compose(v -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, current.getOrganizationId()))
+                .compose(v -> removeMachine(current.getSyncMachineIdentityId()))
+                // gone from search before the alerts, so an advisory scan running alongside raises none again
+                .compose(v -> projectDependenciesRepository.deleteByIdSync(projectId, current.getOrganizationId()))
+                .compose(v -> vulnerabilityAlertRepository.deleteAllForProject(projectId, current.getOrganizationId()))
+                .compose(v -> projectDeploymentRepository.deleteByIdSync(projectId, current.getOrganizationId()))
+                .map(Requeue.NONE);
     }
 
     // A machine an org member already removed from the console deletes as nothing; any other failure fails

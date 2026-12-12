@@ -4,64 +4,83 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.domain.api.model.ReconcileState;
-import org.kinotic.domain.api.model.WatchedParent;
-import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.model.Requeue;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
+import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.domain.api.services.Reconciler;
+import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
-import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.management.api.model.deployment.MicroserviceArtifact;
 import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
+import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
+import org.kinotic.system.internal.api.repositories.VmNodeRepository;
+import org.kinotic.system.internal.api.services.workload.WorkloadSecretIssuer;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Date;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Keeps each microservice of a deployed project running as its deployment says it should: the worker
  * the reconcile master calls for a {@link MicroserviceDeployment} when its intent changes, when its
- * workload changes, and when it is found not in its desired state. A running VM that starts the
- * module the commit names is kept, and picks the commit up through the reload sentinel the sync
- * workload wrote; one whose module moved is stopped and replaced; one whose run ended is replaced,
- * after a wait when it failed, so a crashing service restarts at this worker's pace; one on a node
- * the platform cannot reach is left alone, since it may well be running, and the deployment says so
- * beside what it reports. A deployment for which the commit dropped the microservice is left as it
- * is, and one whose removal was asked for is finalized: its VM stopped, the records and logs of its
- * runs that have ended deleted, its machine identity removed, its record deleted.
+ * workload changes, and when it is found not in its desired state. The microservice runs as one detached
+ * workload on the project's node, which starts its VM again whenever it ends, so the worker only keeps
+ * one workload with the module and network policy the commit names: a workload started with them is
+ * kept, and picks the commit up through the reload sentinel the sync workload wrote; one whose module or
+ * policy moved is stopped and, once it has ended, replaced; one that ended, which only a stop or the loss
+ * of its node does, is replaced at once. The deployment answers its intent with what the workload
+ * reports: deployed once it runs, failed with the reason and the time of the next start while its node
+ * waits to start it again. A workload is assigned only once the project's node takes workloads, and
+ * within five seconds of it doing so again. A workload on a node the platform cannot reach is left as it
+ * is, since it may well be running, and the deployment says so. A deployment for which the commit
+ * dropped the microservice has its workload stopped, and one whose removal was asked for is finalized:
+ * its workload stopped and ended, the records and logs of its workloads deleted, its machine identity
+ * removed, its record deleted.
+ * <p>
+ * It also issues the secrets of each start of a microservice's VM: the credentials of the microservice's
+ * machine, rotated by every start.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDeployment> {
+public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDeployment>, WorkloadSecretIssuer {
 
-    /** How long a VM that failed waits before it is started again. */
-    static final Duration RESTART_DELAY = Duration.ofSeconds(30);
-    /** The longest a crashing service waits between starts. */
-    static final Duration MAX_RESTART_DELAY = Duration.ofMinutes(10);
+    // How often a microservice whose node is not taking workloads looks again: the longest it stays
+    // down once the node is back
+    private static final Duration NODE_WAIT = Duration.ofSeconds(5);
 
     // The deploy job records the commit's artifacts before it writes the intents; an intent ahead of
     // its artifacts is looked at again once the job has caught up
     private static final Duration ARTIFACTS_WAIT = Duration.ofSeconds(10);
 
+    // How often a removal looks again while the node stops the microservice's VM
+    private static final Duration STOP_WAIT = Duration.ofSeconds(5);
+
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final ProjectRepository projectRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
+    private final VmNodeRepository vmNodeRepository;
     private final WorkloadRepository workloadRepository;
     private final WorkloadOrchestrationService workloadOrchestrationService;
     private final WorkloadRemovalService workloadRemovalService;
@@ -93,9 +112,33 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         return ret;
     }
 
+    @Override
+    public Set<WorkloadType> issuedTypes() {
+        return Set.of(WorkloadType.MICROSERVICE);
+    }
+
+    @Override
+    public Future<Map<String, String>> issueSecrets(Workload workload) {
+        String deploymentId = workload.getState().getParent().id();
+        return microserviceDeploymentRepository.findById(deploymentId)
+                .compose(deployment -> {
+                    Future<Map<String, String>> ret;
+                    if (deployment == null) {
+                        ret = Future.failedFuture(new IllegalStateException("Microservice deployment " + deploymentId + " no longer exists"));
+                    } else {
+                        ret = projectRepository.findById(deployment.getProjectId(), deployment.getOrganizationId())
+                                .compose(project -> project == null
+                                        ? Future.failedFuture(new IllegalStateException("Project " + deployment.getProjectId() + " no longer exists"))
+                                        : projectDeployIdentityService.issueRuntimeCredentials(project, deployment))
+                                .map(projectWorkloadFactory::connectionSecrets);
+                    }
+                    return ret;
+                });
+    }
+
     // The commit dropped the microservice, so its VM is stopped and nothing keeps the network policy
     // it was started with; the record stays, and a later commit that brings the microservice back
-    // starts a fresh VM. A failed stop fails the pass, which the reconciler retries.
+    // starts a fresh workload
     private Future<Requeue> stopOrphan(MicroserviceDeployment current, DeploymentState desired) {
         return workloadOf(current)
                 .compose(workload -> workload != null && workload.getStatus().isOpen()
@@ -114,11 +157,12 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
 
     private Future<Requeue> ensureRunning(MicroserviceDeployment current, DeploymentState desired, Workload workload, ProjectDeployment target) {
         Future<Requeue> ret;
-        StatusCondition unreachable = workload == null ? null
+        // only an open workload can still be on its node; an ended one keeps the mark it ended with
+        StatusCondition unreachable = workload == null || !workload.getStatus().isOpen() ? null
                 : StatusConditions.find(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE).orElse(null);
         if (unreachable != null) {
-            // the VM may well be running on the far side of a partition, so nothing is deployed beside
-            // it; the node's next report, or its deregistration, brings the record back here
+            // the VM may well be running on the far side of a partition, so nothing is deployed beside it;
+            // the node's next report clears the mark, which brings the record back here
             ret = microserviceDeploymentRepository.setCondition(current.getId(), unreachable, "workload " + workload.getId())
                                                   .map(Requeue.NONE);
         } else if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
@@ -131,12 +175,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     }
 
     private Future<Requeue> decide(MicroserviceDeployment current, DeploymentState desired, Workload workload, ProjectDeployment target) {
-        ReconcileState<DeploymentState> state = current.getState();
-        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
-        boolean open = workload != null && workload.getStatus().isOpen();
         Future<Requeue> ret;
-        if (open && intentSeen) {
-            // the running VM answered this intent already; a change to its run brings the record back here
+        if (workload != null && workload.getStatus() == WorkloadStatus.STOPPING) {
+            // the replacement waits for the VM holding the old network policy to stop; its end brings the record back here
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (target == null || target.getNodeId() == null) {
             ret = failIntent(current, desired, "Project " + current.getProjectId() + " has no deployment target; deploy the project first");
@@ -158,24 +199,13 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
 
     private Future<Requeue> ensureWorkload(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                            ProjectDeployment target, MicroserviceArtifact artifact) {
-        ReconcileState<DeploymentState> state = current.getState();
-        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
         boolean open = workload != null && workload.getStatus().isOpen();
-        boolean lastAnswerFailed = state.getObserved() != null && state.getObserved().phase() == DeploymentStatusType.FAILED;
         Future<Requeue> ret;
         if (open && startedAs(current, artifact)) {
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
-            ret = answered(current, desired, new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()), null);
+            ret = answerFrom(current, desired, workload);
         } else if (open) {
-            // the replacement starts only once the VM holding the old network policy has stopped; a
-            // failed stop fails the pass, which the reconciler retries against the same workload
-            ret = workloadOrchestrationService.stopWorkload(workload.getId())
-                    .compose(v -> deploy(current, desired, target, artifact));
-        } else if (intentSeen && lastAnswerFailed) {
-            // the deployment this intent asked for failed; the next push, or a restart from the console, renews it
-            ret = Future.succeededFuture(Requeue.NONE);
-        } else if (workload != null && workload.getStatus() == WorkloadStatus.FAILED) {
-            ret = restartAfterBackoff(current, desired, workload, target, artifact);
+            ret = workloadOrchestrationService.stopWorkload(workload.getId()).map(Requeue.NONE);
         } else {
             ret = deploy(current, desired, target, artifact);
         }
@@ -194,81 +224,94 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         return artifact.dir() + "/" + artifact.entry();
     }
 
-    // Each failure since the current intent doubles the wait before the next start, so a crashing
-    // service costs a VM every ten minutes at most; a new intent counts from zero and starts at once
-    private Future<Requeue> restartAfterBackoff(MicroserviceDeployment current, DeploymentState desired, Workload workload,
-                                                ProjectDeployment target, MicroserviceArtifact artifact) {
-        WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId());
-        return workloadRepository.countFailedFor(parent, current.getState().getDesiredAt())
-                .compose(failures -> {
-                    Duration remaining = restartDelay(failures).minus(sinceEnded(workload));
-                    Future<Requeue> ret;
-                    if (remaining.isPositive()) {
-                        Instant restartAt = Instant.now().plus(remaining);
-                        ret = microserviceDeploymentRepository.recordRestartWait(current.getId(),
-                                        runEnded(workload) + ", " + failures + " failure(s) since the last deployment; started again at " + restartAt,
-                                        Date.from(restartAt))
-                                .map(Requeue.after(remaining));
-                    } else {
-                        ret = deploy(current, desired, target, artifact);
-                    }
-                    return ret;
-                });
-    }
-
-    private static Duration restartDelay(long failures) {
-        Duration ret;
-        if (failures <= 0) {
-            ret = Duration.ZERO;
+    /**
+     * Answers the intent with what the workload reports, once each: deployed while it runs, failed while
+     * its node waits to start it again, and nothing yet while it starts, which keeps the answer it had.
+     */
+    private Future<Requeue> answerFrom(MicroserviceDeployment current, DeploymentState desired, Workload workload) {
+        ReconcileState<DeploymentState> state = current.getState();
+        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
+        Future<Requeue> ret;
+        if (workload.getStatus() == WorkloadStatus.RUNNING) {
+            DeploymentState deployed = new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha());
+            ret = intentSeen && deployed.equals(state.getObserved()) && current.getFailureMessage() == null
+                    ? Future.succeededFuture(Requeue.NONE)
+                    : answered(current, desired, deployed, null);
+        } else if (workload.getStatus() == WorkloadStatus.RESTARTING && workload.getRestartAt() != null) {
+            String reason = describeFailure(workload) + "; started again at " + workload.getRestartAt().toInstant()
+                    + ", restart " + (workload.getRestartCount() + 1);
+            DeploymentState failed = new DeploymentState(DeploymentStatusType.FAILED, DeploymentState.commitOf(state.getObserved()));
+            ret = intentSeen && failed.equals(state.getObserved()) && reason.equals(current.getFailureMessage())
+                    ? Future.succeededFuture(Requeue.NONE)
+                    : microserviceDeploymentRepository.recordRestartWait(current.getId(), reason, workload.getRestartAt())
+                            .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(), failed, state.getGeneration(),
+                                                                                          "workload " + workload.getId()))
+                            .map(Requeue.NONE);
         } else {
-            Duration doubled = RESTART_DELAY.multipliedBy(1L << Math.min(failures - 1, 10));
-            ret = doubled.compareTo(MAX_RESTART_DELAY) < 0 ? doubled : MAX_RESTART_DELAY;
+            ret = Future.succeededFuture(Requeue.NONE);
         }
         return ret;
     }
 
-    private static Duration sinceEnded(Workload workload) {
-        return workload.getUpdated() == null ? RESTART_DELAY : Duration.ofMillis(System.currentTimeMillis() - workload.getUpdated().getTime());
-    }
-
-    private static String runEnded(Workload workload) {
-        return workload.getExitCode() != null
-                ? "The VM exited with code " + workload.getExitCode()
-                : "The VM is no longer running";
+    // What a person reads about why a VM ended: its exit code, or the failure its node recorded
+    private static String describeFailure(Workload workload) {
+        WorkloadFailure failure = workload.getFailure();
+        String ret;
+        if (failure == null || failure.type() == WorkloadFailureType.EXITED) {
+            ret = workload.getExitCode() != null
+                    ? "The VM exited with code " + workload.getExitCode()
+                    : "The VM is no longer running";
+        } else {
+            ret = failure.type().getDescription() + (failure.message() != null ? ": " + failure.message() : "");
+        }
+        return ret;
     }
 
     /**
-     * Runs the microservice in a fresh VM on the project's node with its own machine identity, and
-     * records the outcome: the VM and its module, and that the intent is answered, or why it could not
-     * be, which waits for the next push or a restart.
+     * Assigns the microservice a fresh detached workload on the project's node, recorded on the
+     * deployment before it is assigned so a pass after a write that failed finds it, and leaves the
+     * answer to what the node reports. While the node is not taking workloads the deployment is reported
+     * failed and looks again every {@link #NODE_WAIT}; an assignment the node refuses room for is
+     * reported failed and fails the pass, which the reconciler retries.
      */
     private Future<Requeue> deploy(MicroserviceDeployment current, DeploymentState desired, ProjectDeployment target, MicroserviceArtifact artifact) {
-        return projectRepository.findById(current.getProjectId(), current.getOrganizationId())
-                .compose(project -> {
+        return Future.all(projectRepository.findById(current.getProjectId(), current.getOrganizationId()),
+                          vmNodeRepository.findById(target.getNodeId()))
+                .compose(found -> {
+                    Project project = found.resultAt(0);
+                    VmNode node = found.resultAt(1);
                     Future<Requeue> ret;
                     if (project == null) {
                         ret = Future.succeededFuture(Requeue.NONE);
+                    } else if (node == null || !node.getState().isReconciled()) {
+                        ret = awaitNode(current, desired, target.getNodeId());
                     } else {
-                        ret = deployWorkload(project, current, target, artifact)
-                                .compose(workload -> microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(),
-                                                                                                     entryPointOf(artifact), artifact.allowedHosts())
-                                                                                     .compose(v -> answered(current, desired,
-                                                                                                            new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()),
-                                                                                                            null)))
-                                .recover(error -> {
-                                    log.error("Microservice {} of project {} could not be deployed", current.getName(), current.getProjectId(), error);
-                                    return failIntent(current, desired, error.getMessage());
-                                });
+                        Workload workload = projectWorkloadFactory.runtime(project, target.getNodeId(), target.getHostDir(), current,
+                                                                           entryPointOf(artifact), artifact.allowedHosts());
+                        workload.setId(UUID.randomUUID().toString());
+                        ret = microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(), entryPointOf(artifact), artifact.allowedHosts())
+                                .compose(recorded -> workloadOrchestrationService.deployWorkload(workload))
+                                .map(Requeue.NONE)
+                                // the failure is reported before the pass fails, so the deploy job and the console see why
+                                .recover(error -> failIntent(current, desired, error.getMessage())
+                                        .transform(reported -> Future.failedFuture(error)));
                     }
                     return ret;
                 });
     }
 
-    private Future<Workload> deployWorkload(Project project, MicroserviceDeployment deployment, ProjectDeployment target, MicroserviceArtifact artifact) {
-        return projectDeployIdentityService.issueRuntimeCredentials(project, deployment)
-                .compose(credentials -> workloadOrchestrationService.deployWorkload(
-                        projectWorkloadFactory.runtime(project, target.getNodeId(), target.getHostDir(), deployment,
-                                                       entryPointOf(artifact), artifact.allowedHosts(), credentials)));
+    // A node is placeable exactly when its state is reconciled; until then nothing is assigned to it,
+    // and a wait already reported is not written again
+    private Future<Requeue> awaitNode(MicroserviceDeployment current, DeploymentState desired, String nodeId) {
+        String message = "Node " + nodeId + " is not taking workloads; the microservice starts once it is";
+        ReconcileState<DeploymentState> state = current.getState();
+        Future<Requeue> ret;
+        if (message.equals(current.getFailureMessage()) && state.getObservedGeneration() >= state.getGeneration()) {
+            ret = Future.succeededFuture(Requeue.after(NODE_WAIT));
+        } else {
+            ret = failIntent(current, desired, message).map(Requeue.after(NODE_WAIT));
+        }
+        return ret;
     }
 
     // The record answers the intent with what the microservice is, and why when it is not running as it should
@@ -284,27 +327,22 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     }
 
     /**
-     * Stops the microservice's VM when one runs, removes its machine identity, and deletes the record.
-     * What is already gone is not a failure: a VM on a node the platform cannot reach is cut off by
-     * the removal of its machine at its next reconnect.
+     * Stops the microservice's workload and waits for its node to stop it, unless the node is not
+     * answering, then deletes the records and logs of its workloads, removes its machine identity, and
+     * deletes the record. A VM on a node the platform cannot reach is stopped by that node once it
+     * answers again, and is cut off by the removal of its machine at its next reconnect.
      */
     private Future<Requeue> finalizeRemoval(MicroserviceDeployment current) {
         log.info("Removing microservice {} of project {}", current.getName(), current.getProjectId());
-        return workloadOf(current)
-                .compose(workload -> workload != null
-                        ? workloadOrchestrationService.stopWorkload(workload.getId())
-                                                      .recover(error -> {
-                                                          log.warn("Workload {} of microservice {} could not be stopped: {}",
-                                                                   workload.getId(), current.getName(), error.getMessage());
-                                                          return Future.succeededFuture();
-                                                      })
-                        : Future.succeededFuture())
-                // a run that could not be stopped is still open and keeps its record and logs
-                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
-                        new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId())))
-                .compose(v -> removeMachine(current))
-                .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
-                .map(Requeue.NONE);
+        return workloadOrchestrationService.stopWorkloads(Stream.of(current.getWorkloadId()).filter(Objects::nonNull).toList())
+                .compose(stopping -> stopping
+                        ? Future.succeededFuture(Requeue.after(STOP_WAIT))
+                        // a workload whose node is not answering is still open and keeps its record and logs
+                        : workloadRemovalService.deleteEndedMadeBy(
+                                        new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId()))
+                                .compose(v -> removeMachine(current))
+                                .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
+                                .map(Requeue.NONE));
     }
 
     // A machine an org member already removed from the console deletes as nothing; any other failure fails

@@ -1,24 +1,12 @@
-import type { Workload } from '@kinotic-ai/management-api'
-
 /**
- * Interface for managing VM workloads on a single node.
- * Delegates to the VM provider the node is configured to run.
+ * The node agent of a single node, which runs the workloads the server has assigned to it.
  */
 export interface IVmManager {
 
     /**
-     * Starts a new workload on this node. For a detached workload the Promise resolves as
-     * soon as the workload is running; for a non-detached one it resolves only once the run
-     * has ended, with the final status and exit code.
+     * Asks the node to bring what it runs in line with the workloads assigned to it. Answers at
+     * once; the pass runs after any already running.
      */
-    startWorkload(workload: Workload): Promise<Workload>
-
-    stopWorkload(workloadId: string): Promise<void>
-
-    destroyWorkload(workloadId: string): Promise<void>
-
-    getWorkload(workloadId: string): Promise<Workload>
-
-    listWorkloads(): Promise<Workload[]>
+    reconcile(): Promise<void>
 
 }

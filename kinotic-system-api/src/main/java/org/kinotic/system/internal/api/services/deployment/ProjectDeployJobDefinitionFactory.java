@@ -22,8 +22,10 @@ import org.kinotic.management.api.model.deployment.UiDeployment;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadLog;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
@@ -38,6 +40,7 @@ import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.system.api.model.deployment.MicroserviceDeployments;
 import org.kinotic.system.api.model.deployment.ProjectDeployResultNames;
 import org.kinotic.system.api.model.deployment.UiDeployments;
+import org.kinotic.system.internal.api.services.workload.WorkloadSecretIssuer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -66,11 +69,14 @@ import java.util.stream.Collectors;
  * the artifacts are stored in the job scope under their {@link ProjectDeployResultNames} for the
  * later tasks. Each step shows its icon, and the steps that run a workload show its log from their
  * start; the target is also recorded on the project's deployment as soon as it is resolved.
+ * <p>
+ * It also issues the secrets of each start of a sync or SBOM workload: a token for the project's
+ * repository, for a sync, and the credentials of the project's sync machine, rotated by every start.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class ProjectDeployJobDefinitionFactory {
+public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
 
     /** Longer than placing and booting every microservice's VM, or a first look at every site, takes. */
     private static final Duration CONVERGENCE_TIMEOUT = Duration.ofMinutes(10);
@@ -80,6 +86,7 @@ public class ProjectDeployJobDefinitionFactory {
     private final VmNodeOrchestrationService vmNodeOrchestrationService;
     private final WorkloadOrchestrationService workloadOrchestrationService;
     private final ProjectRepoTokenProvider projectRepoTokenProvider;
+    private final ProjectRepository projectRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
@@ -88,6 +95,32 @@ public class ProjectDeployJobDefinitionFactory {
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final KinoticSystemApiProperties properties;
     private final KinoticManagementApiProperties managementApiProperties;
+
+    @Override
+    public Set<WorkloadType> issuedTypes() {
+        return Set.of(WorkloadType.PROJECT_SYNC, WorkloadType.PROJECT_SBOM);
+    }
+
+    @Override
+    public Future<Map<String, String>> issueSecrets(Workload workload) {
+        WatchedParent deployment = workload.getState().getParent();
+        return projectRepository.findById(deployment.id(), deployment.scope())
+                .compose(project -> {
+                    Future<Map<String, String>> ret;
+                    if (project == null) {
+                        ret = Future.failedFuture(new IllegalStateException("Project " + deployment.id() + " no longer exists"));
+                    } else if (workload.getType() == WorkloadType.PROJECT_SYNC) {
+                        ret = projectRepoTokenProvider.issueRepoToken(project.getOrganizationId(), project.getId())
+                                .compose(token -> projectDeployIdentityService.issueSyncCredentials(project)
+                                        .map(credentials -> projectWorkloadFactory.syncSecrets(token, credentials)));
+                    } else {
+                        // the sync workload has exited, so the SBOM workload takes over its machine's credentials
+                        ret = projectDeployIdentityService.issueSyncCredentials(project)
+                                                          .map(projectWorkloadFactory::connectionSecrets);
+                    }
+                    return ret;
+                });
+    }
 
     /**
      * Creates the job definition deploying the given commit of the project.
@@ -250,9 +283,9 @@ public class ProjectDeployJobDefinitionFactory {
      * fails the job.
      */
     private CompletableFuture<String> syncSource(Project project, DeployTarget target, String commitSha) {
+        // the token itself is issued again for the start, so only the clone URL it names is kept here
         return projectRepoTokenProvider.issueRepoToken(project.getOrganizationId(), project.getId())
-                .compose(token -> projectDeployIdentityService.issueSyncCredentials(project)
-                        .map(credentials -> projectWorkloadFactory.sync(project, target, token, credentials, commitSha)))
+                .map(token -> projectWorkloadFactory.sync(project, target, token.getCloneUrl(), commitSha))
                 .compose(workloadOrchestrationService::deployWorkload)
                 .compose(finished -> requireSucceeded(finished, "Sync"))
                 .toCompletionStage().toCompletableFuture();
@@ -463,10 +496,7 @@ public class ProjectDeployJobDefinitionFactory {
                         // means the SBOM lists the dependencies of this run
                         ret = Future.succeededFuture(false);
                     } else {
-                        // the sync workload has exited, so the SBOM workload takes over its machine's credentials
-                        ret = projectDeployIdentityService.issueSyncCredentials(project)
-                                .map(credentials -> projectWorkloadFactory.sbom(project, target, credentials))
-                                .compose(workloadOrchestrationService::deployWorkload)
+                        ret = workloadOrchestrationService.deployWorkload(projectWorkloadFactory.sbom(project, target))
                                 .compose(finished -> requireSucceeded(finished, "SBOM"))
                                 .compose(workloadId -> sbomGenerated(project))
                                 .map(recorded -> {

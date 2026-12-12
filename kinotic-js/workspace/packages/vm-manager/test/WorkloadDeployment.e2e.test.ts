@@ -68,11 +68,12 @@ describe.skipIf(!canRun)('a project deployed to a node answers calls to its serv
 
     let orchestrator: KinoticSingleton | null = null
 
-    // Destroying the workload is what returns its share of the node's capacity: a record left
-    // behind holds its allocation, and the node refuses the next deployment for lack of room
+    // Stopping the workload is what returns its share of the node's capacity once the node reports
+    // it stopped: a record left open holds its allocation, and the node refuses the next deployment
+    // for lack of room
     afterAll(async () => {
         if (orchestrator !== null) {
-            await new WorkloadOrchestrationService(orchestrator).destroyWorkload(WORKLOAD_ID).catch(() => {})
+            await new WorkloadOrchestrationService(orchestrator).stopWorkload(WORKLOAD_ID).catch(() => {})
             await orchestrator.disconnect().catch(() => {})
         }
         rmSync(CHECKOUT, { recursive: true, force: true })
@@ -104,20 +105,20 @@ describe.skipIf(!canRun)('a project deployed to a node answers calls to its serv
             KINOTIC_SERVER_PORT: APP_SERVER_PORT,
             KINOTIC_SERVER_USE_SSL: 'false',
             KINOTIC_CLIENT_ID: RUNTIME_CLIENT_ID,
+            // A workload of no type is issued no secrets, so the lab's seeded runtime secret travels
+            // in the environment, which is persisted verbatim on the record
+            KINOTIC_CLIENT_SECRET: RUNTIME_CLIENT_SECRET,
             KINOTIC_ORGANIZATION_ID: ORGANIZATION_ID,
             KINOTIC_PROJECT_APPLICATION_ID: APPLICATION_ID,
         }
-        // The guest receives this exactly as it receives the environment above, but the
-        // workload record keeps only the key: environment is persisted verbatim, and a
-        // credential written there is readable by anyone who can read the workload back
-        workload.secrets = { KINOTIC_CLIENT_SECRET: RUNTIME_CLIENT_SECRET }
         // The workload may reach the server and nothing else
         workload.network.allowedHosts = [ALLOWED_SERVER_HOST]
 
+        // A detached workload is recorded and handed to its node, which starts it
         const deployed = await new WorkloadOrchestrationService(orchestrator).deployWorkload(workload)
-        expect(deployed.status).toBe(WorkloadStatus.RUNNING)
+        expect(deployed.status).toBe(WorkloadStatus.STARTING)
 
-        // The guest boots a kernel and connects back before it can answer, so the call retries
+        // The node starts the VM, whose guest boots a kernel and connects back before it can answer, so the call retries
         const response = await callUntilAnswered(`${APP_ZONE}~e2e.lab.EchoService`)
 
         expect(response).toBe('echo:hello-from-e2e')

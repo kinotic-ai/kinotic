@@ -23,9 +23,6 @@ import java.util.Map;
 @NoArgsConstructor
 public class Workload implements Watched {
 
-    /** What the persisted record holds in place of every value of {@link #secrets}. */
-    public static final String REDACTED_SECRET_VALUE = "<redacted>";
-
     /**
      * Unique identifier for this workload.
      */
@@ -35,6 +32,12 @@ public class Workload implements Watched {
      * Human-readable name for the workload.
      */
     private String name;
+
+    /**
+     * What the workload is for, which decides the secrets its node is issued for each start of its VM;
+     * {@code null} for a workload that is issued none.
+     */
+    private WorkloadType type;
 
     /**
      * Optional description of the workload.
@@ -101,12 +104,12 @@ public class Workload implements Watched {
     private boolean telemetry = false;
 
     /**
-     * When {@code true} the VM runs detached from the vm-manager process and survives its
-     * restarts, and the call that starts its run completes as soon as it is
-     * running. When {@code false} the workload runs in the foreground: it ends when the
-     * vm-manager exits, and calls that start its run complete only once the run has ended —
-     * {@link WorkloadStatus#STOPPED} or {@link WorkloadStatus#FAILED}, with
-     * {@link #getExitCode()} set.
+     * When {@code true} the workload runs until it is stopped: its VM survives restarts of the
+     * vm-manager process, and whenever the VM ends its node starts it again, after a wait that grows
+     * with each failure in a row, and the workload ends only when it is stopped or its node is lost.
+     * When {@code false} the workload runs once in the foreground: it ends with its VM,
+     * {@link WorkloadStatus#STOPPED} or {@link WorkloadStatus#FAILED} with {@link #getExitCode()}
+     * set, and a deploy of it completes only then.
      */
     private boolean detached = true;
 
@@ -116,12 +119,28 @@ public class Workload implements Watched {
     private WorkloadStatus status = WorkloadStatus.PENDING;
 
     /**
-     * The exit status of the workload's process once it has stopped, null while it has not.
-     * A workload killed by a signal reports 128 plus the signal number, so 137 is a SIGKILL —
-     * which is what a workload that exceeded its memory limit receives, with no chance to shut
-     * down first. FAILED alone does not distinguish that from code that threw.
+     * The exit status of the workload's process once it has exited, null while it runs and for a
+     * run that ended without its process exiting. A workload killed by a signal reports 128 plus the
+     * signal number, so 137 is a SIGKILL — which is what a workload that exceeded its memory limit
+     * receives, with no chance to shut down first.
      */
     private Integer exitCode;
+
+    /**
+     * Why the run failed, or null for a run that has not failed.
+     */
+    private WorkloadFailure failure;
+
+    /**
+     * How many times the node has started the VM again after it ended; zero for the first run.
+     */
+    private int restartCount;
+
+    /**
+     * When the node starts the VM again, while the workload is {@link WorkloadStatus#RESTARTING};
+     * null otherwise.
+     */
+    private Date restartAt;
 
     /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such
@@ -130,18 +149,11 @@ public class Workload implements Watched {
     private WatchedState state = new WatchedState();
 
     /**
-     * Optional environment variables to pass to the VM. Persisted verbatim on the workload
-     * record — put values that must not be readable there in {@link #secrets} instead.
+     * Optional environment variables to pass to the VM. Persisted verbatim on the workload record:
+     * a secret the guest needs is issued to its node for each start by the workload's {@link #type}
+     * and is never part of the workload.
      */
     private Map<String, String> environment = new HashMap<>();
-
-    /**
-     * Optional secret environment variables to pass to the VM, delivered to the guest
-     * exactly like {@link #environment} and overriding it on a duplicate key. The persisted
-     * workload record holds a masked value for every entry — reading a workload back returns
-     * the keys but never the values, which only the node receives.
-     */
-    private Map<String, String> secrets = new HashMap<>();
 
     /**
      * Port mappings that expose guest ports on the host.
@@ -171,7 +183,7 @@ public class Workload implements Watched {
     private Date created;
 
     /**
-     * The date and time the workload was last updated.
+     * The date and time the workload's run reached its current status.
      */
     private Date updated;
 

@@ -3,17 +3,21 @@ package org.kinotic.management.api.model.workload;
 import lombok.Getter;
 
 /**
- * Represents the current status of a {@link Workload}. A run moves through these in order and only
- * forward: pending, starting, running, stopping, then ended, where the two ended statuses share one
- * rank since a run ends once.
+ * Represents the current status of a {@link Workload}. One run of its VM moves through these in order
+ * and only forward: pending, starting, running, restarting, stopping, then ended, where the two ended
+ * statuses share one rank since a workload ends once. A detached workload's node starts its VM again
+ * after it ends, which begins the next run, counted by {@link Workload#getRestartCount()}, at starting.
  */
 public enum WorkloadStatus {
     PENDING(0),
     STARTING(1),
     RUNNING(2),
-    STOPPING(3),
-    STOPPED(4),
-    FAILED(4);
+    /** The VM of a detached workload ended, and its node starts it again at {@link Workload#getRestartAt()}. */
+    RESTARTING(3),
+    /** Asked to stop: the node stops the VM and the workload ends. */
+    STOPPING(4),
+    STOPPED(5),
+    FAILED(5);
 
     /**
      * Where this status falls in a run: a status of a lower rank comes earlier, and the two ended
@@ -35,18 +39,10 @@ public enum WorkloadStatus {
     }
 
     /**
-     * True while the run holds a VM on its node: started and not yet ended. A stop the node has not
-     * answered counts, since the VM may still be there.
+     * True while the workload is assigned to its node and holds room there: placed and not yet ended.
+     * A stop the node has not answered counts, since the VM may still be there.
      */
     public boolean isOpen() {
-        return this == STARTING || this == RUNNING || this == STOPPING;
-    }
-
-    /**
-     * True when this status comes later in a run than {@code other}, so a report of it moves the run
-     * forward.
-     */
-    public boolean isAfter(WorkloadStatus other) {
-        return rank > other.rank;
+        return this == STARTING || this == RUNNING || this == RESTARTING || this == STOPPING;
     }
 }

@@ -1,28 +1,29 @@
 package org.kinotic.system.internal.api.services.workload;
 
 import io.vertx.core.Future;
-import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
-import org.kinotic.domain.api.model.StatusCondition;
-import org.kinotic.domain.api.model.StatusConditionType;
+import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.core.api.exceptions.RpcMissingServiceException;
+import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
+import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
+import org.kinotic.management.api.model.workload.NetworkMode;
+import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadRun;
+import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
-import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
-import org.kinotic.system.internal.api.repositories.VmNodeRepository;
-import org.kinotic.system.api.services.workload.VmManagerProxy;
-import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.api.model.workload.VmNode;
-import org.kinotic.management.api.model.workload.Workload;
-import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.system.api.services.workload.VmManagerProxy;
+import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
+import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
+import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.springframework.stereotype.Component;
 
-import java.util.Date;
-import java.util.LinkedHashMap;
+import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -33,29 +34,29 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     // Placements a deploy may make before it gives up on the room concurrent deploys keep taking
     private static final int PLACEMENT_ATTEMPTS = 3;
 
+    // How often a foreground deploy reads its workload's record while the node runs it
+    private static final Duration FOREGROUND_POLL_INTERVAL = Duration.ofSeconds(1);
+
     private final VmNodeOrchestrationService nodeOrchestrationService;
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private final VmManagerProxy vmManagerProxy;
     private final VmNodeRepository vmNodeRepository;
     private final WorkloadRepository workloadRepository;
     private final WorkloadRemovalService workloadRemovalService;
-
-    // A call the bus could not deliver, or whose serving node left, is the earliest sign a node is gone;
-    // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
-    private <T> Future<T> verifyingNodeOnFailure(String nodeId, Future<T> call) {
-        return call.onFailure(error -> {
-            if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
-                nodeOrchestrationService.verifyNode(nodeId)
-                                        .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager", nodeId, verifyError));
-            }
-        });
-    }
+    private final Vertx vertx;
 
     @Override
     public Future<Workload> deployWorkload(Workload workload) {
         Validate.notNull(workload, "Workload cannot be null");
         Validate.notNull(workload.getName(), "Workload name cannot be null");
         Validate.notNull(workload.getImage(), "Workload image cannot be null");
+        NetworkMode networkMode = workload.getNetwork() == null ? NetworkMode.ENABLED : workload.getNetwork().getMode();
+        Validate.isTrue(networkMode != NetworkMode.DISABLED || workload.getPortMappings().isEmpty(),
+                        "Workload %s has its network disabled and publishes ports: a workload with no network has no interface to publish a port on",
+                        workload.getName());
+        Validate.isTrue(networkMode != NetworkMode.DISABLED || !workload.isTelemetry(),
+                        "Workload %s has its network disabled and elects telemetry: a workload with no network cannot reach the node's OTLP endpoint",
+                        workload.getName());
         // the node records the reservation under the workload's id, so the id exists before placement
         if (workload.getId() == null) {
             workload.setId(UUID.randomUUID().toString());
@@ -66,38 +67,44 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                 : reserveOnPinnedNode(workload);
         return nodeFuture
                 .compose(node -> {
-                    log.info("Selected node {} for workload {}", node.getId(), workload.getName());
-
-                    // Assign the workload to the selected node
-                    workload.setNodeId(node.getId());
-                    workload.setStatus(WorkloadStatus.STARTING);
-
-                    return persistRedacted(workload)
+                    log.info("Assigned workload {} ({}) to node {}", workload.getName(), workload.getId(), node.getId());
+                    workload.setNodeId(node.getId())
+                            .setStatus(WorkloadStatus.STARTING)
+                            .setRestartCount(0)
+                            .setRestartAt(null);
+                    return workloadRepository.saveSync(workload)
                             // the reservation is the workload's; a record that cannot be written hands it back
                             .recover(error -> vmNodeRepository.releaseSync(node.getId(), workload)
-                                                           .transform(_ -> Future.failedFuture(error)))
-                            .compose(savedWorkload ->
-                                // Dispatch to the VmManager on the selected node. For a
-                                // non-detached workload the reply arrives once the run ends.
-                                verifyingNodeOnFailure(node.getId(), vmManagerProxy.startWorkload(node.getId(), savedWorkload))
-                                        .compose(this::applyStartReply)
-                                        .recover(error -> {
-                                            Future<Void> recorded;
-                                            if (error instanceof RpcServiceUnavailableException) {
-                                                // The node may have started it: the record keeps STARTING and
-                                                // its room, and the node's next report settles it
-                                                log.warn("Start of workload {} on node {} went unanswered",
-                                                         savedWorkload.getId(), node.getId(), error);
-                                                recorded = markUnreachable(savedWorkload,
-                                                                           "Node " + node.getId() + " did not answer the start");
-                                            } else {
-                                                log.error("Failed to start workload {} on node {}",
-                                                          savedWorkload.getId(), node.getId(), error);
-                                                recorded = recordRunEnded(savedWorkload, WorkloadStatus.FAILED, "start failed").mapEmpty();
-                                            }
-                                            return recorded.transform(_ -> Future.failedFuture(error));
-                                        })
-                            );
+                                                              .transform(_ -> Future.failedFuture(error)));
+                })
+                .compose(saved -> {
+                    askToReconcile(saved.getNodeId());
+                    return saved.isDetached() ? Future.succeededFuture(saved) : awaitEnd(saved.getId());
+                });
+    }
+
+    /**
+     * The record of a foreground workload once it has ended, read again every
+     * {@link #FOREGROUND_POLL_INTERVAL} until then. A workload whose node is marked unreachable first is
+     * asked to stop, since nothing waits for its outcome any more, and the deploy fails.
+     */
+    private Future<Workload> awaitEnd(String workloadId) {
+        return workloadRepository.findById(workloadId)
+                .compose(workload -> {
+                    Future<Workload> ret;
+                    if (workload == null) {
+                        ret = Future.failedFuture(new IllegalStateException("Workload " + workloadId + " was deleted while it ran"));
+                    } else if (workload.getStatus().isComplete()) {
+                        ret = Future.succeededFuture(workload);
+                    } else if (StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
+                        ret = stopWorkload(workloadId)
+                                .transform(_ -> Future.failedFuture(new IllegalStateException(
+                                        "Node " + workload.getNodeId() + " stopped answering while workload " + workloadId
+                                                + " ran; the workload is asked to stop")));
+                    } else {
+                        ret = vertx.timer(FOREGROUND_POLL_INTERVAL.toMillis()).compose(id -> awaitEnd(workloadId));
+                    }
+                    return ret;
                 });
     }
 
@@ -111,65 +118,45 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                     if (workload == null) {
                         ret = Future.failedFuture(new IllegalArgumentException("Workload not found: " + workloadId));
                     } else if (!workload.getStatus().isOpen()) {
-                        // a run that has ended, or never started, holds nothing on any node
                         ret = Future.succeededFuture();
                     } else {
-                        ret = stopRun(workload);
-                    }
-                    return ret;
-                });
-    }
-
-    private Future<Void> stopRun(Workload workload) {
-        String nodeId = workload.getNodeId();
-        workload.setStatus(WorkloadStatus.STOPPING);
-        return workloadRepository.updateRunSync(workload.getId(), WorkloadStatus.STOPPING, null, "stopWorkload")
-                .compose(stopping -> {
-                    Future<Void> ret;
-                    if (stopping) {
-                        ret = verifyingNodeOnFailure(nodeId, vmManagerProxy.stopWorkload(nodeId, workload.getId()))
-                                .compose(v -> recordRunEnded(workload, WorkloadStatus.STOPPED, "stopWorkload"))
-                                .recover(error -> {
-                                    Future<Void> recorded;
-                                    if (error instanceof RpcServiceUnavailableException) {
-                                        // The node may have stopped it: the record keeps STOPPING and the node's next
-                                        // report settles it
-                                        recorded = markUnreachable(workload, "Node " + nodeId + " did not answer the stop");
-                                    } else {
-                                        recorded = Future.succeededFuture();
-                                    }
-                                    return recorded.transform(_ -> Future.failedFuture(error));
-                                })
+                        // a stop asked for again is asked of the node again, which lost nothing if it saw the first
+                        ret = workloadRepository.updateRunSync(workloadId, WorkloadRun.of(WorkloadStatus.STOPPING), "stopWorkload")
+                                .onSuccess(stopping -> askToReconcile(workload.getNodeId()))
                                 .mapEmpty();
-                    } else {
-                        // the run ended between the read and the write, and its room went with it
-                        ret = Future.succeededFuture();
                     }
                     return ret;
                 });
     }
 
     @Override
-    public Future<Void> destroyWorkload(String workloadId) {
-        Validate.notNull(workloadId, "Workload id cannot be null");
+    public Future<Boolean> stopWorkloads(List<String> workloadIds) {
+        Validate.notNull(workloadIds, "Workload ids cannot be null");
+        return Future.all(workloadIds.stream()
+                                     .map(workloadId -> stopWorkload(workloadId)
+                                             .recover(error -> error instanceof IllegalArgumentException
+                                                     ? Future.succeededFuture()
+                                                     : Future.failedFuture(error))
+                                             .compose(v -> workloadRepository.findById(workloadId))
+                                             .map(workload -> workload != null && workload.getStatus().isOpen()
+                                                     && !StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)))
+                                     .toList())
+                     .map(all -> all.<Boolean>list().contains(true));
+    }
 
-        return workloadRepository.findById(workloadId)
-                .compose(workload -> {
-                    Future<Void> ret;
-                    if (workload == null) {
-                        ret = Future.failedFuture(new IllegalArgumentException("Workload not found: " + workloadId));
-                    } else if (workload.getNodeId() == null) {
-                        // never placed: there is nothing on any node
-                        ret = Future.succeededFuture();
-                    } else {
-                        String nodeId = workload.getNodeId();
-                        ret = verifyingNodeOnFailure(nodeId, vmManagerProxy.destroyWorkload(nodeId, workloadId))
-                                // the destroy ends a run the node will not report the end of; one that
-                                // had ended keeps its outcome
-                                .compose(v -> recordRunEnded(workload, WorkloadStatus.STOPPED, "destroyWorkload").mapEmpty());
-                    }
-                    return ret;
-                });
+    // The node reads what is assigned to it on every heartbeat, so a request that is lost only delays
+    // the change until then; a call the bus could not deliver is the earliest sign a node is gone, and
+    // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
+    private void askToReconcile(String nodeId) {
+        vmManagerProxy.reconcile(nodeId)
+                      .onFailure(error -> {
+                          log.debug("Node {} was not asked to reconcile, its next heartbeat does: {}", nodeId, error.getMessage());
+                          if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
+                              nodeOrchestrationService.verifyNode(nodeId)
+                                                      .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager",
+                                                                                         nodeId, verifyError));
+                          }
+                      });
     }
 
     @Override
@@ -181,39 +168,6 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     @Override
     public Future<Void> deleteWorkloads(List<String> workloadIds) {
         return workloadRemovalService.deleteAll(workloadIds);
-    }
-
-    /**
-     * Persists the node's reply to a start or restart dispatch and returns the workload's
-     * resulting state.
-     */
-    private Future<Workload> applyStartReply(Workload startedWorkload) {
-        return workloadRepository.findById(startedWorkload.getId())
-                .compose(current -> {
-                    Future<Workload> ret;
-                    if (current == null) {
-                        // Destroyed while the dispatch was in flight — a save here would
-                        // resurrect the record
-                        ret = Future.succeededFuture(startedWorkload);
-                    } else if (startedWorkload.getStatus().isComplete()) {
-                        // A terminal reply — a non-detached run that already ended — is the
-                        // node's final word
-                        ret = recordRunEnded(startedWorkload, startedWorkload.getStatus(), "node " + startedWorkload.getNodeId());
-                    } else if (current.getStatus() == WorkloadStatus.STARTING) {
-                        // A RUNNING reply only promotes from STARTING: a short-lived detached
-                        // workload's terminal status report can be applied before the reply
-                        // gets here, and must not be clobbered; the write declines one applied
-                        // since this read, and the record then answers for the run
-                        ret = workloadRepository.updateRunSync(startedWorkload.getId(), startedWorkload.getStatus(), startedWorkload.getExitCode(),
-                                                            "node " + startedWorkload.getNodeId())
-                                             .compose(applied -> applied
-                                                     ? Future.succeededFuture(startedWorkload)
-                                                     : workloadRepository.findById(startedWorkload.getId()));
-                    } else {
-                        ret = Future.succeededFuture(current);
-                    }
-                    return ret;
-                });
     }
 
     /**
@@ -280,54 +234,4 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                 });
     }
 
-    /**
-     * Records that the node's answer for the workload is unknown: its status and its room stay as they
-     * are, marked NODE_UNREACHABLE until the node's next report.
-     */
-    private Future<Void> markUnreachable(Workload workload, String message) {
-        return workloadRepository.setCondition(workload.getId(),
-                                            new StatusCondition(StatusConditionType.NODE_UNREACHABLE, message, new Date()),
-                                            "unanswered call")
-                              .mapEmpty();
-    }
-
-    /**
-     * Records the terminal status of a run and gives its room back to the node, once: a run that had
-     * ended keeps its outcome and its room stays returned. The record stays as the run's outcome; the
-     * node removes the VM on its own once the run has ended.
-     */
-    private Future<Workload> recordRunEnded(Workload workload, WorkloadStatus status, String source) {
-        return workloadRepository.endRunSync(workload.getId(), status, workload.getExitCode(), source)
-                .compose(ended -> {
-                    Future<Void> released;
-                    if (ended) {
-                        workload.setStatus(status);
-                        released = vmNodeRepository.releaseSync(workload.getNodeId(), workload);
-                    } else {
-                        released = Future.succeededFuture();
-                    }
-                    return released;
-                })
-                .map(workload);
-    }
-
-    /**
-     * Creates the workload's record with every secret value replaced by
-     * {@value Workload#REDACTED_SECRET_VALUE}, then restores the real values on the object — the
-     * record never holds a secret value, while dispatch to the node still carries them.
-     */
-    private Future<Workload> persistRedacted(Workload workload) {
-        Future<Workload> ret;
-        Map<String, String> secrets = workload.getSecrets();
-        if (secrets == null || secrets.isEmpty()) {
-            ret = workloadRepository.saveSync(workload);
-        } else {
-            Map<String, String> redacted = new LinkedHashMap<>();
-            secrets.keySet().forEach(key -> redacted.put(key, Workload.REDACTED_SECRET_VALUE));
-            workload.setSecrets(redacted);
-            ret = workloadRepository.saveSync(workload)
-                    .andThen(result -> workload.setSecrets(secrets));
-        }
-        return ret;
-    }
 }
