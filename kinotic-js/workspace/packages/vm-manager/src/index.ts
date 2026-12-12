@@ -101,6 +101,7 @@ function toStatusReport(workload: Workload): WorkloadStatusReport {
         workloadId: workload.id!,
         status: workload.status,
         exitCode: workload.exitCode ?? null,
+        failure: workload.failure ?? null,
         updated: workload.updated ? new Date(workload.updated).getTime() : Date.now(),
     }
 }

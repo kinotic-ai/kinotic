@@ -4,7 +4,7 @@ import { DatetimeUtil, shortSha, withoutExceptionPrefix } from '@kinotic-ai/fron
 import { AttentionType } from './AttentionType'
 import { NodeHealth, nodeHealth, nodeUnreachable as nodeMark } from './nodes'
 import { scopePath, type Scope } from './scope'
-import { nodeUnreachable } from './workloads'
+import { nodeUnreachable, workloadFailure } from './workloads'
 
 /** One thing a system user has to look at, and where it is handled. */
 export interface AttentionItem {
@@ -73,7 +73,7 @@ function failedWorkloads(workloads: Workload[], scope: Scope, nodes: VmNode[]): 
                         badge: null,
                         owner: ownerOf(workload, scope),
                         reason: [
-                            workload.exitCode !== null ? `Exited with code ${workload.exitCode}` : null,
+                            workloadFailure(workload),
                             workload.nodeId && nodeNames.has(workload.nodeId) ? `on ${nodeNames.get(workload.nodeId)}` : null
                         ].filter(Boolean).join(' ') || null,
                         when: relative(workload.created),

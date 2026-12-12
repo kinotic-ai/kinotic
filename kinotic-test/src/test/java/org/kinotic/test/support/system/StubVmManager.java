@@ -125,6 +125,7 @@ public class StubVmManager implements VmManager {
                 .setNodeId(workload.getNodeId())
                 .setStatus(workload.getStatus())
                 .setExitCode(workload.getExitCode())
+                .setFailure(workload.getFailure())
                 .setDetached(workload.isDetached())
                 .setCpus(workload.getCpus())
                 .setMemoryMb(workload.getMemoryMb())

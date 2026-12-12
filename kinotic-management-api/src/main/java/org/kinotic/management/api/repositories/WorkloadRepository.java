@@ -18,6 +18,8 @@ import org.kinotic.domain.internal.api.repositories.WatchedIndex;
 import org.kinotic.domain.internal.api.repositories.WatchedStateRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -43,6 +46,9 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             ctx._source.status = params.status;
             if (params.exitCode != null) {
                 ctx._source.exitCode = params.exitCode;
+            }
+            if (params.failure != null) {
+                ctx._source.failure = params.failure;
             }
             ctx._source.updated = params.updated;
             touched(ctx._source, state(ctx._source), params);
@@ -166,28 +172,50 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
-     * Counts the workloads made by the given record whose process exited with a failure since the
-     * given time: the runs that failed on their own, which a worker's crash backoff counts.
+     * The workloads made by the given record that failed since the given time with one of the given
+     * failure types, newest first.
+     *
+     * @param parent the record that made the workloads
+     * @param since  the earliest end to include, in epoch milliseconds
+     * @param types  the failure types to include
+     * @param limit  the most workloads to return
+     * @return the failed workloads, the most recently ended first
      */
-    public Future<Long> countCrashedFor(WatchedParent parent, long since) {
-        return countFailedFor(parent, since, crudServiceTemplate.existsFilter("exitCode"));
+    public Future<List<Workload>> findFailedFor(WatchedParent parent, long since, Set<WorkloadFailureType> types, int limit) {
+        Validate.notNull(parent, "parent cannot be null");
+        Validate.notEmpty(types, "types cannot be empty");
+        return findAll(Pageable.create(0, limit, null),
+                       b -> b.query(composeFilter(failedFor(parent, since), failureTypeIn(types)))
+                             .sort(so -> so.field(f -> f.field("updated").order(SortOrder.Desc))))
+                .map(Page::getContent);
     }
 
     /**
-     * Counts the workloads made by the given record that failed since the given time without their
-     * process exiting: runs their node could not start, and runs that ended with their node.
+     * Counts the workloads made by the given record that failed since the given time with a failure
+     * type other than the given ones, or with none recorded.
+     *
+     * @param parent   the record that made the workloads
+     * @param since    the earliest end to count, in epoch milliseconds
+     * @param excluded the failure types not to count
+     * @return the number of such workloads
      */
-    public Future<Long> countLostFor(WatchedParent parent, long since) {
-        return countFailedFor(parent, since, crudServiceTemplate.missingFilter("exitCode"));
+    public Future<Long> countFailedForExcept(WatchedParent parent, long since, Set<WorkloadFailureType> excluded) {
+        Validate.notNull(parent, "parent cannot be null");
+        Validate.notEmpty(excluded, "excluded cannot be empty");
+        Query typed = failureTypeIn(excluded);
+        return count(b -> b.query(Query.of(q -> q.bool(bq -> bq.filter(failedFor(parent, since)).mustNot(typed)))));
     }
 
-    private Future<Long> countFailedFor(WatchedParent parent, long since, Query exitCodeFilter) {
-        Validate.notNull(parent, "parent cannot be null");
+    private Query failedFor(WatchedParent parent, long since) {
         String after = Instant.ofEpochMilli(since).toString();
-        return count(b -> b.query(composeFilter(termFilter("state.parent", parent.value()),
-                                                termFilter("status", WorkloadStatus.FAILED.name()),
-                                                exitCodeFilter,
-                                                Query.of(q -> q.range(r -> r.date(d -> d.field("updated").gte(after)))))));
+        return composeFilter(termFilter("state.parent", parent.value()),
+                             termFilter("status", WorkloadStatus.FAILED.name()),
+                             Query.of(q -> q.range(r -> r.date(d -> d.field("updated").gte(after)))));
+    }
+
+    private static Query failureTypeIn(Set<WorkloadFailureType> types) {
+        List<FieldValue> values = types.stream().map(type -> FieldValue.of(type.name())).toList();
+        return Query.of(q -> q.terms(t -> t.field("failure.type").terms(v -> v.value(values))));
     }
 
     /**
@@ -230,40 +258,52 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
-     * Records the status and exit code of the workload's run and enters the change in the ledger,
-     * leaving every other field as it is; a run only moves forward, so a status earlier than the
-     * recorded one leaves the record as it is. Visible to search on completion.
+     * Records the status, exit code and failure of the workload's run and enters the change in the
+     * ledger, leaving every other field as it is; a run only moves forward, so a status earlier than
+     * the recorded one leaves the record as it is. Visible to search on completion.
      *
      * @param workloadId the workload whose run is reported
      * @param status     the run's status
      * @param exitCode   the run's exit code, or null to leave the recorded one as it is
+     * @param failure    why the run failed, or null to leave the recorded one as it is
      * @param source     what caused it, for the ledger
      * @return true when the run was recorded, false when the record was already past the status
      */
-    public Future<Boolean> updateRunSync(String workloadId, WorkloadStatus status, Integer exitCode, String source) {
-        return runScript(workloadId, UPDATE_RUN, status, exitCode, source);
+    public Future<Boolean> updateRunSync(String workloadId, WorkloadStatus status, Integer exitCode, WorkloadFailure failure, String source) {
+        return runScript(workloadId, UPDATE_RUN, status, exitCode, failure, source);
     }
 
     /**
-     * Records the end of the workload's run, its terminal status and exit code, and enters the change
-     * in the ledger; a run that has already ended keeps its outcome. Visible to search on completion.
+     * Records the end of the workload's run, its terminal status, exit code and failure, and enters
+     * the change in the ledger; a run that has already ended keeps its outcome. Visible to search on
+     * completion.
+     *
      * @param workloadId the workload whose run ended
      * @param status     the terminal status
      * @param exitCode   the run's exit code, or null to leave the recorded one as it is
+     * @param failure    why the run failed, or null to leave the recorded one as it is
      * @param source     what caused it, for the ledger
      * @return true when this write ended the run, false when it had ended already
      */
-    public Future<Boolean> endRunSync(String workloadId, WorkloadStatus status, Integer exitCode, String source) {
-        return runScript(workloadId, END_RUN, status, exitCode, source);
+    public Future<Boolean> endRunSync(String workloadId, WorkloadStatus status, Integer exitCode, WorkloadFailure failure, String source) {
+        return runScript(workloadId, END_RUN, status, exitCode, failure, source);
     }
 
     // The order of a run and its terminal statuses go in as parameters, so the scripts and
     // WorkloadStatus agree on both; a script that declined wrote nothing and enters nothing in the ledger
-    private Future<Boolean> runScript(String workloadId, String script, WorkloadStatus status, Integer exitCode, String source) {
+    private Future<Boolean> runScript(String workloadId, String script, WorkloadStatus status, Integer exitCode,
+                                      WorkloadFailure failure, String source) {
         Map<String, Object> params = new HashMap<>();
         params.put("status", status.name());
         if (exitCode != null) {
             params.put("exitCode", exitCode);
+        }
+        if (failure != null) {
+            // a HashMap, since the message may be null
+            Map<String, Object> failed = new HashMap<>();
+            failed.put("type", failure.type().name());
+            failed.put("message", failure.message());
+            params.put("failure", failed);
         }
         params.put("updated", Instant.now().toString());
         params.put("rank", RANKS);
@@ -271,11 +311,24 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
         Map<String, Object> run = new LinkedHashMap<>();
         run.put("status", status);
         run.put("exitCode", exitCode);
+        run.put("failure", failure);
         return watchedStateRepository.write(document(workloadId), script, params,
-                                            new WatchedChange(WatchEventType.STATUS_CHANGED, source,
-                                                              exitCode != null ? "Run " + status + " with exit code " + exitCode : "Run " + status,
-                                                              run))
+                                            new WatchedChange(WatchEventType.STATUS_CHANGED, source, describeRun(status, exitCode, failure), run))
                                      .map(written -> written != null);
+    }
+
+    private static String describeRun(WorkloadStatus status, Integer exitCode, WorkloadFailure failure) {
+        StringBuilder ret = new StringBuilder("Run ").append(status);
+        if (exitCode != null) {
+            ret.append(" with exit code ").append(exitCode);
+        }
+        if (failure != null) {
+            ret.append(": ").append(failure.type().getDescription());
+            if (failure.message() != null) {
+                ret.append(": ").append(failure.message());
+            }
+        }
+        return ret.toString();
     }
 
 }

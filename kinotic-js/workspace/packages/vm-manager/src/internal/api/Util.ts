@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { type WorkloadFailure, WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 
 // Linux gives every boot of the host a fresh random id here
 const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
@@ -30,6 +32,25 @@ export class Util {
     public static writeJsonAtomically(file: string, value: unknown): void {
         writeFileSync(`${file}.tmp`, JSON.stringify(value))
         renameSync(`${file}.tmp`, file)
+    }
+
+    /**
+     * Why a start that threw the given error failed: its image, when the error is an
+     * {@link ImagePullError}, and otherwise the node's refusal to create or boot the VM.
+     */
+    public static startFailure(error: unknown): WorkloadFailure {
+        return {
+            type: error instanceof ImagePullError ? WorkloadFailureType.IMAGE_PULL : WorkloadFailureType.START_REFUSED,
+            message: error instanceof Error ? error.message : String(error)
+        }
+    }
+
+    /**
+     * Why a run whose guest ended with the given status failed: its process exiting, or null for a
+     * run that did not fail.
+     */
+    public static exitFailure(status: WorkloadStatus): WorkloadFailure | null {
+        return status === WorkloadStatus.FAILED ? { type: WorkloadFailureType.EXITED, message: null } : null
     }
 
     /**

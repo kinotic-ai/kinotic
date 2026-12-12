@@ -17,6 +17,8 @@ import org.kinotic.system.api.services.workload.VmManagerProxy;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.springframework.stereotype.Component;
 
@@ -98,6 +100,8 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                             } else {
                                                 log.error("Failed to start workload {} on node {}",
                                                           savedWorkload.getId(), node.getId(), error);
+                                                // the node's report of the run says more precisely what failed, an image pull among them
+                                                savedWorkload.setFailure(new WorkloadFailure(WorkloadFailureType.START_REFUSED, error.getMessage()));
                                                 recorded = recordRunEnded(savedWorkload, WorkloadStatus.FAILED, "start failed").mapEmpty();
                                             }
                                             return recorded.transform(_ -> Future.failedFuture(error));
@@ -128,7 +132,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     private Future<Void> stopRun(Workload workload) {
         String nodeId = workload.getNodeId();
         workload.setStatus(WorkloadStatus.STOPPING);
-        return workloadRepository.updateRunSync(workload.getId(), WorkloadStatus.STOPPING, null, "stopWorkload")
+        return workloadRepository.updateRunSync(workload.getId(), WorkloadStatus.STOPPING, null, null, "stopWorkload")
                 .compose(stopping -> {
                     Future<Void> ret;
                     if (stopping) {
@@ -195,6 +199,9 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
         log.warn("Recording workload {} {}: node {} does not hold it after an unanswered call",
                  workload.getId(), ended, workload.getNodeId());
         workload.setExitCode(null);
+        workload.setFailure(ended == WorkloadStatus.FAILED
+                                    ? new WorkloadFailure(WorkloadFailureType.UNANSWERED, "Node " + workload.getNodeId() + " does not hold the VM")
+                                    : null);
         return recordRunEnded(workload, ended, "node " + workload.getNodeId() + " does not hold it").mapEmpty();
     }
 
@@ -253,7 +260,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                         // workload's terminal status report can be applied before the reply
                         // gets here, and must not be clobbered; the write declines one applied
                         // since this read, and the record then answers for the run
-                        ret = workloadRepository.updateRunSync(startedWorkload.getId(), startedWorkload.getStatus(), startedWorkload.getExitCode(),
+                        ret = workloadRepository.updateRunSync(startedWorkload.getId(), startedWorkload.getStatus(), startedWorkload.getExitCode(), startedWorkload.getFailure(),
                                                             "node " + startedWorkload.getNodeId())
                                              .compose(applied -> applied
                                                      ? Future.succeededFuture(startedWorkload)
@@ -346,7 +353,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
      * node removes the VM on its own once the run has ended.
      */
     private Future<Workload> recordRunEnded(Workload workload, WorkloadStatus status, String source) {
-        return workloadRepository.endRunSync(workload.getId(), status, workload.getExitCode(), source)
+        return workloadRepository.endRunSync(workload.getId(), status, workload.getExitCode(), workload.getFailure(), source)
                 .compose(ended -> {
                     Future<Void> released;
                     if (ended) {

@@ -12,7 +12,8 @@ import type { OtlpEndpoint } from '@/internal/api/model/OtlpEndpoint'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 import { VmProviderType } from '@kinotic-ai/system-api'
-import { Workload, WorkloadStatus, NetworkMode, PortProtocol } from '@kinotic-ai/management-api'
+import { Workload, WorkloadFailureType, WorkloadStatus, NetworkMode, PortProtocol } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 
 /**
  * The Docker runtime that boots each container as a Cloud Hypervisor micro VM. Registered in
@@ -216,6 +217,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         workload.created = new Date().toISOString()
         workload.updated = new Date().toISOString()
         workload.exitCode = null
+        workload.failure = null
 
         this.workloads.set(id, workload)
         // STARTING is persisted first so a crash mid-boot is visible to recover()
@@ -228,7 +230,11 @@ export class CloudHypervisorProvider implements IVmProvider {
             // enforce is a node fault rather than a limit of what it can do
             this.mounts.requireEnforceableQuotas(workload)
             this.mounts.applyQuotas(workload)
-            await this.ensureImage(workload.image)
+            try {
+                await this.ensureImage(workload.image)
+            } catch (error) {
+                throw new ImagePullError(error)
+            }
             // A container left by a previous run of this workload would collide on the name
             await this.removeContainer(id)
 
@@ -250,6 +256,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             this.exitWatches.set(id, this.watchExit(workload))
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
+            workload.failure = Util.startFailure(error)
             this.containers.delete(id)
             throw error
         } finally {
@@ -369,13 +376,16 @@ export class CloudHypervisorProvider implements IVmProvider {
                 // the guest ended with the host, not on its own, so the code docker gives it is not the guest's
                 workload.status = WorkloadStatus.FAILED
                 workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' }
             } else {
                 workload.status = this.exitedStatus(workload, info)
                 workload.exitCode = info.State.ExitCode
+                workload.failure = Util.exitFailure(workload.status)
             }
         } catch (error) {
             console.error(`Failed to reattach workload ${id}:`, error)
             workload.status = WorkloadStatus.FAILED
+            workload.failure = { type: WorkloadFailureType.NODE_LOST, message: `The VM could not be reattached: ${(error as Error).message}` }
         }
         workload.updated = new Date().toISOString()
         this.persist(workload)
@@ -392,6 +402,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         }
         let status: WorkloadStatus
         let exitCode: number | null = workload.exitCode
+        let gone = false
         try {
             const info = await this.docker.getContainer(workload.id!).inspect()
             if (info.State.Running) {
@@ -403,6 +414,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         } catch {
             // The container is gone while the workload record says it should be live
             status = WorkloadStatus.FAILED
+            gone = true
         }
         // destroy() can tear the workload down while inspect is in flight; persisting here
         // would resurrect the state file it removed
@@ -412,6 +424,9 @@ export class CloudHypervisorProvider implements IVmProvider {
         if (status !== workload.status || exitCode !== workload.exitCode) {
             workload.status = status
             workload.exitCode = exitCode
+            workload.failure = gone
+                    ? { type: WorkloadFailureType.NODE_LOST, message: 'The container is gone' }
+                    : Util.exitFailure(status)
             workload.updated = new Date().toISOString()
             this.egress.release(workload.id!)
             this.persist(workload)

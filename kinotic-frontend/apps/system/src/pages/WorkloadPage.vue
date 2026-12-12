@@ -46,7 +46,7 @@
               reported; the VM may still be running, so its room stays held. The node's next report of the workload settles it.
             </Message>
             <Message v-if="workload.status === WorkloadStatus.FAILED" severity="error" :closable="false">
-              The VM exited{{ workload.exitCode !== null ? ` with code ${workload.exitCode}` : '' }}. Its last log lines are on the Logs tab.
+              {{ workloadFailure(workload) }}. Its last log lines are on the Logs tab.
             </Message>
 
             <div class="grid gap-4 lg:grid-cols-2">
@@ -141,7 +141,7 @@ import { WatchEventsTimeline, WorkloadLogView, workloadRun } from '@kinotic-ai/f
 
 import { formatCpus, nodeHealth } from '@/util/nodes'
 import { applicationPath, organizationPath, scopePath, scopeTint, type Scope } from '@/util/scope'
-import { nodeUnreachable, runOpen, workloadSeverity } from '@/util/workloads'
+import { nodeUnreachable, runOpen, workloadFailure, workloadSeverity } from '@/util/workloads'
 
 /**
  * One workload, opened from a Workloads list: its state with the exit code, where it runs and
@@ -273,7 +273,7 @@ const stats = computed<Stat[]>(() => {
     {
       label: 'Status',
       value: w.status,
-      detail: w.exitCode !== null ? `exit code ${w.exitCode}` : DatetimeUtil.formatRelativeDate(w.updated ?? w.created),
+      detail: w.exitCode !== null ? `exit code ${w.exitCode}` : w.failure?.type ?? DatetimeUtil.formatRelativeDate(w.updated ?? w.created),
       tag: workloadSeverity(w.status),
       heartbeat: workloadHeartbeat(w.status),
       tint: HEARTBEAT_TINTS[workloadHeartbeat(w.status)]

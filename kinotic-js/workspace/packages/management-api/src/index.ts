@@ -137,6 +137,8 @@ export * from '@/api/model/workload/PortMapping'
 export * from '@/api/model/workload/PortProtocol'
 export * from '@/api/model/workload/VolumeMount'
 export * from '@/api/model/workload/Workload'
+export * from '@/api/model/workload/WorkloadFailure'
+export * from '@/api/model/workload/WorkloadFailureType'
 export * from '@/api/model/workload/WorkloadLog'
 export * from '@/api/model/workload/WorkloadStatus'
 

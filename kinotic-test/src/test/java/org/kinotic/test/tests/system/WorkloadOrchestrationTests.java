@@ -19,6 +19,8 @@ import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
@@ -291,7 +293,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
         // a stop whose reply never came back from the node leaves the record STOPPING
         Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
-        await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.STOPPING, null, "unanswered stop"));
+        await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.STOPPING, null, null, "unanswered stop"));
         silentFor(Duration.ofSeconds(10));
 
         await(nodeWorker.reconcile(node()));
@@ -383,8 +385,8 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         // the writes a stop and a node's report make from a read that showed the run open, landing
         // after the end: each is declined in the shard operation that would have applied it
-        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.STOPPING, null, "stopWorkload")));
-        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.RUNNING, null, "node " + NODE_ID)));
+        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.STOPPING, null, null, "stopWorkload")));
+        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.RUNNING, null, null, "node " + NODE_ID)));
 
         Workload stored = workload(deployed.getId());
         assertEquals(WorkloadStatus.STOPPED, stored.getStatus());
@@ -403,7 +405,10 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
 
         awaitNodeGone(NODE_ID);
-        assertEquals(WorkloadStatus.FAILED, workload(deployed.getId()).getStatus());
+        Workload ended = workload(deployed.getId());
+        assertEquals(WorkloadStatus.FAILED, ended.getStatus());
+        assertEquals(WorkloadFailureType.NODE_LOST, ended.getFailure().type(), "the run ended with its node, not on its own");
+        assertNull(ended.getExitCode());
     }
 
     @Test
@@ -526,6 +531,27 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.FAILED, stored.getStatus());
         assertEquals(4, node().getFreeCpus());
         assertEquals(10240, node().getFreeDiskMb());
+        // the server records the node's refusal in the node's own words
+        assertEquals(WorkloadFailureType.START_REFUSED, stored.getFailure().type());
+        assertTrue(stored.getFailure().message().contains("image not found"), stored.getFailure().message());
+    }
+
+    @Test
+    public void theNodesReportSaysMorePreciselyWhyAStartFailed() throws Exception {
+        vmManager.failStartWith = new RuntimeException("pull access denied for acme/api");
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newForegroundWorkload())));
+        Workload refused = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
+        assertEquals(WorkloadFailureType.START_REFUSED, refused.getFailure().type());
+
+        // the node knows which step of the start failed, and reports the run with it
+        WorkloadFailure pull = new WorkloadFailure(WorkloadFailureType.IMAGE_PULL, "pull access denied for acme/api");
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
+                statusReport(refused.getId(), WorkloadStatus.FAILED, null, System.currentTimeMillis()).setFailure(pull)))));
+
+        Workload reported = workload(refused.getId());
+        assertEquals(WorkloadStatus.FAILED, reported.getStatus());
+        assertEquals(pull, reported.getFailure());
+        assertEquals(4, node().getFreeCpus(), "the report of a run already ended returns no room again");
     }
 
     @Test

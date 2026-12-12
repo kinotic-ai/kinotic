@@ -24,6 +24,8 @@ import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.core.api.service.ServiceIdentifier;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
@@ -250,9 +252,14 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                                              .compose(cleared -> applyReport(nodeId, workload, report));
                     } else if (workload.getStatus() == report.getStatus()) {
                         // Same state; still adopt an exit code the record lacks — stopWorkload
-                        // records STOPPED before the node's exit-code-bearing report arrives
-                        if (report.getExitCode() != null && workload.getExitCode() == null) {
-                            ret = workloadRepository.updateRunSync(workload.getId(), workload.getStatus(), report.getExitCode(), "node " + nodeId)
+                        // records STOPPED before the node's exit-code-bearing report arrives — and the
+                        // node's account of a failure, which is more precise than the one the server
+                        // recorded from a refused start
+                        boolean exitCodeArrived = report.getExitCode() != null && workload.getExitCode() == null;
+                        boolean failureArrived = report.getFailure() != null && !report.getFailure().equals(workload.getFailure());
+                        if (exitCodeArrived || failureArrived) {
+                            ret = workloadRepository.updateRunSync(workload.getId(), workload.getStatus(), report.getExitCode(),
+                                                                   report.getFailure(), "node " + nodeId)
                                                  .mapEmpty();
                         } else {
                             ret = Future.succeededFuture();
@@ -276,10 +283,10 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     private Future<Void> applyReport(String nodeId, Workload workload, WorkloadStatusReport report) {
         Future<Void> ret;
         if (report.getStatus().isComplete()) {
-            ret = workloadRepository.endRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
+            ret = workloadRepository.endRunSync(workload.getId(), report.getStatus(), report.getExitCode(), report.getFailure(), "node " + nodeId)
                                  .compose(ended -> ended ? vmNodeRepository.releaseSync(nodeId, workload) : Future.succeededFuture());
         } else {
-            ret = workloadRepository.updateRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
+            ret = workloadRepository.updateRunSync(workload.getId(), report.getStatus(), report.getExitCode(), report.getFailure(), "node " + nodeId)
                                  .mapEmpty();
         }
         return ret;
@@ -419,7 +426,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         return forEachOpenRun(nodeId, workload -> {
                     log.warn("Recording workload {} FAILED: node {} was deregistered while it was {}",
                              workload.getId(), nodeId, workload.getStatus());
-                    return workloadRepository.endRunSync(workload.getId(), WorkloadStatus.FAILED, null, "deregistration of node " + nodeId).mapEmpty();
+                    WorkloadFailure lost = new WorkloadFailure(WorkloadFailureType.NODE_LOST, "Node " + nodeId + " was deregistered");
+                    return workloadRepository.endRunSync(workload.getId(), WorkloadStatus.FAILED, null, lost, "deregistration of node " + nodeId).mapEmpty();
                 })
                 .compose(v -> vmNodeRepository.deleteByIdSync(nodeId))
                 .map(Requeue.NONE);

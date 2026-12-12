@@ -7,6 +7,8 @@ import { join } from 'node:path'
 const online = await fetch('https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/alpine:pull')
     .then(r => r.ok).catch(() => false)
 const itOnline = online ? it : it.skip
+import { WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 import { Util } from '@/internal/api/Util'
 
 describe('Util.mustPullBeforeStart', () => {
@@ -76,5 +78,29 @@ describe('Util.hostRebootedSince', () => {
             Util.recordHostBoot(stateDir)
             expect(Util.hostRebootedSince(stateDir)).toBeFalse()
         })
+    })
+})
+
+describe('Util.startFailure', () => {
+
+    it('names an image that could not be pulled', () => {
+        expect(Util.startFailure(new ImagePullError(new Error('manifest unknown'))))
+            .toEqual({ type: WorkloadFailureType.IMAGE_PULL, message: 'manifest unknown' })
+    })
+
+    it('names any other error a refused start', () => {
+        expect(Util.startFailure(new Error('no space left on device')))
+            .toEqual({ type: WorkloadFailureType.START_REFUSED, message: 'no space left on device' })
+    })
+})
+
+describe('Util.exitFailure', () => {
+
+    it('names a failed run an exit of its process', () => {
+        expect(Util.exitFailure(WorkloadStatus.FAILED)).toEqual({ type: WorkloadFailureType.EXITED, message: null })
+    })
+
+    it('gives a run that did not fail no failure', () => {
+        expect(Util.exitFailure(WorkloadStatus.STOPPED)).toBeNull()
     })
 })

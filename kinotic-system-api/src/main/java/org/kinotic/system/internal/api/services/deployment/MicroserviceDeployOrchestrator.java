@@ -20,6 +20,8 @@ import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
@@ -34,6 +36,8 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -43,9 +47,12 @@ import java.util.UUID;
  * workload changes, and when it is found not in its desired state. A running VM that starts the
  * module the commit names is kept, and picks the commit up through the reload sentinel the sync
  * workload wrote; one whose module moved is stopped and replaced; one whose run ended is replaced.
- * A VM whose process failed on its own is replaced after a wait that grows with each such failure,
- * so a crashing service restarts at this worker's pace. One its node lost or could not start is
- * replaced at once, and waits at most thirty seconds when that keeps happening. A start waits for
+ * A VM that failed on its own account, because its process exited, its image could not be pulled or
+ * its node could not start it, is replaced after a wait that starts at ten seconds and doubles with
+ * each failure in a row to five minutes, and the deployment says why it failed and when it starts
+ * again; a run that stays up ten minutes starts the count afresh. One its node lost, or whose start
+ * the node never answered, is replaced at once, and waits at most thirty seconds when that keeps
+ * happening. A start waits for
  * the project's node to take workloads and is made within five seconds of it doing so again, so a
  * microservice is back within seconds of a failed node's return. A VM on a node the platform cannot
  * reach is left alone, since it may well be running, and the deployment says so beside what it
@@ -58,12 +65,18 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDeployment> {
 
-    // How long a VM whose process failed waits before it is started again, and the longest a
-    // crashing service waits between starts
-    private static final Duration CRASH_RESTART_DELAY = Duration.ofSeconds(30);
-    private static final Duration MAX_CRASH_RESTART_DELAY = Duration.ofMinutes(10);
+    // The failures of the workload itself, retried the way Kubernetes retries a crash loop or an
+    // image pull: ten seconds doubling to five minutes, counted afresh once a run stays up ten minutes
+    private static final Set<WorkloadFailureType> BACKED_OFF = EnumSet.of(WorkloadFailureType.EXITED,
+                                                                          WorkloadFailureType.IMAGE_PULL,
+                                                                          WorkloadFailureType.START_REFUSED);
+    private static final Duration BACKOFF_DELAY = Duration.ofSeconds(10);
+    private static final Duration MAX_BACKOFF_DELAY = Duration.ofMinutes(5);
+    private static final Duration BACKOFF_RESET = Duration.ofMinutes(10);
+    // ten seconds doubled five times passes the cap, so older failures cannot lengthen the wait
+    private static final int BACKOFF_HISTORY = 6;
 
-    // How long a VM its node lost or could not start waits once the prompt restart was lost too, and
+    // How long a VM its node lost, or whose start went unanswered, waits once the prompt restart was lost too, and
     // the longest it waits; losses older than the window no longer count, so a node back from an
     // outage gets its VMs at once
     private static final Duration LOSS_RESTART_DELAY = Duration.ofSeconds(5);
@@ -198,8 +211,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             ret = workloadOrchestrationService.stopWorkload(workload.getId())
                     .compose(v -> deploy(current, desired, target, artifact));
         } else if (workload != null && workload.getStatus() == WorkloadStatus.FAILED) {
-            ret = workload.getExitCode() != null
-                    ? restartAfterCrash(current, desired, workload, target, artifact)
+            ret = workload.getFailure() != null && BACKED_OFF.contains(workload.getFailure().type())
+                    ? restartAfterBackoff(current, desired, workload, target, artifact)
                     : restartAfterLoss(current, desired, workload, target, artifact);
         } else {
             ret = deploy(current, desired, target, artifact);
@@ -219,26 +232,61 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         return artifact.dir() + "/" + artifact.entry();
     }
 
-    // Each crash since the current intent doubles the wait before the next start, so a crashing
-    // service costs a VM every ten minutes at most; a new intent counts from zero and starts at once
-    private Future<Requeue> restartAfterCrash(MicroserviceDeployment current, DeploymentState desired, Workload workload,
-                                              ProjectDeployment target, MicroserviceArtifact artifact) {
-        return workloadRepository.countCrashedFor(madeBy(current), current.getState().getDesiredAt())
-                .compose(crashes -> restartAfter(current, desired, workload, target, artifact,
-                                                 backoff(CRASH_RESTART_DELAY, MAX_CRASH_RESTART_DELAY, crashes),
-                                                 "The VM exited with code " + workload.getExitCode() + ", "
-                                                         + crashes + " failure(s) since the last deployment"));
+    // Each failure in a row since the current intent doubles the wait before the next start, so a
+    // failing service costs a VM every five minutes at most; a new intent counts from zero
+    private Future<Requeue> restartAfterBackoff(MicroserviceDeployment current, DeploymentState desired, Workload workload,
+                                                ProjectDeployment target, MicroserviceArtifact artifact) {
+        return workloadRepository.findFailedFor(madeBy(current), current.getState().getDesiredAt(), BACKED_OFF, BACKOFF_HISTORY)
+                .compose(failures -> {
+                    long attempts = failuresInARow(failures);
+                    return restartAfter(current, desired, workload, target, artifact,
+                                        backoff(BACKOFF_DELAY, MAX_BACKOFF_DELAY, attempts),
+                                        describeFailure(workload) + "; failure " + attempts + " in a row");
+                });
+    }
+
+    // The failures newest first, up to and including one whose run stayed up long enough to reset
+    // the count; the run just failed is among them, so the count is at least one
+    private static long failuresInARow(List<Workload> failures) {
+        long ret = 0;
+        for (Workload failure : failures) {
+            ret++;
+            if (ranFor(failure).compareTo(BACKOFF_RESET) >= 0) {
+                break;
+            }
+        }
+        return Math.max(ret, 1);
+    }
+
+    private static Duration ranFor(Workload workload) {
+        return workload.getCreated() == null || workload.getUpdated() == null
+                ? Duration.ZERO
+                : Duration.ofMillis(workload.getUpdated().getTime() - workload.getCreated().getTime());
     }
 
     // The run just lost is one of the losses counted, so the first restart after a loss is made at once
     private Future<Requeue> restartAfterLoss(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                              ProjectDeployment target, MicroserviceArtifact artifact) {
         long since = Math.max(current.getState().getDesiredAt(), System.currentTimeMillis() - LOSS_WINDOW.toMillis());
-        return workloadRepository.countLostFor(madeBy(current), since)
+        return workloadRepository.countFailedForExcept(madeBy(current), since, BACKED_OFF)
                 .compose(losses -> restartAfter(current, desired, workload, target, artifact,
                                                 backoff(LOSS_RESTART_DELAY, MAX_LOSS_RESTART_DELAY, losses - 1),
-                                                "The VM ended with its node or could not be started, "
-                                                        + losses + " time(s) in the last " + LOSS_WINDOW.toMinutes() + " minutes"));
+                                                describeFailure(workload) + "; " + losses + " time(s) in the last "
+                                                        + LOSS_WINDOW.toMinutes() + " minutes"));
+    }
+
+    // What a person reads about a failed run: its exit code, or the failure the node or the server recorded
+    private static String describeFailure(Workload workload) {
+        WorkloadFailure failure = workload.getFailure();
+        String ret;
+        if (failure == null || failure.type() == WorkloadFailureType.EXITED) {
+            ret = workload.getExitCode() != null
+                    ? "The VM exited with code " + workload.getExitCode()
+                    : "The VM is no longer running";
+        } else {
+            ret = failure.type().getDescription() + (failure.message() != null ? ": " + failure.message() : "");
+        }
+        return ret;
     }
 
     private Future<Requeue> restartAfter(MicroserviceDeployment current, DeploymentState desired, Workload workload,
@@ -273,7 +321,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     }
 
     private static Duration sinceEnded(Workload workload) {
-        return workload.getUpdated() == null ? CRASH_RESTART_DELAY : Duration.ofMillis(System.currentTimeMillis() - workload.getUpdated().getTime());
+        return workload.getUpdated() == null ? BACKOFF_DELAY : Duration.ofMillis(System.currentTimeMillis() - workload.getUpdated().getTime());
     }
 
     /**

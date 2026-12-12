@@ -1,5 +1,5 @@
 import { Direction, Kinotic, Order, Pageable, Sort } from '@kinotic-ai/core'
-import { StatusConditionType, WorkloadStatus, findStatusCondition, type StatusCondition, type Workload } from '@kinotic-ai/management-api'
+import { StatusConditionType, WorkloadFailureType, WorkloadStatus, findStatusCondition, type StatusCondition, type Workload } from '@kinotic-ai/management-api'
 import type { Scope } from './scope'
 
 /**
@@ -59,6 +59,34 @@ export function runOpen(status: WorkloadStatus): boolean {
 
 export function nodeUnreachable(workload: Workload): StatusCondition | undefined {
     return findStatusCondition(workload.state.conditions, StatusConditionType.NODE_UNREACHABLE)
+}
+
+const FAILURE_LABELS: Record<WorkloadFailureType, string> = {
+    [WorkloadFailureType.EXITED]: 'The VM exited with a failure',
+    [WorkloadFailureType.IMAGE_PULL]: 'The image could not be pulled',
+    [WorkloadFailureType.START_REFUSED]: 'The node could not start the VM',
+    [WorkloadFailureType.NODE_LOST]: 'The VM ended with its node',
+    [WorkloadFailureType.UNANSWERED]: 'The node never answered the start'
+}
+
+/**
+ * Why a failed run failed, as a sentence with the node's detail and the exit code where the run has
+ * them, e.g. "The image could not be pulled: pull access denied for acme/api"; null for a run that
+ * has not failed.
+ */
+export function workloadFailure(workload: Workload): string | null {
+    let ret: string | null = null
+    if (workload.status === WorkloadStatus.FAILED) {
+        const failure = workload.failure
+        ret = failure ? FAILURE_LABELS[failure.type] : 'The VM failed'
+        if (workload.exitCode !== null) {
+            ret += ` with code ${workload.exitCode}`
+        }
+        if (failure?.message) {
+            ret += `: ${failure.message}`
+        }
+    }
+    return ret
 }
 
 /** A state's name as a word, e.g. Running. */

@@ -11,7 +11,8 @@ import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import { ADDRESS_OR_CIDR } from '@/internal/api/EgressPolicyManager'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 import { VmProviderType } from '@kinotic-ai/system-api'
-import { LogPolicy, Workload, WorkloadStatus, NetworkMode } from '@kinotic-ai/management-api'
+import { LogPolicy, Workload, WorkloadFailureType, WorkloadStatus, NetworkMode } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 
 /**
  * Guest path where the per-workload host log directory is mounted. This is the log-shipping
@@ -278,6 +279,7 @@ export class BoxliteProvider implements IVmProvider {
         workload.created = new Date().toISOString()
         workload.updated = new Date().toISOString()
         workload.exitCode = null
+        workload.failure = null
 
         this.workloads.set(id, workload)
 
@@ -303,7 +305,11 @@ export class BoxliteProvider implements IVmProvider {
             // resolved here to the digest the registry serves now, which the cache cannot fake
             let image = workload.image
             if (Util.mustPullBeforeStart(image)) {
-                image = await Util.pinImageReference(image)
+                try {
+                    image = await Util.pinImageReference(image)
+                } catch (error) {
+                    throw new ImagePullError(error)
+                }
                 console.log(`Workload ${id} image ${workload.image} resolved to ${image}`)
             }
 
@@ -324,6 +330,7 @@ export class BoxliteProvider implements IVmProvider {
             workload.status = WorkloadStatus.RUNNING
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
+            workload.failure = Util.startFailure(error)
             this.activeVms.delete(id)
             throw error
         } finally {
@@ -466,14 +473,17 @@ export class BoxliteProvider implements IVmProvider {
                 // a guest that exited before the reboot left its exit record behind
                 workload.status = WorkloadStatus.FAILED
                 workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' }
             } else {
                 // The box ended while no vm-manager was supervising it
                 workload.exitCode = info ? this.readExitCode(info.id) : null
                 workload.status = this.exitedStatus(workload, workload.exitCode)
+                workload.failure = Util.exitFailure(workload.status)
             }
         } catch (error) {
             console.error(`Failed to reattach workload ${id}:`, error)
             workload.status = WorkloadStatus.FAILED
+            workload.failure = { type: WorkloadFailureType.NODE_LOST, message: `The VM could not be reattached: ${(error as Error).message}` }
         }
         workload.updated = new Date().toISOString()
         this.persist(workload)
@@ -491,6 +501,7 @@ export class BoxliteProvider implements IVmProvider {
         }
         let status: WorkloadStatus
         let exitCode: number | null = workload.exitCode
+        let gone = false
         try {
             const info = await this.runtime.getInfo(workload.id!)
             if (info?.state.running) {
@@ -502,6 +513,7 @@ export class BoxliteProvider implements IVmProvider {
         } catch {
             // The box is gone while the workload record says it should be live
             status = WorkloadStatus.FAILED
+            gone = true
         }
         // destroy() can tear the workload down while getInfo is in flight; persisting here
         // would resurrect the state file it removed
@@ -511,6 +523,9 @@ export class BoxliteProvider implements IVmProvider {
         if (status !== workload.status || exitCode !== workload.exitCode) {
             workload.status = status
             workload.exitCode = exitCode
+            workload.failure = gone
+                    ? { type: WorkloadFailureType.NODE_LOST, message: 'The box is gone' }
+                    : Util.exitFailure(status)
             workload.updated = new Date().toISOString()
             // The log dir is kept so already-written logs remain shippable until destroy
             this.activeVms.delete(workload.id!)

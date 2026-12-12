@@ -1,6 +1,7 @@
 import type { Watched } from '@/api/model/reconcile/Watched'
 import { WatchedState } from '@/api/model/reconcile/WatchedState'
 import { WorkloadStatus } from '@/api/model/workload/WorkloadStatus'
+import type { WorkloadFailure } from '@/api/model/workload/WorkloadFailure'
 import type { VolumeMount } from '@/api/model/workload/VolumeMount'
 import type { PortMapping } from '@/api/model/workload/PortMapping'
 import { NetworkPolicy } from '@/api/model/workload/NetworkPolicy'
@@ -101,12 +102,17 @@ export class Workload implements Watched {
     public status: WorkloadStatus = WorkloadStatus.PENDING
 
     /**
-     * The exit status of the workload's process once it has stopped, null while it has not.
-     * A workload killed by a signal reports 128 plus the signal number, so 137 is a SIGKILL —
-     * which is what a workload that exceeded its memory limit receives, with no chance to
-     * shut down first. FAILED alone does not distinguish that from code that threw.
+     * The exit status of the workload's process once it has exited, null while it runs and for a
+     * run that ended without its process exiting. A workload killed by a signal reports 128 plus
+     * the signal number, so 137 is a SIGKILL — which is what a workload that exceeded its memory
+     * limit receives, with no chance to shut down first.
      */
     public exitCode: number | null = null
+
+    /**
+     * Why the run failed, or null for a run that has not failed.
+     */
+    public failure: WorkloadFailure | null = null
 
     /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such

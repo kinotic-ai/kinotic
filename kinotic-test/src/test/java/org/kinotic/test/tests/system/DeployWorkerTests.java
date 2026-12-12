@@ -32,6 +32,8 @@ import org.kinotic.management.api.model.deployment.ProjectDependencies;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.deployment.UiDeployment;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
@@ -375,8 +377,9 @@ public class DeployWorkerTests extends KinoticTestBase {
         String lost = awaitDeployed(deployment.getId(), null).getWorkloadId();
 
         // what the server records for a run whose node was deregistered, and what a node reports for
-        // a run its host's restart ended: a failure with no exit code of the service's own
-        await(workloads.endRunSync(lost, WorkloadStatus.FAILED, null, "deregistration of node " + NODE_ID));
+        // a run its host's restart ended
+        await(workloads.endRunSync(lost, WorkloadStatus.FAILED, null,
+                                   new WorkloadFailure(WorkloadFailureType.NODE_LOST, "The host restarted"), "node report"));
 
         MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), lost);
         assertNull(replaced.getRestartAt(), "a run the node lost says nothing of the service, so nothing waits");
@@ -390,13 +393,64 @@ public class DeployWorkerTests extends KinoticTestBase {
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String crashed = awaitDeployed(deployment.getId(), null).getWorkloadId();
 
-        await(workloads.endRunSync(crashed, WorkloadStatus.FAILED, 1, "node report"));
+        long crashedAt = System.currentTimeMillis();
+        await(workloads.endRunSync(crashed, WorkloadStatus.FAILED, 1, new WorkloadFailure(WorkloadFailureType.EXITED, null), "node report"));
 
         MicroserviceDeployment waiting = awaitUntil(() -> microservices.findById(deployment.getId()),
                                                     found -> found.getRestartAt() != null);
         assertNotNull(waiting.getRestartAt(), "a crash waits before the next start: " + describe(waiting));
         assertTrue(waiting.getFailureMessage().contains("exited with code 1"), waiting.getFailureMessage());
-        assertEquals(crashed, waiting.getWorkloadId(), "nothing is started while the crash backoff runs");
+        assertTrue(waiting.getFailureMessage().contains("failure 1 in a row"), waiting.getFailureMessage());
+        long wait = waiting.getRestartAt().getTime() - crashedAt;
+        assertTrue(wait > 5_000 && wait <= 11_000, "the first crash waits ten seconds, waited " + wait + "ms");
+        assertEquals(crashed, waiting.getWorkloadId(), "nothing is started while the backoff runs");
+        assertEquals(1, vmManager.started.size());
+
+        // the wait runs out, the VM is started again, and its crash doubles the next wait
+        MicroserviceDeployment restarted = awaitDeployed(deployment.getId(), crashed);
+        assertEquals(2, vmManager.started.size());
+        long recrashedAt = System.currentTimeMillis();
+        await(workloads.endRunSync(restarted.getWorkloadId(), WorkloadStatus.FAILED, 1,
+                                   new WorkloadFailure(WorkloadFailureType.EXITED, null), "node report"));
+        MicroserviceDeployment doubled = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getRestartAt() != null
+                                                            && found.getFailureMessage() != null
+                                                            && found.getFailureMessage().contains("failure 2 in a row"));
+        long secondWait = doubled.getRestartAt().getTime() - recrashedAt;
+        assertTrue(secondWait > 15_000 && secondWait <= 21_000, "the second crash in a row waits twenty seconds, waited " + secondWait + "ms");
+    }
+
+    @Test
+    public void aMicroserviceWhoseImageCannotBePulledWaitsAndSaysWhy() throws Exception {
+        String projectId = "worker-image-pull";
+        deployable(projectId);
+        vmManager.failStartWith = new RuntimeException("pull access denied for acme/api");
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        assertTrue(vmManager.reached.await(15, TimeUnit.SECONDS), "the start never reached the stub");
+
+        // the server records the node's refusal; the node's report of the run says it was the image
+        MicroserviceDeployment refused = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getWorkloadId() != null);
+        String failedRun = refused.getWorkloadId();
+        awaitUntil(() -> workloads.findById(failedRun), workload -> workload.getStatus() == WorkloadStatus.FAILED);
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(new WorkloadStatusReport()
+                .setWorkloadId(failedRun)
+                .setStatus(WorkloadStatus.FAILED)
+                .setFailure(new WorkloadFailure(WorkloadFailureType.IMAGE_PULL, "pull access denied for acme/api"))
+                .setUpdated(System.currentTimeMillis())))));
+
+        MicroserviceDeployment waiting = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getRestartAt() != null
+                                                            && found.getFailureMessage() != null
+                                                            && found.getFailureMessage().contains("could not be pulled"));
+        assertNotNull(waiting.getRestartAt(), "a start whose image cannot be pulled waits before the next: " + describe(waiting));
+        assertTrue(waiting.getFailureMessage().contains("pull access denied for acme/api"), waiting.getFailureMessage());
+        assertTrue(vmManager.started.isEmpty(), "no VM started");
+
+        // the image becomes available and the next start, after the wait, runs
+        vmManager.failStartWith = null;
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+        assertNull(deployed.getRestartAt());
         assertEquals(1, vmManager.started.size());
     }
 
@@ -467,6 +521,7 @@ public class DeployWorkerTests extends KinoticTestBase {
             if (!run.getId().equals(deployed.getWorkloadId())) {
                 assertEquals(WorkloadStatus.FAILED, run.getStatus(), "a start the node never held ended FAILED");
                 assertNull(run.getExitCode(), "a start the node never held has no exit code of its own");
+                assertEquals(WorkloadFailureType.UNANSWERED, run.getFailure().type());
                 lost = run.getId();
             }
         }

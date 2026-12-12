@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 
 /**
@@ -29,6 +30,11 @@ public class WorkloadStatusReport {
      * The exit status of the workload's process once its run has ended, null while it has not.
      */
     private Integer exitCode;
+
+    /**
+     * Why the run failed, or null for a run that has not failed.
+     */
+    private WorkloadFailure failure;
 
     /**
      * When the node recorded this status, in epoch milliseconds.
