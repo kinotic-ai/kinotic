@@ -4,6 +4,12 @@ import io.vertx.core.Future;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
 import org.kinotic.management.api.model.github.GitHubWebhookEvent;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.HexFormat;
+
 /**
  * Internal-only service the gateway's webhook handler calls after HMAC verification.
  * Resolves the delivery to a Kinotic Project, mutates installation state for management
@@ -20,6 +26,24 @@ public interface GitHubWebhookProcessor {
      * repository's push webhook when Gitea hosts the repositories.
      */
     String WEBHOOK_PATH = "/api/github/webhook";
+
+    /**
+     * The secret the system's Gitea repositories sign their push webhooks with, derived from
+     * {@code kinotic.managementApi.github.webhookSecret}, so a delivery signed for one host never verifies as the
+     * other's.
+     *
+     * @param webhookSecret the GitHub App's webhook secret
+     * @return the Gitea webhook secret, as hex
+     */
+    static String giteaWebhookSecret(String webhookSecret) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal("gitea-webhook".getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("HmacSHA256 is unavailable", e);
+        }
+    }
 
     /**
      * Processes one verified GitHub delivery. Always completes successfully (never

@@ -4,17 +4,17 @@ variable "name_prefix" {
 }
 
 variable "vmid_offset" {
-  description = "Added to every container's vmid: Elasticsearch from 101, the stores from 110, the migration 120, the servers 121 to 123, Summit 42 125"
+  description = "Added to every container's vmid: Elasticsearch from 101, the stores from 110, Gitea 113, the migration 120, the servers 121 to 123, Summit 42 125"
   type        = number
 }
 
 variable "private_network" {
-  description = "The SDN VNet the stack's Elasticsearch nodes, migration and servers attach to"
+  description = "The SDN VNet the stack's Elasticsearch nodes, migration, servers and Gitea attach to"
   type        = string
 }
 
 variable "private_cidr" {
-  description = "That VNet's subnet: the host takes .1, the edge .10, the Elasticsearch nodes from .11, the servers .20, .22 and .23, the migration .21, Summit 42 .24"
+  description = "That VNet's subnet: the host takes .1, the edge .10, the Elasticsearch nodes from .11, the servers .20, .22 and .23, the migration .21, Summit 42 .24, Gitea .27"
   type        = string
 }
 

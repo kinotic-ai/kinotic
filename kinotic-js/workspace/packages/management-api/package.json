@@ -1,6 +1,6 @@
 {
   "name": "@kinotic-ai/management-api",
-  "version": "5.0.0-beta.88",
+  "version": "5.0.0-beta.89",
   "type": "module",
   "files": [
     "dist"

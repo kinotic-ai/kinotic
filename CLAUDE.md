@@ -179,7 +179,8 @@ where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositor
 the job's server does not run.
 
 Two things outlive a delete: the run of the delete job itself, which is the organization's record of
-it, and a project's GitHub repository, which is the organization's own.
+it, and a project's GitHub repository, which is the organization's own. A repository the system's Gitea
+hosts for a project is deleted with it.
 
 ## Keep docs in sync with code
 

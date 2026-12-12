@@ -2,7 +2,7 @@ package org.kinotic.management.internal.api.services;
 
 import io.vertx.core.Future;
 import lombok.extern.slf4j.Slf4j;
-import org.kinotic.management.api.config.RepoHostType;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.RepositoryConnectionStatus;
@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @ConditionalOnProperty(value = "kinotic.managementApi.github.disableProvisioner", havingValue = "true")
-@ConditionalOnProperty(value = "kinotic.managementApi.repoHost", havingValue = "GITHUB", matchIfMissing = true)
 public class MockProjectRepoProvisioner implements ProjectRepoProvisioner {
 
     private static final String FAKE_OWNER = "kinotic-mock";
@@ -29,6 +28,7 @@ public class MockProjectRepoProvisioner implements ProjectRepoProvisioner {
     @Override
     public Future<Project> provision(Project project) {
         String repoName = project.getName() == null ? "unnamed" : project.getName();
+        project.setRepoHost(RepoHostType.GITHUB);
         project.setRepoFullName(FAKE_OWNER + "/" + repoName);
         project.setRepoId(FAKE_REPO_ID);
         project.setRepoDefaultBranch(FAKE_DEFAULT_BRANCH);
