@@ -1,0 +1,1 @@
+{"id":"fb288b1ff4bd94c6c172243b2ca70271.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.sql.parsers.InsertStatementParserTest.whenNumberLiterals_thenNarrowedToJavaTypes","name":"whenNumberLiterals_thenNarrowedToJavaTypes()","status":"passed","testResultsByEnv":{"default":"9a4e792356e15393b4e1615b898a2bcf"}}
