@@ -128,7 +128,11 @@ public class GiteaClient {
                                                             ? found.bodyAsJsonObject().getString("last_error")
                                                             : synced.bodyAsString())))))
                             // the mirror holds the password, so it goes whether or not the push worked
-                            .eventually(() -> send(asAdmin(HttpMethod.DELETE, mirrorUri), null));
+                            .eventually(() -> send(asAdmin(HttpMethod.DELETE, mirrorUri), null)
+                                    .compose(deleted -> expect(deleted, "delete the push mirror of " + fullName, 204, 404))
+                                    // eventually drops this failure, and the mirror left behind holds the password
+                                    .onFailure(err -> log.error("The push mirror {} of {} was not deleted",
+                                                                remoteName, fullName, err)));
                 });
     }
 

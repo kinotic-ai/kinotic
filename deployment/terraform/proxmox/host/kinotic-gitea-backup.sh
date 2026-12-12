@@ -13,6 +13,9 @@ set -euo pipefail
 
 SECRETS_DIR="${SECRETS_DIR:-/etc/kinotic/secrets}"
 status=0
+dump=""
+# also when systemd stops a run that passed its deadline
+trap 'rm -f "$dump"' EXIT
 
 for prefix in "" "stage-"; do
   vmid=$(pct list | awk -v name="${prefix}gitea" '$NF == name { print $1 }')

@@ -135,7 +135,7 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
      * @throws IllegalStateException when the project's repository is not on Gitea, the organization has not linked
      *                               GitHub, or the project is being deleted
      */
-    @McpTool(openWorldHint = true)
+    @McpTool(destructiveHint = true, openWorldHint = true)
     Future<Project> moveRepositoryToGitHub(String projectId);
 
 }

@@ -254,6 +254,8 @@ async function load(): Promise<void> {
 }
 
 function confirmMoveToGitHub(): void {
+  // the page is reused for the next project, so the move keeps the id it was confirmed for
+  const projectId = props.projectId
   confirm.require({
     header: 'Move the repository to GitHub',
     message: 'A repository of the same name is created in your linked GitHub account with every branch, tag and '
@@ -261,19 +263,27 @@ function confirmMoveToGitHub(): void {
     icon: 'pi pi-github',
     acceptProps: { label: 'Move to GitHub' },
     rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
-    accept: () => void moveToGitHub()
+    accept: () => void moveToGitHub(projectId)
   })
 }
 
-async function moveToGitHub(): Promise<void> {
+async function moveToGitHub(projectId: string): Promise<void> {
+  if (projectId !== props.projectId) {
+    return
+  }
   moving.value = true
   error.value = null
   try {
-    const moved = await Kinotic.projects.moveRepositoryToGitHub(props.projectId)
-    repoHost.value = await projectRepositoryHost(moved)
-    project.value = moved
+    const moved = await Kinotic.projects.moveRepositoryToGitHub(projectId)
+    const host = await projectRepositoryHost(moved)
+    if (projectId === props.projectId) {
+      repoHost.value = host
+      project.value = moved
+    }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
+    if (projectId === props.projectId) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
     moving.value = false
   }

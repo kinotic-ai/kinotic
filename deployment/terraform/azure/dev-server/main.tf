@@ -301,11 +301,6 @@ moved {
   to   = azurerm_storage_container.licenses_db_backups[0]
 }
 
-moved {
-  from = azurerm_storage_management_policy.snapshots
-  to   = azurerm_storage_management_policy.snapshots[0]
-}
-
 # ── The servers' hostnames ────────────────────────────────────────────────────
 # An A record on the router's address for each name the servers answer to in the platform zone,
 # the management server's, the system server's and Summit 42's; the app server's are in the customers' zone

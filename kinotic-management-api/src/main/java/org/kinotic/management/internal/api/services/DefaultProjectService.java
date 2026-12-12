@@ -295,7 +295,12 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                     .compose(moved -> gitHubProjectRepoService.issueWriteToken(moved)
                             // replaces the baseline commit the provisioner gave the new repository
                             .compose(token -> gitea.pushRepository(hosted, token))
-                            .compose(v -> {
+                            // the save replaces the stored project, so one marked for deletion during the push stays as it is
+                            .compose(v -> findById(projectId))
+                            .compose(current -> {
+                                if (current == null || current.isDeleting()) {
+                                    throw new IllegalStateException("Project " + projectId + " is being deleted");
+                                }
                                 moved.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
                                 moved.setUpdated(new Date());
                                 // written to the repository: the service's save keeps the stored repository binding

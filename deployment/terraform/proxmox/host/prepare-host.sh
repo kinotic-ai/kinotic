@@ -160,6 +160,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# a oneshot unit has no start timeout of its own, and a run that hangs holds back every later night's
+TimeoutStartSec=2h
 ExecStart=/usr/local/sbin/kinotic-gitea-backup
 UNIT
 cat > /etc/systemd/system/kinotic-gitea-backup.timer <<'UNIT'
