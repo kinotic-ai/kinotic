@@ -1,7 +1,10 @@
 package org.kinotic.managementserver.internal.api.rest;
 
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpClient;
+import io.vertx.core.http.HttpClientOptions;
+import io.vertx.core.http.HttpClientRequest;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpServerRequest;
@@ -58,6 +61,10 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
 
     // A clone or push holds its connection to Gitea for the whole transfer, and one more than this waits for one to end
     private static final int MAX_GITEA_CONNECTIONS = 50;
+    // How long a request's connection to Gitea may carry no byte in either direction before the request fails. Git
+    // sends a keepalive packet every 5 seconds while it prepares or processes a pack (uploadpack.keepAlive,
+    // receive.keepAlive), so only a transfer that has stopped is this quiet
+    private static final int GITEA_IDLE_TIMEOUT_SECONDS = 300;
 
     private final Vertx vertx;
     private final GiteaProperties giteaProperties;
@@ -67,7 +74,8 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
 
     @PostConstruct
     public void start() {
-        httpClient = vertx.createHttpClient(new PoolOptions().setHttp1MaxSize(MAX_GITEA_CONNECTIONS));
+        httpClient = vertx.createHttpClient(new HttpClientOptions().setIdleTimeout(GITEA_IDLE_TIMEOUT_SECONDS),
+                                            new PoolOptions().setHttp1MaxSize(MAX_GITEA_CONNECTIONS));
     }
 
     @PreDestroy
@@ -134,7 +142,7 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
         // The request was granted for the repository its path names, which is all Gitea's own credential reaches here
         giteaGitAccessService.findGiteaAuthorization()
                   .compose(authorization -> httpClient.request(options.putHeader(HttpHeaders.AUTHORIZATION, authorization)))
-                  .compose(giteaRequest -> giteaRequest.send(request))
+                  .compose(giteaRequest -> send(request, giteaRequest))
                   .onSuccess(giteaResponse -> relay(giteaResponse, ctx.response()))
                   .onFailure(err -> {
                       log.warn("Forwarding {} {} to Gitea failed", request.method(), request.path(), err);
@@ -144,6 +152,20 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
                           ctx.response().reset();
                       }
                   });
+    }
+
+    // Streams the request's body to Gitea and answers with Gitea's response
+    private static Future<HttpClientResponse> send(HttpServerRequest request, HttpClientRequest giteaRequest) {
+        if (!giteaRequest.headers().contains(HttpHeaders.CONTENT_LENGTH)) {
+            giteaRequest.setChunked(true);
+        }
+        // The head is written before the body is piped because the OpenTelemetry agent adds its trace header in the
+        // first of writeHead() and end() to be called. A body chunk written first queues the head, with the live
+        // headers, for the connection's event loop, and the agent's putHeader in end() then races that loop's
+        // iteration: a ConcurrentModificationException there drops the request with no future failed.
+        giteaRequest.writeHead();
+        request.pipeTo(giteaRequest);
+        return giteaRequest.response();
     }
 
     // Refuses a push of an organization that is at its storage limit
