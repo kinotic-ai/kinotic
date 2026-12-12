@@ -57,6 +57,8 @@ public class GiteaClient {
     private WebClient webClient;
     private volatile String adminToken;
     private volatile long adminTokenRefreshAt;
+    // The creation of the next administrator token while one is under way, guarded by this
+    private Future<String> adminTokenCreation;
 
     @PostConstruct
     public void start() {
@@ -311,20 +313,37 @@ public class GiteaClient {
         if (now < adminTokenRefreshAt) {
             ret = Future.succeededFuture(adminToken);
         } else {
+            // the creation completes on the context of the caller that started it, and every other caller goes on
+            // in its own
+            ret = Future.fromCompletionStage(createAdminToken(now).toCompletionStage(), vertx.getOrCreateContext());
+        }
+        return ret;
+    }
+
+    // Every call made while the token is due waits for the one creation, which costs Gitea two password hashes
+    private synchronized Future<String> createAdminToken(long now) {
+        Future<String> ret = adminTokenCreation;
+        if (ret == null) {
             JsonObject body = new JsonObject().put("name", TOKEN_NAME_PREFIX + now + "-" + UUID.randomUUID())
                                               .put("scopes", new JsonArray().add(ADMIN_TOKEN_SCOPE));
             ret = deleteAdminTokensCreatedBefore(now - ADMIN_TOKEN_LIFETIME.toMillis())
                     .compose(v -> sendWithPassword(HttpMethod.POST, ADMIN_TOKENS_URI, body))
                     .compose(created -> expect(created, "create a token of the administrator", 201)
                             .map(v -> created.bodyAsJsonObject().getString("sha1")))
-                    .map(token -> {
+                    .onSuccess(token -> {
                         // the token first: a reader that sees the new time finds the new token
                         adminToken = token;
                         adminTokenRefreshAt = now + ADMIN_TOKEN_LIFETIME.toMillis() / 2;
-                        return token;
                     });
+            adminTokenCreation = ret;
+            // registered once the field is set, so a creation that has ended by now still clears it
+            ret.onComplete(created -> endAdminTokenCreation());
         }
         return ret;
+    }
+
+    private synchronized void endAdminTokenCreation() {
+        adminTokenCreation = null;
     }
 
     private Future<Void> deleteAdminTokensCreatedBefore(long instant) {
