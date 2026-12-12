@@ -258,8 +258,8 @@ export class CloudHypervisorProvider implements IVmProvider {
             workload.status = WorkloadStatus.FAILED
             workload.failure = Util.startFailure(error)
             this.containers.delete(id)
-            // a step after container.start() can fail with the guest already up, and a run recorded
-            // FAILED holds no VM, which stop() relies on
+            // a step after container.start() can fail with the guest already up; when this removal
+            // fails too, stop() stops the guest that is left
             await this.removeContainer(id).catch(removeError =>
                 console.error(`Failed to remove the container of workload ${id} after its start failed:`, removeError))
             throw error
@@ -281,7 +281,11 @@ export class CloudHypervisorProvider implements IVmProvider {
     async stop(workloadId: string): Promise<void> {
         const workload = this.requireWorkload(workloadId)
         // a run that has ended keeps its outcome, so stopping it again succeeds and changes nothing
-        if (workload.status === WorkloadStatus.STOPPED || workload.status === WorkloadStatus.FAILED) {
+        if (workload.status === WorkloadStatus.STOPPED) {
+            return
+        }
+        if (workload.status === WorkloadStatus.FAILED) {
+            await this.stopLeftoverGuest(workloadId)
             return
         }
 
@@ -579,6 +583,19 @@ export class CloudHypervisorProvider implements IVmProvider {
             await this.docker.getContainer(workloadId).remove({ force: true, v: true })
         } catch (error) {
             if ((error as { statusCode?: number }).statusCode !== 404) {
+                throw error
+            }
+        }
+    }
+
+    // A failed run keeps its outcome; only a guest its start could not remove is still up
+    private async stopLeftoverGuest(workloadId: string): Promise<void> {
+        try {
+            await this.docker.getContainer(workloadId).stop({ t: STOP_TIMEOUT_SECONDS })
+        } catch (error) {
+            // 404: the run left no container; 304: its guest is not running
+            const statusCode = (error as { statusCode?: number }).statusCode
+            if (statusCode !== 404 && statusCode !== 304) {
                 throw error
             }
         }
