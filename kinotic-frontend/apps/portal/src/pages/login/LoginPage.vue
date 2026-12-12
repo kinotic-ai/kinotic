@@ -115,9 +115,6 @@ import { emailNotVerifiedMessage, providerDisplayName } from '@kinotic-ai/fronte
 
 const debug = createDebug('login')
 
-/** Providers offered on this page; any other enabled provider is omitted. */
-const LOGIN_PROVIDERS = ['github']
-
 const organization = ref<string>('')
 const email = ref<string>('')
 const finding = ref<boolean>(false)
@@ -331,7 +328,7 @@ async function loadProviders() {
       return
     }
     const data = await res.json()
-    if (Array.isArray(data)) providers.value = data.filter(p => LOGIN_PROVIDERS.includes(p))
+    if (Array.isArray(data)) providers.value = data
   } catch (err) {
     debug('Failed to load providers: %O', err)
   }
