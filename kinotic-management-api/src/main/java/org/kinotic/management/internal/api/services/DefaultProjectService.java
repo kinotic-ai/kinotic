@@ -305,7 +305,13 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                 moved.setUpdated(new Date());
                                 // written to the repository: the service's save keeps the stored repository binding
                                 return projectRepository.saveSync(moved, moved.getOrganizationId());
-                            }))
+                            })
+                            // the provisioner refuses a name that exists, so the caller is told what a second attempt needs
+                            .recover(err -> Future.failedFuture(new IllegalStateException(
+                                    "The repository " + moved.getRepoFullName() + " was created on GitHub, but project "
+                                    + projectId + " could not be moved to it and stays on Kinotic's host. Delete that"
+                                    + " repository on GitHub before moving the project again. Cause: " + err.getMessage(),
+                                    err))))
                     // the project is on GitHub by now, so a delete that fails is logged for an operator and the move stands
                     .compose(saved -> gitea.deleteRepository(hosted)
                                            .recover(err -> {
