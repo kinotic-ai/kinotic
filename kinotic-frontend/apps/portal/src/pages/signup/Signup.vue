@@ -62,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import { useToast } from 'primevue/usetoast'
@@ -72,6 +72,7 @@ import { apiUrl } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
+import { useSignUpProviders } from '@/composables/useSignUpProviders'
 
 const toast = useToast()
 const { trackSignUp } = useSignUpAnalytics()
@@ -81,19 +82,8 @@ const request = ref<SignUpRequest>({
 })
 const loading = ref(false)
 const submitted = ref(false)
-const providers = ref<string[]>([])
-
-onMounted(async () => {
-  try {
-    const res = await fetch(apiUrl('/api/auth/org/login/providers'), { credentials: 'same-origin' })
-    if (res.ok) {
-      const data = await res.json()
-      if (Array.isArray(data)) providers.value = data
-    }
-  } catch {
-    // No social providers configured — silent; the email/password form still works.
-  }
-})
+// none until the server answers: the email form works without them
+const providers = useSignUpProviders([])
 
 async function handleSubmit() {
   request.value.email = request.value.email.trim()

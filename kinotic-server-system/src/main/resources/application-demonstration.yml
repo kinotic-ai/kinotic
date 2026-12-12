@@ -6,7 +6,16 @@ kinotic:
   managementApi:
     systemApiBaseUrl: http://localhost:58504
     # Projects' repositories are hosted on the Gitea compose.gitea.yml runs, so a project needs no GitHub
-    repoHost: GITEA
+    gitea:
+      # Gitea as the servers reach it on the compose network
+      apiUrl: http://kinotic-gitea:3000
+      # The management server's /git as a sync workload reaches it from its micro VM, through the host alias of a BOXLITE guest
+      workloadGitBaseUrl: http://192.168.127.254:58503/git
+      # The management server as Gitea reaches it on the compose network, for the push webhooks
+      webhookBaseUrl: http://kinotic-server-management:58503
+      # The well-known demonstration credentials compose.gitea.yml creates the administrator with; Gitea answers only
+      # on this machine's loopback
+      adminPassword: kinotic-gitea-admin
     # No GitHub App: its webhook secret signs Gitea's push webhooks, and its key is never used
     github:
       webhookSecret: "-"

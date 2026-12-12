@@ -102,7 +102,9 @@ async function loadImpact(application: Application | null): Promise<void> {
     }
     removes.value = [applicationRow, ...projectRows, ...userRows, ...tenantRows, signInRow, dataRow]
     kept.value = rows.kept
-    note.value = JOB_NOTE
+    note.value = projectCount > projects.length
+      ? `Only its first ${projects.length} projects are listed here; every project is deleted. ${JOB_NOTE}`
+      : JOB_NOTE
   } catch (error) {
     debug('Failed to look up what deleting %s affects: %O', application.id, error)
     removes.value = [applicationRow, signInRow]

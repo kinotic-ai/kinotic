@@ -26,7 +26,7 @@ import { count, findProjectTeardown, teardownRows } from '@/util/deleteImpact'
 /**
  * Confirms deleting a project, listing what the delete removes: everything its deployment runs, and
  * its entity definitions with their data, migration history and named queries, and what it keeps,
- * such as the project's repository. Confirming starts the server's delete job, listed under Jobs,
+ * such as a repository on GitHub. Confirming starts the server's delete job, listed under Jobs,
  * and waits for it.
  */
 const props = defineProps<{

@@ -43,13 +43,20 @@ public class Project implements ApplicationScoped<String> {
     private ProjectType sourceOfTruth;
 
     /**
-     * Full name ({@code owner/repo}) of the GitHub repository backing this project.
-     * Stamped at create time by the repo provisioner; not synced back from GitHub.
+     * Where the repository backing this project is hosted. Stamped at create time by the repo provisioner: GitHub
+     * when the project's organization has linked GitHub, otherwise the system's Gitea server where the deployment
+     * runs one.
+     */
+    private RepoHostType repoHost;
+
+    /**
+     * Full name ({@code owner/repo}) of the repository backing this project on its {@link #repoHost}.
+     * Stamped at create time by the repo provisioner; not synced back from the host.
      */
     private String repoFullName;
 
     /**
-     * GitHub's stable repository id. Survives rename on the GitHub side.
+     * The host's stable repository id. Survives a rename on the host's side.
      */
     private Long repoId;
 

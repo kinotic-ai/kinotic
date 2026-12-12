@@ -2,6 +2,8 @@
   <div class="flex flex-col">
     <PageHeader :title="project?.name ?? projectId" :description="project?.description">
       <template #actions>
+        <Button v-if="project?.repoHost === RepoHostType.GITEA && gitHubLinked" label="Move to GitHub" icon="pi pi-github"
+                severity="secondary" outlined :loading="moving" @click="confirmMoveToGitHub" />
         <a v-if="repoUrl" :href="repoUrl" target="_blank" rel="noopener">
           <Button label="Open repository" :icon="repoHost?.type === RepoHostType.GITHUB ? 'pi pi-github' : 'pi pi-external-link'"
                   severity="secondary" outlined />
@@ -9,6 +11,7 @@
       </template>
     </PageHeader>
 
+    <ConfirmDialog />
     <Message v-if="error" severity="error" :closable="false" class="mb-4">{{ error }}</Message>
 
     <DeploymentFailureBanner v-if="deployment?.state.observed?.phase === DeploymentStatusType.FAILED && deployment.failureMessage"
@@ -135,13 +138,15 @@
 import { computed, markRaw, ref, watch } from 'vue'
 import { AppWindow, ArrowUpRight, Boxes, SquareTerminal, CalendarClock, ChevronRight, FileCode, GitBranch, Globe, Hash, LayoutGrid, Server, Table } from '@lucide/vue'
 import Button from 'primevue/button'
+import ConfirmDialog from 'primevue/confirmdialog'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
+import { useConfirm } from 'primevue/useconfirm'
 import { Kinotic } from '@kinotic-ai/core'
 import { DeploymentStatusType, type MicroserviceDeployment, type Project, type ProjectDeployment, RepoHostType, type RepositoryHost, RepositoryConnectionStatus, type UiDeployment } from '@kinotic-ai/management-api'
 import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
-import { repositoryHost, repositoryUrl } from '@/util/repositoryHost'
+import { projectRepositoryHost, repositoryHost, repositoryUrl } from '@/util/repositoryHost'
 import { createDebug, DatetimeUtil, FactList, HeartbeatIcon, PageHeader, StatCard, TINTS, EmptyChartCharacter, HEARTBEAT_TINTS,
          shortSha } from '@kinotic-ai/frontend-common'
 import { observedPhase, observedPhaseSeverity, deploymentHeartbeat } from '@kinotic-ai/frontend-common/management'
@@ -166,9 +171,13 @@ const basePath = computed(() => `/application/${encodeURIComponent(props.applica
 
 const project = ref<Project | null>(null)
 const repoHost = ref<RepositoryHost | null>(null)
-const repoUrl = computed(() => project.value?.repoFullName && repoHost.value
+const repoUrl = computed(() => project.value?.repoFullName && repoHost.value?.webBaseUrl
     ? repositoryUrl(repoHost.value, project.value.repoFullName)
     : undefined)
+/** Whether the organization has linked GitHub, which a repository on Gitea can then be moved to. */
+const gitHubLinked = ref(false)
+const moving = ref(false)
+const confirm = useConfirm()
 const deployment = ref<ProjectDeployment | null>(null)
 /** What the Deployment card's heartbeat shows: beating while running, a dropped beat once failed. */
 const heartbeat = computed(() => deploymentHeartbeat(deployment.value?.state.observed?.phase))
@@ -216,6 +225,8 @@ watch(() => props.projectId, () => {
 }, { immediate: true })
 
 async function load(): Promise<void> {
+  // the page is reused for the next project, so a load that ends after the page moved on is dropped
+  const projectId = props.projectId
   loading.value = true
   error.value = null
   project.value = null
@@ -223,22 +234,71 @@ async function load(): Promise<void> {
   microservices.value = []
   uis.value = []
   try {
-    const [loadedHost, loadedProject, loadedDeployment, loadedMicroservices, loadedUis] = await Promise.all([
-      repositoryHost(),
-      Kinotic.projects.findById(props.projectId),
-      Kinotic.projects.findDeployment(props.projectId),
-      Kinotic.microserviceDeployments.findAllForProject(props.projectId),
-      Kinotic.uiDeployments.findAllForProject(props.projectId)
+    const [loadedProject, loadedDeployment, loadedMicroservices, loadedUis] = await Promise.all([
+      Kinotic.projects.findById(projectId),
+      Kinotic.projects.findDeployment(projectId),
+      Kinotic.microserviceDeployments.findAllForProject(projectId),
+      Kinotic.uiDeployments.findAllForProject(projectId)
     ])
-    repoHost.value = loadedHost
-    project.value = loadedProject
-    deployment.value = loadedDeployment
-    microservices.value = loadedMicroservices
-    uis.value = loadedUis
+    const loadedRepoHost = loadedProject ? await projectRepositoryHost(loadedProject) : null
+    // an organization's next project goes to GitHub once it has linked it
+    const loadedGitHubLinked = loadedProject?.repoHost === RepoHostType.GITEA
+        && (await repositoryHost()).type === RepoHostType.GITHUB
+    if (projectId === props.projectId) {
+      repoHost.value = loadedRepoHost
+      gitHubLinked.value = loadedGitHubLinked
+      project.value = loadedProject
+      deployment.value = loadedDeployment
+      microservices.value = loadedMicroservices
+      uis.value = loadedUis
+    }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
+    if (projectId === props.projectId) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
-    loading.value = false
+    if (projectId === props.projectId) {
+      loading.value = false
+    }
+  }
+}
+
+function confirmMoveToGitHub(): void {
+  // the page is reused for the next project, so the move keeps the id of the project it was confirmed for
+  const projectId = project.value?.id
+  if (!projectId || projectId !== props.projectId) {
+    return
+  }
+  confirm.require({
+    header: 'Move the repository to GitHub',
+    message: 'A repository of the same name is created in your linked GitHub account with every branch, tag and '
+        + 'commit. The project deploys from it from then on, and the repository Kinotic hosts is deleted.',
+    icon: 'pi pi-github',
+    acceptProps: { label: 'Move to GitHub' },
+    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
+    accept: () => void moveToGitHub(projectId)
+  })
+}
+
+async function moveToGitHub(projectId: string): Promise<void> {
+  if (projectId !== props.projectId) {
+    return
+  }
+  moving.value = true
+  error.value = null
+  try {
+    const moved = await Kinotic.projects.moveRepositoryToGitHub(projectId)
+    const host = await projectRepositoryHost(moved)
+    if (projectId === props.projectId) {
+      repoHost.value = host
+      project.value = moved
+    }
+  } catch (err) {
+    if (projectId === props.projectId) {
+      error.value = err instanceof Error ? err.message : String(err)
+    }
+  } finally {
+    moving.value = false
   }
 }
 

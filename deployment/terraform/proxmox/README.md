@@ -1,7 +1,7 @@
 # The development server on Proxmox
 
 One Proxmox host runs the platform's services for two stacks, production and stage (below): for
-each, a container per service — the org, system and app servers, the one-shot migration, the
+each, a container per service — the org, system and app servers, the one-shot migration, Gitea, the
 Elasticsearch nodes (production's three on a physical disk each), Loki, Tempo, Mimir — created
 from the same images the compose stack pulls; and for both, the edge, an HAProxy container that
 passes each TLS connection on the router's forwarded 443 to the server its SNI names. The portal
@@ -221,6 +221,43 @@ from the same ini, so it starts working with the first issuance; it rewrites the
 platform zone's names, the two API hosts, and leaves the app server's proxied records to the
 `dev-server` root.
 
+### Gitea
+
+Each stack runs a Gitea container (vmid 113, stage's 213) at `.27` of its private network, which
+hosts the repositories of the organizations that have not linked GitHub. Nothing outside the private
+network reaches it, and it has no hostname, certificate or edge route: the management and system
+servers administer it at `http://<.27>:3000`, and a person's Git client, a coding agent and a
+deployment's sync workload clone and push through the management server's
+`https://<api hostname>/git`, which forwards Git's requests to it for a token the system issued for
+that repository alone. Gitea's own accounts and tokens never leave the servers. Gitea Actions and its package registry are switched off, one push carries at most
+500 MiB, and the management server refuses the pushes of an organization whose repositories hold
+`kinotic.managementApi.gitea.organizationStorageLimit` (1 GB) together. Gitea delivers each repository's
+push webhook to the management server's private address. Its repositories and SQLite database are in
+`/var/lib/kinotic/data/<prefix>gitea`, its `app.ini` in `/var/lib/kinotic/data/<prefix>gitea-config`.
+
+Its administrator password is generated once per stack, after the Azure root's `gitea_backup_env` output exists
+and before the stack's `terraform apply`: the management and system servers start only with the password in place.
+
+```bash
+./generate-gitea-secrets.sh production        # or stage
+(cd ../azure/dev-server && terraform output -raw gitea_backup_env)   # → gitea-backup.env, with ../dev-server-secret-file.sh edit
+./sync-secrets.sh production <host>
+```
+
+The management and system servers read the password from `gitea.yml` in their directories, the
+Gitea container from `gitea.env`. Gitea keeps the administrator's password it was
+created with, so rotating it means changing it in Gitea as well (`gitea admin user change-password`
+inside the container) before syncing the new files.
+
+Gitea is the only copy of those repositories, so it is backed up every night:
+`kinotic-gitea-backup.timer` on the host runs `host/kinotic-gitea-backup.sh`, which takes each stack's
+`gitea dump` while it serves and uploads `<prefix>gitea-<UTC time>.tar.gz` to the `gitea-backups`
+container of that stack's snapshot storage account, where a dump is deleted after 30 days. The SAS
+in `gitea-backup.env` can create a dump and can read or delete none, and expires on 10 December 2031.
+`systemctl status kinotic-gitea-backup` shows the last run, and the script's header has the restore
+steps. A host prepared before Gitea gets the timer by running `host/prepare-host.sh`'s Gitea block,
+or by installing `kinotic-gitea-backup.sh` and its two units by hand.
+
 ## Applying
 
 ```hcl
@@ -389,7 +426,8 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
 ### Setting it up
 
 1. **The Azure side.** In `../azure/dev-server`, the `stage` workspace, then the `global` root's
-   `apps_api_domains`, which lists stage's app server for the shared Entra registration:
+   `apps_api_domains` and `management_api_domains`, which list stage's app server and management
+   server for the shared Entra registration:
 
    ```bash
    cd ../azure/dev-server
