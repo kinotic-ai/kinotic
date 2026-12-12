@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -47,15 +48,20 @@ public class StubVmManager implements VmManager {
     /** When set, every stop fails with it. */
     public volatile Exception failStopWith;
 
+    /** How many times the node has answered which workloads it holds. */
+    public final AtomicInteger listed = new AtomicInteger();
+
     /** Counts down once the first start or stop has reached the node. */
     public final CountDownLatch reached = new CountDownLatch(1);
 
     @Override
     public Future<Workload> startWorkload(Workload workload) {
         Future<Workload> ret;
-        if (failStartWith != null) {
+        // read once, since a test may clear it as soon as the start counts as reached
+        Exception failure = failStartWith;
+        if (failure != null) {
             reached.countDown();
-            ret = Future.failedFuture(failStartWith);
+            ret = Future.failedFuture(failure);
         } else {
             workload.setStatus(WorkloadStatus.RUNNING);
             started.put(workload.getId(), workload);
@@ -98,7 +104,9 @@ public class StubVmManager implements VmManager {
 
     @Override
     public Future<List<Workload>> listWorkloads() {
-        return Future.succeededFuture(List.copyOf(started.values()));
+        List<Workload> held = List.copyOf(started.values());
+        listed.incrementAndGet();
+        return Future.succeededFuture(held);
     }
 
     /**

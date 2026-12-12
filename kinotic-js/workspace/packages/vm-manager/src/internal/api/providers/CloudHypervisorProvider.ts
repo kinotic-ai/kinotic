@@ -269,13 +269,24 @@ export class CloudHypervisorProvider implements IVmProvider {
 
     async stop(workloadId: string): Promise<void> {
         const workload = this.requireWorkload(workloadId)
+        // a run that has ended keeps its outcome, so stopping it again succeeds and changes nothing
+        if (workload.status === WorkloadStatus.STOPPED || workload.status === WorkloadStatus.FAILED) {
+            return
+        }
 
         workload.status = WorkloadStatus.STOPPING
         workload.updated = new Date().toISOString()
         this.persist(workload)
 
         const container = this.docker.getContainer(workloadId)
-        await container.stop({ t: STOP_TIMEOUT_SECONDS })
+        try {
+            await container.stop({ t: STOP_TIMEOUT_SECONDS })
+        } catch (error) {
+            // docker answers 304 for a container whose guest exited before the stop reached it
+            if ((error as { statusCode?: number }).statusCode !== 304) {
+                throw error
+            }
+        }
         workload.exitCode = (await container.inspect()).State.ExitCode
         this.egress.release(workloadId)
 

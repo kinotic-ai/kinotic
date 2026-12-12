@@ -349,6 +349,10 @@ export class BoxliteProvider implements IVmProvider {
         if (!workload) {
             throw new Error(`Workload not found: ${workloadId}`)
         }
+        // a run that has ended keeps its outcome, so stopping it again succeeds and changes nothing
+        if (workload.status === WorkloadStatus.STOPPED || workload.status === WorkloadStatus.FAILED) {
+            return
+        }
 
         // Taken from the runtime rather than activeVms, which a workload that ended on its
         // own has already been dropped from

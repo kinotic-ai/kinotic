@@ -422,8 +422,9 @@ public class DeployWorkerTests extends KinoticTestBase {
                    "the deployment never said its node is unreachable: " + describe(unreachable));
         String workloadId = unreachable.getWorkloadId();
         assertNotNull(workloadId, "the VM the node may be running is the deployment's");
-        // past the settle grace the worker has asked the node what it holds, and the node holds the VM
-        Thread.sleep(12_000);
+        // past the settle grace the worker asks the node what it holds, and the node holds the VM
+        awaitUntil(() -> Future.succeededFuture(node.listed.get()), listed -> listed > 0);
+        assertTrue(node.listed.get() > 0, "the worker never asked the node which VMs it holds");
         assertEquals(WorkloadStatus.STARTING, await(workloads.findById(workloadId)).getStatus(),
                      "a VM the node holds is not settled as ended");
         assertEquals(1, await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().size(),
