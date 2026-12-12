@@ -1,66 +1,50 @@
 package org.kinotic.management.internal.api.services.gitea;
 
 import io.vertx.core.Future;
-import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.config.GiteaProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.ProjectRepoToken;
 import org.kinotic.management.api.model.RepoHostType;
+import org.kinotic.management.api.services.GiteaGitAccessService;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.HexFormat;
+import java.util.Base64;
 
 /**
- * Issues the credentials of projects' repositories on the Gitea server the system administers. Each repository is
- * read through one Gitea account that is a read-only collaborator of it alone, and written through another that may
- * write it alone, so a token reaches exactly one repository with exactly the access asked for. A token is deleted once
- * an hour has passed since it was issued.
+ * Issues the credentials of projects' repositories on the Gitea server the system administers, and decides what a
+ * Git request presenting one may do. A token names one repository, the access it grants there and when it expires,
+ * an hour after it was issued, under a signature of this system's, so it is issued and checked without a call to
+ * Gitea. It is a credential at the management server's Git endpoint alone ({@link GiteaProperties#GIT_PROXY_PATH}).
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 @ConditionalOnProperty("kinotic.managementApi.gitea.apiUrl")
-public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
+public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, GiteaGitAccessService {
 
     private static final Duration TOKEN_LIFETIME = Duration.ofHours(1);
-    // Gitea tokens have no expiry of their own, so the expired ones are deleted by a sweep, which bounds how long a
-    // token outlives its lifetime
-    private static final Duration SWEEP_INTERVAL = Duration.ofMinutes(5);
+    private static final String HMAC_ALGORITHM = "HmacSHA256";
+    // Separates the key tokens are signed with from every other use of the secret it is derived from
+    private static final String SIGNING_KEY_PURPOSE = "git-token";
+    // Separates a token's claims from its signature, and is in neither: both are base64url
+    private static final String SIGNATURE_SEPARATOR = ".";
+    // Separates the claims: the access, the expiry in epoch seconds, then the repository's full name
+    private static final String CLAIM_SEPARATOR = "\n";
 
-    private final Vertx vertx;
     private final GiteaClient giteaClient;
     private final GiteaProperties giteaProperties;
     private final KinoticManagementApiProperties properties;
-
-    @EventListener
-    public void onApplicationReadyEvent(ApplicationReadyEvent event) {
-        deleteExpiredTokens();
-        vertx.setPeriodic(SWEEP_INTERVAL.toMillis(), id -> deleteExpiredTokens());
-    }
-
-    private void deleteExpiredTokens() {
-        long expired = System.currentTimeMillis() - TOKEN_LIFETIME.toMillis();
-        giteaClient.findAllUsernames()
-                   .compose(usernames -> Future.all(usernames.stream()
-                                                             .filter(GiteaProjectRepoService::isRepositoryAccount)
-                                                             .map(username -> giteaClient.deleteTokensCreatedBefore(username, expired))
-                                                             .toList()))
-                   .onFailure(err -> log.warn("Deleting the expired tokens of the Gitea repository accounts failed", err));
-    }
 
     @Override
     public RepoHostType repoHost() {
@@ -69,14 +53,43 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
 
     @Override
     public Future<ProjectRepoToken> issueReadToken(Project project) {
-        return issue(project, GiteaRepoAccess.READ, giteaProperties.getWorkloadBaseUrl());
+        return Future.succeededFuture(issue(project, GiteaRepoAccess.READ, giteaProperties.getWorkloadGitBaseUrl()));
     }
 
     @Override
     public Future<ProjectRepoToken> issueWriteToken(Project project) {
         String apiBaseUrl = properties.getManagementApi().getApiBaseUrl();
         Validate.validState(apiBaseUrl != null, "kinotic.managementApi.apiBaseUrl is required to issue a Gitea write token");
-        return issue(project, GiteaRepoAccess.WRITE, apiBaseUrl + GiteaProperties.GIT_PROXY_PATH);
+        return Future.succeededFuture(issue(project, GiteaRepoAccess.WRITE, apiBaseUrl + GiteaProperties.GIT_PROXY_PATH));
+    }
+
+    @Override
+    public boolean permits(String token, String repoFullName, boolean push) {
+        boolean ret = false;
+        int separator = token.lastIndexOf(SIGNATURE_SEPARATOR);
+        if (separator > 0) {
+            try {
+                byte[] claims = Base64.getUrlDecoder().decode(token.substring(0, separator));
+                byte[] signature = Base64.getUrlDecoder().decode(token.substring(separator + 1));
+                // compared in constant time, and before the claims are read, so only claims this system signed are parsed
+                if (MessageDigest.isEqual(sign(claims), signature)) {
+                    String[] parts = new String(claims, StandardCharsets.UTF_8).split(CLAIM_SEPARATOR, 3);
+                    GiteaRepoAccess access = GiteaRepoAccess.valueOf(parts[0]);
+                    ret = Instant.now().getEpochSecond() < Long.parseLong(parts[1])
+                          // Gitea reads a repository's name without regard to case
+                          && parts[2].equalsIgnoreCase(repoFullName)
+                          && (!push || access == GiteaRepoAccess.WRITE);
+                }
+            } catch (IllegalArgumentException e) {
+                // not base64url: no token of this system's
+            }
+        }
+        return ret;
+    }
+
+    @Override
+    public Future<String> findGiteaAuthorization() {
+        return giteaClient.findGitAuthorization();
     }
 
     /**
@@ -104,42 +117,37 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer {
     }
 
     /**
-     * Deletes the project's repository and the accounts it is read and written through, with their tokens. Succeeds
-     * when they are already gone.
+     * Deletes the project's repository, which ends what every token issued for it reaches. Succeeds when it is
+     * already gone.
      */
     public Future<Void> deleteRepository(Project project) {
-        Future<Void> repositoryDeleted = project.getRepoFullName() != null
+        return project.getRepoFullName() != null
                 ? giteaClient.deleteRepository(project.getRepoFullName())
                 : Future.succeededFuture();
-        return repositoryDeleted.compose(v -> Future.all(Arrays.stream(GiteaRepoAccess.values())
-                                                               .map(access -> giteaClient.deleteAccount(accountName(project, access)))
-                                                               .toList()))
-                                .mapEmpty();
     }
 
-    private Future<ProjectRepoToken> issue(Project project, GiteaRepoAccess access, String cloneBaseUrl) {
-        String username = accountName(project, access);
-        Instant issuedAt = Instant.now();
-        return giteaClient.ensureCollaborator(project.getRepoFullName(), username, access.getPermission())
-                          .compose(v -> giteaClient.createToken(username, access.getScope(), TOKEN_LIFETIME))
-                          .map(token -> new ProjectRepoToken(token,
-                                                             issuedAt.plus(TOKEN_LIFETIME),
-                                                             cloneBaseUrl + "/" + project.getRepoFullName() + ".git",
-                                                             project.getRepoDefaultBranch()));
+    private ProjectRepoToken issue(Project project, GiteaRepoAccess access, String gitBaseUrl) {
+        Instant expiresAt = Instant.now().plus(TOKEN_LIFETIME);
+        byte[] claims = String.join(CLAIM_SEPARATOR, access.name(), Long.toString(expiresAt.getEpochSecond()), project.getRepoFullName())
+                              .getBytes(StandardCharsets.UTF_8);
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        return new ProjectRepoToken(encoder.encodeToString(claims) + SIGNATURE_SEPARATOR + encoder.encodeToString(sign(claims)),
+                                    expiresAt,
+                                    gitBaseUrl + "/" + project.getRepoFullName() + ".git",
+                                    project.getRepoDefaultBranch());
     }
 
-    private static boolean isRepositoryAccount(String username) {
-        return Arrays.stream(GiteaRepoAccess.values()).anyMatch(access -> username.startsWith(access.getAccountPrefix()));
-    }
-
-    // Gitea names an account in at most 40 characters, so the repository's account is named by a digest of the project
-    private static String accountName(Project project, GiteaRepoAccess access) {
+    // The management and system servers both issue tokens and hold no other secret in common with each other alone,
+    // so the signing key is derived from the administrator's password
+    private byte[] sign(byte[] claims) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                                         .digest((project.getOrganizationId() + "/" + project.getId()).getBytes(StandardCharsets.UTF_8));
-            return access.getAccountPrefix() + HexFormat.of().formatHex(digest, 0, 8);
+            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(new SecretKeySpec(giteaProperties.getAdminPassword().getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM));
+            byte[] key = mac.doFinal(SIGNING_KEY_PURPOSE.getBytes(StandardCharsets.UTF_8));
+            mac.init(new SecretKeySpec(key, HMAC_ALGORITHM));
+            return mac.doFinal(claims);
         } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
+            throw new IllegalStateException(HMAC_ALGORITHM + " is unavailable", e);
         }
     }
 

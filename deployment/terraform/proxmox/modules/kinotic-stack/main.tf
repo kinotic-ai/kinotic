@@ -95,11 +95,12 @@ locals {
   # Where the management and system servers reach the stack's Gitea, which hosts the repositories of
   # organizations that have not linked GitHub; its passwords are in each server's gitea.yml. Nothing
   # outside the private network reaches Gitea: a person's Git client and a deployment's sync workload
-  # clone and push through the management server's /git, which forwards to it.
+  # clone and push through the management server's /git, which checks the token each presents, one
+  # the system issued for that repository, and forwards to Gitea with a credential of its own.
   gitea_env = {
-    KINOTIC_MANAGEMENTAPI_GITEA_APIURL          = "http://${local.gitea_private_ip}:3000"
-    KINOTIC_MANAGEMENTAPI_GITEA_WORKLOADBASEURL = "https://${var.azure.api_hostname}/git"
-    KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL  = "https://${cidrhost(var.private_cidr, 20)}:58503"
+    KINOTIC_MANAGEMENTAPI_GITEA_APIURL             = "http://${local.gitea_private_ip}:3000"
+    KINOTIC_MANAGEMENTAPI_GITEA_WORKLOADGITBASEURL = "https://${var.azure.api_hostname}/git"
+    KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL     = "https://${cidrhost(var.private_cidr, 20)}:58503"
   }
 
   # The three servers, and Summit 42 when the stack's Azure root enables it, by image name. Each

@@ -21,9 +21,7 @@ import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,15 +38,17 @@ public class GiteaClient {
 
     // The administrator every deployment's Gitea is created with
     private static final String ADMIN_USERNAME = "kinotic_admin";
+    // An account with a password nobody holds and access to nothing
+    private static final String NO_ONE_USERNAME = "kinotic_no_one";
     private static final String DEFAULT_BRANCH = "main";
     private static final String TOKEN_NAME_PREFIX = "kinotic-";
     // Gitea's scope for every part of its API
     private static final String ADMIN_TOKEN_SCOPE = "all";
     private static final Duration ADMIN_TOKEN_LIFETIME = Duration.ofHours(1);
+    private static final String ADMIN_TOKENS_URI = "/users/" + ADMIN_USERNAME + "/tokens";
     // The glob that names every branch, nested ones included, and the one that names every tag
     private static final String ALL_BRANCHES = "**";
     private static final String ALL_TAGS = "*";
-    private static final int USER_PAGE_SIZE = 50;
     private static final int REPOSITORY_PAGE_SIZE = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -60,7 +60,7 @@ public class GiteaClient {
 
     @PostConstruct
     public void start() {
-        Validate.notBlank(giteaProperties.getWorkloadBaseUrl(), "kinotic.managementApi.gitea.workloadBaseUrl is required with apiUrl");
+        Validate.notBlank(giteaProperties.getWorkloadGitBaseUrl(), "kinotic.managementApi.gitea.workloadGitBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getWebhookBaseUrl(), "kinotic.managementApi.gitea.webhookBaseUrl is required with apiUrl");
         Validate.notBlank(giteaProperties.getAdminPassword(), "kinotic.managementApi.gitea.adminPassword is required with apiUrl");
         webClient = WebClient.create(vertx);
@@ -151,12 +151,14 @@ public class GiteaClient {
      */
     public Future<Void> denyPushes(String fullName) {
         JsonObject branches = new JsonObject().put("rule_name", ALL_BRANCHES).put("enable_push", false);
-        // a tag protection needs someone it lets through, and the administrator pushes no tags
+        // a tag protection needs someone it lets through, and every push arrives as the administrator, so it names
+        // an account nobody signs in as
         JsonObject tags = new JsonObject().put("name_pattern", ALL_TAGS)
-                                          .put("whitelist_usernames", new JsonArray().add(ADMIN_USERNAME));
+                                          .put("whitelist_usernames", new JsonArray().add(NO_ONE_USERNAME));
         // 403: Gitea's answer for a protection that exists, from a move that was interrupted
         return send(HttpMethod.POST, "/repos/" + fullName + "/branch_protections", branches)
                 .compose(created -> expect(created, "protect the branches of " + fullName, 201, 403))
+                .compose(v -> ensureNoOne())
                 .compose(v -> send(HttpMethod.POST, "/repos/" + fullName + "/tag_protections", tags))
                 .compose(created -> expect(created, "protect the tags of " + fullName, 201, 403));
     }
@@ -184,12 +186,6 @@ public class GiteaClient {
     public Future<Void> deleteRepository(String fullName) {
         return send(HttpMethod.DELETE, "/repos/" + fullName, null)
                 .compose(response -> expect(response, "delete the repository " + fullName, 204, 404));
-    }
-
-    /** Deletes the account {@code username} with its tokens, when it exists. */
-    public Future<Void> deleteAccount(String username) {
-        return send(HttpMethod.DELETE, "/admin/users/" + username, null)
-                .compose(response -> expect(response, "delete the account " + username, 204, 404));
     }
 
     /** Whether the repository has no commit yet. */
@@ -230,54 +226,11 @@ public class GiteaClient {
     }
 
     /**
-     * Makes {@code username} a collaborator of the repository with {@code permission} ({@code read} or
-     * {@code write}), creating the account first when it doesn't exist. Nobody signs in as the account: its tokens are
-     * managed by the administrator.
+     * The value of the {@code Authorization} header Gitea accepts a Git request for any repository with, reading or
+     * writing. Whoever forwards a request with it decides what that request may reach.
      */
-    public Future<Void> ensureCollaborator(String fullName, String username, String permission) {
-        byte[] password = new byte[32];
-        RANDOM.nextBytes(password);
-        JsonObject account = new JsonObject().put("username", username)
-                                              .put("email", username + "@kinotic.invalid")
-                                              .put("password", HexFormat.of().formatHex(password))
-                                              .put("must_change_password", false)
-                                              .put("visibility", "private");
-        // 409: the account exists from an earlier credential of the same repository
-        return send(HttpMethod.POST, "/admin/users", account)
-                .compose(created -> expect(created, "create the account " + username, 201, 409))
-                .compose(v -> send(HttpMethod.PUT, "/repos/" + fullName + "/collaborators/" + username,
-                                   new JsonObject().put("permission", permission)))
-                .compose(response -> expect(response, "add " + username + " to " + fullName, 204));
-    }
-
-    /**
-     * Creates an access token of {@code username} with the given scope, named by its creation time so
-     * {@link #deleteTokensCreatedBefore} finds it once {@code lifetime} has passed, and deletes the tokens this client
-     * created for the account more than {@code lifetime} ago.
-     *
-     * @return a future emitting the token
-     */
-    public Future<String> createToken(String username, String scope, Duration lifetime) {
-        long now = System.currentTimeMillis();
-        String userUri = "/users/" + username + "/tokens";
-        return deleteTokensCreatedBefore(username, now - lifetime.toMillis())
-                .compose(v -> sendWithPassword(HttpMethod.POST, userUri, new JsonObject().put("name", TOKEN_NAME_PREFIX + now + "-" + UUID.randomUUID())
-                                                   .put("scopes", new JsonArray().add(scope))))
-                .compose(created -> expect(created, "create a token of " + username, 201)
-                        .map(v -> created.bodyAsJsonObject().getString("sha1")));
-    }
-
-    /** Deletes the tokens this client created for {@code username} before {@code instant}, in epoch milliseconds. */
-    public Future<Void> deleteTokensCreatedBefore(String username, long instant) {
-        String userUri = "/users/" + username + "/tokens";
-        return sendWithPassword(HttpMethod.GET, userUri, null)
-                .compose(listed -> expect(listed, "list the tokens of " + username, 200).map(v -> listed.bodyAsJsonArray()))
-                .compose(tokens -> Future.all(tokens.stream()
-                                                    .map(JsonObject.class::cast)
-                                                    .filter(token -> createdBefore(token.getString("name"), instant))
-                                                    .map(token -> sendWithPassword(HttpMethod.DELETE, userUri + "/" + token.getLong("id"), null))
-                                                    .toList()))
-                .mapEmpty();
+    public Future<String> findGitAuthorization() {
+        return adminToken().map(token -> "token " + token);
     }
 
     /**
@@ -309,21 +262,6 @@ public class GiteaClient {
                         });
                     }
                     return ret;
-                });
-    }
-
-    /** The login names of every account on the server. */
-    public Future<List<String>> findAllUsernames() {
-        return findUsernames(1, new ArrayList<>());
-    }
-
-    // Gitea pages the account list; an empty page ends it
-    private Future<List<String>> findUsernames(int page, List<String> found) {
-        return send(HttpMethod.GET, "/admin/users?limit=" + USER_PAGE_SIZE + "&page=" + page, null)
-                .compose(response -> expect(response, "list the accounts", 200).map(v -> response.bodyAsJsonArray()))
-                .compose(users -> {
-                    users.stream().map(JsonObject.class::cast).forEach(user -> found.add(user.getString("login")));
-                    return users.isEmpty() ? Future.succeededFuture(found) : findUsernames(page + 1, found);
                 });
     }
 
@@ -359,28 +297,60 @@ public class GiteaClient {
         return adminToken().compose(token -> send(request(method, uri).putHeader("Authorization", "token " + token), body));
     }
 
-    // Basic authentication: Gitea manages another account's tokens only for a site administrator signed in this way
+    // Basic authentication: Gitea manages an account's tokens only for a request signed in this way
     private Future<HttpResponse<Buffer>> sendWithPassword(HttpMethod method, String uri, JsonObject body) {
         return send(request(method, uri).basicAuthentication(ADMIN_USERNAME, giteaProperties.getAdminPassword()), body);
     }
 
     // Gitea hashes a password on every request that presents one, which costs it some 80 ms of a core, and looks a
     // token up in a tenth of that, so the administrator's calls present a token of its own. The token is replaced at
-    // half its lifetime, and createToken deletes the ones older than the whole of it, so one in use is never deleted.
+    // half its lifetime, and the ones older than the whole of it are deleted then, so one in use is never deleted.
     private Future<String> adminToken() {
         long now = System.currentTimeMillis();
         Future<String> ret;
         if (now < adminTokenRefreshAt) {
             ret = Future.succeededFuture(adminToken);
         } else {
-            ret = createToken(ADMIN_USERNAME, ADMIN_TOKEN_SCOPE, ADMIN_TOKEN_LIFETIME).map(token -> {
-                // the token first: a reader that sees the new time finds the new token
-                adminToken = token;
-                adminTokenRefreshAt = now + ADMIN_TOKEN_LIFETIME.toMillis() / 2;
-                return token;
-            });
+            JsonObject body = new JsonObject().put("name", TOKEN_NAME_PREFIX + now + "-" + UUID.randomUUID())
+                                              .put("scopes", new JsonArray().add(ADMIN_TOKEN_SCOPE));
+            ret = deleteAdminTokensCreatedBefore(now - ADMIN_TOKEN_LIFETIME.toMillis())
+                    .compose(v -> sendWithPassword(HttpMethod.POST, ADMIN_TOKENS_URI, body))
+                    .compose(created -> expect(created, "create a token of the administrator", 201)
+                            .map(v -> created.bodyAsJsonObject().getString("sha1")))
+                    .map(token -> {
+                        // the token first: a reader that sees the new time finds the new token
+                        adminToken = token;
+                        adminTokenRefreshAt = now + ADMIN_TOKEN_LIFETIME.toMillis() / 2;
+                        return token;
+                    });
         }
         return ret;
+    }
+
+    private Future<Void> deleteAdminTokensCreatedBefore(long instant) {
+        return sendWithPassword(HttpMethod.GET, ADMIN_TOKENS_URI, null)
+                .compose(listed -> expect(listed, "list the tokens of the administrator", 200).map(v -> listed.bodyAsJsonArray()))
+                .compose(tokens -> Future.all(tokens.stream()
+                                                    .map(JsonObject.class::cast)
+                                                    .filter(token -> createdBefore(token.getString("name"), instant))
+                                                    .map(token -> sendWithPassword(HttpMethod.DELETE,
+                                                                                   ADMIN_TOKENS_URI + "/" + token.getLong("id"), null))
+                                                    .toList()))
+                .mapEmpty();
+    }
+
+    private Future<Void> ensureNoOne() {
+        byte[] password = new byte[32];
+        RANDOM.nextBytes(password);
+        JsonObject account = new JsonObject().put("username", NO_ONE_USERNAME)
+                                              .put("email", NO_ONE_USERNAME + "@kinotic.invalid")
+                                              .put("password", HexFormat.of().formatHex(password))
+                                              .put("must_change_password", false)
+                                              .put("restricted", true)
+                                              .put("visibility", "private");
+        // 409: the account exists from an earlier move
+        return send(HttpMethod.POST, "/admin/users", account)
+                .compose(created -> expect(created, "create the account " + NO_ONE_USERNAME, 201, 409));
     }
 
     private HttpRequest<Buffer> request(HttpMethod method, String uri) {

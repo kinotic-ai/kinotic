@@ -21,13 +21,13 @@ import lombok.experimental.Accessors;
 public class GiteaProperties {
 
     /**
-     * The path under {@code kinotic.managementApi.apiBaseUrl} at which the management server forwards Git's smart HTTP
-     * requests to Gitea: a repository is cloned and pushed at this URL followed by {@code /<owner>/<repo>.git}, with
-     * a token {@code ProjectRepoCredentialService.issueWriteToken} issued.
+     * The path under {@code kinotic.managementApi.apiBaseUrl} at which the management server answers Git's smart HTTP
+     * requests for the repositories on Gitea: a repository is cloned and pushed at this URL followed by
+     * {@code /<owner>/<repo>.git}, with a token the system issued for it.
      */
     public static final String GIT_PROXY_PATH = "/git";
 
-    /** The Git user a repository's token is the password of, the only one the management server forwards to Gitea. */
+    /** The Git user a repository's token is the password of. */
     public static final String GIT_TOKEN_USERNAME = "x-access-token";
 
     /**
@@ -38,10 +38,10 @@ public class GiteaProperties {
     private String apiUrl;
 
     /**
-     * Base URL of Gitea as a deployment's sync workload reaches it from its micro VM: the base of a read token's
-     * clone URL.
+     * The management server's Git endpoint ({@link #GIT_PROXY_PATH}) as a deployment's sync workload reaches it from
+     * its micro VM (no trailing slash): the base of a read token's clone URL.
      */
-    private String workloadBaseUrl;
+    private String workloadGitBaseUrl;
 
     /**
      * Base URL of the management server as Gitea reaches it (no trailing slash): the base of the push webhook each
@@ -49,7 +49,10 @@ public class GiteaProperties {
      */
     private String webhookBaseUrl;
 
-    /** Password of Gitea's {@code kinotic_admin} administrator, which the servers administer Gitea as. */
+    /**
+     * Password of Gitea's {@code kinotic_admin} administrator, which the servers administer Gitea as and sign the
+     * tokens of its repositories with.
+     */
     private String adminPassword;
 
     /**

@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.management.api.config.GiteaProperties;
+import org.kinotic.management.api.services.GiteaGitAccessService;
 import org.kinotic.management.api.services.GiteaStorageService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -27,11 +28,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * {@code /git/<owner>/<repo>.git/...}: forwards Git's smart HTTP requests (ref discovery, fetch and push) to the
- * system's Gitea, so a repository hosted there is cloned and pushed through the management server's API host with a
- * token {@code ProjectRepoCredentialService.issueWriteToken} issued, and Gitea itself is reachable from the servers
- * alone. Gitea authorizes each request by its token, presented as the password of
- * {@link GiteaProperties#GIT_TOKEN_USERNAME}; a credential of any other user answers 401 and any other path 404.
+ * {@code /git/<owner>/<repo>.git/...}: answers Git's smart HTTP requests (ref discovery, fetch and push) for the
+ * repositories on the system's Gitea, which is reachable from the servers alone. A request presents a token the
+ * system issued for the repository as the password of {@link GiteaProperties#GIT_TOKEN_USERNAME}; one that
+ * {@link GiteaGitAccessService#permits} grants is forwarded to Gitea, any other answers 401, and any other path 404.
  * A push to a repository of an organization that {@link GiteaStorageService#hasRoom has no room} is refused with the
  * reason, and fetches go on.
  */
@@ -44,18 +44,17 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
     // Git's smart HTTP endpoints of one repository, and nothing else Gitea serves
     private static final Pattern GIT_PATH = Pattern.compile(
             "^" + GiteaProperties.GIT_PROXY_PATH
-            + "/(?<owner>[A-Za-z0-9_.-]+)/[A-Za-z0-9_.-]+\\.git/(?<endpoint>info/refs|git-upload-pack|git-receive-pack)$");
+            + "/(?<owner>[A-Za-z0-9_.-]+)/(?<name>[A-Za-z0-9_.-]+)\\.git/(?<endpoint>info/refs|git-upload-pack|git-receive-pack)$");
     private static final String REF_DISCOVERY = "info/refs";
     // Git's service that takes a push, which ref discovery names when a push follows it
     private static final String RECEIVE_PACK = "git-receive-pack";
 
     // The headers Git's smart HTTP protocol depends on, in each direction
     private static final List<String> REQUEST_HEADERS = List.of(
-            "Authorization", "Content-Type", "Content-Encoding", "Content-Length", "Accept", "Accept-Encoding",
+            "Content-Type", "Content-Encoding", "Content-Length", "Accept", "Accept-Encoding",
             "Git-Protocol", "User-Agent");
     private static final List<String> RESPONSE_HEADERS = List.of(
-            "Content-Type", "Content-Encoding", "Content-Length", "Cache-Control", "Expires", "Pragma",
-            "WWW-Authenticate");
+            "Content-Type", "Content-Encoding", "Content-Length", "Cache-Control", "Expires", "Pragma");
 
     // A clone or push holds its connection to Gitea for the whole transfer, and one more than this waits for one to end
     private static final int MAX_GITEA_CONNECTIONS = 50;
@@ -63,6 +62,7 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
     private final Vertx vertx;
     private final GiteaProperties giteaProperties;
     private final GiteaStorageService giteaStorageService;
+    private final GiteaGitAccessService giteaGitAccessService;
     private HttpClient httpClient;
 
     @PostConstruct
@@ -89,20 +89,17 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
             ctx.response().setStatusCode(404).end();
             return;
         }
-        // Gitea takes any account's password for Git, its administrator's included, so only a credential presented
-        // the way a repository's token is reaches it
-        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (authorization != null && !presentsToken(authorization)) {
+        String endpoint = path.group("endpoint");
+        boolean push = RECEIVE_PACK.equals(endpoint) || RECEIVE_PACK.equals(request.getParam("service"));
+        String token = presentedToken(request.getHeader(HttpHeaders.AUTHORIZATION));
+        // Git asks without a credential first, and presents one when it is asked to
+        if (token == null || !giteaGitAccessService.permits(token, path.group("owner") + "/" + path.group("name"), push)) {
             ctx.response().setStatusCode(401).putHeader("WWW-Authenticate", "Basic realm=\"Kinotic\"").end();
             return;
         }
         // Held until Gitea's request is open, so no byte of a push is read before it can be forwarded
         request.pause();
-        String endpoint = path.group("endpoint");
-        boolean push = RECEIVE_PACK.equals(endpoint) || RECEIVE_PACK.equals(request.getParam("service"));
-        // A request with no credential costs Gitea a 401 and nothing else, so only one that presents a token is
-        // worth a look at the organization's storage
-        if (push && authorization != null) {
+        if (push) {
             giteaStorageService.hasRoom(path.group("owner"))
                                .onSuccess(hasRoom -> {
                                    if (hasRoom) {
@@ -131,7 +128,9 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
                 options.putHeader(name, value);
             }
         });
-        httpClient.request(options)
+        // The request was granted for the repository its path names, which is all Gitea's own credential reaches here
+        giteaGitAccessService.findGiteaAuthorization()
+                  .compose(authorization -> httpClient.request(options.putHeader(HttpHeaders.AUTHORIZATION, authorization)))
                   .compose(giteaRequest -> giteaRequest.send(request))
                   .onSuccess(giteaResponse -> relay(giteaResponse, ctx.response()))
                   .onFailure(err -> {
@@ -173,14 +172,17 @@ public class GiteaGitProxyHandler implements SuppliesGatewayRoutes {
         return String.format("%04x", line.getBytes(StandardCharsets.UTF_8).length + 4) + line;
     }
 
-    // Whether the header is HTTP Basic for GIT_TOKEN_USERNAME, whose password Gitea reads as a token
-    private static boolean presentsToken(String authorization) {
-        boolean ret = false;
-        if (authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
+    // The password of HTTP Basic credentials for GIT_TOKEN_USERNAME, or null when the header holds none
+    private static String presentedToken(String authorization) {
+        String ret = null;
+        if (authorization != null && authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
             try {
                 String credentials = new String(Base64.getDecoder().decode(authorization.substring(6).trim()),
                                                 StandardCharsets.UTF_8);
-                ret = credentials.startsWith(GiteaProperties.GIT_TOKEN_USERNAME + ":");
+                String prefix = GiteaProperties.GIT_TOKEN_USERNAME + ":";
+                if (credentials.startsWith(prefix)) {
+                    ret = credentials.substring(prefix.length());
+                }
             } catch (IllegalArgumentException e) {
                 // not Base64: no credential
             }

@@ -58,7 +58,7 @@ public class DefaultProjectRepoCredentialService implements ProjectRepoTokenProv
                 throw new IllegalStateException("Project " + projectId + " of organization " + organizationId
                                                 + " has no repository provisioned");
             }
-            // the delete job removes a Gitea repository's access accounts, which an issuance after it would create again
+            // the delete job is taking the project's deployment and, on Gitea, its repository away
             if (project.isDeleting()) {
                 throw new IllegalStateException("Project " + projectId + " is being deleted");
             }

@@ -46,10 +46,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Exercises {@link GiteaProjectRepoService} against a real Gitea, the image compose.gitea.yml runs: what deleting a
- * project's repository leaves behind, which the {@code project-delete} job relies on, and what a repository refuses
- * and still does while a move to another host copies it, and when an organization has used its storage. Skips when
- * Docker is unavailable.
+ * Exercises {@link GiteaProjectRepoService} against a real Gitea, the image compose.gitea.yml runs: what the tokens it
+ * issues grant, what the credential a granted request is forwarded with reaches, what deleting a project's
+ * repository leaves behind, which the {@code project-delete} job relies on, what a repository refuses and still does
+ * while a move to another host copies it, and when an organization has used its storage. Skips when Docker is
+ * unavailable.
  */
 class GiteaProjectRepoServiceIntegrationTest {
 
@@ -93,7 +94,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         giteaUrl = "http://" + gitea.getHost() + ":" + gitea.getMappedPort(3000);
         vertx = Vertx.vertx();
         giteaProperties = new GiteaProperties().setApiUrl(giteaUrl)
-                                               .setWorkloadBaseUrl(giteaUrl)
+                                               .setWorkloadGitBaseUrl(giteaUrl)
                                                .setWebhookBaseUrl(giteaUrl)
                                                .setAdminPassword(ADMIN_PASSWORD)
                                                .setOrganizationStorageLimit(STORAGE_LIMIT);
@@ -101,7 +102,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         properties.getManagementApi().setApiBaseUrl(giteaUrl);
         giteaClient = new GiteaClient(vertx, giteaProperties);
         giteaClient.start();
-        repoService = new GiteaProjectRepoService(vertx, giteaClient, giteaProperties, properties);
+        repoService = new GiteaProjectRepoService(giteaClient, giteaProperties, properties);
     }
 
     @AfterAll
@@ -118,46 +119,61 @@ class GiteaProjectRepoServiceIntegrationTest {
     }
 
     @Test
-    void deletingAProjectsRepositoryDeletesItAndTheAccountsItIsReachedThrough() throws Exception {
+    void deletingAProjectsRepositoryDeletesIt() throws Exception {
         Project project = projectWithRepository("org-" + suffix());
-        ProjectRepoToken read = await(repoService.issueReadToken(project));
-        ProjectRepoToken write = await(repoService.issueWriteToken(project));
-        assertEquals(200, fetchStatus(project, read.getToken()));
-        assertEquals(200, fetchStatus(project, write.getToken()));
-        long accountsBefore = repositoryAccounts();
+        assertEquals(200, fetchStatus(project));
 
         await(repoService.deleteRepository(project));
 
-        assertEquals(404, adminStatus("/api/v1/repos/" + project.getRepoFullName()));
-        // a token of a deleted account is no credential at all
-        assertEquals(401, fetchStatus(project, read.getToken()));
-        assertEquals(401, fetchStatus(project, write.getToken()));
-        assertEquals(accountsBefore - 2, repositoryAccounts());
-
+        assertEquals(404, fetchStatus(project));
         // a run that deletes the project again finds nothing left and still succeeds
         await(repoService.deleteRepository(project));
     }
 
     @Test
-    void aTokenReachesTheRepositoryOfItsProjectAlone() throws Exception {
+    void aTokenGrantsItsAccessToTheRepositoryOfItsProjectAlone() throws Exception {
         Project project = projectWithRepository("org-" + suffix());
         Project other = projectWithRepository("org-" + suffix());
 
-        ProjectRepoToken write = await(repoService.issueWriteToken(project));
+        String read = await(repoService.issueReadToken(project)).getToken();
+        String write = await(repoService.issueWriteToken(project)).getToken();
 
-        assertEquals(200, fetchStatus(project, write.getToken()));
-        assertEquals(404, fetchStatus(other, write.getToken()));
-        // the token is for Git alone: Gitea's API tells it nothing of the server's organizations or accounts
-        assertEquals(403, tokenStatus("/api/v1/orgs/" + other.getOrganizationId(), write.getToken()));
-        assertEquals(403, tokenStatus("/api/v1/admin/users", write.getToken()));
+        assertTrue(repoService.permits(read, project.getRepoFullName(), false));
+        assertFalse(repoService.permits(read, project.getRepoFullName(), true));
+        assertTrue(repoService.permits(write, project.getRepoFullName(), false));
+        assertTrue(repoService.permits(write, project.getRepoFullName(), true));
+        assertFalse(repoService.permits(write, other.getRepoFullName(), false));
+        assertFalse(repoService.permits(write, other.getRepoFullName(), true));
+    }
+
+    @Test
+    void aTokenThatWasNotIssuedGrantsNothing() throws Exception {
+        Project project = projectWithRepository("org-" + suffix());
+        Project other = projectWithRepository("org-" + suffix());
+        String read = await(repoService.issueReadToken(project)).getToken();
+        String write = await(repoService.issueWriteToken(other)).getToken();
+        String readClaims = read.substring(0, read.lastIndexOf('.'));
+        String writeSignature = write.substring(write.lastIndexOf('.'));
+
+        // the claims of one token under the signature of another
+        assertFalse(repoService.permits(readClaims + writeSignature, project.getRepoFullName(), false));
+        assertFalse(repoService.permits(readClaims, project.getRepoFullName(), false));
+        assertFalse(repoService.permits("not a token", project.getRepoFullName(), false));
+        assertFalse(repoService.permits("", project.getRepoFullName(), false));
+        // a token another deployment issued, which signs with another secret
+        GiteaProperties elsewhere = new GiteaProperties().setAdminPassword("another-password").setWorkloadGitBaseUrl(giteaUrl);
+        String foreign = await(new GiteaProjectRepoService(giteaClient, elsewhere, new KinoticManagementApiProperties())
+                                       .issueReadToken(project)).getToken();
+        assertFalse(repoService.permits(foreign, project.getRepoFullName(), false));
     }
 
     @Test
     void aRepositoryThatRefusesPushesIsStillCopiedAndAcceptsPushesAgain() throws Exception {
         Project project = projectWithRepository("org-" + suffix());
         Project target = emptyRepository("org-" + suffix());
-        ProjectRepoToken targetWrite = await(repoService.issueWriteToken(target));
-        targetWrite.setCloneUrl(GITEA_FROM_ITSELF + "/" + target.getRepoFullName() + ".git");
+        // Gitea reads a token of an account as its Git password, as GitHub does
+        ProjectRepoToken targetWrite = new ProjectRepoToken(await(repoService.findGiteaAuthorization()).substring("token ".length()), null,
+                                                            GITEA_FROM_ITSELF + "/" + target.getRepoFullName() + ".git", "main");
 
         await(repoService.denyPushes(project));
         // a second move of the same repository finds it refusing pushes already
@@ -235,29 +251,14 @@ class GiteaProjectRepoServiceIntegrationTest {
         return giteaClient.changeFiles(project.getRepoFullName(), "main", "Add " + path, new JsonArray().add(file));
     }
 
-    /** The status Gitea answers a fetch of the project's repository with, made with {@code token} as Git presents it. */
-    private static int fetchStatus(Project project, String token) throws Exception {
+    /** The status Gitea answers a fetch of the project's repository with, forwarded as a granted request is. */
+    private static int fetchStatus(Project project) throws Exception {
         return status("/" + project.getRepoFullName() + ".git/info/refs?service=git-upload-pack",
-                      basic(GiteaProperties.GIT_TOKEN_USERNAME, token));
-    }
-
-    private static int tokenStatus(String path, String token) throws Exception {
-        return status(path, "token " + token);
-    }
-
-    private static int adminStatus(String path) throws Exception {
-        return status(path, basic("kinotic_admin", ADMIN_PASSWORD));
+                      await(repoService.findGiteaAuthorization()));
     }
 
     private static String adminBody(String path) throws Exception {
         return send(path, basic("kinotic_admin", ADMIN_PASSWORD)).body();
-    }
-
-    /** How many accounts Gitea holds for repositories, each named {@code kr-} or {@code kw-} and a digest. */
-    private static long repositoryAccounts() throws Exception {
-        return await(giteaClient.findAllUsernames()).stream()
-                                                    .filter(name -> name.startsWith("kr-") || name.startsWith("kw-"))
-                                                    .count();
     }
 
     private static int status(String path, String authorization) throws Exception {

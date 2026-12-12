@@ -228,8 +228,8 @@ hosts the repositories of the organizations that have not linked GitHub. Nothing
 network reaches it, and it has no hostname, certificate or edge route: the management and system
 servers administer it at `http://<.27>:3000`, and a person's Git client, a coding agent and a
 deployment's sync workload clone and push through the management server's
-`https://<api hostname>/git`, which forwards Git's requests to it for a repository's token alone, never
-for an account's password. Gitea Actions and its package registry are switched off, one push carries at most
+`https://<api hostname>/git`, which forwards Git's requests to it for a token the system issued for
+that repository alone. Gitea's own accounts and tokens never leave the servers. Gitea Actions and its package registry are switched off, one push carries at most
 500 MiB, and the management server refuses the pushes of an organization whose repositories hold
 `kinotic.managementApi.gitea.organizationStorageLimit` (1 GB) together. Gitea delivers each repository's
 push webhook to the management server's private address. Its repositories and SQLite database are in
