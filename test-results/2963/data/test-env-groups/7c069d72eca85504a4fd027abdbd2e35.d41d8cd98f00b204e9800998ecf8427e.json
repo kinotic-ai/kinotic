@@ -1,0 +1,1 @@
+{"id":"7c069d72eca85504a4fd027abdbd2e35.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.gateway.internal.endpoints.stomp.EndpointConnectionHandlerTests.testClientSuppliedSenderHeaderIsDropped","name":"testClientSuppliedSenderHeaderIsDropped()","status":"passed","testResultsByEnv":{"default":"9ab99a6a9099e2e06f4e202d513cc56d"}}
