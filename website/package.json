@@ -38,6 +38,7 @@
     "yaml": "^2.8.3"
   },
   "devDependencies": {
+    "nuxt-link-checker": "^5.3.0",
     "wrangler": "^4.173.1"
   }
 }

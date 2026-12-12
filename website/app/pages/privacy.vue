@@ -1,6 +1,9 @@
 <script setup>
 definePageMeta({ layout: 'home', header: false, footer: false })
-useHead({ title: 'Privacy Policy' })
+usePageSeo({
+  title: 'Privacy Policy',
+  description: 'What information Kinotic collects, how it is used, and the choices you have.',
+})
 </script>
 
 <template>

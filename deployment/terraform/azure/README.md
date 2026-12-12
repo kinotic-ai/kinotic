@@ -92,8 +92,11 @@ terraform init
 # cloudflare_account_id and cloudflare_api_token in local.auto.tfvars (gitignored)
 TF_VAR_google_client_secret=... TF_VAR_github_client_secret=... TF_VAR_cloudflare_dns_api_token=... \
   TF_VAR_github_app_private_key="$(cat <the App's private-key .pem>)" TF_VAR_github_webhook_secret=... \
-  terraform apply
+  TF_VAR_turnstile_secret_key=... terraform apply
 ```
+
+The secrets are needed until an apply has stored them in the vault. Every later apply keeps the
+vault's values and needs the Cloudflare token alone.
 
 This creates the platform zone on Cloudflare with the email records, the website's records and
 its www redirect (`global/website.tf`; a zone that already has a redirect rule needs its ruleset
