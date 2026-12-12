@@ -80,9 +80,10 @@ Deleting a project deletes everything Kinotic keeps for it. Like deleting an app
 4. **Its entity definitions**, with the data stored under each published one, and the history of the migrations applied to the project.
 5. **Its service directory entries:** the services registered for it.
 6. **Its earlier job runs** that have ended, with their task records: its deployments.
-7. **The project** itself.
+7. **Its repository**, when Kinotic hosts it, with the accounts it was read and written through.
+8. **The project** itself.
 
-The project's repository is kept, and the run of the delete stays under **Jobs** as the organization's record of it. The delete completes when the job does; a job that fails leaves the project closed, with whatever it had not yet deleted, and deleting the project again continues, which is the only thing a closed project takes. The dashboard marks a closed project **Deleting** in the project lists. One delete job runs at a time for a project. A project created again under the same name starts with no entity definitions, no data and no applied migrations, so its migrations run again.
+A project's repository on GitHub is kept, since it is the organization's own; a repository Kinotic hosts for the project is deleted with it. The run of the delete stays under **Jobs** as the organization's record of it. The delete completes when the job does; a job that fails leaves the project closed, with whatever it had not yet deleted, and deleting the project again continues, which is the only thing a closed project takes. The dashboard marks a closed project **Deleting** in the project lists. One delete job runs at a time for a project. A project created again under the same name starts with no entity definitions, no data and no applied migrations, so its migrations run again.
 
 A project is created only in an application that exists and is not being deleted.
 
@@ -8697,35 +8698,154 @@ the runtime VMs.
 
 ## Repository host
 
-`kinotic.managementApi.repoHost` names where each project's Git repository is hosted, and so
-how a project is created, fetched by its sync workload, and pushed to:
+Each project's Git repository is on one of two hosts, recorded as the project's `repoHost`, which
+decides how it is created, fetched by its sync workload, and pushed to:
 
-- `GITHUB`, the default: the repository is created from the template
-`kinotic.managementApi.github.repoTemplate` in the GitHub account the organization linked by
-installing the system's GitHub App, and the App mints the fetch and write tokens.
-- `GITEA`, which the `demonstration` profile sets: the management and system servers administer
-a Gitea server (`deployment/docker-compose/compose.gitea.yml`). Each Kinotic organization is a
-private Gitea organization of the same id, so nothing is linked. Each repository is created
-holding one commit of the template, downloaded from GitHub and rendered for the project, and given
-a push webhook to the management server's `/api/github/webhook`, signed with
-`kinotic.managementApi.github.webhookSecret`; Gitea sends the same headers and signature GitHub
-does. A repository is fetched through a Gitea account that may only read it and pushed to
-through one that may only write it (`ProjectRepoCredentialService.issueWriteToken`, which a coding
-agent calls as an MCP tool), each with
-tokens good for an hour. Gitea names an organization in at most 40 characters and reserves some
-names, among them `admin`, `api`, `explore`, `org` and `user`, so an organization whose id is longer
-or reserved cannot create a project there: the creation fails with Gitea's reason.
+- `GITHUB`: the repository is created from the template `kinotic.managementApi.github.repoTemplate`
+in the GitHub account the organization linked by installing the system's GitHub App, and the App
+mints the fetch and write tokens.
+- `GITEA`: the management and system servers administer a Gitea server, configured under
+`kinotic.managementApi.gitea`. Each Kinotic organization is a private Gitea organization of the
+same id, so nothing is linked. Each repository is created holding one commit of the template,
+downloaded from GitHub and rendered for the project, and given a push webhook to the management
+server's `/api/github/webhook`, signed with a secret derived from
+`kinotic.managementApi.github.webhookSecret`. Gitea sends the same headers and signature GitHub does,
+and its `X-Gitea-Event` header marks the delivery as Gitea's; such a delivery is verified with the
+derived secret, so a push reaches only projects on Gitea and a GitHub delivery can't pass as one. Gitea is
+reached by the servers alone, and every Git request goes through the management server: a write
+token's clone URL is `<kinotic.managementApi.apiBaseUrl>/git/<owner>/<repo>.git`, and a fetch
+token's, which a deployment's sync workload uses, is under `workloadGitBaseUrl`. The tokens are the
+system's own, not Gitea's: each names one repository, whether it may be pushed to or only fetched,
+and an expiry an hour after it was issued, under a signature keyed from
+`kinotic.managementApi.gitea.adminPassword`, so issuing or checking one makes no call to Gitea and
+nothing is kept for it. `ProjectRepoCredentialService.issueWriteToken`, which a coding agent calls
+as an MCP tool, issues a write token to a member of the project's organization, and the deploy job
+issues the fetch token. Git presents a token as the password of the user `x-access-token`. The
+management server answers 401 for a request without a token that grants what it asks of the
+repository its path names, and 404 for any path that is not Git's smart HTTP (ref discovery, fetch
+and push); a granted request is forwarded to Gitea as it streams, with a credential of the
+`kinotic_admin` administrator that never leaves the servers. Before it forwards a push it asks Gitea
+how much the organization's repositories hold, and refuses the push of one at its storage limit.
+Gitea itself takes at most 500 MiB in one push. Gitea's web pages are not published, so the portal links no
+repository on Gitea. Gitea names an organization in at most 40 characters and reserves
+some names, among them `admin`, `api`, `explore`, `org` and `user`, so an organization whose id is
+longer or reserved cannot create a project there: the creation fails with Gitea's reason.
 
-`ProjectService.getRepositoryHost` tells the portal and coding agents which it is. Gitea has no
-configuration of its own: the servers reach it at `kinotic-gitea:3000` on the compose network and
-act as the `kinotic_admin` administrator `compose.gitea.yml` creates; a person's browser and Git
-client reach it at `http://localhost:3001`, a deployment's sync workload at
-`http://192.168.127.254:3001`, the host alias of a BOXLITE guest; and Gitea delivers its webhooks to
-`kinotic-server-management:58503`.
+GitHub is always offered. Gitea is offered beside it when `kinotic.managementApi.gitea.apiUrl` is
+set. A new project's repository is created on GitHub when its organization has linked GitHub, and
+on Gitea when it has not, so an organization that signs up without GitHub can create projects
+straight away; without Gitea, an organization must link GitHub first. Linking GitHub later changes
+where new projects go, and existing projects keep their host until they are moved:
+`ProjectService.moveRepositoryToGitHub`, the portal's **Move to GitHub** on a project's page, creates
+a repository of the same name in the linked GitHub account, has Gitea refuse pushes for the length of
+the move and push every branch and tag to it with their history, points the project at it and deletes the repository on Gitea. Only a project
+whose repository is connected can move. Gitea makes
+that push itself, so it needs to reach `github.com`. `ProjectService.getRepositoryHost`
+tells the portal and coding agents where the caller's organization's next project goes, and
+`ProjectService.findRepositoryHosts` lists every host with the base URL of its repositories' web
+pages.
+
+<table>
+<thead>
+  <tr>
+    <th>
+      Property
+    </th>
+    
+    <th>
+      Description
+    </th>
+  </tr>
+</thead>
+
+<tbody>
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.apiUrl
+      </code>
+    </td>
+    
+    <td>
+      Gitea as the servers reach it, whose <code>
+        /api/v1
+      </code>
+      
+       they administer it through. Unset, Gitea is not offered
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.workloadGitBaseUrl
+      </code>
+    </td>
+    
+    <td>
+      The management server's <code>
+        /git
+      </code>
+      
+       as a deployment's sync workload reaches it from its micro VM: the base of fetch tokens' clone URLs
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.webhookBaseUrl
+      </code>
+    </td>
+    
+    <td>
+      The management server as Gitea reaches it: the base of each repository's push webhook
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.adminPassword
+      </code>
+    </td>
+    
+    <td>
+      Secret. The password of Gitea's <code>
+        kinotic_admin
+      </code>
+      
+       administrator, which the servers act as, and the secret the repositories' tokens are signed with
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.organizationStorageLimit
+      </code>
+    </td>
+    
+    <td>
+      How much one organization's repositories may hold together on Gitea, <code>
+        1GB
+      </code>
+      
+       by default. An organization at or over it is refused every push, with the reason shown by Git, until it moves a project to GitHub or deletes one; fetches go on
+    </td>
+  </tr>
+</tbody>
+</table>
+
+The `demonstration` profile runs the Gitea of `deployment/docker-compose/compose.gitea.yml`: the
+servers reach it at `kinotic-gitea:3000` on the compose network and act as the `kinotic_admin`
+administrator that file creates; a person's browser reaches it at `http://localhost:3001`, where
+`kinotic_admin` can browse the repositories; a deployment's sync workload fetches from the management server's `/git` at
+`http://192.168.127.254:58503/git`, the host alias of a BOXLITE guest; and Gitea delivers its webhooks to `kinotic-server-management:58503`.
 
 ## GitHub App
 
-With the `GITHUB` repository host, one GitHub App, named by `kinotic.managementApi.github.appId` and
+For repositories on GitHub, one GitHub App, named by `kinotic.managementApi.github.appId` and
 `appSlug`, signs organizations up, is installed on each organization's GitHub account, and mints every
 repository token. Its settings on GitHub must hold the following, or the step that needs a setting fails
 with GitHub's `403 Resource not accessible by integration`:
@@ -9660,26 +9780,20 @@ dev server on `5174`. These settings make the demonstration server work:
   <tr>
     <td>
       <code>
-        kinotic.managementApi.repoHost
+        kinotic.managementApi.gitea.apiUrl
       </code>
     </td>
     
     <td>
-      <code>
-        GITHUB
-      </code>
+      unset
     </td>
     
     <td>
-      <code>
-        GITEA
-      </code>
-      
-       on a demonstration server: projects' repositories are hosted on the Gitea <code>
+      Set on a demonstration server to the Gitea <code>
         compose.gitea.yml
       </code>
       
-       runs (see <a href="#repository-host">
+       runs, which then hosts the repositories of organizations that have not linked GitHub (see <a href="#repository-host">
         Repository host
       </a>
       
@@ -11228,6 +11342,15 @@ daily SLM policy is the backup, and restoring the latest snapshot into the cloud
 the peers' data gets there. `deployment/terraform/azure/PRODUCTION.md` lists ES snapshots to
 Azure Blob as an open item for the cloud; the development server builds it first.
 
+### Gitea is private, and backed up every night
+
+Each stack runs a Gitea container on its private network, which hosts the repositories of the
+organizations that have not linked GitHub ([Repository host](https://kinotic.ai/platform/configuration#repository-host)).
+It has no hostname of its own: Git reaches it through the management server's `/git`, which
+forwards Git's requests to it, so it needs no certificate, edge route or DNS record, and its web
+pages are published nowhere. It holds the only copy of those repositories, so the host uploads a
+`gitea dump` of each stack's Gitea to Azure Blob every night, kept for 30 days.
+
 ## Host
 
 Four 512 GB NVMe drives, one per M.2 slot: Proxmox on its own, and one per Elasticsearch
@@ -11254,7 +11377,7 @@ owns it, and `smartd` on the host watches each drive.
     </td>
     
     <td>
-      Proxmox, every container's root filesystem, the Loki/Tempo/Mimir data under <code>
+      Proxmox, every container's root filesystem, the Loki/Tempo/Mimir and Gitea data under <code>
         /var/lib/kinotic/data
       </code>
     </td>
@@ -11465,6 +11588,30 @@ allocation watermark, and the Proxmox drive's largest tenant is the stores' rete
     
     <td>
       LAN + private
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        gitea
+      </code>
+    </td>
+    
+    <td>
+      container
+    </td>
+    
+    <td>
+      2
+    </td>
+    
+    <td>
+      1 GB
+    </td>
+    
+    <td>
+      private
     </td>
   </tr>
   
@@ -12166,6 +12313,56 @@ What differs between the three:
       from <code>
         secrets.yml
       </code>
+    </td>
+    
+    <td>
+      —
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.*
+      </code>
+    </td>
+    
+    <td>
+      <code>
+        apiUrl
+      </code>
+      
+       <code>
+        http://10.10.0.27:3000
+      </code>
+      
+      , the stack's Gitea; <code>
+        workloadGitBaseUrl
+      </code>
+      
+       <code>
+        https://api.kinotic.ai/git
+      </code>
+      
+      ; <code>
+        webhookBaseUrl
+      </code>
+      
+       <code>
+        https://10.10.0.20:58503
+      </code>
+      
+      ; <code>
+        adminPassword
+      </code>
+      
+       from <code>
+        gitea.yml
+      </code>
+    </td>
+    
+    <td>
+      the same
     </td>
     
     <td>
@@ -15219,11 +15416,11 @@ Provider configurations come in kinds, one per owner and scope:
     </td>
     
     <td>
-      Every organization's login and sign-up; the system's own (GitHub)
+      Every organization's login and sign-up; the system's own (GitHub, Google, Microsoft)
     </td>
     
     <td>
-      "Sign in with GitHub" / "Sign up with GitHub"
+      "Sign in with <provider>" / "Sign up with <provider>"
     </td>
   </tr>
   
@@ -15287,18 +15484,18 @@ Provider configurations come in kinds, one per owner and scope:
 </tbody>
 </table>
 
-Kinotic's Google and Microsoft registrations (`ApplicationSocialOidcConfiguration`) are never offered on their own; a `MANAGED` application configuration signs in through them, and switching it to `OWN` keeps its users.
+Kinotic's Google and Microsoft registrations for applications (`ApplicationSocialOidcConfiguration`) are never offered on their own; a `MANAGED` application configuration signs in through them, and switching it to `OWN` keeps its users.
 
 ## Creating an organization
 
-Every sign-up founds a new organization with the founder as its first user. The portal's `/signup` page offers GitHub only, because every Kinotic project lives in a GitHub repository:
+Every sign-up founds a new organization with the founder as its first user. The portal's `/signup` page offers GitHub, Google and Microsoft. An organization founded with GitHub keeps its projects' repositories in its own GitHub account; one founded with Google or Microsoft has them hosted by the system's Gitea. Once it links GitHub, its new projects go to that GitHub account, and each existing project stays on Gitea until it is moved:
 
-1. **Sign up with GitHub** starts the provider round-trip; GitHub must report a verified email.
-2. The portal's `/register` page asks for the organization's name. When the GitHub identity already signs in to organizations, the page lists them by name first, each linking to its login, so a person who meant to sign in can; naming a new organization still founds another.
-3. The organization and its founder are created, the founder bound to their GitHub identity, and the browser is signed in.
-4. The page then offers **Continue to GitHub** to install the Kinotic GitHub App, which project creation needs.
+1. **Sign up with <provider>** starts the provider round-trip; the provider must prove the email.
+2. The portal's `/register` page asks for the organization's name. When the identity already signs in to organizations, the page lists them by name first, each linking to its login, so a person who meant to sign in can; naming a new organization still founds another.
+3. The organization and its founder are created, the founder bound to the identity they signed up with, and the browser is signed in.
+4. For a founder who signed up with GitHub, the page then offers **Continue to GitHub** to install the Kinotic GitHub App, which puts the organization's projects in that GitHub account. Any other founder goes straight to the portal, except on a deployment without Gitea, where they are offered the same step, since projects there need a linked GitHub account.
 
-Where the management server sets `kinotic.managementServer.passwordSignUp`, as the `demonstration` profile does, the `/signup` page offers an email and a password in place of GitHub (`/signup/email`): `POST /api/auth/org/signup` takes the email alone and sends a verification link to `/signup/verify`, where the founder enters their name, names the organization and sets a password, and the organization takes passwords from the start. Without the property the route answers `403`, and `GET /api/auth/org/signup/methods` tells the portal which page to show. A pending sign-up that has expired gives way to a new one.
+Where the management server sets `kinotic.managementServer.passwordSignUp`, as the `demonstration` profile does, the `/signup` page offers an email and a password in place of the providers (`/signup/email`): `POST /api/auth/org/signup` takes the email alone and sends a verification link to `/signup/verify`, where the founder enters their name, names the organization and sets a password, and the organization takes passwords from the start. Without the property the route answers `403`, and `GET /api/auth/org/signup/methods` tells the portal which page to show. A pending sign-up that has expired gives way to a new one.
 
 When `kinotic.domain.email.enabled` is `false`, as on a demonstration server, nothing is sent: the sign-up's response carries its verification link as `verificationUrl`, which the portal opens at once, so the address is never proven to be the founder's, and asking again for an address with a pending sign-up returns the same link. Each link is also logged to the management server's console.
 
@@ -17575,8 +17772,8 @@ the system zone's `DeploymentOperationsService` (`restartMicroservice`, `removeM
 management services authorize a request against the caller's organization, then delegate; the
 operations service trusts its callers. A user of an organization, or a service acting for one, that
 commits to a project's repository gets a token with contents write access to that one repository,
-from the repository host (a GitHub installation token, or a Gitea token of an account that may write
-that repository alone), through the management zone's `ProjectRepoCredentialService.issueWriteToken(projectId)`,
+for its host (a GitHub installation token, or for a repository on Gitea a token the system signs,
+which the management server's `/git` accepts for that repository alone), through the management zone's `ProjectRepoCredentialService.issueWriteToken(projectId)`,
 which issues tokens only for the projects of the caller's organization.
 `ProjectDeployment` keeps the sync identity and loses `runtimeWorkloadId` and
 `runtimeMachineIdentityId`, which move to the per-microservice rows.
@@ -18085,7 +18282,7 @@ A system user and an organization administrator each write their own kind of con
 
 Each owner's kind reaches the vault by its own key. The red path is the point of the design: an organization's row has nowhere to write a system secret's name.
 
-- `OidcConfiguration` is sealed: `ManagedOidcConfiguration` (`ORG_SIGNUP` for GitHub sign-up, `APP_SOCIAL` for Google and Microsoft) and `OwnedOidcConfiguration`, whose concrete kind is the scope it is offered at: `ORGANIZATION`, `APPLICATION`, `TENANT`, and `SYSTEM` for the system console's login, whose owner is the system under the id `system`, which no organization holds. All are documents in one index, `kinotic_oidc_configuration`, read back by their `type`.
+- `OidcConfiguration` is sealed: `ManagedOidcConfiguration` (`ORG_SIGNUP` for organization sign-up with GitHub, Google or Microsoft, `APP_SOCIAL` for Google and Microsoft at application logins) and `OwnedOidcConfiguration`, whose concrete kind is the scope it is offered at: `ORGANIZATION`, `APPLICATION`, `TENANT`, and `SYSTEM` for the system console's login, whose owner is the system under the id `system`, which no organization holds. All are documents in one index, `kinotic_oidc_configuration`, read back by their `type`.
 - An organization names its account at a provider, never a URL. The issuer is derived from the provider's template on every save, so the server only ever connects to the provider's own hosts. The organization's configurations are managed on the Authentication providers tab of its settings page, an application's and a tenant's on the application's settings page, or through `OwnedOidcConfigurationService`.
 - Deleting an organization's configuration deletes its secret. A save without a secret keeps the one held; `deleteClientSecret` removes it, which makes the configuration a public client whose sign-in never reads the vault. A copy to another scope (`copy`) gets its own callback URL and its own copy of the secret.
 
@@ -19849,7 +20046,7 @@ The authorization server returns its issuer as `iss` on every callback (RFC 9207
 
 ## Bootstrap
 
-`kinotic-migration` runs before the servers start, applying each versioned SQL migration once. `V1__init.sql` creates the indices and seeds the system's registrations — GitHub as `ORG_SIGNUP`, Google and Microsoft as `APP_SOCIAL`. It also seeds the system console's own email and password, enabled, so the first system user signs in; a deployment's own providers for the console are added there. A migration with environment suffixes, such as `V2__system_identities.demonstration.test.e2e.sql`, runs only in those environments, which keeps fixtures out of production. `V6__system_sign_in.demonstration.sql` turns the three registrations off on a demonstration server, which holds none of their secrets, so its sign-up and sign-in pages offer an email and a password alone. Seeded rows name their secrets; the secrets themselves live in secret storage, so none passes through a migration or a config file.
+`kinotic-migration` runs before the servers start, applying each versioned SQL migration once. `V1__init.sql` creates the indices and seeds the system's registrations — GitHub as `ORG_SIGNUP`, Google and Microsoft as `APP_SOCIAL`. It also seeds the system console's own email and password, enabled, so the first system user signs in; a deployment's own providers for the console are added there. `V15__org_signup_google_microsoft.sql` adds Google and Microsoft as `ORG_SIGNUP` too, through the same OAuth clients. A migration with environment suffixes, such as `V2__system_identities.demonstration.test.e2e.sql`, runs only in those environments, which keeps fixtures out of production. `V6__system_sign_in.demonstration.sql` and `V16__org_signup_google_microsoft_off.demonstration.sql` turn the registrations off on a demonstration server, which holds none of their secrets, so its sign-up and sign-in pages offer an email and a password alone. Seeded rows name their secrets; the secrets themselves live in secret storage, so none passes through a migration or a config file.
 
 ## Network Security
 

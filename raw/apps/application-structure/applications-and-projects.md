@@ -68,9 +68,10 @@ Deleting a project deletes everything Kinotic keeps for it. Like deleting an app
 4. **Its entity definitions**, with the data stored under each published one, and the history of the migrations applied to the project.
 5. **Its service directory entries:** the services registered for it.
 6. **Its earlier job runs** that have ended, with their task records: its deployments.
-7. **The project** itself.
+7. **Its repository**, when Kinotic hosts it, with the accounts it was read and written through.
+8. **The project** itself.
 
-The project's repository is kept, and the run of the delete stays under **Jobs** as the organization's record of it. The delete completes when the job does; a job that fails leaves the project closed, with whatever it had not yet deleted, and deleting the project again continues, which is the only thing a closed project takes. The dashboard marks a closed project **Deleting** in the project lists. One delete job runs at a time for a project. A project created again under the same name starts with no entity definitions, no data and no applied migrations, so its migrations run again.
+A project's repository on GitHub is kept, since it is the organization's own; a repository Kinotic hosts for the project is deleted with it. The run of the delete stays under **Jobs** as the organization's record of it. The delete completes when the job does; a job that fails leaves the project closed, with whatever it had not yet deleted, and deleting the project again continues, which is the only thing a closed project takes. The dashboard marks a closed project **Deleting** in the project lists. One delete job runs at a time for a project. A project created again under the same name starts with no entity definitions, no data and no applied migrations, so its migrations run again.
 
 A project is created only in an application that exists and is not being deleted.
 

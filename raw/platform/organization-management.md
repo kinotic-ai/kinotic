@@ -153,11 +153,11 @@ Provider configurations come in kinds, one per owner and scope:
     </td>
     
     <td>
-      Every organization's login and sign-up; the system's own (GitHub)
+      Every organization's login and sign-up; the system's own (GitHub, Google, Microsoft)
     </td>
     
     <td>
-      "Sign in with GitHub" / "Sign up with GitHub"
+      "Sign in with <provider>" / "Sign up with <provider>"
     </td>
   </tr>
   
@@ -221,18 +221,18 @@ Provider configurations come in kinds, one per owner and scope:
 </tbody>
 </table>
 
-Kinotic's Google and Microsoft registrations (`ApplicationSocialOidcConfiguration`) are never offered on their own; a `MANAGED` application configuration signs in through them, and switching it to `OWN` keeps its users.
+Kinotic's Google and Microsoft registrations for applications (`ApplicationSocialOidcConfiguration`) are never offered on their own; a `MANAGED` application configuration signs in through them, and switching it to `OWN` keeps its users.
 
 ## Creating an organization
 
-Every sign-up founds a new organization with the founder as its first user. The portal's `/signup` page offers GitHub only, because every Kinotic project lives in a GitHub repository:
+Every sign-up founds a new organization with the founder as its first user. The portal's `/signup` page offers GitHub, Google and Microsoft. An organization founded with GitHub keeps its projects' repositories in its own GitHub account; one founded with Google or Microsoft has them hosted by the system's Gitea. Once it links GitHub, its new projects go to that GitHub account, and each existing project stays on Gitea until it is moved:
 
-1. **Sign up with GitHub** starts the provider round-trip; GitHub must report a verified email.
-2. The portal's `/register` page asks for the organization's name. When the GitHub identity already signs in to organizations, the page lists them by name first, each linking to its login, so a person who meant to sign in can; naming a new organization still founds another.
-3. The organization and its founder are created, the founder bound to their GitHub identity, and the browser is signed in.
-4. The page then offers **Continue to GitHub** to install the Kinotic GitHub App, which project creation needs.
+1. **Sign up with <provider>** starts the provider round-trip; the provider must prove the email.
+2. The portal's `/register` page asks for the organization's name. When the identity already signs in to organizations, the page lists them by name first, each linking to its login, so a person who meant to sign in can; naming a new organization still founds another.
+3. The organization and its founder are created, the founder bound to the identity they signed up with, and the browser is signed in.
+4. For a founder who signed up with GitHub, the page then offers **Continue to GitHub** to install the Kinotic GitHub App, which puts the organization's projects in that GitHub account. Any other founder goes straight to the portal, except on a deployment without Gitea, where they are offered the same step, since projects there need a linked GitHub account.
 
-Where the management server sets `kinotic.managementServer.passwordSignUp`, as the `demonstration` profile does, the `/signup` page offers an email and a password in place of GitHub (`/signup/email`): `POST /api/auth/org/signup` takes the email alone and sends a verification link to `/signup/verify`, where the founder enters their name, names the organization and sets a password, and the organization takes passwords from the start. Without the property the route answers `403`, and `GET /api/auth/org/signup/methods` tells the portal which page to show. A pending sign-up that has expired gives way to a new one.
+Where the management server sets `kinotic.managementServer.passwordSignUp`, as the `demonstration` profile does, the `/signup` page offers an email and a password in place of the providers (`/signup/email`): `POST /api/auth/org/signup` takes the email alone and sends a verification link to `/signup/verify`, where the founder enters their name, names the organization and sets a password, and the organization takes passwords from the start. Without the property the route answers `403`, and `GET /api/auth/org/signup/methods` tells the portal which page to show. A pending sign-up that has expired gives way to a new one.
 
 When `kinotic.domain.email.enabled` is `false`, as on a demonstration server, nothing is sent: the sign-up's response carries its verification link as `verificationUrl`, which the portal opens at once, so the address is never proven to be the founder's, and asking again for an address with a pending sign-up returns the same link. Each link is also logged to the management server's console.
 

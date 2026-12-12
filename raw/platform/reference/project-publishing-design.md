@@ -44,8 +44,8 @@ the system zone's `DeploymentOperationsService` (`restartMicroservice`, `removeM
 management services authorize a request against the caller's organization, then delegate; the
 operations service trusts its callers. A user of an organization, or a service acting for one, that
 commits to a project's repository gets a token with contents write access to that one repository,
-from the repository host (a GitHub installation token, or a Gitea token of an account that may write
-that repository alone), through the management zone's `ProjectRepoCredentialService.issueWriteToken(projectId)`,
+for its host (a GitHub installation token, or for a repository on Gitea a token the system signs,
+which the management server's `/git` accepts for that repository alone), through the management zone's `ProjectRepoCredentialService.issueWriteToken(projectId)`,
 which issues tokens only for the projects of the caller's organization.
 `ProjectDeployment` keeps the sync identity and loses `runtimeWorkloadId` and
 `runtimeMachineIdentityId`, which move to the per-microservice rows.

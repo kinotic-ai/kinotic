@@ -184,6 +184,15 @@ daily SLM policy is the backup, and restoring the latest snapshot into the cloud
 the peers' data gets there. `deployment/terraform/azure/PRODUCTION.md` lists ES snapshots to
 Azure Blob as an open item for the cloud; the development server builds it first.
 
+### Gitea is private, and backed up every night
+
+Each stack runs a Gitea container on its private network, which hosts the repositories of the
+organizations that have not linked GitHub ([Repository host](https://kinotic.ai/platform/configuration#repository-host)).
+It has no hostname of its own: Git reaches it through the management server's `/git`, which
+forwards Git's requests to it, so it needs no certificate, edge route or DNS record, and its web
+pages are published nowhere. It holds the only copy of those repositories, so the host uploads a
+`gitea dump` of each stack's Gitea to Azure Blob every night, kept for 30 days.
+
 ## Host
 
 Four 512 GB NVMe drives, one per M.2 slot: Proxmox on its own, and one per Elasticsearch
@@ -210,7 +219,7 @@ owns it, and `smartd` on the host watches each drive.
     </td>
     
     <td>
-      Proxmox, every container's root filesystem, the Loki/Tempo/Mimir data under <code>
+      Proxmox, every container's root filesystem, the Loki/Tempo/Mimir and Gitea data under <code>
         /var/lib/kinotic/data
       </code>
     </td>
@@ -421,6 +430,30 @@ allocation watermark, and the Proxmox drive's largest tenant is the stores' rete
     
     <td>
       LAN + private
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        gitea
+      </code>
+    </td>
+    
+    <td>
+      container
+    </td>
+    
+    <td>
+      2
+    </td>
+    
+    <td>
+      1 GB
+    </td>
+    
+    <td>
+      private
     </td>
   </tr>
   
@@ -1122,6 +1155,56 @@ What differs between the three:
       from <code>
         secrets.yml
       </code>
+    </td>
+    
+    <td>
+      —
+    </td>
+  </tr>
+  
+  <tr>
+    <td>
+      <code>
+        kinotic.managementApi.gitea.*
+      </code>
+    </td>
+    
+    <td>
+      <code>
+        apiUrl
+      </code>
+      
+       <code>
+        http://10.10.0.27:3000
+      </code>
+      
+      , the stack's Gitea; <code>
+        workloadGitBaseUrl
+      </code>
+      
+       <code>
+        https://api.kinotic.ai/git
+      </code>
+      
+      ; <code>
+        webhookBaseUrl
+      </code>
+      
+       <code>
+        https://10.10.0.20:58503
+      </code>
+      
+      ; <code>
+        adminPassword
+      </code>
+      
+       from <code>
+        gitea.yml
+      </code>
+    </td>
+    
+    <td>
+      the same
     </td>
     
     <td>
