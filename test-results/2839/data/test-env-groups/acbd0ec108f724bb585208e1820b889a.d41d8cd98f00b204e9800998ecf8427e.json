@@ -1,1 +1,0 @@
-{"id":"acbd0ec108f724bb585208e1820b889a.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.aCommitThatDropsAMicroserviceStopsItsVm","name":"aCommitThatDropsAMicroserviceStopsItsVm()","status":"passed","testResultsByEnv":{"default":"4bfd71e2525811db4dd67a0f222c4d25"}}
