@@ -157,10 +157,13 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertNotNull(awaitPlacementAlert(null, true), "the alert about no node should last while no node has the room");
         assertNotNull(awaitPlacementAlert(NODE_ID, true), "the node's alert should last while it lacks the room");
 
+        // a different workload refused there is a new problem to look at
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(32))));
+        assertFalse(awaitPlacementAlert(NODE_ID, true).isAcknowledged());
+
         registered(NODE_ID, 128, 4096, 10240);
-        call(() -> orchestration.deployWorkload(newWorkload()));
-        assertNull(awaitPlacementAlert(null, false), "a placement once a node has the room should clear the alert about no node");
-        assertNull(awaitPlacementAlert(NODE_ID, false), "a placement once the node has the room should clear its alert");
+        assertNull(awaitPlacementAlert(null, false), "the alert about no node should clear once a node has the room");
+        assertNull(awaitPlacementAlert(NODE_ID, false), "the node's alert should clear once it has the room");
     }
 
     @Test

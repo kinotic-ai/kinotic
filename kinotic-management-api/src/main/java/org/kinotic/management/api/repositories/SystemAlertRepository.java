@@ -51,8 +51,9 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
 
     /**
      * Raises the system's alert of the given type about the given subject. A problem that already has
-     * its alert keeps it, with when it was first found and whether it was acknowledged, and takes the
-     * new reason and placement request.
+     * its alert keeps it, with when it was first found, and takes the new reason and placement request.
+     * It keeps whether it was acknowledged too, unless the placement request differs from the stored
+     * one, which leaves it unacknowledged.
      *
      * @param alert the alert, with its type, its reason and, when the problem is with one record, its subject
      */
@@ -70,22 +71,25 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
                         ret = create(alert)
                                 .<Void>mapEmpty()
                                 .recover(error -> error instanceof AlreadyExistsException
-                                        ? takeOrCreate(alert)
+                                        ? takeOrCreate(alert, false)
                                         : Future.failedFuture(error));
                     } else if (Objects.equals(stored.getReason(), alert.getReason())) {
                         ret = Future.succeededFuture();
                     } else {
-                        ret = takeOrCreate(alert);
+                        ret = takeOrCreate(alert, !Objects.equals(stored.getPlacementRequest(), alert.getPlacementRequest()));
                     }
                     return ret;
                 });
     }
 
     // The alert read a moment ago may have been cleared since, and the problem found now needs its alert
-    private Future<Void> takeOrCreate(Alert alert) {
+    private Future<Void> takeOrCreate(Alert alert, boolean unacknowledge) {
         Map<String, Object> changed = new HashMap<>();
         changed.put("reason", alert.getReason());
         changed.put("placementRequest", alert.getPlacementRequest());
+        if (unacknowledge) {
+            changed.put("acknowledged", false);
+        }
         return crudServiceTemplate.partialUpdate(indexName, alert.getId(), changed, false)
                                   .recover(error -> CrudServiceTemplate.isMissingDocument(error)
                                           ? create(alert).<Void>mapEmpty()
@@ -97,8 +101,8 @@ public class SystemAlertRepository extends AbstractRepository<Alert> {
     }
 
     /**
-     * Deletes the system's alert of the given type about the subject, whose problem is gone. A
-     * problem with no alert is not a failure.
+     * Deletes the system's alert of the given type about the subject, whose problem is gone. Completes
+     * whether or not the problem had an alert.
      *
      * @param subjectId the record the problem was with, or null when it was with no one record
      */

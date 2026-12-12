@@ -71,10 +71,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
         return nodeFuture
                 .compose(node -> {
                     log.info("Selected node {} for workload {}", node.getId(), workload.getName());
-                    clearPlacementAlert(node.getId());
-                    if (!pinned) {
-                        clearPlacementAlert(null);
-                    }
+                    placementAlertRecorder.roomChanged(node.getId());
 
                     // Assign the workload to the selected node
                     workload.setNodeId(node.getId());
@@ -304,14 +301,6 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                      .transform(_ -> Future.failedFuture(error));
     }
 
-    // The placement does not wait on the alert: a workload that has its room is deployed whether or
-    // not an earlier refusal's alert could be looked at
-    private void clearPlacementAlert(String nodeId) {
-        placementAlertRecorder.clearIfRoom(nodeId)
-                              .onFailure(error -> log.warn("Could not clear the placement alert of {}",
-                                                           nodeId == null ? "the cluster" : "node " + nodeId, error));
-    }
-
     /**
      * Records that the node's answer for the workload is unknown: its status and its room stay as they
      * are, marked NODE_UNREACHABLE until the node's next report.
@@ -334,7 +323,8 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                     Future<Void> released;
                     if (ended) {
                         workload.setStatus(status);
-                        released = vmNodeRepository.releaseSync(workload.getNodeId(), workload);
+                        released = vmNodeRepository.releaseSync(workload.getNodeId(), workload)
+                                                   .onSuccess(v -> placementAlertRecorder.roomChanged(workload.getNodeId()));
                     } else {
                         released = Future.succeededFuture();
                     }

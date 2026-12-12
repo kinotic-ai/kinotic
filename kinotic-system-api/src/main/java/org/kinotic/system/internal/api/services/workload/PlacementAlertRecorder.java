@@ -2,6 +2,7 @@ package org.kinotic.system.internal.api.services.workload;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.alert.PlacementRequest;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
  * workload tied to it, and one about no node when a workload free to go anywhere found no room. An alert
  * lasts until the room its last refused workload asked for is there.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class PlacementAlertRecorder {
@@ -36,11 +38,16 @@ public class PlacementAlertRecorder {
     }
 
     /**
-     * Clears the alert once the room its last refused workload asked for is there.
-     *
-     * @param nodeId the node whose alert to look at, or null for the alert about no node
+     * Looks, in the background, at the alert about the node and the alert about no node, clearing each
+     * whose room is there. Called when a node's room or its readiness to take workloads may have changed.
      */
-    public Future<Void> clearIfRoom(String nodeId) {
+    public void roomChanged(String nodeId) {
+        clearIfRoom(nodeId).onFailure(error -> log.warn("Could not look at the placement alert of node {}", nodeId, error));
+        clearIfRoom(null).onFailure(error -> log.warn("Could not look at the placement alert of the cluster", error));
+    }
+
+    // nodeId is the node whose alert to look at, or null for the alert about no node
+    private Future<Void> clearIfRoom(String nodeId) {
         return systemAlertRepository.find(AlertType.PLACEMENT_REFUSED, nodeId)
                 .compose(alert -> {
                     Future<Void> ret;

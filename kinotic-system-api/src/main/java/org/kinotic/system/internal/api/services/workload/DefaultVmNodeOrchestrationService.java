@@ -119,6 +119,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 .compose(recorded -> {
                     Future<Void> ret;
                     if (recorded) {
+                        placementAlertRecorder.roomChanged(nodeId);
                         ret = Future.succeededFuture();
                     } else if (attempt < INVENTORY_ATTEMPTS) {
                         log.info("Room on node {} was taken or returned while it registered, rebuilding its free capacity again", nodeId);
@@ -267,7 +268,9 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         Future<Void> ret;
         if (report.getStatus().isComplete()) {
             ret = workloadRepository.endRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
-                                 .compose(ended -> ended ? vmNodeRepository.releaseSync(nodeId, workload) : Future.succeededFuture());
+                                 .compose(ended -> ended
+                                         ? vmNodeRepository.releaseSync(nodeId, workload).onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
+                                         : Future.succeededFuture());
         } else {
             ret = workloadRepository.updateRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
                                  .mapEmpty();

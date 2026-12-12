@@ -1,5 +1,6 @@
 package org.kinotic.management.api.model.alert;
 
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -10,6 +11,7 @@ import lombok.experimental.Accessors;
  */
 @Getter
 @Setter
+@EqualsAndHashCode
 @Accessors(chain = true)
 @NoArgsConstructor
 public class PlacementRequest {

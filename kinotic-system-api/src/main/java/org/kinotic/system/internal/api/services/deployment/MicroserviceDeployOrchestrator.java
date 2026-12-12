@@ -194,7 +194,10 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         Duration settling = workload.getCreated() == null ? Duration.ZERO
                 : MAX_RESTART_DELAY.minus(Duration.ofMillis(System.currentTimeMillis() - workload.getCreated().getTime()));
         Future<Requeue> ret;
-        if (intentSeen && settling.isPositive()) {
+        if (!intentSeen) {
+            // answered(...) clears the alert of an intent it answers for the first time
+            ret = answered(current, desired, deployed, null);
+        } else if (settling.isPositive()) {
             ret = answered(current, desired, deployed, null).map(Requeue.after(settling));
         } else {
             ret = clearFailing(current).compose(v -> answered(current, desired, deployed, null));

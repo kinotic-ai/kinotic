@@ -231,10 +231,6 @@ public class ProjectDeployJobDefinitionFactory {
                             resolved = Future.failedFuture(new IllegalStateException(
                                     "Node " + node.getId() + " does not advertise a workload data directory"));
                         } else {
-                            // every workload of the project is tied to this node from here on, and a workload
-                            // tied to a node looks only at that node's alert
-                            placementAlertRecorder.clearIfRoom(null)
-                                                  .onFailure(error -> log.warn("Could not clear the placement alert of the cluster", error));
                             resolved = Future.succeededFuture(
                                     // a project id is unique only within its organization, so the checkout
                                     // directory is qualified by it: projects of two organizations never share one

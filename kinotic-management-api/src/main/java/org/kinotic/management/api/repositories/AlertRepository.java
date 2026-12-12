@@ -221,7 +221,7 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
     }
 
     /**
-     * Deletes the alert of a problem that is gone. A problem with no alert is not a failure.
+     * Deletes the alert of a problem that is gone. Completes whether or not the problem had an alert.
      */
     public Future<Void> clear(String id, String orgId) {
         return deleteById(id, orgId);
