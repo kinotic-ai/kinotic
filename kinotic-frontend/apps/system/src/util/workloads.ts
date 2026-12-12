@@ -17,6 +17,7 @@ export const SYSTEM_ONLY = 'system'
 export const WORKLOAD_STATES: WorkloadStatus[] = [
     WorkloadStatus.RUNNING,
     WorkloadStatus.STARTING,
+    WorkloadStatus.RESTARTING,
     WorkloadStatus.PENDING,
     WorkloadStatus.STOPPING,
     WorkloadStatus.STOPPED,
@@ -38,7 +39,7 @@ export function workloadSeverity(status: WorkloadStatus): string {
         ret = 'success'
     } else if (status === WorkloadStatus.STARTING || status === WorkloadStatus.PENDING) {
         ret = 'info'
-    } else if (status === WorkloadStatus.STOPPING) {
+    } else if (status === WorkloadStatus.RESTARTING || status === WorkloadStatus.STOPPING) {
         ret = 'warn'
     } else if (status === WorkloadStatus.FAILED) {
         ret = 'danger'
@@ -48,15 +49,21 @@ export function workloadSeverity(status: WorkloadStatus): string {
     return ret
 }
 
+/** Whether a workload is still assigned to its node: started and not yet ended, a pending stop included. */
+export function runOpen(status: WorkloadStatus): boolean {
+    return status === WorkloadStatus.STARTING || status === WorkloadStatus.RUNNING
+        || status === WorkloadStatus.RESTARTING || status === WorkloadStatus.STOPPING
+}
+
+/** Whether a workload can be asked to stop: assigned to its node and not already stopping. */
+export function canStopRun(status: WorkloadStatus): boolean {
+    return runOpen(status) && status !== WorkloadStatus.STOPPING
+}
+
 /**
  * The mark the orchestrator left on a workload whose node stopped answering, or undefined when the
  * node has answered for it since. The status is then the last the node reported, not what it is doing.
  */
-/** Whether a run still holds a VM on its node: started and not yet ended, a pending stop included. */
-export function runOpen(status: WorkloadStatus): boolean {
-    return status === WorkloadStatus.STARTING || status === WorkloadStatus.RUNNING || status === WorkloadStatus.STOPPING
-}
-
 export function nodeUnreachable(workload: Workload): StatusCondition | undefined {
     return findStatusCondition(workload.state.conditions, StatusConditionType.NODE_UNREACHABLE)
 }
@@ -65,8 +72,22 @@ const FAILURE_LABELS: Record<WorkloadFailureType, string> = {
     [WorkloadFailureType.EXITED]: 'The VM exited with a failure',
     [WorkloadFailureType.IMAGE_PULL]: 'The image could not be pulled',
     [WorkloadFailureType.START_REFUSED]: 'The node could not start the VM',
-    [WorkloadFailureType.NODE_LOST]: 'The VM ended with its node',
-    [WorkloadFailureType.UNANSWERED]: 'The node never answered the start'
+    [WorkloadFailureType.NODE_LOST]: 'The VM ended with its node'
+}
+
+/**
+ * Why a restarting workload's last run ended and when its node starts it again, e.g. "The VM exited
+ * with a failure with code 1; restart 3 at 10:42:07"; null for a workload that is not restarting.
+ */
+export function workloadRestart(workload: Workload): string | null {
+    let ret: string | null = null
+    if (workload.status === WorkloadStatus.RESTARTING) {
+        ret = describeFailure(workload)
+        if (workload.restartAt !== null) {
+            ret += `; restart ${workload.restartCount + 1} at ${new Date(workload.restartAt).toLocaleTimeString()}`
+        }
+    }
+    return ret
 }
 
 /**
@@ -77,14 +98,19 @@ const FAILURE_LABELS: Record<WorkloadFailureType, string> = {
 export function workloadFailure(workload: Workload): string | null {
     let ret: string | null = null
     if (workload.status === WorkloadStatus.FAILED) {
-        const failure = workload.failure
-        ret = failure ? FAILURE_LABELS[failure.type] : 'The VM failed'
-        if (workload.exitCode !== null) {
-            ret += ` with code ${workload.exitCode}`
-        }
-        if (failure?.message) {
-            ret += `: ${failure.message}`
-        }
+        ret = describeFailure(workload)
+    }
+    return ret
+}
+
+function describeFailure(workload: Workload): string {
+    const failure = workload.failure
+    let ret = failure ? FAILURE_LABELS[failure.type] : 'The VM failed'
+    if (workload.exitCode !== null) {
+        ret += ` with code ${workload.exitCode}`
+    }
+    if (failure?.message) {
+        ret += `: ${failure.message}`
     }
     return ret
 }

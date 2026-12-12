@@ -237,7 +237,6 @@ describe('endpoints and the guest environment', () => {
         w.id = '9b2f4e6a-1c3d-4f5e-8a7b-0d1e2f3a4b5c'
         w.telemetry = true
         w.environment = { APP: 'x' }
-        w.secrets = { TOKEN: 'y' }
         return w
     }
 
@@ -266,7 +265,7 @@ describe('endpoints and the guest environment', () => {
         w.environment = { APP: 'x', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://elsewhere:4318' }
         const endpoint = { listenAddress: '127.0.0.1', port: 43180, token: 'abc123', signals: ['traces' as const] }
 
-        expect(AlloyManager.guestEnvironment(w, '192.168.127.254', endpoint)).toEqual({
+        expect(AlloyManager.guestEnvironment(w, { TOKEN: 'y' }, '192.168.127.254', endpoint)).toEqual({
             OTEL_SERVICE_NAME: 'orders',
             APP: 'x',
             TOKEN: 'y',
@@ -284,12 +283,12 @@ describe('endpoints and the guest environment', () => {
         const w = workload()
         w.environment = { OTEL_SERVICE_NAME: 'checkout' }
 
-        expect(AlloyManager.guestEnvironment(w, '127.0.0.1', { listenAddress: '127.0.0.1', port: 43180, token: 't', signals: [] }))
+        expect(AlloyManager.guestEnvironment(w, {}, '127.0.0.1', { listenAddress: '127.0.0.1', port: 43180, token: 't', signals: [] }))
             .toMatchObject({ OTEL_SERVICE_NAME: 'checkout' })
     })
 
-    it('leaves the environment of a workload without an endpoint as it is', () => {
-        expect(AlloyManager.guestEnvironment(workload(), '127.0.0.1', null)).toEqual({ APP: 'x', TOKEN: 'y' })
+    it('gives a workload without an endpoint its environment and secrets as they are', () => {
+        expect(AlloyManager.guestEnvironment(workload(), { TOKEN: 'y' }, '127.0.0.1', null)).toEqual({ APP: 'x', TOKEN: 'y' })
     })
 })
 

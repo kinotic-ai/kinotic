@@ -97,7 +97,8 @@ export class BoxliteProvider implements IVmProvider {
      * the guest rootfs, which grows sparsely up to that cap. A workload that holds an OTLP
      * endpoint is given it in the guest environment, and its host as an allowed destination.
      */
-    static buildBoxOptions(workload: Workload, logDir: string, otlp: OtlpEndpoint | null = null): SimpleBoxOptions {
+    static buildBoxOptions(workload: Workload, secrets: Record<string, string>, logDir: string,
+                           otlp: OtlpEndpoint | null = null): SimpleBoxOptions {
         // Silently binding to all interfaces when a specific one was requested would be a
         // security failure, so an unsupported hostIp is rejected outright
         const boundMapping = workload.portMappings.find(mapping => mapping.hostIp)
@@ -139,7 +140,7 @@ export class BoxliteProvider implements IVmProvider {
             // disk than it asked for, and leave the boxlite default when nothing was asked
             ...(workload.diskSizeMb > 0 ? { diskSizeGb: Math.ceil(workload.diskSizeMb / 1024) } : {}),
             env: {
-                ...AlloyManager.guestEnvironment(workload, HOST_FROM_GUEST, otlp),
+                ...AlloyManager.guestEnvironment(workload, secrets, HOST_FROM_GUEST, otlp),
                 // Nothing captures the entrypoint's stdout, so an image that knows the contract
                 // writes its own files under the log mount, rotated by the workload's policy
                 KINOTIC_LOG_DIR: GUEST_LOG_DIR,
@@ -272,7 +273,7 @@ export class BoxliteProvider implements IVmProvider {
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload): Promise<Workload> {
+    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
@@ -313,11 +314,13 @@ export class BoxliteProvider implements IVmProvider {
                 console.log(`Workload ${id} image ${workload.image} resolved to ${image}`)
             }
 
+            // issued after the pull, so a URL with a short life is not spent waiting on the registry
+            const secrets = await issueSecrets()
             // The guest learns its endpoint from the environment, so it is issued before the box
             const otlp = this.alloyManager?.issueEndpoint(workload, OTLP_LISTEN_ADDRESS) ?? null
 
             // Creates the box record only — the VM does not boot until start()
-            const vmId = await new SimpleBox({ ...BoxliteProvider.buildBoxOptions(workload, logDir, otlp), image, runtime: this.runtime }).getId()
+            const vmId = await new SimpleBox({ ...BoxliteProvider.buildBoxOptions(workload, secrets, logDir, otlp), image, runtime: this.runtime }).getId()
             this.vmIds.set(id, vmId)
 
             // The runtime's boot handshake doubles as the readiness check; unlike an exec

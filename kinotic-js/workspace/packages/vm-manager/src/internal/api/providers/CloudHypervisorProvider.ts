@@ -210,7 +210,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload): Promise<Workload> {
+    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
@@ -237,6 +237,8 @@ export class CloudHypervisorProvider implements IVmProvider {
             }
             // A container left by a previous run of this workload would collide on the name
             await this.removeContainer(id)
+            // issued after the pull, so a URL with a short life is not spent waiting on the registry
+            const secrets = await issueSecrets()
 
             const otlp = await this.issueEndpoint(workload)
             this.requireEnforcement(workload, otlp !== null)
@@ -245,7 +247,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             const container = await this.docker.createContainer(
                 this.buildCreateOptions(workload,
                                         this.networkModeOf(workload, otlp !== null),
-                                        AlloyManager.guestEnvironment(workload, otlp?.listenAddress ?? '', otlp)))
+                                        AlloyManager.guestEnvironment(workload, secrets, otlp?.listenAddress ?? '', otlp)))
             await container.start()
 
             const info = await container.inspect()

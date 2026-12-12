@@ -11,8 +11,7 @@ import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
 import { VmManagerConfig } from '@/api/VmManagerConfig'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import { SYSTEM_API_ZONE, VmProviderType } from '@kinotic-ai/system-api'
-import { WorkloadStatus, type Workload } from '@kinotic-ai/management-api'
-import type { WorkloadStatusReport } from '@kinotic-ai/system-api'
+import type { Workload } from '@kinotic-ai/management-api'
 import Docker from 'dockerode'
 import os from 'node:os'
 import { join } from 'node:path'
@@ -34,7 +33,7 @@ if (!config.mimirUrl) {
 let heartbeatTimer: Timer | null = null
 let shuttingDown = false
 // The node's service and its link to the server, once registration has made them, for shutdown to end its workloads
-let registered: { vmManager: DefaultVmManager, nodeOrchestrator: VmNodeOrchestrationServiceProxy } | null = null
+let registered: DefaultVmManager | null = null
 let reconnecting = false
 
 // The reconnect delay doubles from the initial value up to the maximum. The jitter is added
@@ -52,7 +51,7 @@ const DISCONNECT_TIMEOUT_MS = 5000
 
 // The node runs whichever provider it is configured for and nothing else, so a provider it
 // cannot construct is a fatal misconfiguration rather than a capability to omit
-function createProvider(reportStatus: (workload: Workload) => void): IVmProvider {
+function createProvider(onStatusChanged: (workload: Workload) => void): IVmProvider {
     let ret: IVmProvider
     if (config.providerType === VmProviderType.BOXLITE) {
         // boxlite's runtime is a process-wide singleton that resolves its own home; pointing
@@ -61,7 +60,7 @@ function createProvider(reportStatus: (workload: Workload) => void): IVmProvider
         // One-shot, so it must run before anything asks for the runtime.
         getJsBoxlite().initDefault({ homeDir: config.boxliteHome })
         ret = new BoxliteProvider(config.boxliteHome, config.vmLogsDir, config.vmStateDir,
-                                  config.workloadDataDir, reportStatus, alloyManager)
+                                  config.workloadDataDir, onStatusChanged, alloyManager)
     } else if (config.providerType === VmProviderType.CLOUD_HYPERVISOR) {
         const egress = new EgressPolicyManager(config.workloadDns ?? null)
         if (!egress.enforces()) {
@@ -73,37 +72,12 @@ function createProvider(reportStatus: (workload: Workload) => void): IVmProvider
                                           config.workloadDataDir,
                                           egress,
                                           config.workloadDns ?? null,
-                                          reportStatus,
+                                          onStatusChanged,
                                           alloyManager)
     } else {
         throw new Error(`No provider implementation for ${config.providerType}`)
     }
     return ret
-}
-
-/**
- * Removes what a run that has ended still occupies on the node — its VM, log files and state —
- * once the server holds the run's outcome, so the node keeps nothing of a workload that is not
- * running and the server's record is the run's history.
- */
-async function cleanUpIfEnded(vmManager: DefaultVmManager, workload: Workload): Promise<void> {
-    if (workload.status === WorkloadStatus.STOPPED || workload.status === WorkloadStatus.FAILED) {
-        try {
-            await vmManager.destroyWorkload(workload.id!)
-        } catch (error) {
-            console.error(`Failed to clean up ended workload ${workload.id}:`, error)
-        }
-    }
-}
-
-function toStatusReport(workload: Workload): WorkloadStatusReport {
-    return {
-        workloadId: workload.id!,
-        status: workload.status,
-        exitCode: workload.exitCode ?? null,
-        failure: workload.failure ?? null,
-        updated: workload.updated ? new Date(workload.updated).getTime() : Date.now(),
-    }
 }
 
 /**
@@ -166,15 +140,13 @@ function startHeartbeat(nodeOrchestrator: VmNodeOrchestrationServiceProxy,
             // A node that stopped enforcing something keeps its workloads but takes no more
             await nodeOrchestrator.heartbeat([...await provider.checkNodeHealth(),
                                              ...shippingProblems()])
-            // Snapshot reconciliation: re-reporting everything converges any transition
-            // whose push was lost while the server was unreachable
-            const workloads = await vmManager.listWorkloads()
-            if (workloads.length > 0) {
-                await nodeOrchestrator.reportWorkloadStatus(workloads.map(toStatusReport))
-                for (const workload of workloads) {
-                    await cleanUpIfEnded(vmManager, workload)
-                }
+            // Re-reporting everything converges any transition whose push was lost while the
+            // server was unreachable, and the pass after it catches up a nudge that was lost
+            const reports = await vmManager.statusReports()
+            if (reports.length > 0) {
+                await nodeOrchestrator.reportWorkloadStatus(reports)
             }
+            void vmManager.requestPass()
         } catch (error) {
             console.error('Heartbeat failed:', error)
         } finally {
@@ -216,24 +188,18 @@ async function start() {
     const nodeOrchestrator = new VmNodeOrchestrationServiceProxy(Kinotic)
 
     // Reattach to workloads a previous vm-manager process left running before the
-    // VmManager service is published and can receive new workload operations. Every
-    // node-side status transition is pushed so the server tracks the workload's real
-    // state; a failed push is only logged — the heartbeat snapshot reconciles it, and
-    // cleans up what ended meanwhile.
+    // VmManager service is published and can be asked to reconcile. Every node-side status
+    // transition is pushed so the server tracks the workload's real state; what recovery
+    // records before the service exists reaches the server with the first heartbeat.
     let vmManager: DefaultVmManager | null = null
-    const reportStatus = (workload: Workload) => {
-        nodeOrchestrator.reportWorkloadStatus([toStatusReport(workload)])
-                        .then(() => vmManager ? cleanUpIfEnded(vmManager, workload) : undefined)
-                        .catch(error => console.error('Failed to report workload status:', error))
-    }
-    const provider = createProvider(reportStatus)
+    const provider = createProvider(workload => vmManager?.onStatusChanged(workload))
     await provider.recover()
 
     // Create and register the VmManager service (automatically registered via @Publish + @Scope)
-    vmManager = new DefaultVmManager(nodeId, provider, alloyManager)
+    vmManager = new DefaultVmManager(nodeId, provider, nodeOrchestrator, alloyManager)
 
     // Resume shipping the recovered workloads' telemetry, which also downloads and launches
-    // Alloy here rather than inside whichever startWorkload call arrives first
+    // Alloy here rather than inside whichever start comes first
     await vmManager.refreshShipping()
 
     // Build registration info from system resources
@@ -251,32 +217,19 @@ async function start() {
     console.log(`  CPUs: ${registration.totalCpus}, Memory: ${registration.totalMemoryMb}MB, `
                 + `Disk: ${registration.totalDiskMb}MB`)
 
-    registered = { vmManager, nodeOrchestrator }
+    registered = vmManager
+
+    // Recovery's view of each workload reaches the server first; then the first pass stops what
+    // the server ended while the node was away before it starts anything
+    const recovered = await vmManager.statusReports()
+    if (recovered.length > 0) {
+        await nodeOrchestrator.reportWorkloadStatus(recovered)
+    }
+    void vmManager.requestPass()
 
     // Start sending periodic heartbeats
     startHeartbeat(nodeOrchestrator, vmManager, provider)
     console.log(`Heartbeat started (every ${config.heartbeatIntervalMs / 1000}s)`)
-}
-
-/**
- * Stops every workload still running, reports each one's end to the server, then destroys every workload, leaving
- * nothing on the node for a later vm-manager process to reattach to.
- */
-async function endWorkloads(vmManager: DefaultVmManager, nodeOrchestrator: VmNodeOrchestrationServiceProxy) {
-    const workloads = await vmManager.listWorkloads()
-    for (const workload of workloads) {
-        try {
-            if (workload.status !== WorkloadStatus.STOPPED && workload.status !== WorkloadStatus.FAILED) {
-                await vmManager.stopWorkload(workload.id!)
-                // a server already gone answers no report, so the wait is capped as the disconnect's is
-                await Promise.race([nodeOrchestrator.reportWorkloadStatus([toStatusReport(await vmManager.getWorkload(workload.id!))]),
-                                    Bun.sleep(DISCONNECT_TIMEOUT_MS)])
-            }
-            await vmManager.destroyWorkload(workload.id!)
-        } catch (error) {
-            console.error(`Failed to end workload ${workload.id}:`, error)
-        }
-    }
 }
 
 // Graceful shutdown
@@ -288,7 +241,7 @@ async function shutdown() {
     }
     // Before the shipper stops, so destroying a workload first ships what its logs still hold
     if (config.stopWorkloadsOnShutdown && registered) {
-        await endWorkloads(registered.vmManager, registered.nodeOrchestrator)
+        await registered.endAll(DISCONNECT_TIMEOUT_MS)
     }
     await alloyManager?.stop()
     await Promise.race([Kinotic.disconnect(), Bun.sleep(DISCONNECT_TIMEOUT_MS)])

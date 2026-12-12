@@ -6,6 +6,8 @@ import type Docker from 'dockerode'
 import { Workload, WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
+const NO_SECRETS = async () => ({})
+
 // The start fails at its first Docker call, the image lookup, so neither the cleanup that follows nor
 // a later stop finds a container
 const PULL_FAILURE = new Error('pull access denied for acme/api')
@@ -39,7 +41,7 @@ describe('CloudHypervisorProvider failures', () => {
     }
 
     it('records a start whose image cannot be pulled as an image pull failure', async () => {
-        await expect(provider.start(workload('wl-pull'))).rejects.toThrow(PULL_FAILURE.message)
+        await expect(provider.start(workload('wl-pull'), NO_SECRETS)).rejects.toThrow(PULL_FAILURE.message)
 
         const failed = await provider.getWorkload('wl-pull')
         expect(failed.status).toBe(WorkloadStatus.FAILED)
@@ -50,7 +52,7 @@ describe('CloudHypervisorProvider failures', () => {
     it('records a start the node refuses before the image as a refused start', async () => {
         const refused = workload('wl-refused')
         refused.volumeMounts = [{ hostPath: '/etc', guestPath: '/workspace' }]
-        await expect(provider.start(refused)).rejects.toThrow('must be an absolute path inside the workload data directory')
+        await expect(provider.start(refused, NO_SECRETS)).rejects.toThrow('must be an absolute path inside the workload data directory')
 
         const failed = await provider.getWorkload('wl-refused')
         expect(failed.status).toBe(WorkloadStatus.FAILED)
@@ -59,7 +61,7 @@ describe('CloudHypervisorProvider failures', () => {
     })
 
     it('stops a run that has already ended without changing its outcome', async () => {
-        await expect(provider.start(workload('wl-ended'))).rejects.toThrow(PULL_FAILURE.message)
+        await expect(provider.start(workload('wl-ended'), NO_SECRETS)).rejects.toThrow(PULL_FAILURE.message)
 
         await provider.stop('wl-ended')
 
@@ -91,7 +93,7 @@ describe('CloudHypervisorProvider failures', () => {
         } as unknown as Docker
         provider = new CloudHypervisorProvider(join(baseDir, 'state-leftover'), leftover, join(baseDir, 'data'))
 
-        await expect(provider.start(workload('wl-leftover'))).rejects.toThrow('inspect timed out')
+        await expect(provider.start(workload('wl-leftover'), NO_SECRETS)).rejects.toThrow('inspect timed out')
         await provider.stop('wl-leftover')
 
         expect(stopped).toEqual(['wl-leftover'])

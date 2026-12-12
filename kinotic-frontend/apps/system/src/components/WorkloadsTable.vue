@@ -99,7 +99,7 @@ import { WorkloadLogsDialog } from '@kinotic-ai/frontend-common/management'
 import WorkloadPage from '@/pages/WorkloadPage.vue'
 import { formatCpus } from '@/util/nodes'
 import { scopePath, type Scope } from '@/util/scope'
-import { nodeUnreachable, runOpen, shortImage, workloadSeverity } from '@/util/workloads'
+import { canStopRun, nodeUnreachable, runOpen, shortImage, workloadSeverity } from '@/util/workloads'
 
 /**
  * The given workloads as a searchable, sortable table; a clicked workload opens in a drawer
@@ -273,28 +273,15 @@ function rowActions(item: WorkloadRow): MenuItem[] {
       }
     }
   ]
-  if (item.status === WorkloadStatus.RUNNING || item.status === WorkloadStatus.STARTING) {
+  if (canStopRun(item.status)) {
     actions.push({
       label: 'Stop',
       icon: 'pi pi-stop-circle',
       command: () => act(() => Kinotic.workloadOrchestration.stopWorkload(item.id), 'Workload stopping', 'Failed to stop workload')
     })
   }
-  // A run holding a VM is destroyed; an ended one is deleted with its logs
-  if (runOpen(item.status)) {
-    actions.push({
-      label: 'Destroy',
-      icon: 'pi pi-power-off',
-      command: () => confirm.require({
-        header: 'Confirm destroy',
-        message: `Destroy workload ${item.name}? Its VM and disk are removed permanently; its record and logs stay.`,
-        icon: 'pi pi-exclamation-triangle',
-        acceptProps: { label: 'Destroy', severity: 'danger' },
-        rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
-        accept: () => act(() => Kinotic.workloadOrchestration.destroyWorkload(item.id), 'Workload destroyed', 'Failed to destroy workload')
-      })
-    })
-  } else {
+  // an ended workload is deleted with its logs
+  if (!runOpen(item.status)) {
     actions.push({
       label: 'Delete',
       icon: 'pi pi-trash',

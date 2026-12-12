@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 import { BoxliteProvider } from '@/internal/api/providers/BoxliteProvider'
 
+const NO_SECRETS = async () => ({})
+
 // Constructing the provider instantiates the boxlite runtime, which aborts the whole process
 // on a host without virtualization, so the gate is checked without touching boxlite. It must
 // check rw access rather than existence: GitHub Actions runners have /dev/kvm but deny the
@@ -50,7 +52,7 @@ describe('BoxliteProvider volume mount preparation', () => {
     itBoxlite('rejects a mount outside the workload data directory', async () => {
         const w = workload('/etc')
 
-        await expect(provider.start(w)).rejects.toThrow(/inside the workload data directory/)
+        await expect(provider.start(w, NO_SECRETS)).rejects.toThrow(/inside the workload data directory/)
         expect(w.status).toBe(WorkloadStatus.FAILED)
     })
 
@@ -61,7 +63,7 @@ describe('BoxliteProvider volume mount preparation', () => {
         const w = workload(join(dataDir, 'projects', 'p1'))
         w.volumeMounts[0]!.sizeLimitMb = 4096
 
-        await expect(provider.start(w)).rejects.toThrow(/host interface/)
+        await expect(provider.start(w, NO_SECRETS)).rejects.toThrow(/host interface/)
     })
 
     // The checkout directory of a project's first deployment: boxlite refuses a box whose
@@ -69,7 +71,7 @@ describe('BoxliteProvider volume mount preparation', () => {
     itBoxlite('creates a missing writable mount directory before booting the VM', async () => {
         const hostPath = join(dataDir, 'projects', 'p1')
 
-        await expect(provider.start(workload(hostPath))).rejects.toThrow()
+        await expect(provider.start(workload(hostPath), NO_SECRETS)).rejects.toThrow()
         expect(existsSync(hostPath)).toBe(true)
     })
 })

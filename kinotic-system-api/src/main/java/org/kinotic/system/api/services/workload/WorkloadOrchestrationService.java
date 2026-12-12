@@ -8,11 +8,9 @@ import org.kinotic.management.api.model.workload.WorkloadStatus;
 import java.util.List;
 
 /**
- * Service responsible for orchestrating workload deployment across the cluster.
- * Acts as the intermediary between clients and VmManager instances running on each node.
- * <p>
- * Handles node selection based on available resources, access control,
- * and lifecycle management of workloads.
+ * Service responsible for orchestrating workload deployment across the cluster: it places each
+ * workload on a node with room for it and records it there, and the node's vm-manager runs the
+ * workloads assigned to it and reports on them.
  * <p>
  * For querying workloads (findById, findAll, search) use {@link WorkloadService} directly.
  */
@@ -20,28 +18,21 @@ import java.util.List;
 public interface WorkloadOrchestrationService {
 
     /**
-     * Deploys a new workload to an appropriate node in the cluster.
-     * The orchestrator selects a node with sufficient resources, persists the workload,
-     * and delegates to the VmManager on the selected node. A workload carrying a
+     * Deploys a new workload to an appropriate node in the cluster. The orchestrator selects a node
+     * with sufficient resources, reserves the workload's room there, records the workload
+     * {@link WorkloadStatus#STARTING} on it, and asks the node to start it. A workload carrying a
      * {@link Workload#getNodeId() nodeId} is deployed to that node instead, failing when the
      * node is not registered, not taking workloads, or lacks the capacity the workload
-     * requires.
+     * requires. A workload that publishes ports or elects telemetry with its network disabled is refused.
      * <p>
      * When {@link Workload#isDetached()} is {@code false} the returned future completes only
      * once the run has ended — the workload reached {@link WorkloadStatus#STOPPED} or
-     * {@link WorkloadStatus#FAILED}, with its {@link Workload#getExitCode() exit code} set.
-     * Otherwise it completes as soon as the workload is started, and the workload runs until
-     * it is stopped or destroyed. Whichever way a run ends, the node removes its VM and its
-     * room on the node is released; the record stays with the run's outcome, and its logs stay
-     * in the log store under its id.
-     * <p>
-     * A start the node's vm-manager never answered — it took the call and then left the cluster,
-     * or the acknowledgement was lost — fails the returned future with
-     * {@link org.kinotic.core.api.exceptions.RpcServiceUnavailableException} and leaves the record
-     * {@link WorkloadStatus#STARTING}, marked {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE}
-     * and holding its room: the node may be running it, and its next report, or
-     * {@link #settleUnreachable(String)}, settles the record either way. A start no vm-manager took
-     * is recorded {@link WorkloadStatus#FAILED}.
+     * {@link WorkloadStatus#FAILED}, with its {@link Workload#getExitCode() exit code} set — and fails
+     * when its node is marked {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE}
+     * first, asking for the workload to be stopped. Otherwise it completes once the workload is
+     * recorded, and the workload runs, started again by its node whenever its VM ends, until it is
+     * stopped. Whichever way a workload ends, the node removes its VM and its room on the node is
+     * released; the record stays with the outcome, and its logs stay in the log store under its id.
      *
      * @param workload the workload configuration to deploy
      * @return a future that will complete with the deployed workload (including assigned nodeId and id)
@@ -49,45 +40,31 @@ public interface WorkloadOrchestrationService {
     Future<Workload> deployWorkload(Workload workload);
 
     /**
-     * Stops a running workload; one whose run has ended, or never started, is left as it is.
-     * Delegates to the VmManager on the node where the workload is deployed. A stop the vm-manager
-     * never answered fails the returned future and leaves the record
-     * {@link WorkloadStatus#STOPPING}, marked
-     * {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE} until the node's next
-     * report, or {@link #settleUnreachable(String)}, says whether it stopped.
+     * Asks for a workload to be stopped: it is recorded {@link WorkloadStatus#STOPPING}, and its node
+     * stops the VM and reports it {@link WorkloadStatus#STOPPED}, which returns its room. A workload
+     * that has ended is left as it is.
      *
      * @param workloadId the id of the workload to stop
-     * @return a future that will complete when the workload has been stopped
+     * @return a future that will complete once the stop is recorded
      */
     Future<Void> stopWorkload(String workloadId);
 
     /**
-     * Settles a run marked {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE}
-     * by asking its node's vm-manager which workloads it holds. A run the node does not hold ended
-     * there: one that was {@link WorkloadStatus#STOPPING} is recorded {@link WorkloadStatus#STOPPED},
-     * any other {@link WorkloadStatus#FAILED} with no exit code, and its room is returned. A run the
-     * node holds is settled by the node's own report. A run that is not marked, that was marked less
-     * than ten seconds ago, or whose node still does not answer, is left as it is.
+     * Asks for each of the workloads to be stopped, as {@link #stopWorkload(String)} does, and tells
+     * whether any of them still waits for its node to stop it. A workload that has ended or no longer
+     * exists waits for nothing, and neither does one whose node is marked
+     * {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE}: that node stops it once
+     * it answers again.
      *
-     * @param workloadId the id of the workload to settle
-     * @return a future that will complete once the run is settled or left as it is
+     * @param workloadIds the ids of the workloads to stop
+     * @return a future that will complete with true while any of them waits for its node to stop it
      */
-    Future<Void> settleUnreachable(String workloadId);
-
-    /**
-     * Destroys a workload's VM on its node, with its disk, and returns its room. A run still open is
-     * recorded {@link WorkloadStatus#STOPPED}. The record stays as the run's outcome, and its logs stay
-     * in the log store, until {@link #deleteWorkload(String)}.
-     *
-     * @param workloadId the id of the workload to destroy
-     * @return a future that will complete when the VM has been destroyed
-     */
-    Future<Void> destroyWorkload(String workloadId);
+    Future<Boolean> stopWorkloads(List<String> workloadIds);
 
     /**
      * Deletes a workload's record and every log line it wrote from the organization's log store, the
-     * logs first. A run still open on its node — starting, running, or a stop the node
-     * has not answered — is refused: stop or destroy it first.
+     * logs first. A workload still open on its node — starting, running, restarting, or a stop the
+     * node has not answered — is refused: stop it first.
      *
      * @param workloadId the id of the workload to delete
      * @return a future that will complete when the record and its logs are gone, or fail if the run is

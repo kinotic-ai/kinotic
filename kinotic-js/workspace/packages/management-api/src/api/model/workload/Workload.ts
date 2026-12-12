@@ -1,6 +1,7 @@
 import type { Watched } from '@/api/model/reconcile/Watched'
 import { WatchedState } from '@/api/model/reconcile/WatchedState'
 import { WorkloadStatus } from '@/api/model/workload/WorkloadStatus'
+import type { WorkloadType } from '@/api/model/workload/WorkloadType'
 import type { WorkloadFailure } from '@/api/model/workload/WorkloadFailure'
 import type { VolumeMount } from '@/api/model/workload/VolumeMount'
 import type { PortMapping } from '@/api/model/workload/PortMapping'
@@ -22,6 +23,12 @@ export class Workload implements Watched {
      * Human-readable name for the workload.
      */
     public name: string
+
+    /**
+     * What the workload is for, which decides the secrets its node is issued for each start of its
+     * VM; null for a workload that is issued none.
+     */
+    public type: WorkloadType | null = null
 
     /**
      * Optional description of the workload.
@@ -88,11 +95,11 @@ export class Workload implements Watched {
     public telemetry: boolean = false
 
     /**
-     * When true the VM runs detached from the vm-manager process and survives its restarts,
-     * and the call that starts its run completes as soon as it is running.
-     * When false the workload runs in the foreground: it ends when the vm-manager exits,
-     * and calls that start its run complete only once the run has ended — STOPPED or
-     * FAILED, with the exit code set.
+     * When true the workload runs until it is stopped: its VM survives restarts of the vm-manager
+     * process, and whenever the VM ends its node starts it again, after a wait that grows with each
+     * failure in a row, and the workload ends only when it is stopped or its node is lost. When false
+     * the workload runs once in the foreground: it ends with its VM, STOPPED or FAILED with the exit
+     * code set, and a deploy of it completes only then.
      */
     public detached: boolean = true
 
@@ -115,24 +122,27 @@ export class Workload implements Watched {
     public failure: WorkloadFailure | null = null
 
     /**
+     * How many times the node has started the VM again after it ended; zero for the first run.
+     */
+    public restartCount: number = 0
+
+    /**
+     * When the node starts the VM again, while the workload is RESTARTING; null otherwise.
+     */
+    public restartAt: string | null = null
+
+    /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such
      * as the node falling silent while the run was live, and the deployment the workload belongs to.
      */
     public state: WatchedState = new WatchedState()
 
     /**
-     * Optional environment variables to pass to the VM. Persisted verbatim on the workload
-     * record — put values that must not be readable there in secrets instead.
+     * Optional environment variables to pass to the VM. Persisted verbatim on the workload record: a
+     * secret the guest needs is issued to its node for each start by the workload's type and is never
+     * part of the workload.
      */
     public environment: Record<string, string> = {}
-
-    /**
-     * Optional secret environment variables to pass to the VM, delivered to the guest
-     * exactly like environment and overriding it on a duplicate key. The persisted workload
-     * record holds a masked value for every entry — reading a workload back returns the keys
-     * but never the values, which only the node receives.
-     */
-    public secrets: Record<string, string> = {}
 
     /**
      * Port mappings that expose guest ports on the host.

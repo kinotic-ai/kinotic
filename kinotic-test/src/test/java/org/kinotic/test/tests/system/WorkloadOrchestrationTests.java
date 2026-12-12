@@ -11,8 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.ServiceRegistry;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
-import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.domain.api.model.Requeue;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
@@ -21,6 +19,7 @@ import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
+import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
@@ -57,7 +56,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Workload orchestration end to end: the real orchestration services, the scripted writes against
- * Elasticsearch, and a stand-in vm-manager reached over the platform's RPC at each node's address.
+ * Elasticsearch, and a stand-in node agent at each node's address, which the server nudges over the
+ * platform's RPC and which reads its assigned workloads and reports on them as its node's machine. A
+ * test runs the node's pass itself where it asserts what follows it, as the node's heartbeat does.
  * The node's worker is called directly where the test asserts its answer, as the reconcile master
  * calls it; where the outcome is a deletion, the master running in this context is left to finalize
  * it and the test waits for the record to go.
@@ -122,9 +123,9 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void unreachableVmManagerMarksItsNodeUnreachableAtOnce() throws Exception {
         unregisterVmManager(NODE_ID);
 
-        Exception failure = assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
+        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
 
-        assertInstanceOf(RpcMissingServiceException.class, failure.getCause());
+        assertEquals(WorkloadStatus.STARTING, deployed.getStatus(), "the workload is recorded for the node to start");
         assertTrue(awaitNodeUnreachable(true));
         assertFalse(node().getState().isReconciled(), "nothing is placed on it");
     }
@@ -135,7 +136,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
         Date heartbeatAt = node().getLastSeen();
 
-        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
+        call(() -> orchestration.deployWorkload(newWorkload()));
 
         assertTrue(awaitNodeUnreachable(true));
         assertEquals(heartbeatAt, node().getLastSeen());
@@ -175,9 +176,10 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void ordinaryStartFailureDoesNotVerifyTheNode() throws Exception {
-        vmManager.failStartWith = new RuntimeException("node exploded");
+        vmManager.failStartWith = new WorkloadFailure(WorkloadFailureType.START_REFUSED, "node exploded");
 
-        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
+        Workload deployed = deployAndPass(newWorkload());
+        assertEquals(WorkloadStatus.FAILED, workload(deployed.getId()).getStatus());
 
         // a mark from a verification would land on the context after the call returned
         Thread.sleep(1000);
@@ -188,7 +190,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void heartbeatBringsAnUnreachableNodeBack() throws Exception {
         unregisterVmManager(NODE_ID);
-        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
+        call(() -> orchestration.deployWorkload(newWorkload()));
         assertTrue(awaitNodeUnreachable(true));
 
         await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
@@ -215,7 +217,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void silentNodeIsMarkedUnreachableWhateverItReportedLast() throws Exception {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
+        Workload deployed = deployAndPass(newWorkload());
         await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of("telemetry shipping lost"))));
         silentFor(Duration.ofSeconds(10));
 
@@ -291,9 +293,9 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void silentNodeMarksItsStoppingWorkloadUnreachable() throws Exception {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
-        // a stop whose reply never came back from the node leaves the record STOPPING
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
-        await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.STOPPING, null, null, "unanswered stop"));
+        // a stop the node has not carried out yet leaves the record STOPPING
+        Workload deployed = deployAndPass(newWorkload());
+        call(() -> orchestration.stopWorkload(deployed.getId()));
         silentFor(Duration.ofSeconds(10));
 
         await(nodeWorker.reconcile(node()));
@@ -330,44 +332,40 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void unansweredStartLeavesTheWorkloadStartingAndUnreachable() throws Exception {
-        // a node that dies mid-call leaves the cluster, and the platform fails the call it was serving
-        // with RpcServiceUnavailableException; the stub answers the way that call ends
-        vmManager.failStartWith = new RpcServiceUnavailableException("node left the cluster mid-call");
+    public void aStopIsIntentTheNodeCarriesOut() throws Exception {
+        Workload deployed = deployAndPass(newWorkload());
 
-        Exception failure = assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
+        call(() -> orchestration.stopWorkload(deployed.getId()));
 
-        assertInstanceOf(RpcServiceUnavailableException.class, failure.getCause());
-        Workload stored = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
-        assertEquals(WorkloadStatus.STARTING, stored.getStatus());
-        assertTrue(StatusConditions.has(stored.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE));
-        assertEquals(3, node().getFreeCpus(), "the node may be running it");
+        assertEquals(WorkloadStatus.STOPPING, workload(deployed.getId()).getStatus());
+        assertEquals(3, node().getFreeCpus(), "the VM holds its room until the node has stopped it");
 
-        // the node's report settles it
-        report(stored.getId(), WorkloadStatus.RUNNING, null);
-        Workload settled = workload(stored.getId());
-        assertEquals(WorkloadStatus.RUNNING, settled.getStatus());
-        assertFalse(StatusConditions.has(settled.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE));
+        await(vmManager.pass());
+
+        assertEquals(List.of(deployed.getId()), vmManager.stopped);
+        assertEquals(WorkloadStatus.STOPPED, workload(deployed.getId()).getStatus());
+        assertEquals(4, node().getFreeCpus());
     }
 
     @Test
-    public void unansweredStopLeavesTheWorkloadStoppingAndUnreachable() throws Exception {
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
-        vmManager.failStopWith = new RpcServiceUnavailableException("node left the cluster mid-call");
+    public void aReportOfAnyStatusButAnEndLeavesAStopInPlace() throws Exception {
+        Workload deployed = deployAndPass(newWorkload());
+        call(() -> orchestration.stopWorkload(deployed.getId()));
 
-        Exception failure = assertThrows(Exception.class, () -> call(() -> orchestration.stopWorkload(deployed.getId())));
+        // the node took a snapshot, or scheduled a restart, before it read the stop
+        report(deployed.getId(), WorkloadStatus.RUNNING, null);
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
+                statusReport(deployed.getId(), WorkloadStatus.RESTARTING, null, System.currentTimeMillis() + 1000)
+                        .setRestartAt(System.currentTimeMillis() + 10_000)))));
 
-        assertInstanceOf(RpcServiceUnavailableException.class, failure.getCause());
-        Workload stored = workload(deployed.getId());
-        assertEquals(WorkloadStatus.STOPPING, stored.getStatus());
-        assertTrue(StatusConditions.has(stored.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE));
-        assertEquals(3, node().getFreeCpus());
+        assertEquals(WorkloadStatus.STOPPING, workload(deployed.getId()).getStatus());
     }
 
     @Test
     public void staleReportOfAnEarlierStateIsIgnored() throws Exception {
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
+        Workload deployed = deployAndPass(newWorkload());
         call(() -> orchestration.stopWorkload(deployed.getId()));
+        await(vmManager.pass());
         assertEquals(WorkloadStatus.STOPPED, workload(deployed.getId()).getStatus());
 
         // a snapshot the node took before it processed the stop, whatever its clock says
@@ -385,8 +383,8 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         // the writes a stop and a node's report make from a read that showed the run open, landing
         // after the end: each is declined in the shard operation that would have applied it
-        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.STOPPING, null, null, "stopWorkload")));
-        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadStatus.RUNNING, null, null, "node " + NODE_ID)));
+        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadRun.of(WorkloadStatus.STOPPING), "stopWorkload")));
+        assertFalse(await(workloads.updateRunSync(deployed.getId(), WorkloadRun.of(WorkloadStatus.RUNNING), "node " + NODE_ID)));
 
         Workload stored = workload(deployed.getId());
         assertEquals(WorkloadStatus.STOPPED, stored.getStatus());
@@ -452,61 +450,92 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void detachedDeployCompletesOnceStarted() throws Exception {
+    public void detachedDeployReturnsTheRecordAndItsNodeStartsIt() throws Exception {
         Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
 
-        assertEquals(WorkloadStatus.RUNNING, deployed.getStatus());
+        assertEquals(WorkloadStatus.STARTING, deployed.getStatus());
         assertEquals(NODE_ID, deployed.getNodeId());
+
+        await(vmManager.pass());
+
+        assertEquals(List.of(deployed.getId()), vmManager.started);
+        assertEquals(WorkloadStatus.RUNNING, workload(deployed.getId()).getStatus());
     }
 
     @Test
     public void foregroundDeployCompletesAtRunEnd() throws Exception {
         Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
-        assertTrue(vmManager.reached.await(30, TimeUnit.SECONDS), "the start never reached the node");
+        Workload started = awaitStarted(vmManager);
         assertFalse(run.isComplete());
+        assertEquals(WorkloadStatus.RUNNING, workload(started.getId()).getStatus());
 
-        // Mid-run the node pushes its RUNNING transition while the reply stays pending
-        report(vmManager.lastStarted.getId(), WorkloadStatus.RUNNING, null);
-        assertFalse(run.isComplete());
-        assertEquals(WorkloadStatus.RUNNING, workload(vmManager.lastStarted.getId()).getStatus());
-
-        vmManager.completeRun(WorkloadStatus.STOPPED, 0);
+        await(vmManager.completeRun(WorkloadStatus.STOPPED, 0));
 
         Workload finished = await(run);
         assertEquals(WorkloadStatus.STOPPED, finished.getStatus());
         assertEquals(0, finished.getExitCode());
-        // the record keeps the outcome; the room is released, and the node removes the VM on its own
-        assertEquals(WorkloadStatus.STOPPED, workload(finished.getId()).getStatus());
-        assertEquals(0, workload(finished.getId()).getExitCode());
-        assertTrue(vmManager.destroyed.isEmpty());
+        assertEquals(4, node().getFreeCpus());
+        assertEquals(10240, node().getFreeDiskMb());
+        // the server holds the outcome, so the node's next pass removes the VM
+        await(vmManager.pass());
+        assertEquals(List.of(started.getId()), vmManager.removed);
+        assertEquals(WorkloadStatus.STOPPED, workload(finished.getId()).getStatus(), "the record outlives the run");
+    }
+
+    @Test
+    public void foregroundRunThatFailsReleasesItsRoom() throws Exception {
+        Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
+        awaitStarted(vmManager);
+
+        await(vmManager.completeRun(WorkloadStatus.FAILED, 137));
+
+        Workload finished = await(run);
+        assertEquals(WorkloadStatus.FAILED, finished.getStatus());
+        assertEquals(137, workload(finished.getId()).getExitCode());
         assertEquals(4, node().getFreeCpus());
         assertEquals(10240, node().getFreeDiskMb());
     }
 
     @Test
-    public void foregroundDeployCompletesWithFailureExitCode() throws Exception {
+    public void foregroundDeployWhoseNodeStopsAnsweringFailsAndAsksForAStop() throws Exception {
+        properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
         Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
-        assertTrue(vmManager.reached.await(30, TimeUnit.SECONDS), "the start never reached the node");
+        Workload started = awaitStarted(vmManager);
+        silentFor(Duration.ofSeconds(10));
 
-        vmManager.completeRun(WorkloadStatus.FAILED, 137);
+        await(nodeWorker.reconcile(node()));
+        properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(DEFAULT_HEARTBEAT_TIMEOUT_SECONDS);
 
-        Workload finished = await(run);
-        assertEquals(WorkloadStatus.FAILED, finished.getStatus());
-        assertEquals(137, finished.getExitCode());
+        assertThrows(Exception.class, () -> await(run));
+        assertEquals(WorkloadStatus.STOPPING, workload(started.getId()).getStatus(), "nothing waits on the run any more");
     }
 
     @Test
-    public void detachedReplyDoesNotClobberTerminalReport() throws Exception {
-        // A short-lived detached workload: the node's terminal report is applied before the
-        // start reply is processed, so the RUNNING reply must not overwrite it
-        vmManager.onStart = started -> runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(statusReport(started.getId(), WorkloadStatus.STOPPED, 0,
-                                                                                                                System.currentTimeMillis() + 1000))));
+    public void aRestartReportedByTheNodeKeepsTheRoomAndOutranksTheRunItReplaces() throws Exception {
+        Workload deployed = deployAndPass(newWorkload());
+        long restartAt = System.currentTimeMillis() + 10_000;
 
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
+                statusReport(deployed.getId(), WorkloadStatus.RESTARTING, 1, System.currentTimeMillis() + 1000)
+                        .setFailure(new WorkloadFailure(WorkloadFailureType.EXITED, null))
+                        .setRestartAt(restartAt)))));
 
-        assertEquals(WorkloadStatus.STOPPED, deployed.getStatus());
-        assertEquals(0, deployed.getExitCode());
-        assertEquals(WorkloadStatus.STOPPED, workload(deployed.getId()).getStatus());
+        Workload restarting = workload(deployed.getId());
+        assertEquals(WorkloadStatus.RESTARTING, restarting.getStatus());
+        assertEquals(restartAt, restarting.getRestartAt().getTime());
+        assertEquals(WorkloadFailureType.EXITED, restarting.getFailure().type());
+        assertEquals(3, node().getFreeCpus(), "a restart keeps the workload's room");
+
+        // the next run reports under the next restart count, and a late report of the run it replaced is declined
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
+                statusReport(deployed.getId(), WorkloadStatus.RUNNING, null, System.currentTimeMillis()).setRestartCount(1)))));
+        report(deployed.getId(), WorkloadStatus.FAILED, 1);
+
+        Workload running = workload(deployed.getId());
+        assertEquals(WorkloadStatus.RUNNING, running.getStatus());
+        assertEquals(1, running.getRestartCount());
+        assertNull(running.getRestartAt());
+        assertEquals(3, node().getFreeCpus());
     }
 
     @Test
@@ -522,12 +551,12 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void workloadThatFailsToStartReleasesItsRoom() throws Exception {
-        vmManager.failStartWith = new RuntimeException("image not found");
+        vmManager.failStartWith = new WorkloadFailure(WorkloadFailureType.START_REFUSED, "image not found");
 
-        Exception failure = assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newForegroundWorkload())));
+        Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
+        awaitStarted(vmManager);
 
-        assertTrue(failure.getCause().getMessage().contains("image not found"), failure.getCause().getMessage());
-        Workload stored = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
+        Workload stored = await(run);
         assertEquals(WorkloadStatus.FAILED, stored.getStatus());
         assertEquals(4, node().getFreeCpus());
         assertEquals(10240, node().getFreeDiskMb());
@@ -538,10 +567,9 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void theNodesReportSaysMorePreciselyWhyAStartFailed() throws Exception {
-        vmManager.failStartWith = new RuntimeException("pull access denied for acme/api");
-        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newForegroundWorkload())));
-        Workload refused = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
-        assertEquals(WorkloadFailureType.START_REFUSED, refused.getFailure().type());
+        vmManager.failStartWith = new WorkloadFailure(WorkloadFailureType.START_REFUSED, "pull access denied for acme/api");
+        Workload refused = deployAndPass(newWorkload());
+        assertEquals(WorkloadFailureType.START_REFUSED, workload(refused.getId()).getFailure().type());
 
         // the node knows which step of the start failed, and reports the run with it
         WorkloadFailure pull = new WorkloadFailure(WorkloadFailureType.IMAGE_PULL, "pull access denied for acme/api");
@@ -555,25 +583,13 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void foregroundRunThatFailsReleasesItsRoom() throws Exception {
-        Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
-        assertTrue(vmManager.reached.await(30, TimeUnit.SECONDS), "the start never reached the node");
-
-        vmManager.completeRun(WorkloadStatus.FAILED, 137);
-
-        Workload finished = await(run);
-        assertEquals(WorkloadStatus.FAILED, finished.getStatus());
-        assertEquals(137, workload(finished.getId()).getExitCode());
-        assertEquals(4, node().getFreeCpus());
-        assertEquals(10240, node().getFreeDiskMb());
-    }
-
-    @Test
     public void pinnedDeployLandsOnRequestedNode() throws Exception {
         registered(OTHER_NODE_ID, 4, 4096, 10240);
         StubVmManager other = vmManager(OTHER_NODE_ID);
 
         Workload deployed = call(() -> orchestration.deployWorkload(newWorkload().setNodeId(OTHER_NODE_ID)));
+        await(other.pass());
+        await(vmManager.pass());
 
         VmNode target = await(nodes.findById(OTHER_NODE_ID));
         assertEquals(OTHER_NODE_ID, deployed.getNodeId());
@@ -613,6 +629,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         assertTrue(first.succeeded() != second.succeeded(), "exactly one deploy may hold the node's last vCPU");
         assertEquals(0, node().getFreeCpus());
+        await(vmManager.pass());
         assertEquals(1, vmManager.started.size());
     }
 
@@ -631,21 +648,6 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void destroyReturnsTheWorkloadsRoom() throws Exception {
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
-        assertEquals(4 - deployed.getCpus(), node().getFreeCpus());
-
-        call(() -> orchestration.destroyWorkload(deployed.getId()));
-
-        assertEquals(4, node().getFreeCpus());
-        assertEquals(4096, node().getFreeMemoryMb());
-        assertEquals(10240, node().getFreeDiskMb());
-        // the destroy ended the run; the record is its outcome
-        assertEquals(List.of(deployed.getId()), vmManager.destroyed);
-        assertEquals(WorkloadStatus.STOPPED, workload(deployed.getId()).getStatus());
-    }
-
-    @Test
     public void deleteRefusesAnOpenRun() throws Exception {
         Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
 
@@ -656,9 +658,10 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void deletingABatchWithAnOpenRunDeletesNothing() throws Exception {
-        Workload ended = call(() -> orchestration.deployWorkload(newWorkload()));
+        Workload ended = deployAndPass(newWorkload());
         call(() -> orchestration.stopWorkload(ended.getId()));
-        Workload running = call(() -> orchestration.deployWorkload(newWorkload()));
+        Workload running = deployAndPass(newWorkload());
+        assertEquals(WorkloadStatus.STOPPED, workload(ended.getId()).getStatus());
 
         assertThrows(Exception.class, () -> call(() -> orchestration.deleteWorkloads(List.of(ended.getId(), running.getId()))));
 
@@ -668,10 +671,11 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void stoppedRunReturnsItsRoomOnce() throws Exception {
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload().setCpus(0.5)));
+        Workload deployed = deployAndPass(newWorkload().setCpus(0.5));
         assertEquals(3.5, node().getFreeCpus());
 
         call(() -> orchestration.stopWorkload(deployed.getId()));
+        await(vmManager.pass());
 
         VmNode node = node();
         assertEquals(4, node.getFreeCpus());
@@ -679,13 +683,11 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals(10240, node.getFreeDiskMb());
         assertEquals(WorkloadStatus.STOPPED, workload(deployed.getId()).getStatus());
 
-        // the node's own report of the same end, and a later destroy, return nothing twice; the
-        // exit code the stop did not have is still adopted
+        // the node's report of the same end again, and a later stop, return nothing twice
         report(deployed.getId(), WorkloadStatus.STOPPED, 0);
+        call(() -> orchestration.stopWorkload(deployed.getId()));
         assertEquals(4, node().getFreeCpus());
         assertEquals(0, workload(deployed.getId()).getExitCode());
-        call(() -> orchestration.destroyWorkload(deployed.getId()));
-        assertEquals(4, node().getFreeCpus());
         assertEquals(WorkloadStatus.STOPPED, workload(deployed.getId()).getStatus(), "the record outlives the run");
     }
 
@@ -704,9 +706,10 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void registrationRebuildsFreeCapacityFromTheWorkloadRecords() throws Exception {
-        Workload running = call(() -> orchestration.deployWorkload(newWorkload().setCpus(1)));
-        Workload ended = call(() -> orchestration.deployWorkload(newWorkload().setCpus(1)));
+        Workload running = deployAndPass(newWorkload().setCpus(1));
+        Workload ended = deployAndPass(newWorkload().setCpus(1));
         call(() -> orchestration.stopWorkload(ended.getId()));
+        await(vmManager.pass());
         // the node comes back with more CPU, and a leak the counters do not know about
         VmNode leaked = node();
         leaked.setFreeCpus(0);
@@ -726,34 +729,40 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(OTHER_NODE_ID).setCpus(2))));
 
+        await(other.pass());
         assertNull(other.lastStarted);
     }
 
     @Test
-    public void secretValuesRedactedInRecordButRealOnNode() throws Exception {
-        Workload deployed = call(() -> orchestration.deployWorkload(
-                newWorkload().setEnvironment(new LinkedHashMap<>(Map.of("LOG_LEVEL", "debug")))
-                             .setSecrets(new LinkedHashMap<>(Map.of("GIT_TOKEN", "secret")))));
+    public void secretsAreIssuedOnlyToTheNodeOfAWorkloadThatShouldRun() throws Exception {
+        registered(OTHER_NODE_ID, 4, 4096, 10240);
+        Workload deployed = deployAndPass(newWorkload().setEnvironment(new LinkedHashMap<>(Map.of("LOG_LEVEL", "debug"))));
 
-        // The node received the real secret; the record only ever held the mask, including
-        // when the node's start reply (which echoes environment and secrets) was persisted.
-        // Plain environment entries persist verbatim.
-        assertEquals("secret", vmManager.lastStarted.getSecrets().get("GIT_TOKEN"));
-        assertEquals("<redacted>", workload(deployed.getId()).getSecrets().get("GIT_TOKEN"));
+        // a workload of no type has nothing to issue, and its environment is persisted verbatim
+        assertEquals(Map.of(), vmManager.issuedSecrets.get(deployed.getId()));
         assertEquals("debug", workload(deployed.getId()).getEnvironment().get("LOG_LEVEL"));
-        assertEquals("secret", deployed.getSecrets().get("GIT_TOKEN"));
+
+        assertInstanceOf(AuthorizationException.class, assertThrows(Exception.class,
+                () -> await(runAsNode(OTHER_NODE_ID, () -> nodeOrchestration.issueWorkloadSecrets(deployed.getId())))).getCause(),
+                         "another node is issued nothing for it");
+        call(() -> orchestration.stopWorkload(deployed.getId()));
+        assertInstanceOf(AuthorizationException.class, assertThrows(Exception.class,
+                () -> await(runAsNode(NODE_ID, () -> nodeOrchestration.issueWorkloadSecrets(deployed.getId())))).getCause(),
+                         "a workload being stopped is issued nothing");
     }
 
     @Test
-    public void secretValuesRedactedWhenStartFails() throws Exception {
-        vmManager.failStartWith = new RuntimeException("node exploded");
+    public void aNodeIsAssignedItsOwnOpenWorkloadsAlone() throws Exception {
+        registered(OTHER_NODE_ID, 4, 4096, 10240);
+        Workload open = deployAndPass(newWorkload());
+        Workload ended = deployAndPass(newWorkload());
+        report(ended.getId(), WorkloadStatus.STOPPED, 0);
+        Workload elsewhere = call(() -> orchestration.deployWorkload(newWorkload().setNodeId(OTHER_NODE_ID)));
 
-        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(
-                newWorkload().setSecrets(new LinkedHashMap<>(Map.of("GIT_TOKEN", "secret"))))));
+        List<String> assigned = await(runAsNode(NODE_ID, nodeOrchestration::findAssignedWorkloads)).stream().map(Workload::getId).toList();
 
-        Workload stored = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
-        assertEquals(WorkloadStatus.FAILED, stored.getStatus());
-        assertEquals("<redacted>", stored.getSecrets().get("GIT_TOKEN"));
+        assertEquals(List.of(open.getId()), assigned);
+        assertFalse(assigned.contains(elsewhere.getId()));
     }
 
     @Test
@@ -783,7 +792,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     /** Serves a stand-in vm-manager at the node's address, the one the platform's proxy sends to. */
     private StubVmManager vmManager(String nodeId) throws Exception {
-        StubVmManager stub = new StubVmManager();
+        StubVmManager stub = new StubVmManager(nodeId, nodeOrchestration, vertx, securityContext);
         await(serviceRegistry.register(NodeFixtures.vmManagerAddress(nodeId), VmManager.class, stub));
         vmManagers.put(nodeId, stub);
         return stub;
@@ -863,7 +872,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
      */
     private Workload markedUnreachableBySilence() throws Exception {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
-        Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
+        Workload deployed = deployAndPass(newWorkload());
         silentFor(Duration.ofSeconds(10));
 
         await(nodeWorker.reconcile(node()));
@@ -872,6 +881,27 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertTrue(nodeUnreachable());
         assertTrue(unreachable(deployed.getId()));
         return deployed;
+    }
+
+    /** Deploys a detached workload and runs its node's pass, as the node's nudge or heartbeat does. */
+    private Workload deployAndPass(Workload workload) throws Exception {
+        Workload deployed = call(() -> orchestration.deployWorkload(workload));
+        await(vmManager.pass());
+        return deployed;
+    }
+
+    /**
+     * Runs the node's passes until it has started a workload, as its nudges do while a foreground
+     * deploy waits, and returns the workload it started.
+     */
+    private Workload awaitStarted(StubVmManager stub) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (stub.lastStarted == null && System.currentTimeMillis() < deadline) {
+            await(stub.pass());
+            Thread.sleep(100);
+        }
+        assertNotNull(stub.lastStarted, "the node was never assigned the workload");
+        return stub.lastStarted;
     }
 
     private static Workload newWorkload() {

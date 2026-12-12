@@ -37,6 +37,17 @@ public class WorkloadStatusReport {
     private WorkloadFailure failure;
 
     /**
+     * How many times the node has started the workload's VM again; the report is of that run.
+     */
+    private int restartCount;
+
+    /**
+     * When the node starts the VM again, in epoch milliseconds, for a report of
+     * {@link WorkloadStatus#RESTARTING}; null otherwise.
+     */
+    private Long restartAt;
+
+    /**
      * When the node recorded this status, in epoch milliseconds.
      */
     private long updated;

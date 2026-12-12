@@ -34,17 +34,21 @@ import org.kinotic.management.api.model.TaskViews;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadLog;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.services.telemetry.LokiClient;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.system.api.services.deployment.SiteStorageService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.internal.api.services.deployment.SiteWorkloadFactory;
+import org.kinotic.system.internal.api.services.workload.WorkloadSecretIssuer;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
@@ -63,7 +67,7 @@ import java.util.regex.Pattern;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class UseViewBuildOrchestrator implements Reconciler<UseView> {
+public class UseViewBuildOrchestrator implements Reconciler<UseView>, WorkloadSecretIssuer {
 
     /** The name of a view's bundle within its version's folder. */
     private static final String BUNDLE_FILE = "view.js";
@@ -183,18 +187,45 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
     }
 
     /**
-     * Runs the build workload of one version with an upload URL for that version's folder in the site of the
+     * Runs the build workload of one version, which stores the bundle in that version's folder in the site of the
      * application's primary UI. Fails when the application has no primary UI, or the workload did not end well.
      *
      * @return the log of the build workload
      */
     private Future<WorkloadLog> build(UseView view, long version) {
         return applicationRepository.requireById(view.getApplicationId(), view.getOrganizationId())
-                .compose(application -> siteStorageService.issueFolderUploadUrl(siteHostname(application),
-                                                                               bundleFolder(view, version), UPLOAD_URL_TTL))
-                .map(uploadUrl -> siteWorkloadFactory.viewBuild(view, uploadUrl))
-                .compose(workloadOrchestrationService::deployWorkload)
+                .compose(application -> {
+                    // refuses a view with no folder to build into before any workload is recorded for it
+                    siteHostname(application);
+                    bundleFolder(view, version);
+                    return workloadOrchestrationService.deployWorkload(siteWorkloadFactory.viewBuild(view, version));
+                })
                 .compose(finished -> requireSucceeded(finished).map(new WorkloadLog(finished.getId())));
+    }
+
+    @Override
+    public Set<WorkloadType> issuedTypes() {
+        return Set.of(WorkloadType.VIEW_BUILD);
+    }
+
+    /**
+     * Issues the upload URL for the folder of the version the build workload builds, in the site of the
+     * application's primary UI.
+     */
+    @Override
+    public Future<Map<String, String>> issueSecrets(Workload workload) {
+        WatchedParent parent = workload.getState().getParent();
+        long version = Long.parseLong(workload.getEnvironment().get(SiteWorkloadFactory.VIEW_VERSION_VARIABLE));
+        return useViewRepository.findById(parent.id())
+                .compose(view -> {
+                    if (view == null) {
+                        throw new IllegalStateException("View " + parent.id() + " no longer exists");
+                    }
+                    return applicationRepository.requireById(view.getApplicationId(), view.getOrganizationId())
+                            .compose(application -> siteStorageService.issueFolderUploadUrl(siteHostname(application),
+                                                                                           bundleFolder(view, version), UPLOAD_URL_TTL));
+                })
+                .map(url -> Map.of("KINOTIC_VIEW_UPLOAD_URL", url));
     }
 
     private String siteHostname(Application application) {

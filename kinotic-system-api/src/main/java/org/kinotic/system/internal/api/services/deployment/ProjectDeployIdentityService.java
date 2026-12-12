@@ -61,10 +61,10 @@ public class ProjectDeployIdentityService {
     }
 
     /**
-     * Issues credentials for the runtime workload of one of the project's microservices, which
-     * are only ever issued alongside the workload itself: a later deployment restarts the
-     * microservice process inside the running VM, and it reconnects with the secret already in
-     * its environment. Records the machine's id on the given deployment.
+     * Issues credentials for one start of the VM of a runtime workload of one of the project's
+     * microservices, rotating the machine's secret so only that VM's holds: a later deployment
+     * restarts the microservice process inside the running VM, which reconnects with the secret
+     * already in its environment. Records the machine's id on the given deployment.
      *
      * @param project    the project being deployed
      * @param deployment the microservice's deployment, already persisted
