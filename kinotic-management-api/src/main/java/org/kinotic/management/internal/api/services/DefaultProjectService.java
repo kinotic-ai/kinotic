@@ -170,8 +170,10 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                         ret = Future.succeededFuture(placed);
                     } else {
                         // of two callers at once only the first writes the project and places it in the graph, so
-                        // grants made on it since are kept
-                        ret = selectRepoProvisioner()
+                        // grants made on it since are kept. The application is checked first, so no repository is
+                        // provisioned for one that is missing or being deleted
+                        ret = applicationRepository.requireById(project.getApplicationId(), project.getOrganizationId())
+                                .compose(application -> selectRepoProvisioner())
                                 .compose(repoProvisioner -> repoProvisioner.provision(project))
                                 .compose(provisioned -> written(provisioned, super::createSync))
                                 .recover(ex -> AlreadyExistsException.isCause(ex)

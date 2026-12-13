@@ -53,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies a request is authorized as the gateway and the MCP endpoint authorize it, against the contracts the
  * directory holds and the system store: Sally, an editor of project A, edits A and is refused on B, with the
  * positional body a STOMP request carries and the named one a tool call carries; a CLI delegate of hers acts as
- * her within the CLI's ceiling; a member with no grant is refused the organization's members and its vulnerability
+ * her within the CLI's ceiling; a member with no grant is refused the organization's members and its alert
  * inbox and its viewer is not; a check naming an application the member's scope lacks is made on the organization;
  * a function with no check passes on its zone; and the organization a migration seeds is administered by its
  * creator.

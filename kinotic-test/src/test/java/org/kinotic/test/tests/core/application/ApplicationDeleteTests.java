@@ -473,6 +473,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(applicationRepository.markDeleting(new ApplicationKey(organization.getId(), appId)));
 
         assertBeingDeleted(() -> projectService.createSync(project(appId, "Main")));
+        assertBeingDeleted(() -> projectService.createProjectIfNotExist(project(appId, "Main")));
         assertBeingDeleted(() -> tenantService.createTenantIfNotExist(appId, "Initech", "Another customer"));
         // a named query kept for no project has only the application's mark to refuse it
         NamedQueriesDefinition unowned = countQuery(personDefinition(appId, null, "PersonUnowned").setId("unowned-" + suffix()));
