@@ -46,8 +46,8 @@ dependencies {
     implementation 'tools.jackson.core:jackson-core'
     implementation 'tools.jackson.core:jackson-databind'
 
-    implementation "org.graalvm.polyglot:polyglot:${graalvmPolyglotVersion}"
-    runtimeOnly "org.graalvm.polyglot:js-community:${graalvmPolyglotVersion}"
+    implementation 'org.graalvm.polyglot:polyglot'
+    runtimeOnly 'org.graalvm.polyglot:js-community'
 
     testImplementation 'org.mockito:mockito-core'
 }

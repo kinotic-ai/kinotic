@@ -100,6 +100,12 @@ public interface InviteService {
     Future<Void> deletePendingInvite(String email, String organizationId, String applicationId);
 
     /**
+     * Deletes every invitation into application {@code applicationId} of organization {@code organizationId}, so none
+     * of them can be accepted.
+     */
+    Future<Void> deletePendingInvites(String organizationId, String applicationId);
+
+    /**
      * The live invitation of {@code email} into organization {@code organizationId}, or into its application
      * {@code applicationId} when that is set, or {@code null} when none is pending.
      */

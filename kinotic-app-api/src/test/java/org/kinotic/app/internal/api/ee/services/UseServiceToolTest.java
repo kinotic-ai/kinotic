@@ -11,7 +11,7 @@ import org.kinotic.app.api.model.use.UseEventType;
 import org.kinotic.core.api.directory.McpToolAnnotations;
 import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.core.api.directory.ServiceDirectory;
-import org.kinotic.domain.api.model.McpToolReply;
+import org.kinotic.domain.api.model.McpCallToolResult;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,7 +52,7 @@ class UseServiceToolTest {
 
     UseServiceToolTest() {
         turn.toolEvents().subscribe(events::add);
-        when(toolDispatcher.dispatch(any(), any(), any())).thenReturn(Future.succeededFuture(new McpToolReply("\"done\"", false)));
+        when(toolDispatcher.dispatch(any(), any(), any())).thenReturn(Future.succeededFuture(McpCallToolResult.text("\"done\"")));
     }
 
     @AfterEach

@@ -336,7 +336,7 @@ jobs:
             docker push "$staged"
           done
 
-  # Elasticsearch + the migration image via compose.kinotic-test.yml. Compiles what it tests itself,
+  # Elasticsearch, Loki + the migration image via compose.kinotic-test.yml. Compiles what it tests itself,
   # so it needs only the migration image and runs alongside the build job.
   kinotic_test:
     name: Kinotic Integration Tests

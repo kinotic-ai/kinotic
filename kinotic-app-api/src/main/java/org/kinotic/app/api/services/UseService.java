@@ -2,9 +2,9 @@ package org.kinotic.app.api.services;
 
 import java.util.List;
 import io.vertx.core.Future;
-import org.kinotic.app.api.model.use.UseConversation;
+import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.app.api.model.use.UseEvent;
-import org.kinotic.app.api.model.use.UsePreference;
+import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.app.api.model.use.UseViewInfo;
 import org.kinotic.app.api.model.use.UseEventType;
 import org.kinotic.core.api.annotations.Publish;

@@ -8,15 +8,17 @@ on:
       - 'website/**'
   workflow_dispatch:
 
-# Shares the gh-pages-deploy group with allure-report.yml's deploy so the two never push to
-# gh-pages at the same time. Without this, an Allure push landing between the "Preserve existing
-# Allure reports" checkout and the keep_files:false deploy below would be wiped.
 concurrency:
-  group: gh-pages-deploy
+  group: website-deploy
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   build_and_deploy_website:
+    # kinotic.ai publishes develop alone, a manual run included
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
 
     steps:
@@ -25,6 +27,12 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+
+      # bunx runs wrangler with Node.js, and wrangler requires 22.19 or later
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
       - name: Install dependencies
         run: |
@@ -36,26 +44,13 @@ jobs:
           cd website
           bun run generate
 
-      # The deploy below uses keep_files:false, which replaces the whole gh-pages branch. Fold the
-      # existing /test-results tree into the publish dir first so the clean wipe keeps the report
-      # history while still deleting stale website files (removed routes, old hashed bundles).
-      - name: Preserve existing test reports
-        uses: actions/checkout@v7
-        continue-on-error: true   # gh-pages won't exist on the very first deploy
-        with:
-          ref: gh-pages
-          path: gh-pages-current
-      - name: Fold test reports into site output
+      # website/wrangler.jsonc names the Worker, the generated site it serves and its route on
+      # kinotic.ai. The token is scoped to the Cloudflare account and the kinotic.ai zone with the
+      # Edit Cloudflare Workers permissions.
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -d gh-pages-current/test-results ]; then
-            cp -a gh-pages-current/test-results website/.output/public/test-results
-          fi
-
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: website/.output/public
-          publish_branch: gh-pages
-          keep_files: false
-          cname: kinotic.ai
+          cd website
+          bunx wrangler deploy

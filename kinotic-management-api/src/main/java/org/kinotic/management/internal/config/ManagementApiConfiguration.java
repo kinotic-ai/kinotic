@@ -1,5 +1,6 @@
 package org.kinotic.management.internal.config;
 
+import org.kinotic.management.api.config.GiteaProperties;
 import org.kinotic.management.api.config.GithubProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.config.ManagementApiProperties;
@@ -16,6 +17,15 @@ public class ManagementApiConfiguration {
     @Bean
     public GithubProperties githubProperties(KinoticManagementApiProperties properties) {
         return properties.getManagementApi().getGithub();
+    }
+
+    /**
+     * Makes the GiteaProperties bean available for use by other beans without needing to
+     * inject {@link KinoticManagementApiProperties}
+     */
+    @Bean
+    public GiteaProperties giteaProperties(KinoticManagementApiProperties properties) {
+        return properties.getManagementApi().getGitea();
     }
 
     /**

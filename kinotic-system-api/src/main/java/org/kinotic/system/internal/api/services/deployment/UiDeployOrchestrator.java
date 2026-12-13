@@ -7,6 +7,7 @@ import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.model.Requeue;
+import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatus;
@@ -15,6 +16,7 @@ import org.kinotic.management.api.model.deployment.UiDeployment;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.services.deployment.SiteStorageService;
 import org.kinotic.system.api.services.deployment.UiDeploymentProvisioner;
@@ -31,7 +33,7 @@ import java.util.Objects;
  * serves the published commit, records what it observed while it does not, and asks to look again
  * shortly. A deployment for which the commit dropped the UI is left as it is, its site serving, and
  * one whose removal was asked for is finalized: its files deleted through a removal workload on the
- * project's node, then its record.
+ * project's node, then the records and logs of its removal workloads, then its record.
  */
 @Slf4j
 @Component
@@ -50,6 +52,7 @@ public class UiDeployOrchestrator implements Reconciler<UiDeployment> {
     private final SiteStorageService siteStorageService;
     private final SiteWorkloadFactory siteWorkloadFactory;
     private final WorkloadOrchestrationService workloadOrchestrationService;
+    private final WorkloadRemovalService workloadRemovalService;
     private final KinoticSystemApiProperties properties;
     private final KinoticDomainProperties domainProperties;
 
@@ -108,8 +111,8 @@ public class UiDeployOrchestrator implements Reconciler<UiDeployment> {
      * Deletes the site's directory through a removal workload on any node with room, with a URL scoped
      * to that directory, then the record. A project never deployed has no node, and its site no files,
      * nor does a site in an environment whose site storage is disabled; a removal that fails keeps the
-     * record, so the reconcile is retried until the files are gone; the removal workload's logs stay in
-     * the organization's log store.
+     * record, so the reconcile is retried until the files are gone, and the records and logs of the
+     * removal workloads are deleted before the record.
      */
     private Future<Requeue> finalizeRemoval(UiDeployment current) {
         log.info("Removing site {} of UI {} of project {}", current.getId(), current.getName(), current.getProjectId());
@@ -135,6 +138,8 @@ public class UiDeployOrchestrator implements Reconciler<UiDeployment> {
                     }
                     return ret;
                 })
+                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
+                        new WatchedParent(WatchedType.UI_DEPLOYMENT, current.getOrganizationId(), current.getId())))
                 .compose(v -> uiDeploymentRepository.deleteByIdSync(current.getId()))
                 .map(Requeue.NONE);
     }

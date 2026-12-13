@@ -74,6 +74,12 @@ public class DefaultRefreshTokenService implements RefreshTokenService {
     }
 
     @Override
+    public Future<Void> deleteAllFor(String identityId) {
+        Validate.notBlank(identityId, "identityId is required");
+        return refreshTokenRepository.deleteAllFor(identityId);
+    }
+
+    @Override
     public Future<RefreshTokenRotation> rotate(String token) {
         Validate.notBlank(token, "token is required");
         return refreshTokenRepository.findByTokenHash(DomainUtil.sha256Hex(token))

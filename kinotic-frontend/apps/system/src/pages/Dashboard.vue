@@ -11,7 +11,7 @@
     <!-- The page reads in order of what a system user acts on: what needs me, the system's vital
          signs, how healthy it has been, then what happened -->
     <div class="flex flex-col gap-4">
-      <AttentionList :items="attention" />
+      <AttentionList :items="attention" @changed="load" />
 
       <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <StatCard v-for="stat in stats" :key="stat.label" :icon="stat.icon" :tint="stat.tint" :label="stat.label"
@@ -62,8 +62,8 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { Boxes, Building2, Gauge, LaptopMinimalCheck, Server } from '@lucide/vue'
 
-import { Kinotic } from '@kinotic-ai/core'
-import { ExecutionStatus, WorkloadStatus, type JobRun, type Workload } from '@kinotic-ai/management-api'
+import { Direction, Kinotic, Order, type Page, Pageable, Sort } from '@kinotic-ai/core'
+import { ExecutionStatus, WorkloadStatus, type Alert, type JobRun, type Workload } from '@kinotic-ai/management-api'
 import type { KinoticClusterInfo, VmNode } from '@kinotic-ai/system-api'
 import { DashboardSection, HeartbeatIcon, DatetimeUtil, PageHeader, StatCard, TINTS, accentColor, errorMessage, isDark,
          HEARTBEAT_TINTS, HeartbeatState } from '@kinotic-ai/frontend-common'
@@ -82,11 +82,17 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** How far back the runs chart and the recent-runs list look. */
 const RUN_WINDOW_DAYS = 7
 const RECENT_RUN_COUNT = 5
+/** How many of the system's alerts one request reads. */
+const ALERT_PAGE_SIZE = 50
+const NEWEST_ALERTS_FIRST = new Sort()
+// the id orders alerts raised in the same millisecond, so a cursor tells them apart
+NEWEST_ALERTS_FIRST.orders = [new Order('created', Direction.DESC), new Order('id', Direction.ASC)]
 
 const cluster = ref<KinoticClusterInfo | null>(null)
 const nodes = ref<VmNode[]>([])
 const workloads = ref<Workload[]>([])
 const runs = ref<JobRun[]>([])
+const alerts = ref<Alert[]>([])
 const organizationCount = ref<number | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -107,7 +113,7 @@ const nodeStates = computed(() => {
   ]
 })
 
-const attention = computed(() => systemAttention(cluster.value, nodes.value, workloads.value, runs.value))
+const attention = computed(() => systemAttention(cluster.value, nodes.value, workloads.value, runs.value, alerts.value))
 
 const recentRuns = computed(() => runs.value.slice(0, RECENT_RUN_COUNT))
 
@@ -132,8 +138,10 @@ const stats = computed<Stat[]>(() => {
   const dayAgo = Date.now() - DAY_MS
   const today = runs.value.filter(run => (DatetimeUtil.toEpochMillis(run.started) ?? 0) >= dayAgo)
   const runningRuns = runs.value.filter(run => run.status === ExecutionStatus.RUNNING).length
-  const failedWorkloads = workloads.value.filter(workload => workload.status === WorkloadStatus.FAILED).length
-  const failedToday = today.filter(run => run.status === ExecutionStatus.FAILED).length
+  const failed = workloads.value.filter(workload => workload.status === WorkloadStatus.FAILED)
+  const failedWorkloads = failed.length
+  const failedSystemWorkloads = failed.filter(workload => !workload.organizationId).length
+  const failedToday = today.filter(run => run.status === ExecutionStatus.FAILED)
   const offlineNodes = nodes.value.length - onlineNodes.value.length
   return [
     {
@@ -160,15 +168,17 @@ const stats = computed<Stat[]>(() => {
       detail: failedWorkloads > 0 ? `running of ${workloads.value.length} · ${failedWorkloads} failed` : `running of ${workloads.value.length}`,
       to: '/workloads',
       icon: markRaw(Boxes),
-      tint: failedWorkloads > 0 ? TINTS.red : TINTS.ink
+      // an organization's failed workload is its own to fix, so only the system's own alarm
+      tint: failedSystemWorkloads > 0 ? TINTS.red : TINTS.ink
     },
     {
       label: 'Jobs · 24 h',
       value: `${today.length}`,
-      detail: failedToday > 0 ? `${failedToday} failed · ${runningRuns} running now` : `${runningRuns} running now`,
+      detail: failedToday.length > 0 ? `${failedToday.length} failed · ${runningRuns} running now` : `${runningRuns} running now`,
       to: '/jobs',
       icon: markRaw(LaptopMinimalCheck),
-      tint: failedToday > 0 ? TINTS.red : TINTS.ink
+      // only a failed system job is the system user's to fix
+      tint: failedToday.some(run => !run.organizationId) ? TINTS.red : TINTS.ink
     },
     {
       label: 'Organizations',
@@ -180,6 +190,18 @@ const stats = computed<Stat[]>(() => {
     }
   ]
 })
+
+// Read by cursor: an alert that clears between two reads moves no other alert out of the pages still to come
+async function loadAlerts(): Promise<Alert[]> {
+  const ret: Alert[] = []
+  let cursor: string | null = null
+  do {
+    const page: Page<Alert> = await Kinotic.systemAlerts.findAll(Pageable.createWithCursor(cursor, ALERT_PAGE_SIZE, NEWEST_ALERTS_FIRST))
+    ret.push(...(page.content ?? []))
+    cursor = page.cursor ?? null
+  } while (cursor !== null)
+  return ret
+}
 
 // Each source loads on its own so one that fails leaves the others standing
 async function load() {
@@ -195,6 +217,8 @@ async function load() {
                      .catch(err => failures.push(errorMessage(err, 'Failed to load workloads'))),
     scanJobRuns({ startedSince: new Date(Date.now() - RUN_WINDOW_DAYS * DAY_MS).toISOString() }).then(list => { runs.value = list })
                                                                   .catch(err => failures.push(errorMessage(err, 'Failed to load job runs'))),
+    loadAlerts().then(list => { alerts.value = list })
+           .catch(err => failures.push(errorMessage(err, 'Failed to load alerts'))),
     Kinotic.systemOrganizations.countOrganizations().then(count => { organizationCount.value = count })
            .catch(() => { /* the tile shows an em dash */ })
   ])

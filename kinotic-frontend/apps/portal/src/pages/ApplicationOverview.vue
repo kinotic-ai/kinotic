@@ -9,6 +9,11 @@
       </template>
     </PageHeader>
 
+    <Message v-if="application?.deleting" severity="warn" :closable="false" class="mb-4">
+      This application is being deleted and takes no changes. If the delete failed, its run under Jobs shows why;
+      delete the application again to finish.
+    </Message>
+
     <DeploymentFailureBanner v-for="project in failedProjects" :key="project.id ?? ''" class="mb-4"
                              :project-name="project.name"
                              :message="deploymentFailures[project.id ?? '']">
@@ -79,7 +84,8 @@
                   <div class="truncate text-sm font-semibold text-surface-950 dark:text-surface-0">{{ project.name }}</div>
                   <div class="truncate text-xs text-muted-color">{{ project.description || 'No description' }}</div>
                 </div>
-                <Tag v-if="project.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
+                <Tag v-if="project.deleting" value="Deleting" severity="warn" />
+                <Tag v-else-if="project.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
                 <Tag v-else-if="project.repoConnectionStatus === RepoStatus.DISCONNECTED" value="Disconnected" severity="danger" />
                 <Tag v-else-if="deploymentStatus[project.id ?? '']"
                      :value="deploymentStatus[project.id ?? '']"
@@ -157,6 +163,7 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AppWindow, ArrowUpRight, CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
 import Button from 'primevue/button'
+import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
 import { Kinotic, Pageable } from '@kinotic-ai/core'

@@ -99,8 +99,8 @@ public class DomainUtil {
     // organization's id would be mistaken for; and the system's own id
     private static final Set<String> RESERVED_ORGANIZATION_IDS = Set.of("www", "api", "apps-api", "system-api", "portal",
                                                                          "console", "mail", "admin", "login", "status", "docs",
-                                                                         "find", "social", "sso", "providers", "choices",
-                                                                         SYSTEM_ID);
+                                                                         "stage", "find", "social", "sso", "providers",
+                                                                         "choices", SYSTEM_ID);
 
     // Project ids may start with a digit because they embed application ids, which may
     // themselves start with a digit

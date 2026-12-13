@@ -70,11 +70,18 @@ export interface IProjectService extends ICrudServiceProxy<Project> {
     findDependencies(projectId: string): Promise<ProjectDependencies | null>
 
     /**
-     * Where projects' repositories are hosted: GitHub, which an organization links by installing the system's GitHub
-     * App before it creates a project, or the Gitea server a demonstration server runs, which needs no linking. Also
-     * gives the base URL of a repository's web page.
+     * Where the repository of a project the caller's organization creates next is hosted: GitHub once the
+     * organization has linked it by installing the system's GitHub App, otherwise the system's Gitea server, which
+     * needs no linking. Where the system runs no Gitea server it is always GitHub, which the organization must link
+     * before it creates a project. Also gives the base URL of a repository's web page.
      */
     getRepositoryHost(): Promise<RepositoryHost>
+
+    /**
+     * Every host the system keeps projects' repositories on, each with the base URL of a repository's web page: the
+     * host of a project is the one whose type is the project's `repoHost`.
+     */
+    findRepositoryHosts(): Promise<RepositoryHost[]>
 
     /**
      * Re-runs repository initialization for a project left
@@ -83,6 +90,15 @@ export interface IProjectService extends ICrudServiceProxy<Project> {
      * @return Promise emitting the project, marked {@link RepositoryConnectionStatus.CONNECTED} on success
      */
     retryRepoInitialization(projectId: string): Promise<Project>
+
+    /**
+     * Moves a project's repository from the system's Gitea to the GitHub account the organization linked: a
+     * repository of the same name is created there and receives every branch and tag with their history, the project
+     * deploys from it from then on, and its repository on Gitea is deleted.
+     * @param projectId the id of a project whose `repoHost` is `GITEA`
+     * @return Promise emitting the project, hosted on GitHub
+     */
+    moveRepositoryToGitHub(projectId: string): Promise<Project>
 
     /**
      * This operation makes all the recent writes immediately available for search.
@@ -148,8 +164,16 @@ export class ProjectService extends CrudServiceProxy<Project> implements IProjec
         return this.serviceProxy.invoke('getRepositoryHost', [])
     }
 
+    public findRepositoryHosts(): Promise<RepositoryHost[]> {
+        return this.serviceProxy.invoke('findRepositoryHosts', [])
+    }
+
     public retryRepoInitialization(projectId: string): Promise<Project> {
         return this.serviceProxy.invoke('retryRepoInitialization', [projectId])
+    }
+
+    public moveRepositoryToGitHub(projectId: string): Promise<Project> {
+        return this.serviceProxy.invoke('moveRepositoryToGitHub', [projectId])
     }
 
     public syncIndex(): Promise<void> {

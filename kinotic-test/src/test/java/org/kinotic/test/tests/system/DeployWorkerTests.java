@@ -6,13 +6,16 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.ServiceRegistry;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.domain.api.model.Requeue;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -33,6 +36,9 @@ import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.services.deployment.DeploymentOperationsService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
@@ -112,6 +118,9 @@ public class DeployWorkerTests extends KinoticTestBase {
     private WorkloadRepository workloads;
 
     @Autowired
+    private AlertRepository alerts;
+
+    @Autowired
     private ParticipantIdentityService identities;
 
     @Autowired
@@ -119,6 +128,9 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Autowired
     private JobRunRepository jobRuns;
+
+    @Autowired
+    private ServiceDirectoryEntryRepository serviceDirectory;
 
     private final List<String> jobRunIds = new ArrayList<>();
     private final List<String> microserviceIds = new ArrayList<>();
@@ -233,12 +245,46 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
+    public void aFailingMicroserviceHasAnAlertUntilItIsRemoved() throws Exception {
+        MicroserviceDeployment deployment = microservice("worker-alert", "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String alertId = AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId());
+
+        await(microserviceWorker.reconcile(deployment));
+
+        Alert alert = await(alerts.findById(alertId, TEST_ORG_ID));
+        assertNotNull(alert, "a microservice whose intent failed should have its alert");
+        assertEquals(deployment.getProjectId(), alert.getProjectId());
+        assertEquals(deployment.getId(), alert.getSubjectId());
+        assertTrue(alert.getReason().contains("no deployment target"), alert.getReason());
+
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        awaitGone(() -> alerts.findById(alertId, TEST_ORG_ID), "alert " + alertId);
+    }
+
+    @Test
     public void aMicroserviceWhoseRemovalWasAskedForIsFinalizedByItsWorker() throws Exception {
         MicroserviceDeployment deployment = microservice("worker-removed", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
 
         await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
         awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+    }
+
+    @Test
+    public void aRunningMicroserviceWhoseRemovalWasAskedForTakesItsRunsWithIt() throws Exception {
+        String projectId = "worker-removed-running";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        Workload earlier = await(workloads.saveSync(endedWorkload(new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, TEST_ORG_ID, deployment.getId()))));
+
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        assertNull(await(workloads.findById(running)), "the run the removal stopped goes with the deployment");
+        assertNull(await(workloads.findById(earlier.getId())), "a run that ended earlier goes with the deployment");
     }
 
     @Test
@@ -348,11 +394,31 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                                     .setPackages(List.of("pkg:npm/express@5.1.0"))
                                                                     .setDirect(List.of(0)),
                                            TEST_ORG_ID));
+        Workload sync = await(workloads.saveSync(endedWorkload(new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, TEST_ORG_ID, projectId))));
+        Workload ofAnother = await(workloads.saveSync(endedWorkload(new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, TEST_ORG_ID, projectId + "-other"))));
+        String entryId = "worker-entry-" + suffix();
+        await(serviceDirectory.upsertEntry(new ServiceDirectoryEntry().setId(entryId)
+                                                                      .setOrganizationId(TEST_ORG_ID)
+                                                                      .setApplicationId(TEST_APP_ID)
+                                                                      .setProjectId(projectId)
+                                                                      .setNamespace("org.example.reports")
+                                                                      .setName("ReportService")
+                                                                      .setVersion("1.0.0")
+                                                                      .setZone(DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID))));
 
         await(projectDeployments.requestDeletion(projectId, TEST_ORG_ID, "deletion of project " + projectId));
 
         awaitGone(() -> projectDeployments.findById(projectId, TEST_ORG_ID), "project deployment " + projectId);
         assertNull(await(projectDependencies.findById(projectId, TEST_ORG_ID)), "the project's SBOM goes with its deployment");
+        assertNull(await(workloads.findById(sync.getId())), "a workload the deployment made goes with it");
+        try {
+            assertNotNull(await(workloads.findById(ofAnother.getId())), "another deployment's workload stays");
+        } finally {
+            await(workloads.deleteById(ofAnother.getId()));
+        }
+        assertTrue(await(serviceDirectory.findEntriesScopedTo(TEST_ORG_ID, TEST_APP_ID, Pageable.create(0, 100, null)))
+                           .getContent().stream().noneMatch(entry -> entryId.equals(entry.getId())),
+                   "the project's service directory entries go with its deployment");
     }
 
     @Test
@@ -581,6 +647,15 @@ public class DeployWorkerTests extends KinoticTestBase {
         ProjectDeployment deployment = await(projectDeployments.updateDesired(projectId, TEST_ORG_ID, desired, upsert, "push of " + desired.commitSha()));
         assertNotNull(deployment);
         return deployment;
+    }
+
+    private static Workload endedWorkload(WatchedParent madeBy) {
+        Workload workload = new Workload("worker-ended-" + suffix(), "alpine:latest");
+        workload.setOrganizationId(TEST_ORG_ID);
+        workload.setApplicationId(TEST_APP_ID);
+        workload.setStatus(WorkloadStatus.STOPPED);
+        workload.getState().setParent(madeBy);
+        return workload;
     }
 
     /** Waits for the master to call the record's worker for its removal and the worker to delete it. */

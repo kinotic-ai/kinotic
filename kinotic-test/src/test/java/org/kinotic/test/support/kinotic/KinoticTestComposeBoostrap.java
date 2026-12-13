@@ -13,7 +13,7 @@ import org.testcontainers.containers.ComposeContainer;
 import java.io.File;
 
 /**
- * Test configuration that starts the Kinotic stack (Elasticsearch, its test settings, and kinotic-migration)
+ * Test configuration that starts the Kinotic stack (Elasticsearch, its test settings, kinotic-migration, and Loki)
  * via Docker Compose using compose.kinotic-test.yml.
  */
 @Component
@@ -21,6 +21,7 @@ public class KinoticTestComposeBoostrap {
     private static final Logger log = LoggerFactory.getLogger(KinoticTestComposeBoostrap.class);
 
     private static final int ELASTICSEARCH_PORT = 9200;
+    private static final int LOKI_PORT = 3100;
 
     private static volatile boolean containersReady = false;
     private static final Object containerLock = new Object();
@@ -79,6 +80,15 @@ public class KinoticTestComposeBoostrap {
 
             waitForContainerToComplete("kinotic-elasticsearch-test-settings");
             waitForContainerToComplete("kinotic-migration");
+
+            boolean lokiReady = ContainerHealthChecker.waitForContainerHealth(
+                "loki",
+                () -> ContainerHealthChecker.isLokiReady("127.0.0.1", LOKI_PORT),
+                90, 2000
+            );
+            if (!lokiReady) {
+                throw new RuntimeException("loki failed to become ready");
+            }
 
             synchronized (containerLock) {
                 containersReady = true;
@@ -179,6 +189,10 @@ public class KinoticTestComposeBoostrap {
 
     public static int getElasticsearchPort() {
         return ELASTICSEARCH_PORT;
+    }
+
+    public static String getLokiUrl() {
+        return "http://127.0.0.1:" + LOKI_PORT;
     }
 
 }

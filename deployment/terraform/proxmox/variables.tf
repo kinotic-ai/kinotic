@@ -140,7 +140,7 @@ variable "summit42_version" {
 
 variable "elasticsearch_version" {
   type    = string
-  default = "9.5.1"
+  default = "9.6.0"
 }
 
 variable "loki_version" {
@@ -162,6 +162,12 @@ variable "license_server_version" {
   description = "The license key server's image tag on Docker Hub: main follows the license-key-server repository's default branch"
   type        = string
   default     = "main"
+}
+
+variable "gitea_version" {
+  description = "Each stack's Gitea, which hosts the repositories of organizations that have not linked GitHub; the rootless image compose.gitea.yml runs"
+  type        = string
+  default     = "28.2.0-rootless"
 }
 
 variable "postgres_version" {

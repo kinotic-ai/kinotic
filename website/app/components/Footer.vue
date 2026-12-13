@@ -46,9 +46,9 @@ const { open: openCookieSettings } = useCookieConsent()
       <div class="kfoot__bottom">
         <span>© 2018–present Kinotic</span>
         <span class="kfoot__legal">
-          <NuxtLink to="/terms">Terms of use</NuxtLink>
+          <NuxtLink to="/site-terms">Terms of use</NuxtLink>
           <span class="kfoot__sep" aria-hidden="true">|</span>
-          <NuxtLink to="/privacy">Privacy policy</NuxtLink>
+          <NuxtLink to="/privacy-policy">Privacy policy</NuxtLink>
           <span class="kfoot__sep" aria-hidden="true">|</span>
           <button type="button" @click="openCookieSettings">Cookie settings</button>
         </span>

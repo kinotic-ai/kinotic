@@ -9,7 +9,10 @@ spring:
   config:
     # The secret-storage master key, the GitHub App's key and webhook secret, and the Turnstile
     # site's secret key, placed on the host by sync-secrets.sh and mounted read-only
-    import: optional:file:/etc/kinotic/secrets.yml
+    import:
+      - optional:file:/etc/kinotic/secrets.yml
+      # The passwords of the stack's Gitea (kinotic.managementApi.gitea), placed the same way
+      - optional:file:/etc/kinotic/gitea.yml
 kinotic:
   managementApi:
     # Kinotic Cloud is in beta until cloud billing is enabled: an organization may have two

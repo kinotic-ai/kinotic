@@ -414,6 +414,11 @@ public class DefaultOidcConfigurationService extends AbstractCrudService<OidcCon
     }
 
     @Override
+    public Future<Void> deleteAllForApplication(String organizationId, String applicationId) {
+        return deleteAllSync(pageable -> oidcRepository.findOwnedByApplication(organizationId, applicationId, pageable));
+    }
+
+    @Override
     public Future<OwnedOidcConfiguration> deleteClientSecret(String id) {
         Validate.notBlank(id, "id cannot be blank");
         String orgId = DomainUtil.signInOwnerIdOf(securityContext.requireParticipant(Participant.class));
