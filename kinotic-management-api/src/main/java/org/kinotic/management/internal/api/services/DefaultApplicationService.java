@@ -16,6 +16,7 @@ import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
@@ -123,6 +124,14 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return runDeleteJob(id);
+    }
+
+    @Override
+    public Future<JobRun> startDelete(String id) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return findById(id).compose(application -> application == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.startApplicationDelete(application, participant));
     }
 
     private Future<Void> runDeleteJob(String id) {
