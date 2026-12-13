@@ -118,8 +118,17 @@
     <div class="absolute inset-0 overflow-y-auto">
       <div class="flex min-h-full items-center justify-center p-4">
         <div v-focustrap="{ autoFocus: false }" role="dialog" aria-modal="true" :aria-label="label"
-             class="flex w-full max-w-[28rem] flex-col items-center rounded-xl bg-surface-0 px-8 py-8 shadow-2xl dark:bg-surface-900 dark:ring-1 dark:ring-surface-700">
+             class="relative flex w-full max-w-[28rem] flex-col items-center rounded-xl bg-surface-0 px-8 py-8 shadow-2xl dark:bg-surface-900 dark:ring-1 dark:ring-surface-700">
+          <button type="button" class="login-theme-toggle" :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+                  @click="toggleDark()">
+            <span :class="isDark ? 'pi pi-sun' : 'pi pi-moon'"></span>
+          </button>
           <slot />
+          <footer class="login-footer mt-6">
+            <a href="#" class="login-footer__link">Terms of use</a>
+            <span class="login-footer__divider">|</span>
+            <a href="#" class="login-footer__link">Privacy policy</a>
+          </footer>
         </div>
       </div>
     </div>
@@ -132,7 +141,7 @@ import { Bell, Building2, ChartLine, Check, CircleHelp, Copy, LaptopMinimalCheck
          ShieldAlert, Sun, Users, Zap } from '@lucide/vue'
 import Avatar from 'primevue/avatar'
 import FocusTrap from 'primevue/focustrap'
-import { HeaderIconButton, HeaderSearchButton, isDark, ScopePill, SidebarScope } from '@kinotic-ai/frontend-common'
+import { HeaderIconButton, HeaderSearchButton, isDark, ScopePill, SidebarScope, toggleDark } from '@kinotic-ai/frontend-common'
 
 /**
  * The frame of a sign-up's last step: the step's content in a modal that cannot be dismissed, over a blurred still of

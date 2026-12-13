@@ -20,8 +20,6 @@ import org.kinotic.domain.api.rest.support.OidcCallbacks;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
-import org.kinotic.managementserver.api.config.ManagementServerProperties;
-import org.kinotic.managementserver.api.config.TurnstileProperties;
 import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
 import org.springframework.stereotype.Component;
 
@@ -46,7 +44,6 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     private final OidcFlowOrchestrator oidcFlowOrchestrator;
     private final AuthEndpointSupport authEndpointSupport;
     private final KinoticManagementApiProperties managementApiProperties;
-    private final ManagementServerProperties managementServerProperties;
     private final TurnstileVerifier turnstileVerifier;
 
     @Override
@@ -65,12 +62,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
      * the Cloudflare Turnstile site whose token the {@code POST} requires, absent when the deployment requires none.
      */
     private void handleLocalSignUpChallenge(RoutingContext ctx) {
-        TurnstileProperties turnstile = managementServerProperties.getTurnstile();
-        JsonObject challenge = new JsonObject();
-        if (turnstile.isEnabled()) {
-            challenge.put("turnstileSiteKey", turnstile.getSiteKey());
-        }
-        ctx.response().putHeader("Content-Type", "application/json").end(challenge.encode());
+        ctx.response().putHeader("Content-Type", "application/json").end(turnstileVerifier.challenge().encode());
     }
 
     /**

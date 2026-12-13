@@ -1,4 +1,7 @@
 import { nextTick, onBeforeUnmount, ref, type Ref } from 'vue'
+import { apiUrl, createDebug } from '@kinotic-ai/frontend-common'
+
+const debug = createDebug('turnstile')
 
 /** The Cloudflare Turnstile API its challenge script defines on the page. */
 interface Turnstile {
@@ -48,24 +51,39 @@ export function useTurnstile(container: Ref<HTMLElement | null>) {
   const siteKey = ref<string | null>(null)
   const token = ref<string>('')
   let widget: string | null = null
+  // advanced by dismiss(), so a present() still waiting on the server or the script stops once the challenge is dismissed
+  let presentation = 0
 
   /**
-   * Presents the challenge of site `key`, or nothing for null. The container must be rendered while `siteKey` is set.
-   * Fails when the challenge script cannot be loaded.
+   * Presents the challenge that `GET path` names in `turnstileSiteKey`, or none when the server names no site, in
+   * place of any challenge presented before. The container must be rendered while `siteKey` is set. Resolves with the
+   * body the server answered, empty when it could not be loaded; fails when the challenge script cannot be loaded.
    */
-  async function present(key: string | null): Promise<void> {
-    siteKey.value = key
-    if (!key) return
-    const turnstile = await loadTurnstile()
-    await nextTick()
-    if (container.value && siteKey.value === key && widget === null) {
-      widget = turnstile.render(container.value, {
-        sitekey: key,
-        callback: earned => { token.value = earned },
-        'expired-callback': () => { token.value = '' },
-        'error-callback': () => { token.value = '' },
-      })
+  async function present(path: string): Promise<Record<string, unknown>> {
+    dismiss()
+    const current = presentation
+    let challenge: Record<string, unknown> = {}
+    try {
+      const res = await fetch(apiUrl(path), { credentials: 'same-origin' })
+      challenge = res.ok ? await res.json() : {}
+    } catch (err) {
+      debug('Failed to load the challenge of %s: %O', path, err)
     }
+    const key = typeof challenge.turnstileSiteKey === 'string' ? challenge.turnstileSiteKey : null
+    if (key && current === presentation) {
+      siteKey.value = key
+      const turnstile = await loadTurnstile()
+      await nextTick()
+      if (container.value && current === presentation) {
+        widget = turnstile.render(container.value, {
+          sitekey: key,
+          callback: earned => { token.value = earned },
+          'expired-callback': () => { token.value = '' },
+          'error-callback': () => { token.value = '' },
+        })
+      }
+    }
+    return challenge
   }
 
   /** Asks for a new token, since a token verifies once. */
@@ -78,6 +96,7 @@ export function useTurnstile(container: Ref<HTMLElement | null>) {
 
   /** Removes the challenge. */
   function dismiss(): void {
+    presentation++
     if (widget) {
       window.turnstile?.remove(widget)
       widget = null

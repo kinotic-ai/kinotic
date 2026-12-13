@@ -26,6 +26,9 @@
           <li>Kinotic uses that access to create and manage the GitHub repositories that back your projects.</li>
           <li>Heads up: GitHub may ask you to confirm access — a code emailed to you (subject "Sudo email verification code") or your usual two-factor prompt. That's a standard GitHub security check.</li>
         </ul>
+        <Message v-if="connectError" severity="error" :closable="false" class="mb-4 text-left">
+          {{ connectError }} You can link GitHub later from Organization settings.
+        </Message>
         <Button
           label="Continue to GitHub"
           icon="pi pi-arrow-right"
@@ -34,6 +37,7 @@
           :loading="connecting"
           @click="continueToGithub"
         />
+        <a v-if="connectError" href="#" class="login-link mt-4 inline-block" @click.prevent="KINOTIC_UI.navigate('/')">Continue without GitHub</a>
       </div>
     </div>
 
@@ -66,8 +70,11 @@
           v-model="orgName"
           class="login-input"
           placeholder="Organization name"
+          :invalid="orgNameError !== null"
+          :aria-describedby="orgNameError ? 'org-name-error' : undefined"
           @keyup.enter="focusNext('orgDescription')"
         />
+        <small v-if="orgNameError" id="org-name-error" class="login-field-error">{{ orgNameError }}</small>
 
         <InputText
           ref="orgDescription"
@@ -77,6 +84,7 @@
           @keyup.enter="handleSubmit"
         />
 
+        <Message v-if="formError" severity="error" :closable="false" class="mb-4">{{ formError }}</Message>
         <Button
           label="Create organization"
           class="login-submit"
@@ -89,11 +97,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
-import { useToast } from 'primevue/usetoast'
+import Message from 'primevue/message'
 
 import { KINOTIC_UI } from '@/IKinoticUI'
 import { Kinotic } from '@kinotic-ai/core'
@@ -123,8 +131,11 @@ const loading = ref(false)
 const step = ref<'form' | 'connect'>('form')
 const connecting = ref(false)
 const organizationChoices = ref<OrganizationChoice[]>([])
+const orgNameError = ref<string | null>(null)
+// what the server or the network answered the last submit with
+const formError = ref<string | null>(null)
+const connectError = ref<string | null>(null)
 
-const toast = useToast()
 const { trackSignUp } = useSignUpAnalytics()
 const userState: IUserState = KinoticStates.getUserState()
 const route = useRoute()
@@ -144,6 +155,11 @@ const token = computed<string | null>(() => {
 
 const modalLabel = computed(() => !token.value ? 'Missing registration token'
                                 : step.value === 'connect' ? 'Your organization is ready' : 'Choose your organization name')
+
+watch(orgName, () => {
+  orgNameError.value = null
+  formError.value = null
+})
 
 onMounted(async () => {
   if (token.value) {
@@ -167,10 +183,12 @@ async function handleSubmit() {
   if (!tokenValue) return
   const orgNameValue = orgName.value.trim()
   if (!orgNameValue) {
-    displayError('Organization name is required')
+    orgNameError.value = 'Enter a name for your organization'
+    focusNext('orgName')
     return
   }
 
+  formError.value = null
   loading.value = true
   try {
     const req: CompleteOrgRequest = {
@@ -185,8 +203,7 @@ async function handleSubmit() {
       body: JSON.stringify(req)
     })
     if (!res.ok) {
-      const message = await readAuthError(res, 'Could not create organization')
-      displayError(message)
+      formError.value = await readAuthError(res, 'Could not create organization')
       return
     }
     trackSignUp('cloud_signup_completed', 'social')
@@ -201,7 +218,7 @@ async function handleSubmit() {
       await KINOTIC_UI.navigate('/')
     }
   } catch (err) {
-    displayError(err instanceof Error ? err.message : 'Sign-up failed')
+    formError.value = err instanceof Error ? err.message : 'Sign-up failed'
   } finally {
     loading.value = false
   }
@@ -220,13 +237,9 @@ async function continueToGithub(): Promise<void> {
     const url = await Kinotic.githubAppInstallations.startInstall('/')
     window.location.href = url
   } catch (err) {
-    // Signup must never dead-end here; the user can link GitHub later from Organization Settings.
-    displayError(err instanceof Error ? err.message : 'Could not start the GitHub install')
-    await KINOTIC_UI.navigate('/')
+    // Signup must never dead-end here: the step offers retrying and continuing without GitHub
+    connectError.value = err instanceof Error ? err.message : 'Could not start the GitHub install.'
+    connecting.value = false
   }
-}
-
-function displayError(text: string) {
-  toast.add({ severity: 'error', summary: 'Error', detail: text, life: 10000 })
 }
 </script>

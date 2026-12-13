@@ -164,21 +164,11 @@ watch(finding, open => {
   }
 })
 
-// The find route is open to anyone, so the server may require a Turnstile token with the request: GET names
-// the site whose challenge the page presents, or nothing when the deployment requires none
+// The find route is open to anyone, so the server may require a Turnstile token with the request
 async function presentChallenge() {
-  let siteKey: string | null = null
   try {
-    const res = await fetch(apiUrl('/api/auth/org/login/find'), { credentials: 'same-origin' })
-    const data = res.ok ? await res.json() : {}
-    siteKey = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey : null
-    showLinksInUI.value = data?.showLinksInUI === true
-  } catch (err) {
-    debug('Failed to load the find challenge: %O', err)
-  }
-  try {
-    // the form may have been closed while the server answered
-    if (finding.value) await turnstile.present(siteKey)
+    const challenge = await turnstile.present('/api/auth/org/login/find')
+    showLinksInUI.value = challenge.showLinksInUI === true
   } catch (err) {
     debug('Failed to present the challenge: %O', err)
     displayError('Could not load the verification. Please try again later.')

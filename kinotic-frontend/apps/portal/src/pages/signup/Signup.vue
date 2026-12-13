@@ -99,19 +99,10 @@ onMounted(() => {
   void presentChallenge()
 })
 
-// The sign-up route is open to anyone and sends mail, so the server may require a Turnstile token with the request:
-// GET names the site whose challenge the page presents, or nothing when the deployment requires none
+// The sign-up route is open to anyone and sends mail, so the server may require a Turnstile token with the request
 async function presentChallenge() {
-  let siteKey: string | null = null
   try {
-    const res = await fetch(apiUrl('/api/auth/org/signup'), { credentials: 'same-origin' })
-    const data = res.ok ? await res.json() : {}
-    siteKey = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey : null
-  } catch (err) {
-    debug('Failed to load the sign-up challenge: %O', err)
-  }
-  try {
-    await turnstile.present(siteKey)
+    await turnstile.present('/api/auth/org/signup')
   } catch (err) {
     debug('Failed to present the challenge: %O', err)
     displayAlert('Could not load the verification. Please try again later.')
