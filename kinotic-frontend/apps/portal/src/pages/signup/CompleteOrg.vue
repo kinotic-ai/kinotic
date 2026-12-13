@@ -3,9 +3,9 @@
     <div v-if="!token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>
-        <h2 class="signup-title">Your sign-up didn't finish</h2>
+        <h2 class="signup-title">Something went wrong</h2>
         <p class="mb-6 leading-normal">
-          We lost track of your sign-up on the way back from your sign-in. Start over and pick how you'd like to sign up.
+          Click Start over to try signing up again.
         </p>
         <Button label="Start over" class="login-submit" @click="$router.push('/signup')" />
       </div>
@@ -18,16 +18,15 @@
         </span>
         <h2 class="signup-title">Your organization is ready</h2>
         <p class="mx-auto mb-6 max-w-96 leading-normal">
-          Almost there! One quick trip to GitHub to install the Kinotic app — then your projects will have a home.
+          One more step. Add the Kinotic app to your GitHub account so we can store your projects there.
         </p>
-        <h3 class="mx-auto mb-2 max-w-104 text-left text-[0.95rem] font-semibold">Why the extra trip?</h3>
+        <h3 class="mx-auto mb-2 max-w-104 text-left text-[0.95rem] font-semibold">Why go back to GitHub?</h3>
         <ul class="mx-auto mb-6 max-w-104 list-disc pl-5 text-left leading-normal space-y-2">
-          <li>Signing in proved who you are — installing the app is what authorizes repository access.</li>
-          <li>Kinotic uses that access to create and manage the GitHub repositories that back your projects.</li>
-          <li>Heads up: GitHub may ask you to confirm access — a code emailed to you (subject "Sudo email verification code") or your usual two-factor prompt. That's a standard GitHub security check.</li>
+          <li>Signing in told us who you are. Adding the app lets Kinotic make and update your projects on GitHub.</li>
+          <li>GitHub may ask you to type a code it emails you, or use your usual second sign-in step. That's normal.</li>
         </ul>
         <Message v-if="connectError" severity="error" :closable="false" class="mb-4 text-left">
-          {{ connectError }} You can link GitHub later from Organization settings.
+          {{ connectError }} You can add GitHub later in Organization settings.
         </Message>
         <Button
           label="Continue to GitHub"
@@ -45,8 +44,8 @@
       <!-- The organizations the identity that just signed up already signs in to, for a person who meant to sign in -->
       <div v-if="organizationChoices.length > 0" class="login-choices">
         <p class="login-choices__hint">
-          This account already belongs to {{ organizationChoices.length === 1 ? 'an organization' : 'these organizations' }}.
-          Sign in, or create another organization below.
+          You already have {{ organizationChoices.length === 1 ? 'an organization' : 'these organizations' }}.
+          Sign in, or make a new one below.
         </p>
         <Button
           v-for="choice in organizationChoices"
@@ -59,9 +58,9 @@
         <div class="login-divider"><span>or</span></div>
       </div>
 
-      <h2 class="signup-title">Choose your organization name</h2>
+      <h2 class="signup-title">Name your organization</h2>
       <p class="login-form__subtitle">
-        Welcome! Name your new organization to finish signing up.
+        Welcome! Pick a name to finish signing up.
       </p>
 
       <div class="login-form__step">
@@ -153,8 +152,8 @@ const token = computed<string | null>(() => {
   return typeof t === 'string' && t.length > 0 ? t : null
 })
 
-const modalLabel = computed(() => !token.value ? 'Your sign-up didn\'t finish'
-                                : step.value === 'connect' ? 'Your organization is ready' : 'Choose your organization name')
+const modalLabel = computed(() => !token.value ? 'Something went wrong'
+                                : step.value === 'connect' ? 'Your organization is ready' : 'Name your organization')
 
 watch(orgName, () => {
   orgNameError.value = null
@@ -183,7 +182,7 @@ async function handleSubmit() {
   if (!tokenValue) return
   const orgNameValue = orgName.value.trim()
   if (!orgNameValue) {
-    orgNameError.value = 'Enter a name for your organization'
+    orgNameError.value = 'Enter a name for your organization.'
     focusNext('orgName')
     return
   }
@@ -203,7 +202,7 @@ async function handleSubmit() {
       body: JSON.stringify(req)
     })
     if (!res.ok) {
-      formError.value = await readAuthError(res, 'Could not create organization')
+      formError.value = await readAuthError(res, 'Something went wrong. Try again.')
       return
     }
     trackSignUp('cloud_signup_completed', 'social')
@@ -218,7 +217,7 @@ async function handleSubmit() {
       await KINOTIC_UI.navigate('/')
     }
   } catch (err) {
-    formError.value = err instanceof Error ? err.message : 'Sign-up failed'
+    formError.value = err instanceof Error ? err.message : 'Something went wrong. Try again.'
   } finally {
     loading.value = false
   }
@@ -238,7 +237,7 @@ async function continueToGithub(): Promise<void> {
     window.location.href = url
   } catch (err) {
     // Signup must never dead-end here: the step offers retrying and continuing without GitHub
-    connectError.value = err instanceof Error ? err.message : 'Could not start the GitHub install.'
+    connectError.value = err instanceof Error ? err.message : 'We couldn\'t open GitHub.'
     connecting.value = false
   }
 }
