@@ -3,11 +3,11 @@
     <div v-if="!token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>
-        <h2 class="signup-title">Missing registration token</h2>
-        <p class="my-1 leading-normal">
-          Open this page from the link your identity provider sent you, or
-          <router-link to="/signup" class="login-link">start a new sign-up</router-link>.
+        <h2 class="signup-title">Your sign-up didn't finish</h2>
+        <p class="mb-6 leading-normal">
+          We lost track of your sign-up on the way back from your sign-in. Start over and pick how you'd like to sign up.
         </p>
+        <Button label="Start over" class="login-submit" @click="$router.push('/signup')" />
       </div>
     </div>
 
@@ -153,7 +153,7 @@ const token = computed<string | null>(() => {
   return typeof t === 'string' && t.length > 0 ? t : null
 })
 
-const modalLabel = computed(() => !token.value ? 'Missing registration token'
+const modalLabel = computed(() => !token.value ? 'Your sign-up didn\'t finish'
                                 : step.value === 'connect' ? 'Your organization is ready' : 'Choose your organization name')
 
 watch(orgName, () => {

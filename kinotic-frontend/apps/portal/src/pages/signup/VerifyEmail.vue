@@ -1,14 +1,15 @@
 <template>
-  <SignUpModalShell :label="request.token ? 'Choose your organization name' : 'Missing verification token'"
+  <SignUpModalShell :label="request.token ? 'Choose your organization name' : 'This link isn\'t complete'"
                     :organization-name="request.orgName" :person-name="request.displayName">
     <div v-if="!request.token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>
-        <h2 class="signup-title">Missing verification token</h2>
-        <p class="my-1 leading-normal">
-          Open this page from the link in your verification email, or
-          <router-link to="/signup" class="login-link">start a new sign-up</router-link>.
+        <h2 class="signup-title">This link isn't complete</h2>
+        <p class="mb-6 leading-normal">
+          Part of the link from your email is missing, which can happen when it's copied or wraps across lines.
+          Click the button in the email again, or start over.
         </p>
+        <Button label="Start over" class="login-submit" @click="$router.push('/signup')" />
       </div>
     </div>
 
