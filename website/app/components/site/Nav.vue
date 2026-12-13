@@ -28,7 +28,7 @@ watch(() => route.path, ui.closeNav)
 <div class="k-mega-h">Features</div>
 <NuxtLink class="k-mega-link" to="/features/data-and-search" @click="ui.closeNav">Data &amp; Search</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/services-and-apis" @click="ui.closeNav">Services &amp; APIs</NuxtLink>
-<NuxtLink class="k-mega-link" to="/features/identity-and-tenant-boundaries" @click="ui.closeNav">Identity &amp; Tenant Boundaries</NuxtLink>
+<NuxtLink class="k-mega-link" to="/features/enterprise-security" @click="ui.closeNav">Enterprise Security &amp; Multi-Tenancy</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/push-to-deploy" @click="ui.closeNav">Push-to-Deploy</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/observability" @click="ui.closeNav">Observability</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/ai-development-workflows" @click="ui.closeNav">AI Development Workflows</NuxtLink>

@@ -13,9 +13,9 @@ const ui = useSitePage()
 <span class="k-sentinel" :ref="ui.sentRef" aria-hidden="true"></span>
 <div class="k-tabs" :class="ui.tabsCls">
 <button type="button" class="k-tab is-prev" @click="ui.goPrev" aria-label="Previous feature: Data &amp; Search"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"></path></svg><span class="k-tab-t">Data &amp; Search</span></button>
-<button type="button" class="k-tab is-next" @click="ui.goNext" aria-label="Next feature: Identity &amp; Tenant Boundaries"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"></path></svg><span class="k-tab-t">Identity &amp; Tenant Boundaries</span></button>
+<button type="button" class="k-tab is-next" @click="ui.goNext" aria-label="Next feature: Enterprise Security"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"></path></svg><span class="k-tab-t">Enterprise Security</span></button>
 <NuxtLink class="k-tab-go" :ref="ui.prevRef" to="/features/data-and-search" tabindex="-1" aria-hidden="true"></NuxtLink>
-<NuxtLink class="k-tab-go" :ref="ui.nextRef" to="/features/identity-and-tenant-boundaries" tabindex="-1" aria-hidden="true"></NuxtLink>
+<NuxtLink class="k-tab-go" :ref="ui.nextRef" to="/features/enterprise-security" tabindex="-1" aria-hidden="true"></NuxtLink>
 </div>
 <SiteNav />
 
@@ -153,7 +153,7 @@ const ui = useSitePage()
 <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px 10px 0; border-top: 1px solid #E3E3EA; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #6B6B73"><span>Keep exploring the platform</span><span>Feature 02 of 09</span></div>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; margin-top: 20px">
 <NuxtLink class="k-nx" @click="ui.markPrev" to="/features/data-and-search"><span class="k-nx-k"><svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 6H3M7 2L2 6l5 4"></path></svg>Previous feature</span><span class="k-nx-t">Data &amp; Search</span></NuxtLink>
-<NuxtLink class="k-nx is-next" @click="ui.markNext" to="/features/identity-and-tenant-boundaries"><span class="k-nx-k">Next feature<svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h20M17 2l5 4-5 4"></path></svg></span><span class="k-nx-t">Identity &amp; Tenant Boundaries</span></NuxtLink>
+<NuxtLink class="k-nx is-next" @click="ui.markNext" to="/features/enterprise-security"><span class="k-nx-k">Next feature<svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h20M17 2l5 4-5 4"></path></svg></span><span class="k-nx-t">Enterprise Security &amp; Multi-Tenancy</span></NuxtLink>
 </div>
 </nav>
 </section>
