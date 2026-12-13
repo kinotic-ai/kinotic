@@ -1,0 +1,1 @@
+{"id":"b538c4de780ecb527419dcef69f0a988.d41d8cd98f00b204e9800998ecf8427e","fullName":"@kinotic-ai/core:test/ResolveConnectOptions.test.ts#resolveConnectOptions reaches a loopback host in plaintext on the gateway port","name":"reaches a loopback host in plaintext on the gateway port","status":"passed","testResultsByEnv":{"default":"2f3e9e94072d39360e8c1807ac0af85a"}}
