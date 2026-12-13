@@ -224,10 +224,10 @@ importers:
         version: 5.0.0-beta.6
       '@kinotic-ai/management-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/persistence':
         specifier: 'catalog:'
-        version: 5.0.0-beta.22(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.22(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@lucide/vue':
         specifier: ^1.48.0
         version: 1.48.0(vue@3.5.41(typescript@5.8.3))
@@ -281,7 +281,7 @@ importers:
         version: 3.5.41(typescript@5.8.3)
       vue-router:
         specifier: ^5.2.0
-        version: 5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
     devDependencies:
       '@primevue/auto-import-resolver':
         specifier: ^4.5.5
@@ -299,11 +299,11 @@ importers:
         specifier: ^3.0.6
         version: 3.0.6
       '@types/node':
-        specifier: ^25.9.5
-        version: 25.9.5
+        specifier: ^26.6.12
+        version: 26.6.12
       '@vitejs/plugin-vue':
         specifier: 'catalog:'
-        version: 6.0.8(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 6.0.8(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
       '@vue/tsconfig':
         specifier: ^0.9.1
         version: 0.9.1(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
@@ -327,7 +327,7 @@ importers:
         version: 28.8.0(@babel/parser@7.29.8)(vue@3.5.41(typescript@5.8.3))
       vite:
         specifier: 'catalog:'
-        version: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+        version: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
       vite-svg-loader:
         specifier: ^5.1.1
         version: 5.1.1(vue@3.5.41(typescript@5.8.3))
@@ -348,10 +348,10 @@ importers:
         version: link:../../packages/common
       '@kinotic-ai/management-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/system-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.61(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)))
+        version: 5.0.0-beta.61(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))
       '@lucide/vue':
         specifier: ^1.48.0
         version: 1.48.0(vue@3.5.41(typescript@5.8.3))
@@ -378,17 +378,17 @@ importers:
         version: 8.1.0(echarts@6.1.0)(vue@3.5.41(typescript@5.8.3))
       vue-router:
         specifier: ^5.2.0
-        version: 5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
     devDependencies:
       '@tailwindcss/postcss':
         specifier: ^4.3.3
         version: 4.3.3
       '@types/node':
-        specifier: ^25.9.5
-        version: 25.9.5
+        specifier: ^26.6.12
+        version: 26.6.12
       '@vitejs/plugin-vue':
         specifier: 'catalog:'
-        version: 6.0.8(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 6.0.8(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
       '@vue/tsconfig':
         specifier: ^0.9.1
         version: 0.9.1(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
@@ -406,7 +406,7 @@ importers:
         version: 5.8.3
       vite:
         specifier: 'catalog:'
-        version: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+        version: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
       vue-tsc:
         specifier: 'catalog:'
         version: 2.2.12(typescript@5.8.3)
@@ -436,17 +436,17 @@ importers:
         version: 3.5.41(typescript@5.8.3)
       vue-router:
         specifier: ^5.2.0
-        version: 5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
     devDependencies:
       '@kinotic-ai/core':
         specifier: 'catalog:'
         version: 5.0.0-beta.31
       '@kinotic-ai/management-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@vitejs/plugin-vue':
         specifier: 'catalog:'
-        version: 6.0.8(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 6.0.8(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
       '@vue/tsconfig':
         specifier: ^0.9.1
         version: 0.9.1(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
@@ -458,7 +458,7 @@ importers:
         version: 5.8.3
       vite:
         specifier: 'catalog:'
-        version: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+        version: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
       vue-echarts:
         specifier: 'catalog:'
         version: 8.1.0(echarts@6.1.0)(vue@3.5.41(typescript@5.8.3))
@@ -868,8 +868,8 @@ packages:
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
 
-  '@types/node@25.9.5':
-    resolution: {integrity: sha512-OScDchr2fwuUmWdf4kZ9h7PcJiYDVInhJizG/biAq3cAvqwYktuy/TYGGdZNMtNTFUP7rnb0NU4TUdm82kt4Rg==}
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@types/web-bluetooth@0.0.20':
     resolution: {integrity: sha512-g9gZnnXVq7gM7v3tJCWV/qw7w+KeOlSHAhgF9RytFyifW6AF61hdT2ucrYhPq9hLs5JIryeupHV3qGk95dH9ow==}
@@ -1671,8 +1671,8 @@ packages:
   ufo@1.6.4:
     resolution: {integrity: sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==}
 
-  undici-types@7.24.6:
-    resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
   unplugin-utils@0.2.5:
     resolution: {integrity: sha512-gwXJnPRewT4rT7sBi/IvxKTjsms7jX7QIDLOClApuZwR49SXbrB1z2NLUZ+vDHyqCj/n58OzRRqaW+B8OZi8vg==}
@@ -1970,29 +1970,29 @@ snapshots:
 
   '@kinotic-ai/idl@5.0.0-beta.6': {}
 
-  '@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))':
+  '@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
     dependencies:
       '@kinotic-ai/core': 5.0.0-beta.31
       '@kinotic-ai/idl': 5.0.0-beta.6
-      '@kinotic-ai/persistence': 5.0.0-beta.22(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+      '@kinotic-ai/persistence': 5.0.0-beta.22(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       rxjs: 7.8.2
     transitivePeerDependencies:
       - typescript
       - vite
 
-  '@kinotic-ai/persistence@5.0.0-beta.22(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))':
+  '@kinotic-ai/persistence@5.0.0-beta.22(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
     dependencies:
       '@kinotic-ai/core': 5.0.0-beta.31
       '@kinotic-ai/idl': 5.0.0-beta.6
       rxjs: 7.8.2
     optionalDependencies:
       typescript: 5.8.3
-      vite: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+      vite: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
 
-  '@kinotic-ai/system-api@5.0.0-beta.61(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)))':
+  '@kinotic-ai/system-api@5.0.0-beta.61(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))':
     dependencies:
       '@kinotic-ai/core': 5.0.0-beta.31
-      '@kinotic-ai/management-api': 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+      '@kinotic-ai/management-api': 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
 
   '@lucide/vue@1.48.0(vue@3.5.41(typescript@5.8.3))':
     dependencies:
@@ -2201,18 +2201,18 @@ snapshots:
 
   '@types/ms@2.1.0': {}
 
-  '@types/node@25.9.5':
+  '@types/node@26.6.12':
     dependencies:
-      undici-types: 7.24.6
+      undici-types: 8.9.0
 
   '@types/web-bluetooth@0.0.20': {}
 
   '@types/web-bluetooth@0.0.21': {}
 
-  '@vitejs/plugin-vue@6.0.8(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))':
+  '@vitejs/plugin-vue@6.0.8(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+      vite: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
       vue: 3.5.41(typescript@5.8.3)
 
   '@volar/language-core@2.4.15':
@@ -2971,7 +2971,7 @@ snapshots:
 
   ufo@1.6.4: {}
 
-  undici-types@7.24.6: {}
+  undici-types@8.9.0: {}
 
   unplugin-utils@0.2.5:
     dependencies:
@@ -3006,14 +3006,14 @@ snapshots:
       picomatch: 4.0.5
       webpack-virtual-modules: 0.6.2
 
-  unplugin@3.3.0(rolldown@1.2.19)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)):
+  unplugin@3.3.0(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       picomatch: 4.0.5
       webpack-virtual-modules: 0.6.2
     optionalDependencies:
       rolldown: 1.2.19
-      vite: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+      vite: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
 
   update-browserslist-db@1.2.3(browserslist@4.28.7):
     dependencies:
@@ -3031,7 +3031,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0):
+  vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -3039,7 +3039,7 @@ snapshots:
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 25.9.5
+      '@types/node': 26.6.12
       fsevents: 2.3.3
       jiti: 2.7.0
       yaml: 2.9.0
@@ -3055,7 +3055,7 @@ snapshots:
       echarts: 6.1.0
       vue: 3.5.41(typescript@5.8.3)
 
-  vue-router@5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3)):
+  vue-router@5.2.0(@vue/compiler-sfc@3.5.41)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3)):
     dependencies:
       '@babel/generator': 8.0.0
       '@vue-macros/common': 3.1.4(vue@3.5.41(typescript@5.8.3))
@@ -3072,13 +3072,13 @@ snapshots:
       picomatch: 4.0.5
       scule: 1.3.0
       tinyglobby: 0.2.17
-      unplugin: 3.3.0(rolldown@1.2.19)(vite@8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0))
+      unplugin: 3.3.0(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       unplugin-utils: 0.3.2
       vue: 3.5.41(typescript@5.8.3)
       yaml: 2.9.0
     optionalDependencies:
       '@vue/compiler-sfc': 3.5.41
-      vite: 8.3.8(@types/node@25.9.5)(jiti@2.7.0)(yaml@2.9.0)
+      vite: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rspack/core'

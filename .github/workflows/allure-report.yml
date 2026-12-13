@@ -46,7 +46,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
 
       # One artifact per job in the build (allure-results-build, -kinotic-test, -e2e, ...);
       # merge-multiple flattens them back into the single directory allure generate expects.

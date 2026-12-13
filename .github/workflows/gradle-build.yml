@@ -210,7 +210,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
 
       # Corepack provides the pnpm version the project's packageManager field pins
       - name: Enable Corepack
