@@ -23,7 +23,7 @@ const ui = useSitePage()
 <h1 style="margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(32px, 4cqi, 52px); line-height: 1.06; letter-spacing: -0.03em; color: #171717; text-wrap: balance">Build connected applications <span class="k-serif">around care and operations.</span></h1>
 <p style="margin: 16px 0 0; max-width: 620px; font-family: var(--font-display); font-weight: 400; font-size: clamp(16px, 1.5cqi, 18px); line-height: 1.45; letter-spacing: -0.01em; color: #2B2A32; text-wrap: pretty">Give healthcare technology teams a connected application foundation with identity and data boundaries in mind.</p>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 26px">
-<NuxtLink class="k-btn" to="/" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 0 24px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #171717; color: #ffffff">Discuss your application <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
+<NuxtLink class="k-btn" to="/contact" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 0 24px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #171717; color: #ffffff">Discuss your application <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 <NuxtLink class="k-ft-more" to="/platform" style="margin-top: 0"><span>Explore the platform</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 </div>
 </div>
@@ -81,7 +81,6 @@ const ui = useSitePage()
 </div>
 </article>
 </div>
-<p style="margin: 18px 0 0; font-family: var(--font-body); font-size: 13px; color: #71717A">Proposed applications. Explanatory illustrations, not product screenshots.</p>
 </div>
 </section>
 <section id="capabilities" style="background: #ffffff">
@@ -149,7 +148,7 @@ const ui = useSitePage()
 <h2 style="margin: 0 auto; max-width: 1000px; font-family: var(--font-display); font-weight: 600; font-size: clamp(34px, 5cqi, 64px); line-height: 1.06; letter-spacing: -0.03em; color: #ffffff"><span style="display: block">Build with AI.</span><span class="k-serif" style="display: block">Run with Kinotic.</span></h2>
 <p style="margin: 24px auto 0; max-width: 700px; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #AFAFB4; text-wrap: balance">Bring one application. Let’s explore what it needs to run.</p>
 <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 16px; margin-top: 36px">
-<NuxtLink class="k-btn" to="/" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 24px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #ffffff; color: #171717">Discuss your application <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
+<NuxtLink class="k-btn" to="/contact" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 24px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #ffffff; color: #171717">Discuss your application <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 <a class="k-btn" href="https://portal.kinotic.ai/signup" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 24px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: transparent; color: #ffffff; border: 1px solid rgba(255,255,255,0.7)">Start the free beta</a>
 </div>
 </section>

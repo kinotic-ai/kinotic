@@ -366,7 +366,7 @@ Kinotic Cloud
 <span class="k-ping is-red" style="left: 39.7%; top: 35.4%; animation-delay: 0s"></span><span class="k-ping" style="left: 62.3%; top: 47.5%; animation-delay: 0.9s"></span><span class="k-ping" style="left: 50.8%; top: 67.9%; animation-delay: 1.8s"></span>
 </div>
 <p style="margin: auto 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.4; color: #BDC1C9">Start in the managed beta.</p>
-<NuxtLink class="k-btn" to="/getting-started/quick-start" style="margin-top: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: var(--brand-green); color: #08090A; border: 1px solid var(--brand-green)">Start the free beta</NuxtLink>
+<a class="k-btn" href="https://portal.kinotic.ai/signup" style="margin-top: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: var(--brand-green); color: #08090A; border: 1px solid var(--brand-green)">Start the free beta</a>
 </article>
 <article style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; padding: 36px; border: 1px solid #2B2A32; border-radius: var(--radius-xl); background: #0F1011; overflow: hidden">
 <div style="font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #8A8A92">02 / Local</div>
@@ -386,7 +386,7 @@ Kinotic Cloud
 <span class="k-ping is-lg" style="left: 80.62%; top: 16.43%; animation-delay: 0.4s"></span>
 </div>
 <p style="margin: auto 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.4; color: #BDC1C9">Discuss an intended deployment in your own environment.</p>
-<NuxtLink class="k-btn" to="/" style="margin-top: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: transparent; color: #ffffff; border: 1px solid #6B6B73">Discuss your application</NuxtLink>
+<NuxtLink class="k-btn" to="/contact" style="margin-top: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: transparent; color: #ffffff; border: 1px solid #6B6B73">Discuss your application</NuxtLink>
 </article>
 </div>
 </div>
@@ -399,7 +399,7 @@ Kinotic Cloud
 <section class="k-grain" style="padding: clamp(56px, 8.2cqi, 104px) clamp(20px, 5cqi, 64px) clamp(56px, 7.8cqi, 100px); border-radius: 20px; background: radial-gradient(ellipse 34% 64% at 100% 0%, rgba(40,254,180,0.62) 0%, transparent 100%), radial-gradient(ellipse 30% 64% at 0% 92%, rgba(40,254,180,0.6) 0%, transparent 100%), radial-gradient(ellipse 46% 62% at 42% -6%, rgba(236,31,82,0.38) 0%, transparent 100%), radial-gradient(ellipse 50% 62% at 62% 108%, rgba(236,31,82,0.4) 0%, transparent 100%), #171012; text-align: center">
 <h2 style="margin: 0 auto; max-width: 1000px; font-family: var(--font-display); font-weight: 600; font-size: clamp(34px, 5cqi, 64px); line-height: 1.06; letter-spacing: -0.03em; color: #ffffff"><span style="display: block">Kinotic's job begins</span><span class="k-serif" style="display: block">where code generation ends.</span></h2>
 <p style="margin: 24px auto 0; max-width: 700px; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #AFAFB4; text-wrap: balance">Bring one application. Let's explore what it needs to run.</p>
-<NuxtLink class="k-btn" to="/" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; margin-top: 52px; padding: 0 24px; border-radius: var(--radius-sm); background: #ffffff; font-family: var(--font-mono); font-size: 14px; color: #171717; text-decoration: none">Discuss your application <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
+<NuxtLink class="k-btn" to="/contact" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; margin-top: 52px; padding: 0 24px; border-radius: var(--radius-sm); background: #ffffff; font-family: var(--font-mono); font-size: 14px; color: #171717; text-decoration: none">Discuss your application <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 </section>
 <SiteFooter style="padding-top: clamp(48px, 6.25cqi, 80px)" />
 </div>
