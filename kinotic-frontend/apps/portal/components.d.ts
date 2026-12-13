@@ -12,6 +12,7 @@ declare module 'vue' {
     ApplicationSidebar: typeof import('./src/components/ApplicationSidebar.vue')['default']
     Button: typeof import('primevue/button')['default']
     CascadeSelect: typeof import('primevue/cascadeselect')['default']
+    CodeFileView: typeof import('./src/components/CodeFileView.vue')['default']
     CreationStatus: typeof import('./src/components/CreationStatus.vue')['default']
     DeleteApplicationDialog: typeof import('./src/components/DeleteApplicationDialog.vue')['default']
     DeleteProjectDialog: typeof import('./src/components/DeleteProjectDialog.vue')['default']

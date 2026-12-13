@@ -2,6 +2,7 @@ import type { IKinotic, KinoticPlugin } from '@kinotic-ai/core'
 import { ApplicationService, type IApplicationService } from '@/api/services/IApplicationService'
 import { TenantService, type ITenantService } from '@/api/services/ITenantService'
 import { ProjectService, type IProjectService } from '@/api/services/IProjectService'
+import { ProjectCodeService, type IProjectCodeService } from '@/api/services/IProjectCodeService'
 import { ProjectArtifactService, type IProjectArtifactService } from '@/api/services/deployment/IProjectArtifactService'
 import { MicroserviceDeploymentService, type IMicroserviceDeploymentService } from '@/api/services/deployment/IMicroserviceDeploymentService'
 import { UiDeploymentService, type IUiDeploymentService } from '@/api/services/deployment/IUiDeploymentService'
@@ -25,6 +26,7 @@ export interface IManagementApiExtension {
     applications: IApplicationService
     tenants: ITenantService
     projects: IProjectService
+    projectCode: IProjectCodeService
     projectArtifacts: IProjectArtifactService
     microserviceDeployments: IMicroserviceDeploymentService
     uiDeployments: IUiDeploymentService
@@ -51,6 +53,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             applications: new ApplicationService(kinotic),
             tenants: new TenantService(kinotic),
             projects: new ProjectService(kinotic),
+            projectCode: new ProjectCodeService(kinotic),
             projectArtifacts: new ProjectArtifactService(kinotic),
             microserviceDeployments: new MicroserviceDeploymentService(kinotic),
             uiDeployments: new UiDeploymentService(kinotic),

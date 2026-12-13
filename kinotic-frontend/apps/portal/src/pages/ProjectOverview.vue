@@ -4,6 +4,9 @@
       <template #actions>
         <Button v-if="project?.repoHost === RepoHostType.GITEA && gitHubLinked" label="Move to GitHub" icon="pi pi-github"
                 severity="secondary" outlined :loading="moving" @click="confirmMoveToGitHub" />
+        <RouterLink v-if="codePath" :to="codePath">
+          <Button label="Browse code" icon="pi pi-code" severity="secondary" outlined />
+        </RouterLink>
         <a v-if="repoUrl" :href="repoUrl" target="_blank" rel="noopener">
           <Button label="Open repository" :icon="repoHost?.type === RepoHostType.GITHUB ? 'pi pi-github' : 'pi pi-external-link'"
                   severity="secondary" outlined />
@@ -37,7 +40,7 @@
                 detail="in this project's data model" :to="`${basePath}/entities`" />
       <StatCard :icon="GitBranch" :tint="TINTS.purple" label="Repository" :loading="loading"
                 :detail="project?.repoFullName ?? '—'" mono-detail
-                :href="repoUrl">
+                :to="codePath" :href="repoUrl">
         <Tag v-if="project?.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
         <Tag v-else-if="project?.repoConnectionStatus === RepoStatus.DISCONNECTED" value="Disconnected" severity="danger" />
         <Tag v-else value="Connected" severity="success" />
@@ -152,7 +155,7 @@ import { createDebug, DatetimeUtil, FactList, HeartbeatIcon, PageHeader, StatCar
 import { observedPhase, observedPhaseSeverity, deploymentHeartbeat } from '@kinotic-ai/frontend-common/management'
 
 /**
- * The landing page of one project: its repository, its deployment state, how many entities
+ * The landing page of one project: its repository, with the way to its code, its deployment state, how many entities
  * it defines, the UIs it has published with their sites, and the facts that identify it. Each
  * tile leads to the page with the detail.
  */
@@ -173,6 +176,10 @@ const project = ref<Project | null>(null)
 const repoHost = ref<RepositoryHost | null>(null)
 const repoUrl = computed(() => project.value?.repoFullName && repoHost.value?.webBaseUrl
     ? repositoryUrl(repoHost.value, project.value.repoFullName)
+    : undefined)
+/** The portal's own browser of the repository, for one on Gitea, whose pages are not published. */
+const codePath = computed(() => project.value?.repoHost === RepoHostType.GITEA && project.value.repoFullName
+    ? `${basePath.value}/code`
     : undefined)
 /** Whether the organization has linked GitHub, which a repository on Gitea can then be moved to. */
 const gitHubLinked = ref(false)
