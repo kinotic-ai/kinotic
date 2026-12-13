@@ -49,6 +49,18 @@ public class TurnstileVerifier {
     }
 
     /**
+     * What a page presents before a request this verifier checks: {@code turnstileSiteKey}, the site whose token the
+     * request requires, absent when the site is turned off.
+     */
+    public JsonObject challenge() {
+        JsonObject ret = new JsonObject();
+        if (properties.getTurnstile().isEnabled()) {
+            ret.put("turnstileSiteKey", properties.getTurnstile().getSiteKey());
+        }
+        return ret;
+    }
+
+    /**
      * Whether {@code token} is one the site issued for a challenge a browser just passed: {@code false} for no
      * token, a token already verified once, or one issued by another site. Fails when Cloudflare could not be
      * asked, which refuses the request rather than admitting it.

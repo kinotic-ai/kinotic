@@ -346,7 +346,7 @@ resource "cloudflare_dns_record" "public" {
   }
 }
 
-# The Turnstile site the portal's find-my-organizations form presents; the proxmox root gives the management
+# The Turnstile site the portal's sign-up and find-my-organizations forms present; the proxmox root gives the management
 # server its site key, and the operator places its secret in the management server's secrets.yml
 resource "cloudflare_turnstile_widget" "portal" {
   account_id = var.cloudflare_account_id

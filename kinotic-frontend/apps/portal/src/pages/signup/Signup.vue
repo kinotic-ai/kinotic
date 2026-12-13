@@ -1,7 +1,7 @@
 <template>
   <AuthPageShell>
     <div v-if="!submitted" class="login-form">
-      <h2 class="signup-title">Create your organization</h2>
+      <h2 class="signup-title">Sign Up</h2>
 
       <!-- Social signup — IdP returns identity, then user picks an org name on /register -->
       <div v-if="providers.length > 0" class="w-full max-w-80 flex flex-col gap-3 mt-2 mb-6">
@@ -27,10 +27,14 @@
           />
         </div>
 
+        <!-- The Cloudflare Turnstile challenge the server requires with the request, when it names a site -->
+        <div v-if="turnstile.siteKey.value" ref="turnstileEl" class="signup-challenge"></div>
+
         <Button
           label="Sign Up"
           class="login-submit"
           :loading="loading"
+          :disabled="turnstile.siteKey.value !== null && !turnstile.token.value"
           @click="handleSubmit"
         />
       </div>
@@ -62,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import { useToast } from 'primevue/usetoast'
@@ -73,6 +77,10 @@ import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
 import { useSignUpProviders } from '@/composables/useSignUpProviders'
+import { useTurnstile } from '@/composables/useTurnstile'
+import { createDebug } from '@kinotic-ai/frontend-common'
+
+const debug = createDebug('signup')
 
 const toast = useToast()
 const { trackSignUp } = useSignUpAnalytics()
@@ -84,6 +92,22 @@ const loading = ref(false)
 const submitted = ref(false)
 // none until the server answers: the email form works without them
 const providers = useSignUpProviders([])
+const turnstileEl = ref<HTMLElement | null>(null)
+const turnstile = useTurnstile(turnstileEl)
+
+onMounted(() => {
+  void presentChallenge()
+})
+
+// The sign-up route is open to anyone and sends mail, so the server may require a Turnstile token with the request
+async function presentChallenge() {
+  try {
+    await turnstile.present('/api/auth/org/signup')
+  } catch (err) {
+    debug('Failed to present the challenge: %O', err)
+    displayAlert('Could not load the verification. Please try again later.')
+  }
+}
 
 async function handleSubmit() {
   request.value.email = request.value.email.trim()
@@ -98,7 +122,7 @@ async function handleSubmit() {
     const response = await fetch(apiUrl('/api/auth/org/signup'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request.value),
+      body: JSON.stringify({ ...request.value, turnstileToken: turnstile.token.value || undefined }),
     })
 
     const data = await response.json()
@@ -121,6 +145,7 @@ async function handleSubmit() {
     displayAlert(error instanceof Error ? error.message : 'Sign-up failed')
   } finally {
     loading.value = false
+    turnstile.reset()
   }
 }
 
@@ -133,3 +158,12 @@ function displayAlert(text: string) {
   })
 }
 </script>
+
+<style scoped>
+.signup-challenge {
+  display: flex;
+  justify-content: center;
+  min-height: 65px;
+  margin: 0 0 1rem;
+}
+</style>
