@@ -101,7 +101,7 @@ USAGE
   $ kinotic init [-a <value>] [-e <value>] [-r <value>] [-m]
 
 FLAGS
-  -a, --application=<value>  The name of the application you want to use
+  -a, --application=<value>  The id of the application in Kinotic OS
   -e, --entities=<value>     Path to the directory containing the Entity definitions
   -m, --mirror               Mirror the entity folder structure under the repository path
   -r, --repository=<value>   Path to the directory to write generated Repository classes
@@ -113,13 +113,13 @@ ALIASES
   $ kinotic init
 
 EXAMPLES
-  $ kinotic initialize --application my.app --entities path/to/entities --repository path/to/repository
+  $ kinotic initialize --application my-app --entities path/to/entities --repository path/to/repository
 
-  $ kinotic init --application my.app --entities path/to/entities --repository path/to/repository
+  $ kinotic init --application my-app --entities path/to/entities --repository path/to/repository
 
-  $ kinotic init -a my.app -e path/to/entities -r path/to/repository
+  $ kinotic init -a my-app -e path/to/entities -r path/to/repository
 
-  $ kinotic init -a my.app -e path/to/entities -r path/to/repository --mirror
+  $ kinotic init -a my-app -e path/to/entities -r path/to/repository --mirror
 ```
 
 ## `kinotic initialize`
@@ -131,7 +131,7 @@ USAGE
   $ kinotic initialize [-a <value>] [-e <value>] [-r <value>] [-m]
 
 FLAGS
-  -a, --application=<value>  The name of the application you want to use
+  -a, --application=<value>  The id of the application in Kinotic OS
   -e, --entities=<value>     Path to the directory containing the Entity definitions
   -m, --mirror               Mirror the entity folder structure under the repository path
   -r, --repository=<value>   Path to the directory to write generated Repository classes
@@ -143,13 +143,13 @@ ALIASES
   $ kinotic init
 
 EXAMPLES
-  $ kinotic initialize --application my.app --entities path/to/entities --repository path/to/repository
+  $ kinotic initialize --application my-app --entities path/to/entities --repository path/to/repository
 
-  $ kinotic init --application my.app --entities path/to/entities --repository path/to/repository
+  $ kinotic init --application my-app --entities path/to/entities --repository path/to/repository
 
-  $ kinotic init -a my.app -e path/to/entities -r path/to/repository
+  $ kinotic init -a my-app -e path/to/entities -r path/to/repository
 
-  $ kinotic init -a my.app -e path/to/entities -r path/to/repository --mirror
+  $ kinotic init -a my-app -e path/to/entities -r path/to/repository --mirror
 ```
 
 _See code: [src/commands/initialize.ts](https://github.com/kinotic-ai/kinotic/blob/develop/kinotic-js/kinotic-cli/src/commands/initialize.ts)_
