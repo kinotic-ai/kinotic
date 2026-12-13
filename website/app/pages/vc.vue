@@ -18,10 +18,10 @@ const ui = useSiteChrome()
 <div class="k-nav-pad">
 <header class="k-nav-bar">
 <nav class="k-nav-row" aria-label="Main navigation">
-<a href="#home" aria-label="Kinotic home" @click="ui.closeNav" style="display: inline-flex; align-items: center; min-height: 44px; text-decoration: none">
+<NuxtLink to="/" aria-label="Kinotic home" @click="ui.closeNav" style="display: inline-flex; align-items: center; min-height: 44px; text-decoration: none">
 <img class="k-logo k-logo-light" src="/images/site/kinotic-logo-white.svg" alt="Kinotic" style="width: 137px; height: 24px" decoding="async">
 <img class="k-logo k-logo-dark" src="/images/site/kinotic-logo-dark.svg" alt="Kinotic" style="width: 137px; height: 24px" decoding="async">
-</a>
+</NuxtLink>
 <button type="button" class="k-toggle" aria-label="Menu" :aria-expanded="ui.menuExpanded" @click="ui.toggleMenu">
 <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"></path></svg>
 </button>
