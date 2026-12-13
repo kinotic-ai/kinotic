@@ -2,9 +2,24 @@
 // Ported from the "Contact" board of the Kinotic website design.
 definePageMeta({ layout: 'site', header: false, footer: false })
 
-usePageSeo({ title: 'Contact Kinotic', description: 'Reach the Kinotic team, follow us on YouTube, X and LinkedIn, open a GitHub issue for product support, or read the answers to frequently asked questions.' })
+usePageSeo({ title: 'Contact Kinotic', description: 'Get in touch with the Kinotic team to request a demo, discuss your application or explore Kinotic Enterprise, or find us on GitHub, YouTube, X and LinkedIn.' })
 
 const ui = useSitePage()
+
+const form = reactive({ firstName: '', lastName: '', email: '', company: '', message: '' })
+
+// The site has no backend, so the form opens a message to the founders in the visitor's email app.
+const sendMessage = () => {
+  const subject = `Contact from ${form.firstName} ${form.lastName}, ${form.company}`
+  const body = [
+    `Name: ${form.firstName} ${form.lastName}`,
+    `Email: ${form.email}`,
+    `Company: ${form.company}`,
+    '',
+    form.message,
+  ].join('\n')
+  window.location.href = `mailto:founders@kinotic.ai?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+}
 </script>
 
 <template>
@@ -19,10 +34,25 @@ const ui = useSitePage()
 <div class="k-grain" style="box-sizing: border-box; padding: clamp(40px, 5.6cqi, 76px) clamp(16px, 4cqi, 52px); border: 1px solid #2B2A32; border-radius: clamp(16px, 2cqi, 28px); background: radial-gradient(ellipse 55% 65% at 0% 100%, rgba(31,203,148,0.5) 0%, transparent 100%), radial-gradient(ellipse 55% 75% at 100% 100%, rgba(236,31,82,0.5) 0%, transparent 100%), radial-gradient(ellipse 70% 60% at 55% 0%, rgba(60,24,33,0.7) 0%, transparent 100%), #0F1011">
 <div style="box-sizing: border-box; max-width: 1036px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px clamp(32px, 6cqi, 80px)">
 <div style="flex: 1 1 320px; min-width: 0; padding-top: clamp(8px, 4cqi, 56px)">
-<h1 style="margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(40px, 5.6cqi, 76px); line-height: 1.02; letter-spacing: -0.03em; color: #ffffff">Contact <span class="k-serif">us</span></h1>
-<p style="margin: 24px 0 0; max-width: 420px; font-family: var(--font-display); font-weight: 300; font-size: clamp(18px, 1.9cqi, 22px); line-height: 1.4; letter-spacing: -0.01em; color: #E3E3EA">Want more information, or have a product question? We’re here to help.</p>
+<p class="k-ct-eyebrow">Contact us</p>
+<h1 style="margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(38px, 4.4cqi, 60px); line-height: 1.02; letter-spacing: -0.03em; color: #ffffff">Get in touch <span class="k-serif" style="display: block">with our team</span></h1>
+<ul class="k-ct-points">
+<li><span class="k-ct-tick" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg></span><span><strong>Request a demo</strong> with a personalized walkthrough of Kinotic in action.</span></li>
+<li><span class="k-ct-tick" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg></span><span><strong>Discuss your application</strong> and how it would run on Kinotic.</span></li>
+<li><span class="k-ct-tick" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg></span><span><strong>Explore Kinotic Enterprise</strong> for deployment in your own environment and commercial support.</span></li>
+</ul>
 </div>
-<div style="flex: 1 1 380px; min-width: 0; max-width: 480px"><div class="k-ct-card" role="group" aria-label="Contact form"><input class="k-ct-in" type="text" placeholder="First name" aria-label="First name" autocomplete="given-name"><input class="k-ct-in" type="text" placeholder="Last name" aria-label="Last name" autocomplete="family-name"><input class="k-ct-in" type="email" placeholder="Work email" aria-label="Work email" autocomplete="email"><input class="k-ct-in" type="text" placeholder="Company" aria-label="Company" autocomplete="organization"><input class="k-ct-in" type="tel" placeholder="Phone number" aria-label="Phone number" autocomplete="tel"><input class="k-ct-in" type="text" placeholder="Job title" aria-label="Job title" autocomplete="organization-title"><select class="k-ct-in" aria-label="Country"><option value="">Select country</option><option>United States</option><option>Canada</option><option>United Kingdom</option><option>Australia</option><option>France</option><option>Germany</option><option>India</option><option>Israel</option><option>Japan</option><option>Netherlands</option><option>Singapore</option><option>Other</option></select><label class="k-ct-chk"><input type="checkbox"><span>Yes, keep me updated on Kinotic news and events. By submitting the form, you agree to our <NuxtLink to="/privacy-policy">privacy policy</NuxtLink>.</span></label><button type="button" class="k-btn k-ct-sub">Submit</button></div></div>
+<div style="flex: 1 1 380px; min-width: 0; max-width: 520px"><form class="k-ct-card" aria-label="Contact form" @submit.prevent="sendMessage">
+<div class="k-ct-pair">
+<label class="k-ct-field"><span class="k-ct-label">First name<span aria-hidden="true">*</span></span><input v-model.trim="form.firstName" class="k-ct-in" type="text" name="firstName" autocomplete="given-name" required></label>
+<label class="k-ct-field"><span class="k-ct-label">Last name<span aria-hidden="true">*</span></span><input v-model.trim="form.lastName" class="k-ct-in" type="text" name="lastName" autocomplete="family-name" required></label>
+</div>
+<label class="k-ct-field"><span class="k-ct-label">Email<span aria-hidden="true">*</span></span><input v-model.trim="form.email" class="k-ct-in" type="email" name="email" autocomplete="email" required></label>
+<label class="k-ct-field"><span class="k-ct-label">Company name<span aria-hidden="true">*</span></span><input v-model.trim="form.company" class="k-ct-in" type="text" name="company" autocomplete="organization" required></label>
+<label class="k-ct-field"><span class="k-ct-label">Please share anything else we should know<span aria-hidden="true">*</span></span><textarea v-model.trim="form.message" class="k-ct-in k-ct-area" name="message" rows="4" required></textarea></label>
+<p class="k-ct-note">Submitting opens your email app with this message to founders@kinotic.ai. By sending it, you agree to our <NuxtLink to="/privacy-policy">privacy policy</NuxtLink>.</p>
+<div class="k-ct-actions"><button type="submit" class="k-btn k-ct-sub">Submit</button></div>
+</form></div>
 </div>
 </div>
 </section>
@@ -393,14 +423,23 @@ const ui = useSitePage()
 .k-site-contact .k-br .k-br-logo{ animation: k-br-logo 6s ease-in-out infinite; }
 .k-site-contact .k-br .k-br-run{ animation: k-br-run 6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce){.k-site-contact .k-br .k-br-tile,.k-site-contact .k-br .k-br-build,.k-site-contact .k-br .k-br-dot,.k-site-contact .k-br .k-br-app,.k-site-contact .k-br .k-br-fill,.k-site-contact .k-br .k-br-logo,.k-site-contact .k-br .k-br-run{ animation: none; }}
-.k-site-contact .k-ct-card{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:clamp(20px,2.6cqi,32px);border:8px solid rgba(40,254,180,0.28);border-radius:22px;background:#ffffff;background-clip:padding-box;box-shadow:0 30px 80px rgba(0,0,0,0.5)}
+.k-site-contact .k-ct-card{box-sizing:border-box;display:flex;flex-direction:column;gap:20px;margin:0;padding:clamp(20px,3cqi,36px);border:8px solid rgba(40,254,180,0.28);border-radius:22px;background:#ffffff;background-clip:padding-box;box-shadow:0 30px 80px rgba(0,0,0,0.5)}
+.k-site-contact .k-ct-eyebrow{margin:0 0 18px;font-family:var(--font-display);font-weight:500;font-size:clamp(16px,1.6cqi,20px);color:#28FEB4}
+.k-site-contact .k-ct-points{margin:clamp(28px,3.4cqi,44px) 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:22px;max-width:440px}
+.k-site-contact .k-ct-points li{display:flex;align-items:flex-start;gap:14px;font-family:var(--font-display);font-weight:300;font-size:clamp(16px,1.5cqi,18px);line-height:1.5;color:#BDC1C9}
+.k-site-contact .k-ct-points strong{font-weight:500;color:#ffffff}
+.k-site-contact .k-ct-tick{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-top:2px;border-radius:6px;background:rgba(40,254,180,0.16);color:#28FEB4}
+.k-site-contact .k-ct-pair{display:flex;flex-wrap:wrap;gap:20px 16px}
+.k-site-contact .k-ct-pair .k-ct-field{flex:1 1 160px}
+.k-site-contact .k-ct-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.k-site-contact .k-ct-label{font-family:var(--font-body);font-size:14px;color:#45444A}
+.k-site-contact .k-ct-area{height:auto;min-height:112px;padding:12px 14px;line-height:1.45;resize:vertical}
+.k-site-contact .k-ct-note{margin:0;font-family:var(--font-body);font-size:13px;line-height:1.45;color:#45444A}
+.k-site-contact .k-ct-note a{color:#171717}
+.k-site-contact .k-ct-actions{display:flex;justify-content:flex-end}
 .k-site-contact .k-ct-in{box-sizing:border-box;width:100%;height:48px;padding:0 14px;border:1px solid #E3E3EA;border-radius:8px;background:#ffffff;font-family:var(--font-body);font-size:15px;color:#171717;outline:none}
-.k-site-contact .k-ct-in::placeholder{color:#8A8A92}
 .k-site-contact .k-ct-in:focus{border-color:#087A58;box-shadow:0 0 0 3px rgba(40,254,180,0.35)}
-.k-site-contact .k-ct-chk{display:flex;align-items:flex-start;gap:10px;margin-top:4px;font-family:var(--font-body);font-size:13px;line-height:1.45;color:#45444A}
-.k-site-contact .k-ct-chk input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:#087A58}
-.k-site-contact .k-ct-chk a{color:#171717}
-.k-site-contact .k-ct-sub{box-sizing:border-box;width:100%;min-height:48px;margin-top:4px;border:0;border-radius:var(--radius-sm);background:#171717;font-family:var(--font-mono);font-size:14px;color:#ffffff;cursor:pointer}
+.k-site-contact .k-ct-sub{box-sizing:border-box;min-height:48px;padding:0 32px;border:0;border-radius:var(--radius-sm);background:#171717;font-family:var(--font-mono);font-size:14px;color:#ffffff;cursor:pointer}
 .k-site-contact .k-ct-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:22px 0;border-bottom:1px solid #E3E3EA;text-decoration:none}
 .k-site-contact .k-ct-row:hover span:nth-child(3){color:#171717}
 .k-site-contact .k-ct-help{box-sizing:border-box;display:flex;align-items:center;gap:clamp(20px,3cqi,36px);padding:clamp(28px,4cqi,48px);border-radius:20px;background:#0F1011;text-decoration:none}
