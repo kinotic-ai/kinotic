@@ -33,7 +33,7 @@
       <section :class="[cardClass, 'max-h-[calc(100vh-14rem)] overflow-auto']">
         <Tree :value="nodes" v-model:expanded-keys="expandedKeys" :selection-keys="selectionKeys" selection-mode="single"
               :loading="loadingTree" loading-mode="icon" class="code-tree border-0 bg-transparent p-2 text-sm"
-              @node-expand="loadChildren" @node-select="open(currentRef, $event.key)">
+              @node-expand="loadChildren" @node-select="select">
           <template #empty><span class="px-2 text-sm text-muted-color">The repository holds no files here.</span></template>
         </Tree>
       </section>
@@ -204,6 +204,19 @@ function open(refName: string, path: string | null): void {
   void router.push({ query: path ? { ref: refName, path } : { ref: refName } })
 }
 
+// A directory's name opens or closes it, as its toggle does; the selection stays on the open file
+function select(node: TreeNode): void {
+  if (node.leaf) {
+    open(currentRef.value ?? '', node.key)
+  } else if (expandedKeys.value[node.key]) {
+    const { [node.key]: _closed, ...rest } = expandedKeys.value
+    expandedKeys.value = rest
+  } else {
+    expandedKeys.value = { ...expandedKeys.value, [node.key]: true }
+    void loadChildren(node)
+  }
+}
+
 function toNode(entry: RepositoryEntry): TreeNode {
   const directory = entry.type === RepositoryEntryType.DIRECTORY
   return {
@@ -211,8 +224,8 @@ function toNode(entry: RepositoryEntry): TreeNode {
     label: entry.name,
     icon: ENTRY_ICONS[entry.type],
     leaf: !directory,
-    // a directory opens in the tree, and a link or a submodule has no text of its own
-    selectable: entry.type === RepositoryEntryType.FILE
+    // a link or a submodule has no text of its own
+    selectable: directory || entry.type === RepositoryEntryType.FILE
   }
 }
 
