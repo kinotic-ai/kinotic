@@ -68,6 +68,8 @@ public class GiteaClient {
     private static final String ALL_TAGS = "*";
     private static final int PAGE_SIZE = 50;
     private static final int BINARY_DETECTION_LENGTH = 8000;
+    // Gitea's [git] COMMITS_RANGE_SIZE, which no deployment changes: the size of its pages of commits
+    private static final int COMMIT_PAGE_SIZE = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Vertx vertx;
@@ -296,8 +298,10 @@ public class GiteaClient {
             if (contents instanceof JsonArray entries) {
                 for (Object each : entries) {
                     JsonObject entry = (JsonObject) each;
-                    ret.add(new RepositoryEntry(entry.getString("name"), entry.getString("path"),
-                                                entryType(entry.getString("type")), entry.getLong("size", 0L)));
+                    RepositoryEntryType type = entryType(entry.getString("type"));
+                    // Gitea gives a link the size of the path it holds
+                    ret.add(new RepositoryEntry(entry.getString("name"), entry.getString("path"), type,
+                                                type == RepositoryEntryType.FILE ? entry.getLong("size", 0L) : 0L));
                 }
                 ret.sort(Comparator.comparing((RepositoryEntry entry) -> entry.getType() != RepositoryEntryType.DIRECTORY)
                                    .thenComparing(RepositoryEntry::getName));
@@ -321,11 +325,12 @@ public class GiteaClient {
             if (contents instanceof JsonObject file) {
                 long size = file.getLong("size", 0L);
                 // Gitea leaves out the content of a blob over its own limit, and of an entry that is no file
-                String encoded = size <= ProjectCodeService.MAX_FILE_SIZE ? file.getString("content") : null;
+                String encoded = file.getString("content");
                 byte[] bytes = encoded != null ? Base64.getDecoder().decode(encoded) : null;
                 boolean binary = bytes != null && isBinary(bytes);
+                boolean text = bytes != null && !binary && size <= ProjectCodeService.MAX_FILE_SIZE;
                 ret = new RepositoryFile(file.getString("path"), size, binary,
-                                         bytes != null && !binary ? new String(bytes, StandardCharsets.UTF_8) : null);
+                                         text ? new String(bytes, StandardCharsets.UTF_8) : null);
             } else if (contents != null) {
                 throw new IllegalArgumentException(path + " is a directory of " + fullName);
             }
@@ -339,13 +344,39 @@ public class GiteaClient {
      *
      * @param path       limits the page to the commits that changed this file or directory; empty for every commit
      * @param pageNumber the page to return, the first being 0
+     * @param pageSize   how many commits a page holds, at most {@link ProjectCodeService#MAX_COMMIT_PAGE_SIZE}
      */
     public Future<Page<RepositoryCommit>> findCommits(String fullName, String ref, String path, int pageNumber, int pageSize) {
+        Validate.inclusiveBetween(1, ProjectCodeService.MAX_COMMIT_PAGE_SIZE, pageSize,
+                                  "pageSize must be between 1 and " + ProjectCodeService.MAX_COMMIT_PAGE_SIZE);
+        Validate.isTrue(pageNumber >= 0, "pageNumber must not be negative");
+        // Gitea pages a list filtered by a path in its own size whatever limit is asked for, so every list is read
+        // in pages of that size and the page asked for is cut from the one or two that hold it
+        int first = pageNumber * pageSize;
+        int giteaPage = first / COMMIT_PAGE_SIZE + 1;
+        int offset = first % COMMIT_PAGE_SIZE;
+        return findCommitPage(fullName, ref, path, giteaPage).compose(page -> {
+            Future<Page<RepositoryCommit>> ret;
+            if (offset + pageSize > COMMIT_PAGE_SIZE && page.getContent().size() == COMMIT_PAGE_SIZE) {
+                ret = findCommitPage(fullName, ref, path, giteaPage + 1).map(next -> {
+                    List<RepositoryCommit> commits = new ArrayList<>(page.getContent());
+                    commits.addAll(next.getContent());
+                    return new Page<>(commits, page.getTotalElements());
+                });
+            } else {
+                ret = Future.succeededFuture(page);
+            }
+            return ret;
+        }).map(read -> new Page<>(read.getContent().stream().skip(offset).limit(pageSize).toList(), read.getTotalElements()));
+    }
+
+    // One of Gitea's own pages of commits, the first being 1
+    private Future<Page<RepositoryCommit>> findCommitPage(String fullName, String ref, String path, int giteaPage) {
         // stat, verification and files each cost Gitea a Git call per commit for what a commit list leaves out
         String uri = "/repos/" + fullName + "/commits?stat=false&verification=false&files=false"
                      + "&sha=" + encode(ref)
                      + (path.isEmpty() ? "" : "&path=" + encode(path))
-                     + "&limit=" + pageSize + "&page=" + (pageNumber + 1);
+                     + "&limit=" + COMMIT_PAGE_SIZE + "&page=" + giteaPage;
         return send(HttpMethod.GET, uri, null).compose(response -> {
             Future<Page<RepositoryCommit>> ret;
             // 409: Gitea's answer for a repository with no commit

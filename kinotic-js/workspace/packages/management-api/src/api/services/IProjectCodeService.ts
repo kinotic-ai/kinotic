@@ -45,7 +45,7 @@ export interface IProjectCodeService {
      * @param projectId the id of the project
      * @param ref the branch, tag or commit SHA to list the commits of
      * @param path limits the list to the commits that changed this file or directory; null or empty for every commit
-     * @param pageable the page to return, by page number
+     * @param pageable the page to return, by page number, of at most 50 commits
      * @return Promise emitting a page of commits, empty for a repository with no commit
      */
     findCommits(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<IterablePage<RepositoryCommit>>

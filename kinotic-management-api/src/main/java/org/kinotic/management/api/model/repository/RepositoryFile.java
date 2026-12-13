@@ -20,7 +20,7 @@ public class RepositoryFile {
     /** The size of the file in bytes. */
     private long size;
 
-    /** Whether the file holds something other than text. */
+    /** Whether the file holds something other than text, as far as its first bytes tell. */
     private boolean binary;
 
     /**

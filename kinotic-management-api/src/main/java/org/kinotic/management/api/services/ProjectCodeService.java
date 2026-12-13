@@ -24,6 +24,9 @@ public interface ProjectCodeService {
     /** The size in bytes of the largest file {@link #findFile} gives the text of. */
     long MAX_FILE_SIZE = 1024 * 1024;
 
+    /** The most commits {@link #findCommits} gives in one page. */
+    int MAX_COMMIT_PAGE_SIZE = 50;
+
     /**
      * Lists the branches and tags of a project's repository, the branches first.
      *
@@ -63,8 +66,9 @@ public interface ProjectCodeService {
      * @param ref       the branch, tag or commit SHA to list the commits of
      * @param path      limits the list to the commits that changed this file or directory; null or empty for
      *                  every commit
-     * @param pageable  the page to return, by page number
+     * @param pageable  the page to return, by page number, of at most {@link #MAX_COMMIT_PAGE_SIZE} commits
      * @return a {@link Future} emitting a page of commits, empty for a repository with no commit
+     * @throws IllegalArgumentException when the page holds more than {@link #MAX_COMMIT_PAGE_SIZE} commits
      */
     Future<Page<RepositoryCommit>> findCommits(String projectId, String ref, String path, Pageable pageable);
 

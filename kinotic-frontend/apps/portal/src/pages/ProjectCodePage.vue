@@ -136,6 +136,8 @@ const view = ref(VIEWS[0])
 const commits = ref<RepositoryCommit[]>([])
 const totalCommits = ref(0)
 const loadingCommits = ref(false)
+// Counts the lists of commits the page has started, so a page of commits that arrives for an earlier list is dropped
+let commitList = 0
 
 const repoHostName = computed(() => project.value?.repoHost === RepoHostType.GITHUB ? 'GitHub' : 'another host')
 
@@ -163,13 +165,18 @@ const selectionKeys = computed(() => currentPath.value ? { [currentPath.value]: 
 
 // A commit opened from the history is no branch or tag, so it is listed as a group of its own
 const refGroups = computed(() => {
-  const group = (label: string, type: RepositoryRefType) => ({
-    label,
-    refs: refs.value.filter(each => each.type === type).map(each => ({ name: each.name, label: each.name }))
-  })
-  const groups = [group('Branches', RepositoryRefType.BRANCH), group('Tags', RepositoryRefType.TAG)]
+  const branches = refs.value.filter(each => each.type === RepositoryRefType.BRANCH)
+  const tags = refs.value.filter(each => each.type === RepositoryRefType.TAG)
+  const groups = [
+    { label: 'Branches', refs: branches.map(each => ({ name: each.name, label: each.name })) },
+    // a name read as a ref is the branch's when a tag shares it, so such a tag is opened by its commit
+    { label: 'Tags', refs: tags.map(each => ({
+      name: branches.some(branch => branch.name === each.name) ? each.commitSha : each.name,
+      label: each.name
+    })) }
+  ]
   const current = currentRef.value
-  if (current && !refs.value.some(each => each.name === current)) {
+  if (current && !groups.some(each => each.refs.some(option => option.name === current))) {
     groups.push({ label: 'Commit', refs: [{ name: current, label: refLabel(current) }] })
   }
   return groups.filter(each => each.refs.length > 0)
@@ -216,14 +223,18 @@ function findNode(path: string, among: TreeNode[] = nodes.value): TreeNode | nul
 }
 
 async function loadChildren(node: TreeNode): Promise<void> {
+  const projectId = props.projectId
   const refName = currentRef.value
   if (!node.children && refName) {
     node.loading = true
     try {
-      const entries = await Kinotic.projectCode.findEntries(props.projectId, refName, node.key)
+      const entries = await Kinotic.projectCode.findEntries(projectId, refName, node.key)
       node.children = entries.map(toNode)
     } catch (err) {
-      error.value = errorMessage(err, 'The directory could not be read')
+      // the node of a tree the page has since replaced is shown nowhere, and neither is its failure
+      if (projectId === props.projectId && refName === currentRef.value) {
+        error.value = errorMessage(err, 'The directory could not be read')
+      }
     } finally {
       node.loading = false
     }
@@ -274,20 +285,27 @@ async function loadTree(): Promise<void> {
   nodes.value = []
   expandedKeys.value = {}
   if (refName) {
+    const current = () => projectId === props.projectId && refName === currentRef.value
     loadingTree.value = true
     try {
       const entries = await Kinotic.projectCode.findEntries(projectId, refName, null)
-      if (projectId === props.projectId && refName === currentRef.value) {
+      if (current()) {
         nodes.value = entries.map(toNode)
         if (currentPath.value) {
           await reveal(currentPath.value)
         }
       }
     } catch (err) {
-      error.value = errorMessage(err, 'The repository could not be read')
+      if (current()) {
+        error.value = errorMessage(err, 'The repository could not be read')
+      }
     } finally {
-      loadingTree.value = false
+      if (current()) {
+        loadingTree.value = false
+      }
     }
+  } else {
+    loadingTree.value = false
   }
 }
 
@@ -323,26 +341,33 @@ async function loadCommits(): Promise<void> {
   const projectId = props.projectId
   const refName = currentRef.value
   const path = currentPath.value
+  const list = commitList
   if (refName) {
     loadingCommits.value = true
     try {
       const page = await Kinotic.projectCode.findCommits(projectId, refName, path,
                                                          Pageable.create(Math.floor(commits.value.length / COMMIT_PAGE_SIZE), COMMIT_PAGE_SIZE))
-      if (projectId === props.projectId && refName === currentRef.value && path === currentPath.value) {
+      if (list === commitList) {
         commits.value = commits.value.concat(page.content ?? [])
         totalCommits.value = page.totalElements ?? commits.value.length
       }
     } catch (err) {
-      error.value = errorMessage(err, 'The commits could not be read')
+      if (list === commitList) {
+        error.value = errorMessage(err, 'The commits could not be read')
+      }
     } finally {
-      loadingCommits.value = false
+      if (list === commitList) {
+        loadingCommits.value = false
+      }
     }
   }
 }
 
 function reloadCommits(): void {
+  commitList++
   commits.value = []
   totalCommits.value = 0
+  loadingCommits.value = false
   if (view.value === 'History') {
     void loadCommits()
   }

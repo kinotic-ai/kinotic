@@ -41,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -260,6 +261,7 @@ class GiteaProjectRepoServiceIntegrationTest {
                 .add(file("src/a dir/ü#?+.ts", "const x = 1\n".getBytes(StandardCharsets.UTF_8)))
                 .add(file("src/logo.bin", new byte[]{'a', 0, 'b'}))
                 .add(file("src/large.txt", large))
+                .add(file("src/large.bin", new byte[large.length]))
                 .add(file("zebra.txt", "z".getBytes(StandardCharsets.UTF_8)))));
 
         List<RepositoryRef> refs = await(giteaClient.findRefs(name));
@@ -277,7 +279,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertEquals(List.of("src", "first.txt", "zebra.txt"), names(root));
         assertEquals(RepositoryEntryType.DIRECTORY, root.get(0).getType());
         assertEquals(RepositoryEntryType.FILE, root.get(1).getType());
-        assertEquals(List.of("a dir", "large.txt", "logo.bin"), names(await(giteaClient.findEntries(name, "feature/next", "src"))));
+        assertEquals(List.of("a dir", "large.bin", "large.txt", "logo.bin"), names(await(giteaClient.findEntries(name, "feature/next", "src"))));
         RepositoryEntry nested = await(giteaClient.findEntries(name, "feature/next", "src/a dir")).get(0);
         assertEquals("src/a dir/ü#?+.ts", nested.getPath());
         assertEquals(12, nested.getSize());
@@ -289,6 +291,9 @@ class GiteaProjectRepoServiceIntegrationTest {
         RepositoryFile binary = await(giteaClient.findFile(name, "feature/next", "src/logo.bin"));
         assertTrue(binary.isBinary());
         assertNull(binary.getContent());
+        RepositoryFile largeBinary = await(giteaClient.findFile(name, "feature/next", "src/large.bin"));
+        assertTrue(largeBinary.isBinary());
+        assertNull(largeBinary.getContent());
         RepositoryFile tooLarge = await(giteaClient.findFile(name, "feature/next", "src/large.txt"));
         assertFalse(tooLarge.isBinary());
         assertNull(tooLarge.getContent());
@@ -317,6 +322,39 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertEquals(List.of(tagged), await(giteaClient.findCommits(name, "feature/next", "first.txt", 0, 10))
                 .getContent().stream().map(RepositoryCommit::getSha).toList());
         assertEquals(1, await(giteaClient.findCommits(name, "main", "", 0, 10)).getTotalElements());
+    }
+
+    @Test
+    void commitsArePagedInTheSizeAskedForWithAndWithoutAPath() throws Exception {
+        Project project = emptyRepository("org-" + suffix());
+        String name = project.getRepoFullName();
+        // more commits than one of Gitea's own pages holds, each adding a file to the same directory
+        int count = 2 * ProjectCodeService.MAX_COMMIT_PAGE_SIZE + 5;
+        for (int i = 1; i <= count; i++) {
+            await(commit(project, "dir/file-" + i));
+        }
+
+        for (String path : List.of("", "dir")) {
+            for (int pageSize : List.of(20, ProjectCodeService.MAX_COMMIT_PAGE_SIZE)) {
+                List<String> messages = new ArrayList<>();
+                Page<RepositoryCommit> page;
+                int pageNumber = 0;
+                do {
+                    page = await(giteaClient.findCommits(name, "main", path, pageNumber++, pageSize));
+                    assertEquals(count, page.getTotalElements());
+                    assertTrue(page.getContent().size() <= pageSize);
+                    page.getContent().forEach(each -> messages.add(each.getMessage().trim()));
+                } while (!page.getContent().isEmpty());
+                // every commit once, newest first, whatever the page size
+                List<String> expected = new ArrayList<>();
+                for (int i = count; i >= 1; i--) {
+                    expected.add("Add dir/file-" + i);
+                }
+                assertEquals(expected, messages);
+            }
+        }
+        assertThrows(IllegalArgumentException.class,
+                     () -> giteaClient.findCommits(name, "main", "", 0, ProjectCodeService.MAX_COMMIT_PAGE_SIZE + 1));
     }
 
     @Test
