@@ -634,13 +634,6 @@ const ui = useSitePage()
 .k-site-homepage-c .k-acc-foot{display:flex;align-items:center;gap:16px;margin-top:40px}
 .k-site-homepage-c .k-acc-tile{display:flex}
 .k-site-homepage-c .k-acc-tab{padding:24px 0 26px}}
-.k-site-homepage-c .k-vid-anchor{position:sticky;top:0;z-index:100;height:0}
-.k-site-homepage-c .k-vid{position:absolute;top:0;left:0;right:0;height:100vh;height:100dvh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:72px 24px 24px;animation:k-fade .2s ease}
-.k-site-homepage-c .k-vid-bg{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:rgba(8,9,10,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);cursor:pointer}
-.k-site-homepage-c .k-vid-box{position:relative;width:100%;max-width:960px}
-.k-site-homepage-c .k-vid-x{position:absolute;top:-52px;right:0;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:1px solid #2B2A32;border-radius:4px;background:#0F1011;color:#ffffff;cursor:pointer}
-.k-site-homepage-c .k-vid-frame{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;aspect-ratio:16/9;box-sizing:border-box;padding:24px;border:1px solid #2B2A32;border-radius:12px;background:radial-gradient(ellipse 60% 55% at 50% 110%,rgba(236,31,82,.28) 0%,transparent 100%),#0F1011;box-shadow:0 30px 80px rgba(0,0,0,.5);text-align:center}
-.k-site-homepage-c .k-vid-play{display:inline-flex;align-items:center;justify-content:center;width:84px;height:84px;border-radius:50%;background:#28FEB4;color:#08090A;text-decoration:none}
 .k-site-homepage-c .k-hc-grain{position:absolute;inset:0;z-index:0;background-image:url(/images/site/grain.png);background-size:240px 240px;opacity:.3;pointer-events:none}
 .k-site-homepage-c .k-ck-anchor{position:sticky;bottom:0;z-index:90;height:0}
 .k-site-homepage-c .k-ck{position:absolute;left:0;right:0;bottom:clamp(12px,2.4cqi,28px);display:flex;justify-content:center;padding:0 clamp(12px,3cqi,24px);pointer-events:none;animation:k-fade .2s ease}
