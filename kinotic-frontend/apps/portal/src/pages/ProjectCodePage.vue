@@ -128,6 +128,8 @@ const error = ref<string | null>(null)
 const nodes = ref<TreeNode[]>([])
 const expandedKeys = ref<Record<string, boolean>>({})
 const loadingTree = ref(false)
+// Counts the trees the page has started, so what arrives for an earlier tree, even one of the same ref, is dropped
+let tree = 0
 
 const file = ref<RepositoryFile | null>(null)
 const loadingFile = ref(false)
@@ -223,16 +225,16 @@ function findNode(path: string, among: TreeNode[] = nodes.value): TreeNode | nul
 }
 
 async function loadChildren(node: TreeNode): Promise<void> {
-  const projectId = props.projectId
   const refName = currentRef.value
+  const started = tree
   if (!node.children && refName) {
     node.loading = true
     try {
-      const entries = await Kinotic.projectCode.findEntries(projectId, refName, node.key)
+      const entries = await Kinotic.projectCode.findEntries(props.projectId, refName, node.key)
       node.children = entries.map(toNode)
     } catch (err) {
       // the node of a tree the page has since replaced is shown nowhere, and neither is its failure
-      if (projectId === props.projectId && refName === currentRef.value) {
+      if (started === tree) {
         error.value = errorMessage(err, 'The directory could not be read')
       }
     } finally {
@@ -285,7 +287,8 @@ async function loadTree(): Promise<void> {
   nodes.value = []
   expandedKeys.value = {}
   if (refName) {
-    const current = () => projectId === props.projectId && refName === currentRef.value
+    const started = ++tree
+    const current = () => started === tree
     loadingTree.value = true
     try {
       const entries = await Kinotic.projectCode.findEntries(projectId, refName, null)
@@ -305,6 +308,7 @@ async function loadTree(): Promise<void> {
       }
     }
   } else {
+    tree++
     loadingTree.value = false
   }
 }
