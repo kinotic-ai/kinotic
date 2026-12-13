@@ -1,5 +1,5 @@
 <template>
-  <SignUpModalShell label="Choose your organization name" :organization-name="request.orgName">
+  <SignUpModalShell label="Choose your organization name" :organization-name="request.orgName" :person-name="request.displayName">
     <div class="login-form">
       <!-- Password form -->
       <div class="login-form__step">
