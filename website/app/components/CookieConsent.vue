@@ -24,7 +24,7 @@ const categories = [
   {
     key: 'marketing',
     label: 'Marketing',
-    description: 'Advertising cookies, and use of visit data by Google and Microsoft for ad measurement and personalization.',
+    description: 'Advertising cookies, the Meta Pixel, and use of visit data by Google and Microsoft for ad measurement and personalization.',
     model: marketing,
   },
 ]
