@@ -1,1 +1,0 @@
-{"id":"b5755256773cdb107db0e17caf23d331.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.gateway.internal.endpoints.stomp.EndpointConnectionHandlerTests.testIdleConnectionEndsWhenItsLoginSessionExpires","name":"testIdleConnectionEndsWhenItsLoginSessionExpires()","status":"passed","testResultsByEnv":{"default":"c0a0feb8809b9445bb1de463bf069120"}}
