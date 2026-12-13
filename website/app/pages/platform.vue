@@ -176,8 +176,8 @@ const ui = useSitePage()
 </div>
 <div class="k-ft-copy">
 <p class="k-ft-eye">Services &amp; APIs</p>
-<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 24px; letter-spacing: -0.01em; text-wrap: balance">Connect application behavior without rebuilding the connections.</h3>
-<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Write the service that performs the work. Kinotic provides a shared way for the rest of the application to find and call it.</p>
+<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 24px; letter-spacing: -0.01em; text-wrap: balance">Write the service. Kinotic wires it up.</h3>
+<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Write the code that does the work. Kinotic publishes it with a typed interface, so the rest of your application can find it and call it without custom wiring.</p>
 <NuxtLink class="k-ft-more" to="/features/services-and-apis"><span>Learn more</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 </div>
 </article>
