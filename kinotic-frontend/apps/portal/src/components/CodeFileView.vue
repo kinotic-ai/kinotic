@@ -11,11 +11,25 @@
   <pre v-else class="code-file-view m-0 overflow-auto font-mono text-[13px] leading-6"><code><span v-for="(line, index) in lines" :key="index" class="line">{{ line }}{{ '\n' }}</span></code></pre>
 </template>
 
-<script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+<script lang="ts">
 import { createBundledHighlighter, createSingletonShorthands } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import { bundledLanguages } from 'shiki/langs'
+
+// One highlighter for every file the page shows, so a language loaded for one file is ready for the next.
+// Each language and theme is its own chunk, fetched when a file first needs it.
+const { codeToHtml } = createSingletonShorthands(createBundledHighlighter({
+  langs: bundledLanguages,
+  themes: {
+    'github-light': () => import('shiki/themes/github-light.mjs'),
+    'github-dark': () => import('shiki/themes/github-dark.mjs')
+  },
+  engine: () => createJavaScriptRegexEngine()
+}))
+</script>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import type { RepositoryFile } from '@kinotic-ai/management-api'
 import { createDebug } from '@kinotic-ai/frontend-common'
 
@@ -32,16 +46,6 @@ const debug = createDebug('code-file-view')
 
 // Colouring runs on the page's thread, and past this many characters it is slow enough to notice
 const MAX_HIGHLIGHTED_LENGTH = 200_000
-
-// Each language and theme is its own chunk, fetched when a file first needs it
-const { codeToHtml } = createSingletonShorthands(createBundledHighlighter({
-  langs: bundledLanguages,
-  themes: {
-    'github-light': () => import('shiki/themes/github-light.mjs'),
-    'github-dark': () => import('shiki/themes/github-dark.mjs')
-  },
-  engine: () => createJavaScriptRegexEngine()
-}))
 
 const highlighted = ref<string | null>(null)
 
