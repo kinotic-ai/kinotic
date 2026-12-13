@@ -83,8 +83,15 @@ const ui = useSitePage()
 <div style="color: #28FEB4; white-space: nowrap">grok plugin install kinotic-ai/agent-plugin --trust</div>
 </template>
 </div>
+<template v-if="ui.isClaude">
+<div>2. Tell me to run /reload-plugins, then wait for me to say it's done.</div>
+<div style="margin-top: 12px">3. Then call the kinotic-os authenticate tool and give me the sign-in link. If I don't have an account, the sign-in page has a "Create Organization" option.</div>
+<div style="margin-top: 12px">4. Once I'm signed in, ask me what I want to build.</div>
+</template>
+<template v-else>
 <div>2. Tell me what I need to do to sign in to Kinotic.</div>
 <div style="margin-top: 12px">3. Then ask me what I want to build.</div>
+</template>
 </div>
 </div>
 </div>

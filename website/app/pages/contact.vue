@@ -8,17 +8,37 @@ const ui = useSitePage()
 
 const form = reactive({ firstName: '', lastName: '', email: '', company: '', message: '' })
 
-// The site has no backend, so the form opens a message to the founders in the visitor's email app.
-const sendMessage = () => {
-  const subject = `Contact from ${form.firstName} ${form.lastName}, ${form.company}`
-  const body = [
-    `Name: ${form.firstName} ${form.lastName}`,
-    `Email: ${form.email}`,
-    `Company: ${form.company}`,
-    '',
-    form.message,
-  ].join('\n')
-  window.location.href = `mailto:founders@kinotic.ai?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+// Submissions go to the "Kinotic Website Contact" form in HubSpot (portal 248135517).
+const HUBSPOT_PORTAL_ID = '248135517'
+const HUBSPOT_FORM_ID = '429642ed-24f2-423b-8f77-a71681eb1ada'
+
+const status = ref<'idle' | 'sending' | 'sent' | 'error'>('idle')
+
+const sendMessage = async () => {
+  if (status.value === 'sending') return
+  status.value = 'sending'
+  const hutk = document.cookie.match(/(?:^|; )hubspotutk=([^;]+)/)?.[1]
+  try {
+    const res = await fetch(`https://api.hsforms.com/submissions/v3/integration/submit/${HUBSPOT_PORTAL_ID}/${HUBSPOT_FORM_ID}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: [
+          { objectTypeId: '0-1', name: 'firstname', value: form.firstName },
+          { objectTypeId: '0-1', name: 'lastname', value: form.lastName },
+          { objectTypeId: '0-1', name: 'email', value: form.email },
+          { objectTypeId: '0-1', name: 'company', value: form.company },
+          { objectTypeId: '0-1', name: 'message', value: form.message },
+        ],
+        context: { pageUri: window.location.href, pageName: document.title, ...(hutk ? { hutk } : {}) },
+      }),
+    })
+    if (!res.ok) throw new Error(`HubSpot returned ${res.status}`)
+    status.value = 'sent'
+  } catch (err) {
+    console.error(err)
+    status.value = 'error'
+  }
 }
 </script>
 
@@ -43,6 +63,8 @@ const sendMessage = () => {
 </ul>
 </div>
 <div style="flex: 1 1 380px; min-width: 0; max-width: 520px"><form class="k-ct-card" aria-label="Contact form" @submit.prevent="sendMessage">
+<div v-if="status === 'sent'" role="status" style="padding: 24px 0"><p class="k-ct-label" style="margin: 0; font-size: 22px; color: #171717">Thanks, we got your message.</p><p class="k-ct-note" style="margin-top: 12px; font-size: 15px">We'll get back to you soon at {{ form.email }}.</p></div>
+<template v-else>
 <div class="k-ct-pair">
 <label class="k-ct-field"><span class="k-ct-label">First name<span aria-hidden="true">*</span></span><input v-model.trim="form.firstName" class="k-ct-in" type="text" name="firstName" autocomplete="given-name" required></label>
 <label class="k-ct-field"><span class="k-ct-label">Last name<span aria-hidden="true">*</span></span><input v-model.trim="form.lastName" class="k-ct-in" type="text" name="lastName" autocomplete="family-name" required></label>
@@ -50,8 +72,10 @@ const sendMessage = () => {
 <label class="k-ct-field"><span class="k-ct-label">Email<span aria-hidden="true">*</span></span><input v-model.trim="form.email" class="k-ct-in" type="email" name="email" autocomplete="email" required></label>
 <label class="k-ct-field"><span class="k-ct-label">Company name<span aria-hidden="true">*</span></span><input v-model.trim="form.company" class="k-ct-in" type="text" name="company" autocomplete="organization" required></label>
 <label class="k-ct-field"><span class="k-ct-label">Please share anything else we should know<span aria-hidden="true">*</span></span><textarea v-model.trim="form.message" class="k-ct-in k-ct-area" name="message" rows="4" required></textarea></label>
-<p class="k-ct-note">Submitting opens your email app with this message to founders@kinotic.ai. By sending it, you agree to our <NuxtLink to="/privacy-policy">privacy policy</NuxtLink>.</p>
-<div class="k-ct-actions"><button type="submit" class="k-btn k-ct-sub">Submit</button></div>
+<p v-if="status === 'error'" class="k-ct-note" role="alert" style="color: #B42318">Something went wrong sending your message. Please try again, or email us at <a href="mailto:founders@kinotic.ai">founders@kinotic.ai</a>.</p>
+<p class="k-ct-note">By submitting, you agree to our <NuxtLink to="/privacy-policy">privacy policy</NuxtLink>.</p>
+<div class="k-ct-actions"><button type="submit" class="k-btn k-ct-sub" :disabled="status === 'sending'">{{ status === 'sending' ? 'Sending…' : 'Submit' }}</button></div>
+</template>
 </form></div>
 </div>
 </div>
