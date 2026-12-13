@@ -562,11 +562,12 @@ locals {
         exec gitea -c "$GITEA_APP_INI" web
       EOT
       }
-      uid      = 1000
-      gid      = 1000
-      wait_for = null
-      verify   = "curl -sf http://${local.gitea_private_ip}:3000/api/healthz >/dev/null"
-      timeout  = 300
+      uid        = 1000
+      gid        = 1000
+      wait_for   = null
+      verify     = "curl -sf http://${local.gitea_private_ip}:3000/api/healthz >/dev/null"
+      done_while = null
+      timeout    = 300
     }
     "${var.name_prefix}kinotic-migration" = {
       vm_id         = 120 + var.vmid_offset
