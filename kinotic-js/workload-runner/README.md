@@ -71,9 +71,11 @@ fails the run naming the UI. `publish-ui.ts` later uploads `dist` as it is: file
 hash in their name and are cached for a year, everything else is never cached, and every
 blob is stamped with the commit so the deploy can delete what older publishes left.
 
-The git token travels as a per-invocation `http.extraheader`, never written to
-`.git/config` or embedded in the remote URL — the checkout is a shared host directory and
-must not hold a credential.
+The git token travels as an `http.extraheader` in the environment of the fetch alone
+(`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`), never written to
+`.git/config`, embedded in the remote URL or passed as an argument — the checkout is a shared
+host directory and must not hold a credential, and a command that fails is logged with its
+arguments. The install and the builds that follow the fetch run without `GIT_TOKEN`.
 
 `publish-ui.ts` — one-shot, exits 0 on success. Runs after the sync on the same checkout,
 mounted read-only, with no Kinotic credentials: it uploads every built UI into its site's

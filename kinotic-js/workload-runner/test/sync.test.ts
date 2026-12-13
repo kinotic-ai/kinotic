@@ -255,6 +255,62 @@ describe('sync entrypoint', () => {
         expect(existsSync(join(workspaceDir, '.kinotic', 'reload'))).toBe(false)
     }, 30_000)
 
+    it('presents the token to the remote and names a failed fetch without it', async () => {
+        const authorizations: string[] = []
+        const server = Bun.serve({
+            port: 0,
+            fetch(request) {
+                authorizations.push(request.headers.get('authorization') ?? '')
+                return new Response('not a repository', { status: 404 })
+            },
+        })
+        try {
+            const child = Bun.spawn(['bun', SYNC], {
+                env: {
+                    ...process.env,
+                    GIT_CLONE_URL: `http://127.0.0.1:${server.port}/fixture.git`,
+                    GIT_REF: 'main',
+                    GIT_TOKEN: 'ghs_fixture_token',
+                    KINOTIC_WORKSPACE_DIR: workspaceDir,
+                },
+                stdout: 'pipe',
+                stderr: 'pipe',
+            })
+            const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+            expect(await child.exited).not.toBe(0)
+
+            const header = `basic ${Buffer.from('x-access-token:ghs_fixture_token').toString('base64')}`
+            expect(authorizations).toContain(header)
+            // the failed fetch is named without the credential it presented
+            expect(stderr).toContain('git fetch --depth 1 origin main exited with')
+            expect(stdout + stderr).not.toContain(header)
+            expect(stdout + stderr).not.toContain('ghs_fixture_token')
+        } finally {
+            await server.stop(true)
+        }
+    }, 30_000)
+
+    it('runs the project\'s install scripts without the token', () => {
+        writeFileSync(join(seedDir, 'package.json'), JSON.stringify({
+            name: 'fixture',
+            version: '1.0.0',
+            scripts: { postinstall: 'echo "token=$GIT_TOKEN" > postinstall.txt' },
+        }))
+        git(seedDir, 'add', '.')
+        git(seedDir, 'commit', '-m', 'postinstall')
+        git(seedDir, 'push', `file://${originDir}`, 'main')
+
+        const result = runSync({
+            GIT_CLONE_URL: `file://${originDir}`,
+            GIT_REF: git(seedDir, 'rev-parse', 'HEAD'),
+            GIT_TOKEN: 'ghs_fixture_token',
+            KINOTIC_WORKSPACE_DIR: workspaceDir,
+        })
+
+        expect(result.status).toBe(0)
+        expect(readFileSync(join(workspaceDir, 'postinstall.txt'), 'utf-8').trim()).toBe('token=')
+    }, 30_000)
+
     it('never persists the token into the shared checkout', () => {
         const sha = git(seedDir, 'rev-parse', 'HEAD')
 
