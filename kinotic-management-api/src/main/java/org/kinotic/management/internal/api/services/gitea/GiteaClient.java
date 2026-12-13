@@ -352,31 +352,50 @@ public class GiteaClient {
         Validate.isTrue(pageNumber >= 0, "pageNumber must not be negative");
         // Gitea pages a list filtered by a path in its own size whatever limit is asked for, so every list is read
         // in pages of that size and the page asked for is cut from the one or two that hold it
-        int first = pageNumber * pageSize;
-        int giteaPage = first / COMMIT_PAGE_SIZE + 1;
-        int offset = first % COMMIT_PAGE_SIZE;
-        return findCommitPage(fullName, ref, path, giteaPage).compose(page -> {
-            Future<Page<RepositoryCommit>> ret;
-            if (offset + pageSize > COMMIT_PAGE_SIZE && page.getContent().size() == COMMIT_PAGE_SIZE) {
-                ret = findCommitPage(fullName, ref, path, giteaPage + 1).map(next -> {
-                    List<RepositoryCommit> commits = new ArrayList<>(page.getContent());
-                    commits.addAll(next.getContent());
-                    return new Page<>(commits, page.getTotalElements());
-                });
-            } else {
-                ret = Future.succeededFuture(page);
-            }
-            return ret;
-        }).map(read -> new Page<>(read.getContent().stream().skip(offset).limit(pageSize).toList(), read.getTotalElements()));
+        long first = (long) pageNumber * pageSize;
+        Validate.isTrue(first / COMMIT_PAGE_SIZE < Integer.MAX_VALUE, "pageNumber is too large");
+        int giteaPage = (int) (first / COMMIT_PAGE_SIZE) + 1;
+        int offset = (int) (first % COMMIT_PAGE_SIZE);
+        Future<Page<RepositoryCommit>> read;
+        if (offset + pageSize > COMMIT_PAGE_SIZE) {
+            // both of Gitea's pages are read at the commit the ref names now, so a push between the two reads
+            // cannot shift the second against the first
+            read = findCommitPage(fullName, ref, "", 1, 1).compose(head -> {
+                Future<Page<RepositoryCommit>> ret;
+                if (head.getContent().isEmpty()) {
+                    ret = Future.succeededFuture(head);
+                } else {
+                    String sha = head.getContent().getFirst().getSha();
+                    ret = findCommitPage(fullName, sha, path, giteaPage, COMMIT_PAGE_SIZE).compose(page -> {
+                        Future<Page<RepositoryCommit>> both;
+                        if (page.getContent().size() == COMMIT_PAGE_SIZE) {
+                            both = findCommitPage(fullName, sha, path, giteaPage + 1, COMMIT_PAGE_SIZE).map(next -> {
+                                List<RepositoryCommit> commits = new ArrayList<>(page.getContent());
+                                commits.addAll(next.getContent());
+                                return new Page<>(commits, page.getTotalElements());
+                            });
+                        } else {
+                            both = Future.succeededFuture(page);
+                        }
+                        return both;
+                    });
+                }
+                return ret;
+            });
+        } else {
+            read = findCommitPage(fullName, ref, path, giteaPage, COMMIT_PAGE_SIZE);
+        }
+        return read.map(commits -> new Page<>(commits.getContent().stream().skip(offset).limit(pageSize).toList(),
+                                              commits.getTotalElements()));
     }
 
-    // One of Gitea's own pages of commits, the first being 1
-    private Future<Page<RepositoryCommit>> findCommitPage(String fullName, String ref, String path, int giteaPage) {
+    // One of Gitea's pages of commits, the first being 1; a list filtered by a path holds COMMIT_PAGE_SIZE whatever the limit
+    private Future<Page<RepositoryCommit>> findCommitPage(String fullName, String ref, String path, int giteaPage, int limit) {
         // stat, verification and files each cost Gitea a Git call per commit for what a commit list leaves out
         String uri = "/repos/" + fullName + "/commits?stat=false&verification=false&files=false"
                      + "&sha=" + encode(ref)
                      + (path.isEmpty() ? "" : "&path=" + encode(path))
-                     + "&limit=" + COMMIT_PAGE_SIZE + "&page=" + giteaPage;
+                     + "&limit=" + limit + "&page=" + giteaPage;
         return send(HttpMethod.GET, uri, null).compose(response -> {
             Future<Page<RepositoryCommit>> ret;
             // 409: Gitea's answer for a repository with no commit

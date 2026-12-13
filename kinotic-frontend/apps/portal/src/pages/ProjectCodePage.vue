@@ -140,6 +140,8 @@ const totalCommits = ref(0)
 const loadingCommits = ref(false)
 // Counts the lists of commits the page has started, so a page of commits that arrives for an earlier list is dropped
 let commitList = 0
+// Counts the file reads the page has started, so a file that arrives for an earlier selection is dropped
+let fileRequest = 0
 
 const repoHostName = computed(() => project.value?.repoHost === RepoHostType.GITHUB ? 'GitHub' : 'another host')
 
@@ -341,7 +343,8 @@ async function loadFile(): Promise<void> {
   const projectId = props.projectId
   const refName = currentRef.value
   const path = currentPath.value
-  const current = () => projectId === props.projectId && refName === currentRef.value && path === currentPath.value
+  const started = ++fileRequest
+  const current = () => started === fileRequest
   file.value = null
   if (refName && path) {
     loadingFile.value = true
