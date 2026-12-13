@@ -14,7 +14,7 @@ Each page describes itself to search engines with `usePageSeo`. The A/B test ver
 
 Every link to `https://portal.kinotic.ai/signup` records a `cloud_beta_cta_clicked` event in Google Analytics, with a `placement` parameter, and in Microsoft Clarity, with the session tagged `cloud_beta_cta_placement`. On the marketing site pages the placement is `nav`, `hero`, `cta` (the closing section), or the id of the section holding the link. `app/components/home/CloudBetaLink.vue`, the button on the Quick Start's Cloud tab and the `/V2` and `/V3` pages, sends `hero`, `cta` or `docs`. The portal records the rest of the funnel, `cloud_signup_started` and `cloud_signup_completed`, in its own data stream of the same Google Analytics property (see `kinotic-frontend/apps/portal/ENV_SETUP.md`).
 
-Copying a coding agent's prompt on a marketing site page records `agent_prompt_copied` with an `agent` parameter (`Claude Code`, `Codex` or `Grok Build`), and copying the install command records `install_command_copied`.
+Copying the install command on a marketing site page records `install_command_copied`.
 
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 

@@ -5,21 +5,8 @@ import { trackGoogleAnalyticsEvent } from '~/utils/googleAnalytics'
 const INSTALL_COMMAND = 'curl -fsSL https://kinotic.ai/install | sh'
 const SIGNUP_URL = 'https://portal.kinotic.ai/signup'
 
-/** The coding agents the "one prompt" tabs offer, with the commands that install the Kinotic plugin in each. */
-const AGENTS = [
-  {
-    name: 'Claude Code',
-    commands: ['   claude plugin marketplace add kinotic-ai/agent-plugin', '   claude plugin install kinotic@kinotic'],
-  },
-  {
-    name: 'Codex',
-    commands: ['   codex plugin marketplace add kinotic-ai/agent-plugin', '   codex plugin add kinotic@kinotic'],
-  },
-  {
-    name: 'Grok Build',
-    commands: ['   grok plugin install kinotic-ai/agent-plugin --trust'],
-  },
-]
+/** The coding agents the "one prompt" tabs offer. */
+const AGENTS = ['Claude Code', 'Codex', 'Grok Build']
 
 // Accordion steps and scroll-tracked feature cards on the page with the most of each.
 const STEP_COUNT = 5
@@ -100,7 +87,6 @@ export function useSitePage() {
   const step = ref(0)
   const featureCard = ref(0)
   const copyStatus = ref('')
-  const promptStatus = ref('')
   const slideIn = ref<SlideDirection | null>(null)
   const slideOut = ref<SlideDirection | null>(null)
   const nextSectionVisible = ref(false)
@@ -174,7 +160,7 @@ export function useSitePage() {
     openVid: chrome.openVid,
     playVideo: chrome.playVideo,
 
-    aiTool: computed(() => AGENTS[agent.value]!.name),
+    aiTool: computed(() => AGENTS[agent.value]!),
     isClaude: computed(() => agent.value === 0),
     isCodex: computed(() => agent.value === 1),
     isGrok: computed(() => agent.value === 2),
@@ -182,22 +168,7 @@ export function useSitePage() {
     ...indexed(AGENTS.length, index => computed(() => String(agent.value === index)), 's'),
     ...indexed(AGENTS.length, index => () => {
       agent.value = index
-      promptStatus.value = ''
     }, 'p'),
-    promptStatus,
-    copyPrompt: async () => {
-      const text = [
-        'I want to build and deploy an app on Kinotic. Set yourself up first:',
-        '',
-        '1. Install the Kinotic plugin by running:',
-        ...AGENTS[agent.value]!.commands,
-        '2. Tell me what I need to do to sign in to Kinotic.',
-        '3. Then ask me what I want to build.',
-      ].join('\n')
-      const copied = await copyText(text)
-      promptStatus.value = copied ? 'Copied' : 'Select the text to copy'
-      if (copied) track('agent_prompt_copied', { agent: AGENTS[agent.value]!.name })
-    },
     copyStatus,
     copy: async () => {
       const copied = await copyText(INSTALL_COMMAND)
