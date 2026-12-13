@@ -4,9 +4,17 @@
 
 This is the default Docus starter template that provides everything you need to build beautiful documentation sites with Markdown and Vue components.
 
+## Marketing site pages
+
+The home page, platform, enterprise, feature, solution, industry, blog, company, contact and legal pages use the `site` layout (`app/layouts/site.vue`), which supplies the design tokens they are drawn with. Each page carries its own markup and a stylesheet scoped to a `k-site-<page>` class, and shares the navigation bar, footer, cookie dialog and video dialog in `app/components/site/`. Their interactive state (menus, agent tabs, accordions, the slide between feature pages) comes from `useSiteChrome` and `useSitePage` in `app/composables/`.
+
+Each page describes itself to search engines with `usePageSeo`. The A/B test versions of the home page (`/homepage/a`, `/homepage/b`, `/homepage/c`, `/homepage/e`) and of the Builders page (`/solutions/builders/variant*`) name the original as their canonical URL and stay out of the sitemap. A new indexable page goes in `sitePages` in `nuxt.config.ts`, which feeds both the sitemap and prerendering; a page with no link to it goes in `unlinkedPages`.
+
 ## Kinotic Cloud beta call to action
 
-The homepage hero, the homepage's closing section and the Quick Start's Cloud tab each render `app/components/home/CloudBetaLink.vue`, a button to `https://portal.kinotic.ai/signup`. A click records a `cloud_beta_cta_clicked` event in Google Analytics, with a `placement` parameter of `hero`, `cta` or `docs`, and in Microsoft Clarity, with the session tagged `cloud_beta_cta_placement`. The portal records the rest of the funnel, `cloud_signup_started` and `cloud_signup_completed`, in its own data stream of the same Google Analytics property (see `kinotic-frontend/apps/portal/ENV_SETUP.md`).
+Every link to `https://portal.kinotic.ai/signup` records a `cloud_beta_cta_clicked` event in Google Analytics, with a `placement` parameter, and in Microsoft Clarity, with the session tagged `cloud_beta_cta_placement`. On the marketing site pages the placement is `nav`, `hero`, `cta` (the closing section), or the id of the section holding the link. `app/components/home/CloudBetaLink.vue`, the button on the Quick Start's Cloud tab and the `/V2` and `/V3` pages, sends `hero`, `cta` or `docs`. The portal records the rest of the funnel, `cloud_signup_started` and `cloud_signup_completed`, in its own data stream of the same Google Analytics property (see `kinotic-frontend/apps/portal/ENV_SETUP.md`).
+
+Copying a coding agent's prompt on a marketing site page records `agent_prompt_copied` with an `agent` parameter (`Claude Code`, `Codex` or `Grok Build`), and copying the install command records `install_command_copied`.
 
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 
