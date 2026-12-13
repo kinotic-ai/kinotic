@@ -378,7 +378,7 @@ locals {
         # past kinotic.managementApi.gitea.organizationStorageLimit an organization's last push takes it
         GITEA__git_0X2E_config__receive_0X2E_maxInputSize = "524288000"
         GITEA__database__DB_TYPE              = "sqlite3"
-        GITEA__webhook__ALLOWED_HOST_LIST     = "private"
+        GITEA__security__ALLOWED_HOST_LIST    = "private"
         # Push webhooks go to the management server's private address, which its certificate, issued
         # for its public hostname, does not name; the deliveries are HMAC-signed, and this network
         # holds only the stack's own containers
@@ -392,6 +392,8 @@ locals {
       # the server starts, so the servers' first request finds both
       files = { "start.sh" = <<-EOT
         set -e
+        # Gitea creates this with its first repository, and gitea dump fails without it
+        mkdir -p "$GITEA_WORK_DIR/git/repositories"
         gitea -c "$GITEA_APP_INI" migrate
         gitea -c "$GITEA_APP_INI" admin user list --admin | grep -q " $KINOTIC_GITEA_ADMIN_USERNAME " \
           || gitea -c "$GITEA_APP_INI" admin user create --admin --must-change-password=false \
