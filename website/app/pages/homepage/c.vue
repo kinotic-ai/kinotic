@@ -114,7 +114,7 @@ const ui = useSitePage()
 </NuxtLink>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 24px">
-<NuxtLink class="k-card" to="/features/identity-and-tenant-boundaries" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
+<NuxtLink class="k-card" to="/features/enterprise-security" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
 <div aria-hidden="true" style="display: flex; align-items: center; margin-top: 16px; margin-bottom: auto; padding-bottom: 24px">
 <span style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; box-sizing: border-box; border: 1.5px solid #009F68; border-radius: 50%; background: #E4F6EF; color: #087A58"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg></span>
 <span style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-left: -12px; box-sizing: border-box; border: 1.5px solid #171717; border-radius: 50%; background: #ffffff; color: #171717"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg></span>
@@ -123,7 +123,7 @@ const ui = useSitePage()
 <span style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: var(--radius-xl); background: #0F1011; color: #28FEB4"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"></circle><path d="M11.2 11.8L20 3M16.5 6.5l3 3M14 9l2 2"></path></svg></span>
 </div>
 <span style="font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; color: #087A58">03</span>
-<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 20px; line-height: 1.2; color: #171717">Identity</h3>
+<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 20px; line-height: 1.2; color: #171717">Enterprise Security</h3>
 <p style="margin: 0; font-family: var(--font-body); font-size: 16px; line-height: 1.4; color: #45444A">Configure identities</p>
 </NuxtLink>
 <NuxtLink class="k-card" to="/features/push-to-deploy" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">

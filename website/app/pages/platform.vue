@@ -21,7 +21,7 @@ const ui = useSitePage()
 <div style="flex: 1 1 380px; min-width: 0; align-self: center; padding-bottom: clamp(36px, 6cqi, 84px)">
 <div style="margin: 0 0 16px; font-family: var(--font-display); font-weight: 400; font-size: clamp(16px, 1.5cqi, 19px); letter-spacing: -0.01em; color: #8A8A92">Platform overview</div>
 <h1 style="margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(40px, 5.2cqi, 68px); line-height: 1.04; letter-spacing: -0.03em; color: #ffffff; text-wrap: balance">The Kinotic <span class="k-serif">Platform</span></h1>
-<p style="margin: 22px 0 0; max-width: 440px; font-family: var(--font-display); font-weight: 300; font-size: clamp(18px, 1.9cqi, 22px); line-height: 1.4; letter-spacing: -0.01em; color: #E3E3EA">Data, services, identity and deployment. One foundation for what you build with AI.</p>
+<p style="margin: 22px 0 0; max-width: 440px; font-family: var(--font-display); font-weight: 300; font-size: clamp(18px, 1.9cqi, 22px); line-height: 1.4; letter-spacing: -0.01em; color: #E3E3EA">Data, services, security and deployment. One foundation for what you build with AI.</p>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 52px">
 <NuxtLink class="k-btn" to="/getting-started/quick-start" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 26px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: var(--brand-green); color: #08090A">Start Building Free <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 <button type="button" class="k-link" aria-haspopup="dialog" @click="ui.openVid" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--font-body); font-weight: 500; font-size: 15px; color: #ffffff; text-decoration: none; padding: 0; border: 0; background: transparent; cursor: pointer"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#ffffff"></circle><path d="M8.2 6.4v7.2l5.6-3.6z" fill="#08090A"></path></svg>See How It Works</button>
@@ -147,8 +147,8 @@ const ui = useSitePage()
 <img src="/images/site/platform-identity.svg" alt="" style="display: block; width: 100%; height: 100%; object-fit: contain" loading="lazy" decoding="async">
 </div>
 <div style="padding: 28px 24px 30px">
-<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 22px; letter-spacing: -0.01em">Identity &amp; Tenant Boundaries</h3>
-<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Tie access to authenticated participants, application scope and configured tenant context.</p>
+<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 22px; letter-spacing: -0.01em">Enterprise Security &amp; Multi-Tenancy</h3>
+<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Built-in sign-in, access control, and tenant isolation. Every user, service, and agent sees only the data it's allowed to.</p>
 </div>
 </article>
 </div>
@@ -176,8 +176,8 @@ const ui = useSitePage()
 </div>
 <div class="k-ft-copy">
 <p class="k-ft-eye">Services &amp; APIs</p>
-<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 24px; letter-spacing: -0.01em; text-wrap: balance">Connect application behavior without rebuilding the connections.</h3>
-<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Write the service that performs the work. Kinotic provides a shared way for the rest of the application to find and call it.</p>
+<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 24px; letter-spacing: -0.01em; text-wrap: balance">Write the service. Kinotic wires it up.</h3>
+<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Write the code that does the work. Kinotic publishes it with a typed interface, so the rest of your application can find it and call it without custom wiring.</p>
 <NuxtLink class="k-ft-more" to="/features/services-and-apis"><span>Learn more</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 </div>
 </article>
@@ -186,10 +186,10 @@ const ui = useSitePage()
 <div class="k-ft-win"><div class="k-ft-bar"><span>acme</span><span>/</span><span>Access</span><span>/</span><b>Participants</b></div><div class="k-ft-body"><div class="k-ft-h"><span>Participants</span><span class="is-fit"><span class="k-ft-btn">Add provider</span></span></div><div class="k-ft-tbl"><div class="k-ft-r is-head"><span>Participant</span><span class="is-fit">Type</span><span>Tenant</span></div><div class="k-ft-r"><span>Dana Whitfield</span><span class="is-fit"><span class="k-ft-chip">Human</span></span><span>Northwind</span></div><div class="k-ft-r"><span>Luis Ortega</span><span class="is-fit"><span class="k-ft-chip">Human</span></span><span>Globex</span></div><div class="k-ft-r"><span class="k-ft-mono">billing-sync</span><span class="is-fit"><span class="k-ft-chip is-info">Machine</span></span><span>Northwind</span></div><div class="k-ft-r"><span class="k-ft-mono">support-console</span><span class="is-fit"><span class="k-ft-chip is-warn">Delegated</span></span><span>All tenants</span></div></div></div></div><div class="k-ft-pop"><div class="k-ft-pop-h">Access check</div><div class="k-ft-pop-r"><span class="k-ft-mut">Northwind → own record</span><span><span class="k-ft-chip is-ok">Permitted</span></span></div><div class="k-ft-pop-r"><span class="k-ft-mut">Northwind → Globex</span><span><span class="k-ft-chip is-bad">Denied</span></span></div></div>
 </div>
 <div class="k-ft-copy">
-<p class="k-ft-eye">Identity &amp; Tenant Boundaries</p>
-<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 24px; letter-spacing: -0.01em; text-wrap: balance">Keep identity connected to the application it belongs to.</h3>
-<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Know who is connecting and which application and tenant context they act within, with sign-in and documented access boundaries in the platform foundation.</p>
-<NuxtLink class="k-ft-more" to="/features/identity-and-tenant-boundaries"><span>Learn more</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
+<p class="k-ft-eye">Enterprise Security &amp; Multi-Tenancy</p>
+<h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; line-height: 1.2; color: #171717; font-size: 24px; letter-spacing: -0.01em; text-wrap: balance">Enterprise security and multi-tenancy, built in.</h3>
+<p style="margin: 12px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.45; color: #45444A">Know who's connecting, what they can touch, and which customer's data they're acting on, without building auth and tenant isolation yourself.</p>
+<NuxtLink class="k-ft-more" to="/features/enterprise-security"><span>Learn more</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 </div>
 </article>
 <article class="k-ft" :class="ui.f3">
