@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { HeaderLink } from '~~/page-meta'
+/** A header link. `external` renders a plain anchor, for targets outside the Vue router. */
+interface HeaderLink {
+  label: string
+  to: string
+  external?: boolean
+}
 
 const SITE_LINKS: HeaderLink[] = [
   { label: 'Home', to: '/' },
@@ -8,36 +13,13 @@ const SITE_LINKS: HeaderLink[] = [
 ]
 const SITE_CTA: HeaderLink = { label: 'Get Started', to: '/getting-started/quick-start' }
 
-// How far below the viewport top a section has to reach before its link counts as current.
-const SPY_LINE = 140
-
 const route = useRoute()
-const links = computed(() => route.meta.headerNav?.links ?? SITE_LINKS)
-const cta = computed(() => route.meta.headerNav?.cta ?? SITE_CTA)
 
 const scrolled = ref(false)
 const menuOpen = ref(false)
-const activeAnchor = ref('')
-
-const passedSpyLine = (link: HeaderLink) => {
-  const target = link.to.startsWith('#') ? document.getElementById(link.to.slice(1)) : null
-  return target !== null && target.getBoundingClientRect().top <= SPY_LINE
-}
-
-// The current link is the last in-page section that has scrolled past the spy line; once
-// the call to action's own section passes it, no link is current.
-const currentAnchor = () => {
-  let current = ''
-  for (const link of links.value) {
-    if (passedSpyLine(link)) current = link.to
-  }
-  if (passedSpyLine(cta.value)) current = ''
-  return current
-}
 
 const onScroll = () => {
   scrolled.value = window.scrollY > 24
-  activeAnchor.value = currentAnchor()
 }
 
 onMounted(() => {
@@ -50,11 +32,9 @@ onBeforeUnmount(() => {
 })
 
 // Covers navigation that bypasses the menu's own click handler — browser back
-// and forward while the overlay is open. The new page's sections exist only after
-// it renders, so the current link is recomputed on the next tick.
-watch(() => route.fullPath, async () => {
+// and forward while the overlay is open.
+watch(() => route.fullPath, () => {
   menuOpen.value = false
-  await nextTick()
   onScroll()
 })
 </script>
@@ -69,16 +49,14 @@ watch(() => route.fullPath, async () => {
       <div class="knav__right">
         <nav class="knav__links" aria-label="Main">
           <NuxtLink
-            v-for="link in links"
+            v-for="link in SITE_LINKS"
             :key="link.to"
             :to="link.to"
             :external="link.external"
-            :class="{ 'is-current': link.to === activeAnchor }"
-            :aria-current="link.to === activeAnchor ? 'location' : undefined"
           >{{ link.label }}</NuxtLink>
         </nav>
 
-        <NuxtLink :to="cta.to" :external="cta.external" class="knav__cta">{{ cta.label }}</NuxtLink>
+        <NuxtLink :to="SITE_CTA.to" :external="SITE_CTA.external" class="knav__cta">{{ SITE_CTA.label }}</NuxtLink>
 
         <button
           class="knav__toggle"
@@ -96,7 +74,7 @@ watch(() => route.fullPath, async () => {
     </div>
 
     <nav v-show="menuOpen" id="knav-menu" class="knav__menu" aria-label="Main" @click="menuOpen = false">
-      <NuxtLink v-for="link in [...links, cta]" :key="link.to" :to="link.to" :external="link.external">{{ link.label }}</NuxtLink>
+      <NuxtLink v-for="link in [...SITE_LINKS, SITE_CTA]" :key="link.to" :to="link.to" :external="link.external">{{ link.label }}</NuxtLink>
     </nav>
   </header>
 </template>
@@ -144,7 +122,6 @@ watch(() => route.fullPath, async () => {
 }
 
 .knav__links a {
-  position: relative;
   font-family: var(--font-k-body);
   font-size: 14px;
   color: var(--color-k-muted);
@@ -152,28 +129,9 @@ watch(() => route.fullPath, async () => {
   transition: color 0.2s ease;
 }
 
-/* The red underline marking the current in-page section, grown from the left. */
-.knav__links a::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 12px);
-  height: 2px;
-  background: var(--color-k-red);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 .knav__links a:hover,
-.knav__links a.router-link-active,
-.knav__links a.is-current {
+.knav__links a.router-link-active {
   color: #fff;
-}
-
-.knav__links a.is-current::after {
-  transform: scaleX(1);
 }
 
 .knav__cta {
