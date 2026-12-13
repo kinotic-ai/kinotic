@@ -28,7 +28,7 @@ const ui = useSitePage()
 <h1 style="margin: 0; max-width: 980px; font-family: var(--font-display); font-weight: 600; font-size: clamp(36px, 4.8cqi, 64px); line-height: 1.04; letter-spacing: -0.03em; color: #171717"><span style="display: block">Give your coding agent</span><span class="k-serif" style="display: block">a platform to build on.</span></h1>
 <p style="margin: 24px 0 0; max-width: 660px; font-family: var(--font-display); font-weight: 400; font-size: clamp(17px, 1.7cqi, 20px); line-height: 1.45; letter-spacing: -0.01em; color: #45444A; text-wrap: pretty">Connect a supported coding agent to Kinotic, define the application you need and keep its work connected to projects, data and deployment.</p>
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; margin-top: 40px">
-<NuxtLink class="k-btn" to="/getting-started/quick-start" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 26px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #171717; color: #ffffff">Start the free beta <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
+<a class="k-btn" href="https://portal.kinotic.ai/signup" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 26px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #171717; color: #ffffff">Start the free beta <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></a>
 <NuxtLink class="k-btn" to="/getting-started/quick-start" style="box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 26px; border: 1px solid #171717; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: #ffffff; color: #171717">Follow the quickstart</NuxtLink>
 </div>
 </section>
@@ -91,7 +91,6 @@ const ui = useSitePage()
 </div>
 </article>
 </div>
-<p style="margin: 20px 0 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em; color: #6B6B73">Explanatory illustrations, not product screenshots.</p>
 </div>
 </section>
 

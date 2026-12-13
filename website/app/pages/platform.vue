@@ -259,7 +259,6 @@ const ui = useSitePage()
 </div>
 </article>
 </div>
-<p style="margin: 20px 0 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em; color: #6B6B73">Explanatory illustrations, not product screenshots.</p>
 </div>
 </section>
 
@@ -337,7 +336,7 @@ const ui = useSitePage()
 <span class="k-ping is-lg" style="left: 80.62%; top: 16.43%; animation-delay: 0.4s"></span>
 </div>
 <p style="margin: auto auto 0; max-width: 280px; font-family: var(--font-body); font-size: 14px; line-height: 1.45; color: #BDC1C9">Discuss an intended deployment in your own environment.</p>
-<NuxtLink class="k-btn" to="/" style="margin-top: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: transparent; color: #ffffff; border: 1px solid #6B6B73">Discuss Application</NuxtLink>
+<NuxtLink class="k-btn" to="/contact" style="margin-top: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 14px; text-decoration: none; background: transparent; color: #ffffff; border: 1px solid #6B6B73">Discuss Application</NuxtLink>
 </article>
 </div>
 </div>
