@@ -44,7 +44,7 @@ const save = (choice: ConsentChoice) => emit('save', choice)
       use our site, and Google and Microsoft may use this data for advertising.
       By default we collect only anonymous, cookieless data. Accept all, reject
       all, or choose by category.
-      <a href="/privacy" class="consent__link underline">
+      <a href="/privacy-policy" class="consent__link underline">
         Learn more
       </a>.
     </p>
