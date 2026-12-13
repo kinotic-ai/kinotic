@@ -7,6 +7,11 @@ const docsRedirects: Record<string, string> = {
   '/getting-started/local-only-setup': '/getting-started/quick-start',
 }
 
+// Permanent path moves for marketing pages. Cloudflare also lists these in public/_redirects.
+const permanentRedirects: Record<string, string> = {
+  '/features/identity-and-tenant-boundaries': '/features/enterprise-security',
+}
+
 // The marketing site's pages that search engines list. The A/B test versions of the home page and the
 // Builders page (/homepage/*, /solutions/builders/variant*) name their original as canonical instead, and
 // /cookie-settings is noindex.
@@ -16,7 +21,7 @@ const sitePages = [
   '/enterprise',
   '/features/data-and-search',
   '/features/services-and-apis',
-  '/features/identity-and-tenant-boundaries',
+  '/features/enterprise-security',
   '/features/push-to-deploy',
   '/features/observability',
   '/features/ai-development-workflows',
@@ -70,14 +75,22 @@ export default defineNuxtConfig({
   agentDiscovery: {
     robots: { aiPolicy: false },
   },
-  routeRules: Object.fromEntries(
-    Object.entries(docsRedirects).map(([from, to]) => [from, { redirect: to }]),
-  ),
+  routeRules: {
+    ...Object.fromEntries(
+      Object.entries(docsRedirects).map(([from, to]) => [from, { redirect: to }]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(permanentRedirects).map(([from, to]) => [
+        from,
+        { redirect: { to, statusCode: 301 } },
+      ]),
+    ),
+  },
   // Without an entry here `nuxt generate` emits no page for an unlinked URL, and the deployed URL 404s.
   // Every site page is listed too, so a page stays published if the last link to it is removed.
   nitro: {
     prerender: {
-      routes: [...sitePages, ...unlinkedPages, ...Object.keys(docsRedirects)],
+      routes: [...sitePages, ...unlinkedPages, ...Object.keys(docsRedirects), ...Object.keys(permanentRedirects)],
     },
   },
   // Fails `nuxt generate` on a link to a page that does not exist, or to a heading that does not
