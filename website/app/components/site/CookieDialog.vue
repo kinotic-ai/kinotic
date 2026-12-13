@@ -34,7 +34,7 @@ const ui = reactive({
 <div class="k-ck-anchor" data-cookie-consent>
 <div class="k-ck">
 <div class="k-ck-card" role="dialog" aria-label="Cookie settings">
-<p style="margin: 0; padding-bottom: 20px; border-bottom: 1px solid #E3E3EA; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #45444A; text-wrap: pretty">We use Microsoft Clarity and Google Analytics to understand how visitors use our site, and Google and Microsoft may use this data for advertising. By default we collect only anonymous, cookieless data. Accept all, reject all, or choose by category. <NuxtLink class="k-link" to="/privacy-policy" style="color: #171717; text-decoration: underline; text-underline-offset: 4px">Learn more<span class="k-sr-only"> about cookies in our Privacy Policy</span></NuxtLink>.</p>
+<p style="margin: 0; padding-bottom: 20px; border-bottom: 1px solid #E3E3EA; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #45444A; text-wrap: pretty">We use Microsoft Clarity and Google Analytics to understand how visitors use our site, and Google and Microsoft may use this data for advertising. With Marketing on, the Meta Pixel measures our ads on Facebook and Instagram. By default we collect only anonymous, cookieless data. Accept all, reject all, or choose by category. <NuxtLink class="k-link" to="/privacy-policy" style="color: #171717; text-decoration: underline; text-underline-offset: 4px">Learn more<span class="k-sr-only"> about cookies in our Privacy Policy</span></NuxtLink>.</p>
 <div class="k-ck-row">
 <div style="min-width: 0"><h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 17px; line-height: 1.3; color: #171717">Necessary</h3><p style="margin: 6px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #45444A; text-wrap: pretty">Keeps the site working and remembers this choice.</p></div>
 <span style="flex: none; font-family: var(--font-mono); font-size: 13px; color: #8A8A92">Always on</span>
@@ -44,7 +44,7 @@ const ui = reactive({
 <button type="button" class="k-ck-sw" :class="ui.ckACls" role="switch" :aria-checked="ui.ckAOn" aria-labelledby="ck-analytics" @click="ui.ckTogA"></button>
 </div>
 <div class="k-ck-row">
-<div style="min-width: 0"><h3 id="ck-marketing" style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 17px; line-height: 1.3; color: #171717">Marketing</h3><p style="margin: 6px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #45444A; text-wrap: pretty">Advertising cookies, and use of visit data by Google and Microsoft for ad measurement and personalization.</p></div>
+<div style="min-width: 0"><h3 id="ck-marketing" style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 17px; line-height: 1.3; color: #171717">Marketing</h3><p style="margin: 6px 0 0; font-family: var(--font-body); font-size: 16px; line-height: 1.5; color: #45444A; text-wrap: pretty">Advertising cookies, the Meta Pixel, and use of visit data by Google and Microsoft for ad measurement and personalization.</p></div>
 <button type="button" class="k-ck-sw" :class="ui.ckMCls" role="switch" :aria-checked="ui.ckMOn" aria-labelledby="ck-marketing" @click="ui.ckTogM"></button>
 </div>
 <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px 16px; padding-top: 16px">

@@ -35,8 +35,6 @@ import org.kinotic.domain.api.services.security.LocalAuthenticationService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
-import org.kinotic.managementserver.api.config.ManagementServerProperties;
-import org.kinotic.managementserver.api.config.TurnstileProperties;
 import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
 import org.springframework.stereotype.Component;
 
@@ -65,7 +63,6 @@ import java.util.Set;
 public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlowCompleter {
 
     private final AuthEndpointSupport authEndpointSupport;
-    private final ManagementServerProperties properties;
     private final KinoticDomainProperties domainProperties;
     private final KinoticManagementApiProperties managementApiProperties;
     private final ParticipantIdentityService identityService;
@@ -186,11 +183,8 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
      * the organizations in place of an email.
      */
     private void handleFindChallenge(RoutingContext ctx) {
-        TurnstileProperties turnstile = properties.getTurnstile();
-        JsonObject challenge = new JsonObject().put("showLinksInUI", !domainProperties.getDomain().getEmail().isEnabled());
-        if (turnstile.isEnabled()) {
-            challenge.put("turnstileSiteKey", turnstile.getSiteKey());
-        }
+        JsonObject challenge = turnstileVerifier.challenge()
+                                                .put("showLinksInUI", !domainProperties.getDomain().getEmail().isEnabled());
         ctx.response().putHeader("Content-Type", "application/json").end(challenge.encode());
     }
 

@@ -21,15 +21,9 @@ public class ManagementServerProperties {
      */
     private String issuerBaseUrl;
 
-    /** The Cloudflare Turnstile site the portal's find-my-organizations form presents and this server verifies. */
+    /** The Cloudflare Turnstile site the portal's sign-up and find-my-organizations forms present and this server verifies. */
     @Valid
     private TurnstileProperties turnstile = new TurnstileProperties();
-
-    /**
-     * Whether signing up with an email and a password is offered, as a demonstration server does: the portal's sign-up
-     * page offers it in place of GitHub alone, and {@code POST /api/auth/org/signup} accepts it.
-     */
-    private boolean passwordSignUp = false;
 
     /**
      * The OAuth issuer: {@link #issuerBaseUrl} where set, otherwise {@code managementApiBaseUrl}.

@@ -1,5 +1,6 @@
 import { setClarityConsent } from '~/utils/clarity'
 import { setGoogleAnalyticsConsent } from '~/utils/googleAnalytics'
+import { setMetaPixelConsent } from '~/utils/metaPixel'
 
 /**
  * The cookie holding the visitor's choice. It is set on the site's own domain and its subdomains, so the
@@ -48,8 +49,9 @@ export function persistConsent(choice: ConsentChoice): void {
     + `Max-Age=${CONSENT_MAX_AGE_SECONDS}; SameSite=Lax${domain}${secure}`
 }
 
-/** Grants or revokes each analytics provider's storage to match the visitor's choice. */
+/** Grants or revokes each analytics and advertising provider's storage to match the visitor's choice. */
 export function applyConsent(choice: ConsentChoice): void {
   setClarityConsent(choice)
   setGoogleAnalyticsConsent(choice)
+  setMetaPixelConsent(choice)
 }
