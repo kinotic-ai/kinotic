@@ -77,13 +77,13 @@
             />
           </IconField>
           <!-- The Cloudflare Turnstile challenge the server requires with the request, when it names a site -->
-          <div v-if="turnstileSiteKey" ref="turnstileEl" class="login-find__challenge"></div>
+          <div v-if="turnstile.siteKey.value" ref="turnstileEl" class="login-find__challenge"></div>
           <Button
             :label="showLinksInUI ? 'Find my organizations' : 'Email me my organizations'"
             class="login-submit"
             severity="secondary"
             :loading="sending"
-            :disabled="turnstileSiteKey !== null && !turnstileToken"
+            :disabled="turnstile.siteKey.value !== null && !turnstile.token.value"
             @click="findOrganizations"
           />
           <a href="#" class="login-link login-find__back" @click.prevent="finding = false">Back to sign in</a>
@@ -110,6 +110,7 @@ import { createDebug } from '@kinotic-ai/frontend-common'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
+import { useTurnstile } from '@/composables/useTurnstile'
 import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath, organizationSlug, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
 import { emailNotVerifiedMessage, providerDisplayName } from '@kinotic-ai/frontend-common'
 
@@ -119,32 +120,11 @@ const organization = ref<string>('')
 const email = ref<string>('')
 const finding = ref<boolean>(false)
 const sending = ref<boolean>(false)
-const turnstileSiteKey = ref<string | null>(null)
 // whether the find route answers with the organizations in place of an email
 const showLinksInUI = ref<boolean>(false)
 const foundOrganizations = ref<{ name: string, loginUrl: string }[] | null>(null)
-const turnstileToken = ref<string>('')
 const turnstileEl = ref<HTMLElement | null>(null)
-let turnstileWidget: string | null = null
-
-/** The Cloudflare Turnstile API its challenge script defines on the page. */
-interface Turnstile {
-  render(container: HTMLElement, options: {
-    sitekey: string
-    callback: (token: string) => void
-    'expired-callback'?: () => void
-    'error-callback'?: () => void
-  }): string
-  reset(widgetId: string): void
-  remove(widgetId: string): void
-}
-
-declare global {
-  interface Window { turnstile?: Turnstile }
-}
-
-const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-let turnstileLoading: Promise<Turnstile> | null = null
+const turnstile = useTurnstile(turnstileEl)
 const providers = ref<string[]>([])
 const organizationChoices = ref<OrganizationChoice[]>([])
 
@@ -180,66 +160,29 @@ watch(finding, open => {
     nextTick(() => focus(emailInput))
     void presentChallenge()
   } else {
-    dismissChallenge()
+    turnstile.dismiss()
   }
 })
 
 // The find route is open to anyone, so the server may require a Turnstile token with the request: GET names
 // the site whose challenge the page presents, or nothing when the deployment requires none
 async function presentChallenge() {
+  let siteKey: string | null = null
   try {
     const res = await fetch(apiUrl('/api/auth/org/login/find'), { credentials: 'same-origin' })
     const data = res.ok ? await res.json() : {}
-    turnstileSiteKey.value = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey : null
+    siteKey = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey : null
     showLinksInUI.value = data?.showLinksInUI === true
   } catch (err) {
     debug('Failed to load the find challenge: %O', err)
-    turnstileSiteKey.value = null
   }
-  if (!turnstileSiteKey.value) return
   try {
-    const turnstile = await loadTurnstile()
-    await nextTick()
-    if (turnstileEl.value && finding.value) {
-      turnstileWidget = turnstile.render(turnstileEl.value, {
-        sitekey: turnstileSiteKey.value,
-        callback: token => { turnstileToken.value = token },
-        'expired-callback': () => { turnstileToken.value = '' },
-        'error-callback': () => { turnstileToken.value = '' },
-      })
-    }
+    // the form may have been closed while the server answered
+    if (finding.value) await turnstile.present(siteKey)
   } catch (err) {
     debug('Failed to present the challenge: %O', err)
     displayError('Could not load the verification. Please try again later.')
   }
-}
-
-function dismissChallenge() {
-  if (turnstileWidget) {
-    window.turnstile?.remove(turnstileWidget)
-    turnstileWidget = null
-  }
-  turnstileToken.value = ''
-  turnstileSiteKey.value = null
-}
-
-// Loaded once, the first time a challenge is presented; the script defines window.turnstile
-function loadTurnstile(): Promise<Turnstile> {
-  if (!turnstileLoading) {
-    turnstileLoading = new Promise((resolve, reject) => {
-      if (window.turnstile) {
-        resolve(window.turnstile)
-        return
-      }
-      const script = document.createElement('script')
-      script.src = TURNSTILE_SCRIPT
-      script.async = true
-      script.onload = () => window.turnstile ? resolve(window.turnstile) : reject(new Error('Turnstile did not load'))
-      script.onerror = () => reject(new Error('Turnstile did not load'))
-      document.head.appendChild(script)
-    })
-  }
-  return turnstileLoading
 }
 
 /**
@@ -357,7 +300,7 @@ async function findOrganizations() {
     const res = await fetch(apiUrl('/api/auth/org/login/find'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.value, turnstileToken: turnstileToken.value || undefined })
+      body: JSON.stringify({ email: email.value, turnstileToken: turnstile.token.value || undefined })
     })
     if (!res.ok) {
       throw new Error(await readAuthError(res, 'Could not send the email'))
@@ -372,11 +315,7 @@ async function findOrganizations() {
     displayError(err instanceof Error ? err.message : 'Could not send the email')
   } finally {
     sending.value = false
-    // a token verifies once, so the next attempt needs a new one
-    if (turnstileWidget) {
-      window.turnstile?.reset(turnstileWidget)
-      turnstileToken.value = ''
-    }
+    turnstile.reset()
   }
 }
 

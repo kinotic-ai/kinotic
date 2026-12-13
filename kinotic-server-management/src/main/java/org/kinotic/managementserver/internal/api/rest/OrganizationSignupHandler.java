@@ -21,6 +21,8 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.managementserver.api.config.ManagementServerProperties;
+import org.kinotic.managementserver.api.config.TurnstileProperties;
+import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
@@ -45,11 +47,12 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     private final AuthEndpointSupport authEndpointSupport;
     private final KinoticManagementApiProperties managementApiProperties;
     private final ManagementServerProperties managementServerProperties;
+    private final TurnstileVerifier turnstileVerifier;
 
     @Override
     public void mountRoutes(Router router) {
-        router.get("/api/auth/org/signup/methods").handler(this::handleMethods);
-        // Email/password: form submit, then completion after the user clicks the email link.
+        // Email/password: the challenge, form submit, then completion after the user clicks the email link.
+        router.get("/api/auth/org/signup").handler(this::handleLocalSignUpChallenge);
         router.post("/api/auth/org/signup").handler(this::handleLocalSignUp);
         router.post("/api/auth/org/signup/complete").handler(this::handleLocalComplete);
         // Social (OIDC): start → IdP → the registration's callback → org-naming form → complete.
@@ -58,56 +61,60 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     }
 
     /**
-     * {@code GET /api/auth/org/signup/methods} — the ways the portal's sign-up page offers: {@code password}, whether
-     * it offers signing up with an email and a password beside GitHub.
+     * {@code GET /api/auth/org/signup} — what the page must present to sign up with an email: {@code turnstileSiteKey},
+     * the Cloudflare Turnstile site whose token the {@code POST} requires, absent when the deployment requires none.
      */
-    private void handleMethods(RoutingContext ctx) {
-        ctx.response()
-           .putHeader("Content-Type", "application/json")
-           .end(new JsonObject().put("password", managementServerProperties.isPasswordSignUp()).encode());
+    private void handleLocalSignUpChallenge(RoutingContext ctx) {
+        TurnstileProperties turnstile = managementServerProperties.getTurnstile();
+        JsonObject challenge = new JsonObject();
+        if (turnstile.isEnabled()) {
+            challenge.put("turnstileSiteKey", turnstile.getSiteKey());
+        }
+        ctx.response().putHeader("Content-Type", "application/json").end(challenge.encode());
     }
 
     /**
-     * {@code POST /api/auth/org/signup} — start email/password sign-up. Validates the request, stores a
-     * pending sign-up, and emails a verification link with the default verification email template.
-     * The founder's name, the org name and the password are collected later, at {@link #handleLocalComplete}. When email is disabled
-     * ({@code kinotic.domain.email.enabled} is {@code false}) the response carries the verification link as {@code verificationUrl}, for the UI to open at once. Refused with 403 unless
-     * {@code kinotic.managementServer.passwordSignUp} is set.
+     * {@code POST /api/auth/org/signup {email, turnstileToken}} — start email/password sign-up. Validates the request,
+     * stores a pending sign-up, and emails a verification link with the default verification email template.
+     * The founder's name, the org name and the password are collected later, at {@link #handleLocalComplete}. When email
+     * is disabled ({@code kinotic.domain.email.enabled} is {@code false}) the response carries the verification link as
+     * {@code verificationUrl}, for the UI to open at once. {@code 400} for a Turnstile token that is missing or refused,
+     * since the route is open to anyone and would otherwise send mail on demand.
      */
     private void handleLocalSignUp(RoutingContext ctx) {
-        if (!managementServerProperties.isPasswordSignUp()) {
-            ctx.response()
-               .setStatusCode(403)
-               .putHeader("Content-Type", "application/json")
-               .end(new JsonObject().put("error", "Signing up with an email and a password is not offered.").encode());
+        JsonObject body = authEndpointSupport.readJsonBody(ctx);
+        String email = body.getString("email");
+        if (email == null || email.isBlank()) {
+            authEndpointSupport.respondError(ctx, 400, "Email is required");
             return;
         }
-        try {
-            JsonObject body = ctx.body().asJsonObject();
-            String email = body.getString("email");
+        turnstileVerifier.verify(body.getString("turnstileToken"))
+                         .onSuccess(human -> {
+                             if (human) {
+                                 startLocalSignUp(ctx, email);
+                             } else {
+                                 authEndpointSupport.respondError(ctx, 400, "Complete the verification and try again");
+                             }
+                         })
+                         .onFailure(err -> {
+                             log.warn("Could not verify a sign-up's challenge: {}", err.getMessage());
+                             authEndpointSupport.respondError(ctx, 500, "Could not verify the sign-up");
+                         });
+    }
 
-            signUpService.initiateLocalSignUp(email, null)
-                    .onSuccess(verificationUrl -> ctx.response()
-                            .setStatusCode(200)
-                            .putHeader("Content-Type", "application/json")
-                            .end((verificationUrl == null
-                                    ? new JsonObject().put("message", "Verification email sent. Please check your inbox.")
-                                    : new JsonObject().put("message", "Continue at the verification link.")
-                                                      .put("verificationUrl", verificationUrl)).encode()))
-                    .onFailure(ex -> {
-                        log.warn("Sign-up failed: {}", ex.getMessage());
-                        ctx.response()
-                           .setStatusCode(400)
-                           .putHeader("Content-Type", "application/json")
-                           .end(new JsonObject().put("error", ex.getMessage()).encode());
-                    });
-        } catch (Exception e) {
-            log.error("Failed to parse sign-up request", e);
-            ctx.response()
-               .setStatusCode(400)
-               .putHeader("Content-Type", "application/json")
-               .end(new JsonObject().put("error", "Invalid request body").encode());
-        }
+    private void startLocalSignUp(RoutingContext ctx, String email) {
+        signUpService.initiateLocalSignUp(email, null)
+                .onSuccess(verificationUrl -> ctx.response()
+                        .setStatusCode(200)
+                        .putHeader("Content-Type", "application/json")
+                        .end((verificationUrl == null
+                                ? new JsonObject().put("message", "Verification email sent. Please check your inbox.")
+                                : new JsonObject().put("message", "Continue at the verification link.")
+                                                  .put("verificationUrl", verificationUrl)).encode()))
+                .onFailure(ex -> {
+                    log.warn("Sign-up failed: {}", ex.getMessage());
+                    authEndpointSupport.respondError(ctx, 400, ex.getMessage());
+                });
     }
 
     /**

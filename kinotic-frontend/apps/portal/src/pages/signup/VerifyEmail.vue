@@ -1,15 +1,10 @@
 <template>
-  <AuthPageShell>
+  <SignUpModalShell label="Choose your organization name" :organization-name="request.orgName">
     <div class="login-form">
       <!-- Password form -->
       <div class="login-form__step">
-        <div class="text-center mb-6">
-          <span class="login-icon-badge">
-            <span class="pi pi-shield"></span>
-          </span>
-          <h2 class="text-2xl font-semibold mb-2 text-center leading-tight">Create your organization</h2>
-          <p class="mt-1 mb-6 leading-normal text-muted-color text-center">Enter your name, name your organization and set a password to finish.</p>
-        </div>
+        <h2 class="signup-title">Choose your organization name</h2>
+        <p class="login-form__subtitle">Enter your name, name your organization and set a password to finish.</p>
 
         <div class="login-field">
           <InputText
@@ -46,7 +41,7 @@
         />
       </div>
     </div>
-  </AuthPageShell>
+  </SignUpModalShell>
 </template>
 
 <script setup lang="ts">
@@ -57,7 +52,7 @@ import InputText from 'primevue/inputtext'
 import { useToast } from 'primevue/usetoast'
 import type { SignUpCompleteRequest } from '@kinotic-ai/management-api'
 
-import { AuthPageShell } from '@kinotic-ai/frontend-common'
+import SignUpModalShell from '@/components/SignUpModalShell.vue'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
 import SetPasswordFields from '@/components/SetPasswordFields.vue'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'

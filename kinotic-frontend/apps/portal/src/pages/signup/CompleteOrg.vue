@@ -1,5 +1,5 @@
 <template>
-  <AuthPageShell>
+  <SignUpModalShell :label="modalLabel" :organization-name="orgName">
     <div v-if="!token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>
@@ -55,9 +55,9 @@
         <div class="login-divider"><span>or</span></div>
       </div>
 
-      <h2 class="signup-title">Name your organization</h2>
+      <h2 class="signup-title">Choose your organization name</h2>
       <p class="login-form__subtitle">
-        Welcome! Pick a name for your new organization to finish signing up.
+        Welcome! Name your new organization to finish signing up.
       </p>
 
       <div class="login-form__step">
@@ -85,7 +85,7 @@
         />
       </div>
     </div>
-  </AuthPageShell>
+  </SignUpModalShell>
 </template>
 
 <script setup lang="ts">
@@ -100,7 +100,7 @@ import { Kinotic } from '@kinotic-ai/core'
 import { KinoticStates } from '@/states/index'
 import { type IUserState } from '@/states/IUserState'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
-import { AuthPageShell } from '@kinotic-ai/frontend-common'
+import SignUpModalShell from '@/components/SignUpModalShell.vue'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
 import { requiresGitHubLink } from '@/util/repositoryHost'
 import type { CompleteOrgRequest } from '@kinotic-ai/management-api'
@@ -141,6 +141,9 @@ const token = computed<string | null>(() => {
   const t = route.query.token ?? new URLSearchParams(window.location.search).get('token')
   return typeof t === 'string' && t.length > 0 ? t : null
 })
+
+const modalLabel = computed(() => !token.value ? 'Missing registration token'
+                                : step.value === 'connect' ? 'Your organization is ready' : 'Choose your organization name')
 
 onMounted(async () => {
   if (token.value) {

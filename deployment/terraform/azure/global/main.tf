@@ -131,7 +131,7 @@ variable "cloudflare_dns_api_token" {
 }
 
 variable "turnstile_secret_key" {
-  description = "The secret key of the Cloudflare Turnstile site the portal's find-my-organizations form presents, which the management server verifies each request's token with; the cluster root passes the site key as turnstile_site_key"
+  description = "The secret key of the Cloudflare Turnstile site the portal's sign-up and find-my-organizations forms present, which the management server verifies each request's token with; the cluster root passes the site key as turnstile_site_key"
   type        = string
   sensitive   = true
   default     = ""

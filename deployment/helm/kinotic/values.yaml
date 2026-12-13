@@ -21,7 +21,7 @@ servers:
     # URLs of its API and the portal are kinotic.managementApi.apiBaseUrl and kinotic.domain.portalBaseUrl below
     managementServer:
       # kinotic.managementServer.turnstile.siteKey: the Cloudflare Turnstile site the portal's
-      # find-my-organizations form presents; its secret is mounted with turnstile set below
+      # sign-up and find-my-organizations forms present; its secret is mounted with turnstile set below
       turnstile:
         siteKey: ""
     # The Secret holding this server's certificate when tls.enabled
@@ -33,7 +33,7 @@ servers:
     # record when an organization signs up
     cloudflareDns: true
     # Mounts the Turnstile site's secret key, with which this server verifies the token each
-    # find-my-organizations request carries
+    # sign-up and find-my-organizations request carries
     turnstile: true
     service:
       type: ClusterIP
@@ -185,7 +185,7 @@ systemSecrets:
     # server creates an organization's sites record at sign-up, the system server before its first publish
     cloudflareDnsApiToken: kinotic-cloudflare-dns-api-token
     # kinotic.managementServer.turnstile.secretKey, on a server with turnstile set: the management server
-    # verifies the token the portal's find-my-organizations form earns from the Turnstile site
+    # verifies the token the portal's sign-up and find-my-organizations forms earn from the Turnstile site
     turnstileSecretKey: kinotic-turnstile-secret-key
 
 # OIDC client secrets are now resolved at runtime by SecretReferenceResolver — Azure Key

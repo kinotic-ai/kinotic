@@ -91,7 +91,7 @@ locals {
     KINOTIC_MANAGEMENTAPI_LOKIURL    = local.service_urls["http://loki:3100"]
     KINOTIC_MANAGEMENTAPI_TEMPOURL   = local.service_urls["http://tempo:3200"]
     KINOTIC_MANAGEMENTAPI_MIMIRURL   = local.service_urls["http://mimir:9009"]
-    # the Turnstile site the portal's find-my-organizations form presents; its secret is in secrets.yml
+    # the Turnstile site the portal's sign-up and find-my-organizations forms present; its secret is in secrets.yml
     KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY = var.azure.turnstile_site_key
   }
 
