@@ -152,7 +152,7 @@ const currentRef = computed<string | null>(() => {
   const fallback = refs.value.find(each => each.name === project.value?.repoDefaultBranch) ?? refs.value[0]
   let ret: string | null = null
   if (!loading.value && refs.value.length > 0) {
-    ret = typeof named === 'string' && named ? named : fallback.name
+    ret = typeof named === 'string' && named ? named : refValue(fallback)
   }
   return ret
 })
@@ -170,12 +170,8 @@ const refGroups = computed(() => {
   const branches = refs.value.filter(each => each.type === RepositoryRefType.BRANCH)
   const tags = refs.value.filter(each => each.type === RepositoryRefType.TAG)
   const groups = [
-    { label: 'Branches', refs: branches.map(each => ({ name: each.name, label: each.name })) },
-    // a name read as a ref is the branch's when a tag shares it, so such a tag is opened by its commit
-    { label: 'Tags', refs: tags.map(each => ({
-      name: branches.some(branch => branch.name === each.name) ? each.commitSha : each.name,
-      label: each.name
-    })) }
+    { label: 'Branches', refs: branches.map(each => ({ name: refValue(each), label: each.name })) },
+    { label: 'Tags', refs: tags.map(each => ({ name: refValue(each), label: each.name })) }
   ]
   const current = currentRef.value
   if (current && !groups.some(each => each.refs.some(option => option.name === current))) {
@@ -184,8 +180,19 @@ const refGroups = computed(() => {
   return groups.filter(each => each.refs.length > 0)
 })
 
+/**
+ * The name the repository is read at for the given branch or tag. A short name shared by a branch and a tag reads
+ * the tag, so the two are told apart by their full names.
+ */
+function refValue(each: RepositoryRef): string {
+  const shared = refs.value.some(other => other.name === each.name && other.type !== each.type)
+  const prefix = each.type === RepositoryRefType.BRANCH ? 'refs/heads/' : 'refs/tags/'
+  return shared ? prefix + each.name : each.name
+}
+
 function refLabel(name: string): string {
-  return refs.value.some(each => each.name === name) ? name : shortSha(name)
+  const short = name.replace(/^refs\/(heads|tags)\//, '')
+  return refs.value.some(each => each.name === short) ? short : shortSha(name)
 }
 
 function subject(message: string): string {
