@@ -1,7 +1,7 @@
 <template>
   <AuthPageShell>
     <div v-if="!submitted" class="login-form">
-      <h2 class="signup-title">Create your organization</h2>
+      <h2 class="signup-title">Sign Up</h2>
 
       <!-- Social signup — IdP returns identity, then user picks an org name on /register -->
       <div v-if="providers.length > 0" class="w-full max-w-80 flex flex-col gap-3 mt-2 mb-6">
