@@ -11,6 +11,7 @@ const ui = useSitePage()
   <div class="k-site-company">
 <div class="k-page" style="background: #F9F9F9; font-family: var(--font-body); color: #171717; position: relative">
 <span class="k-sentinel" :ref="ui.sentRef" aria-hidden="true"></span>
+<SiteVideoModal />
 <SiteNav />
 
 <div style="background-color: #08090A; background-image: linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px); background-size: 72px 72px, 72px 72px; background-position: 28px 24px, 28px 24px; overflow: hidden">
@@ -21,7 +22,7 @@ const ui = useSitePage()
 <div style="position: relative; max-width: 900px; margin: clamp(48px, 7cqi, 90px) auto 0">
 <div aria-hidden="true" style="position: absolute; z-index: -1; inset: -11% -8%; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(236,31,82,0.55) 0%, rgba(236,31,82,0.22) 45%, transparent 72%); filter: blur(28px); pointer-events: none"></div>
 <div aria-hidden="true" style="position: absolute; z-index: -1; left: -26%; top: 4%; width: 34%; height: 70%; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(20,150,104,0.5) 0%, transparent 70%); filter: blur(30px); pointer-events: none"></div>
-<button type="button" class="k-ab-video" aria-label="Play the founders video" style="position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 1px solid rgba(255,255,255,0.09); border-radius: clamp(12px, 1.5cqi, 18px); background: #0E0E10; overflow: hidden; cursor: pointer">
+<button type="button" @click="ui.playVideo('K3du2BlRYPI')" class="k-ab-video" aria-label="Play the founders video" style="position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 1px solid rgba(255,255,255,0.09); border-radius: clamp(12px, 1.5cqi, 18px); background: #0E0E10; overflow: hidden; cursor: pointer">
 <img src="/images/site/founders-conversation.jpg" alt="The three Kinotic founders seated in conversation" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover" decoding="async">
 <span aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0,0,0,0.12)"></span>
 <span class="k-ab-play" aria-hidden="true" style="position: relative"><svg viewBox="0 0 44 44" width="40%" height="40%" fill="none" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><path d="M35.5 18.6c2.9 1.7 2.9 5.1 0 6.8L15.9 36.7c-2.9 1.7-6.5-.4-6.5-3.4V10.7c0-3 3.6-5.1 6.500-3.400L35.5 18.6Z"></path></svg></span>
@@ -34,12 +35,12 @@ const ui = useSitePage()
 <section id="longform" style="background: #ffffff">
 <div style="box-sizing: content-box; max-width: 1140px; margin: 0 auto; padding-left: clamp(20px, 5.5cqi, 70px); padding-right: clamp(20px, 5.5cqi, 70px); padding-top: clamp(56px, 7.8cqi, 100px); padding-bottom: clamp(56px, 7.8cqi, 100px)">
 <div class="k-grain" style="box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 36px clamp(40px, 7.9cqi, 100px); padding: clamp(32px, 7.9cqi, 100px) clamp(24px, 6.3cqi, 80px); border-radius: clamp(20px, 2.8cqi, 32px); background: radial-gradient(ellipse 46% 44% at 82% 108%, rgba(236,31,82,0.5) 0%, transparent 100%), radial-gradient(ellipse 44% 40% at 16% 110%, rgba(40,254,180,0.22) 0%, transparent 100%), #08090A">
-<button type="button" aria-label="Play the full founders story" style="flex: 1 1 320px; min-width: 0; max-width: 460px; aspect-ratio: 16 / 9; padding: 0; border: 1px solid #2B2A32; border-radius: 14px; background: #0E0E10; overflow: hidden; cursor: pointer"><img src="/images/site/founders-story-poster.jpg" alt="Prototype to production: the story behind Kinotic" style="display: block; width: 100%; height: 100%; object-fit: cover" loading="lazy" decoding="async"></button>
+<button type="button" @click="ui.playVideo('9b5afQQb0o0')" aria-label="Play the full founders story" style="flex: 1 1 320px; min-width: 0; max-width: 460px; aspect-ratio: 16 / 9; padding: 0; border: 1px solid #2B2A32; border-radius: 14px; background: #0E0E10; overflow: hidden; cursor: pointer"><img src="/images/site/founders-story-poster.jpg" alt="Prototype to production: the story behind Kinotic" style="display: block; width: 100%; height: 100%; object-fit: cover" loading="lazy" decoding="async"></button>
 <div style="flex: 1 1 320px; min-width: 0">
 <span style="display: inline-flex; padding: 6px 10px; border-radius: 3px; background: rgba(40,254,180,0.1); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #28FEB4">Long-form · 1 hr 13 min</span>
 <h2 style="margin: 22px 0 0; max-width: 440px; font-family: var(--font-display); font-weight: 500; font-size: clamp(28px, 3.1cqi, 40px); line-height: 1.18; letter-spacing: -0.02em; color: #ffffff; text-wrap: balance">Really want to know our story?</h2>
 <p style="margin: 20px 0 0; max-width: 420px; font-family: var(--font-body); font-size: clamp(16px, 1.5cqi, 18px); line-height: 1.4; color: #BDC1C9; text-wrap: pretty">The full founders conversation — where the idea came from, why now, and how two decades of shipping led to Kinotic.</p>
-<button type="button" class="k-btn" style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 28px; padding: 0 24px; border: 0; border-radius: var(--radius-sm); background: #ffffff; font-family: var(--font-mono); font-size: 13px; color: #171717; cursor: pointer"><svg viewBox="0 0 44 44" width="12" height="12" aria-hidden="true"><path d="M35.5 18.6c2.9 1.7 2.9 5.1 0 6.8L15.9 36.7c-2.9 1.7-6.5-.4-6.5-3.4V10.7c0-3 3.6-5.1 6.500-3.400L35.5 18.6Z" fill="#171717"></path></svg>Watch the full story</button>
+<button type="button" @click="ui.playVideo('9b5afQQb0o0')" class="k-btn" style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 28px; padding: 0 24px; border: 0; border-radius: var(--radius-sm); background: #ffffff; font-family: var(--font-mono); font-size: 13px; color: #171717; cursor: pointer"><svg viewBox="0 0 44 44" width="12" height="12" aria-hidden="true"><path d="M35.5 18.6c2.9 1.7 2.9 5.1 0 6.8L15.9 36.7c-2.9 1.7-6.5-.4-6.5-3.4V10.7c0-3 3.6-5.1 6.500-3.400L35.5 18.6Z" fill="#171717"></path></svg>Watch the full story</button>
 </div>
 </div>
 </div>

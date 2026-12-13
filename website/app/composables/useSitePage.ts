@@ -172,6 +172,7 @@ export function useSitePage() {
     sentRef: chrome.sentRef,
     closeNav: chrome.closeNav,
     openVid: chrome.openVid,
+    playVideo: chrome.playVideo,
 
     aiTool: computed(() => AGENTS[agent.value]!.name),
     isClaude: computed(() => agent.value === 0),
