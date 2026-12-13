@@ -253,13 +253,17 @@ async function loadChildren(node: TreeNode): Promise<void> {
 // Opens every directory above the given file, so a file opened from a link is shown where it is in the tree
 async function reveal(path: string): Promise<void> {
   const segments = path.split('/')
-  for (let depth = 1; depth < segments.length; depth++) {
+  const started = tree
+  // a tree the page replaced while a directory loaded is left to its own reveal
+  for (let depth = 1; depth < segments.length && started === tree; depth++) {
     const directory = findNode(segments.slice(0, depth).join('/'))
     if (!directory) {
       break
     }
     await loadChildren(directory)
-    expandedKeys.value[directory.key] = true
+    if (started === tree) {
+      expandedKeys.value[directory.key] = true
+    }
   }
 }
 
