@@ -1,5 +1,6 @@
 package org.kinotic.test.tests.system;
 
+import org.kinotic.system.api.services.SystemAlertService;
 import org.kinotic.system.api.model.workload.VmNodeRegistration;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.core.api.security.ParticipantConstants;
@@ -18,6 +19,10 @@ import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.services.Reconciler;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.PlacementRefusedAlert;
+import org.kinotic.management.api.repositories.SystemAlertRepository;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
@@ -37,11 +42,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -90,6 +97,12 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Autowired
     private KinoticSystemApiProperties properties;
 
+    @Autowired
+    private SystemAlertService systemAlerts;
+
+    @Autowired
+    private SystemAlertRepository systemAlertRepository;
+
     private final Map<String, StubVmManager> vmManagers = new HashMap<>();
     private StubVmManager vmManager;
 
@@ -114,6 +127,56 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
             }
         }
         await(workloads.syncIndex());
+        for (String nodeId : Arrays.asList(null, NODE_ID, OTHER_NODE_ID)) {
+            await(systemAlertRepository.clear(AlertType.PLACEMENT_REFUSED, nodeId));
+        }
+    }
+
+    @Test
+    public void refusedPlacementRaisesASystemAlertUntilItsRoomIsThere() throws Exception {
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setCpus(64))));
+        Alert noRoom = awaitPlacementAlert(null, true);
+        assertNotNull(noRoom, "a workload no node has room for should raise the alert about no node");
+        assertTrue(noRoom.getReason().contains("test-workload"), noRoom.getReason());
+        assertNull(noRoom.getOrganizationId());
+        assertEquals(64, assertInstanceOf(PlacementRefusedAlert.class, noRoom).getPlacementRequest().getCpus());
+
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        Alert nodeFull = awaitPlacementAlert(NODE_ID, true);
+        assertNotNull(nodeFull, "a workload its node has no room for should raise the alert about the node");
+
+        long unacknowledged = await(systemAlerts.countUnacknowledged());
+        await(systemAlerts.acknowledge(nodeFull.getId()));
+        assertEquals(unacknowledged - 1, await(systemAlerts.countUnacknowledged()));
+
+        // refused again, the node's alert stays the one a system user acknowledged
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        assertTrue(awaitPlacementAlert(NODE_ID, true).isAcknowledged());
+
+        // a smaller workload fits, and the room the refused one asked for is still not there
+        call(() -> orchestration.deployWorkload(newWorkload()));
+        assertNotNull(awaitPlacementAlert(null, true), "the alert about no node should last while no node has the room");
+        assertNotNull(awaitPlacementAlert(NODE_ID, true), "the node's alert should last while it lacks the room");
+
+        // a different workload refused there is a new problem to look at
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(32))));
+        PlacementRefusedAlert changed = awaitPlacementRequest(NODE_ID, 32);
+        assertEquals(32, changed.getPlacementRequest().getCpus(), "the alert should hold the room last refused");
+        assertFalse(changed.isAcknowledged());
+
+        registered(NODE_ID, 128, 4096, 10240);
+        assertNull(awaitPlacementAlert(null, false), "the alert about no node should clear once a node has the room");
+        assertNull(awaitPlacementAlert(NODE_ID, false), "the node's alert should clear once it has the room");
+    }
+
+    @Test
+    public void deregisteringANodeClearsItsPlacementAlert() throws Exception {
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        assertNotNull(awaitPlacementAlert(NODE_ID, true));
+
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
+
+        assertNull(awaitPlacementAlert(NODE_ID, false), "an alert about a node that is gone should go with it");
     }
 
     @Test
@@ -772,6 +835,36 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     /** The proxy sends as the participant on the calling context, so every orchestration call is made as one. */
     private <T> T call(Supplier<Future<T>> operation) throws Exception {
         return await(runAsOrganization(operation));
+    }
+
+    /** Waits for the system's placement alert about the node, or about no node when null, to be there or gone. */
+    private Alert awaitPlacementAlert(String nodeId, boolean expected) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        Alert found = placementAlert(nodeId);
+        while ((found != null) != expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            found = placementAlert(nodeId);
+        }
+        return found;
+    }
+
+    // an alert's write is searchable after the index's next refresh, so the changed alert is waited for
+    private PlacementRefusedAlert awaitPlacementRequest(String nodeId, double cpus) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        PlacementRefusedAlert found = assertInstanceOf(PlacementRefusedAlert.class, placementAlert(nodeId));
+        while (found.getPlacementRequest().getCpus() != cpus && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            found = assertInstanceOf(PlacementRefusedAlert.class, placementAlert(nodeId));
+        }
+        return found;
+    }
+
+    private Alert placementAlert(String nodeId) throws Exception {
+        return await(systemAlerts.findAll(Pageable.create(0, 100, null))).getContent().stream()
+                                                                          .filter(alert -> alert.getType() == AlertType.PLACEMENT_REFUSED
+                                                                                  && Objects.equals(alert.getSubjectId(), nodeId))
+                                                                          .findFirst()
+                                                                          .orElse(null);
     }
 
     private VmNode node() throws Exception {

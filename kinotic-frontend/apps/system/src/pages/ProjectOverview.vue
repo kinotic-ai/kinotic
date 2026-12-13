@@ -2,7 +2,7 @@
   <div class="flex flex-col">
     <PageHeader :title="project?.name ?? projectId" :description="project?.description || undefined">
       <template #actions>
-        <a v-if="project?.repoFullName" :href="`https://github.com/${project.repoFullName}`" target="_blank" rel="noopener">
+        <a v-if="githubUrl" :href="githubUrl" target="_blank" rel="noopener">
           <Button label="Open repository" icon="pi pi-github" severity="secondary" outlined />
         </a>
         <Button label="Refresh" icon="pi pi-refresh" severity="secondary" outlined :loading="loading" @click="load" />
@@ -24,7 +24,7 @@
                   :detail="`${failedRuns} failed`" :to="`${basePath}/jobs`" />
         <StatCard :icon="GitBranch" :tint="TINTS.purple" label="Repository" :loading="loading"
                   :detail="project?.repoFullName ?? '—'" mono-detail
-                  :href="project?.repoFullName ? `https://github.com/${project.repoFullName}` : undefined">
+                  :href="githubUrl">
           <Tag v-if="project?.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
           <Tag v-else-if="project?.repoConnectionStatus === RepoStatus.DISCONNECTED" value="Disconnected" severity="danger" />
           <Tag v-else value="Connected" severity="success" />
@@ -69,7 +69,7 @@ import { Building2, CalendarClock, CloudUpload, FileCode, GitBranch, Hash, Lapto
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { ExecutionStatus, RepositoryConnectionStatus, WorkloadStatus,
-         type JobRun, type Project, type Workload } from '@kinotic-ai/management-api'
+         type JobRun, type Project, RepoHostType, type Workload } from '@kinotic-ai/management-api'
 import { DashboardSection, DatetimeUtil, FactList, InitialsTile, PageHeader, ProjectsIcon, StatCard, TimePill, TINTS,
          errorMessage, shortSha, EmptyChartCharacter } from '@kinotic-ai/frontend-common'
 import { executionStatusSeverity, scanJobRuns } from '@kinotic-ai/frontend-common/management'
@@ -101,6 +101,10 @@ const workloads = ref<Workload[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+// A repository on the system's Gitea is private to its organization, so only a GitHub repository is linked
+const githubUrl = computed(() => project.value?.repoFullName && project.value.repoHost === RepoHostType.GITHUB
+    ? `https://github.com/${project.value.repoFullName}`
+    : undefined)
 const lastRun = computed(() => deployRuns.value[0] ?? null)
 const failedRuns = computed(() => deployRuns.value.filter(run => run.status === ExecutionStatus.FAILED).length)
 const services = computed(() => workloads.value.filter(workload => workload.detached))

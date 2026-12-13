@@ -1,6 +1,7 @@
 package org.kinotic.managementserver.internal.api.rest;
 
 import org.kinotic.common.api.oidc.OidcErrorCodes;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
@@ -195,7 +196,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
         Future<List<OrganizationParticipantIdentity>> existing = identityService.findOrganizationUsersByOidcIdentity(config.getId(), sub);
         signUpService.createOidcPending(pending)
               .compose(created -> offerExistingOrganizations(ctx, result.origin(), existing, created.getExpiresAt().getTime()).map(created))
-              .onSuccess(created -> redirectToCompleteOrg(ctx, result.origin(), created.getVerificationToken()))
+              .onSuccess(created -> redirectToCompleteOrg(ctx, result.origin(), created.getVerificationToken(), config.getProvider()))
               .onFailure(ex -> {
                   log.warn("Signup resolution failed: {}", ex.getMessage());
                   authEndpointSupport.redirectError(ctx, result.origin(), OidcErrorCodes.SIGNUP_FAILED);
@@ -245,11 +246,12 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     }
 
     /**
-     * Sends the browser to the org-naming page of the UI at {@code origin} with the pending sign-up token, or of this
-     * server's UI when {@code origin} is null.
+     * Sends the browser to the org-naming page of the UI at {@code origin} with the pending sign-up token and the
+     * key of the {@code provider} the founder signed up with, or of this server's UI when {@code origin} is null.
      */
-    private void redirectToCompleteOrg(RoutingContext ctx, String origin, String token) {
-        authEndpointSupport.redirectToPage(ctx, origin, "/register?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8));
+    private void redirectToCompleteOrg(RoutingContext ctx, String origin, String token, OidcProviderType provider) {
+        authEndpointSupport.redirectToPage(ctx, origin, "/register?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8)
+                                                        + "&provider=" + URLEncoder.encode(provider.key(), StandardCharsets.UTF_8));
     }
 
 }

@@ -1,0 +1,17 @@
+// The website Worker: kinotic.ai served from the generated site by Workers static assets, which
+// .github/workflows/website-deploy.yml deploys after `bun run generate`. The zone's proxied record
+// for kinotic.ai and the redirect from www.kinotic.ai are in deployment/terraform/azure/global/website.tf.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kinotic-website",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": ".output/public",
+    // Nuxt links every page without a trailing slash and prerenders it as <route>.html
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "kinotic.ai/*", "zone_name": "kinotic.ai" }
+  ]
+}

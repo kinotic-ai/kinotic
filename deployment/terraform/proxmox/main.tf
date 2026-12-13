@@ -187,6 +187,20 @@ locals {
         PGDATA = "/var/lib/postgresql/data"
       }
     }
+    # Gitea's rootless image: docker-entrypoint.sh writes app.ini from the GITEA__* environment, then
+    # runs its arguments, the start script the stack places (modules/kinotic-stack)
+    gitea = {
+      entrypoint = "/usr/bin/dumb-init -- /usr/local/bin/docker-entrypoint.sh /bin/sh /etc/kinotic-gitea/start.sh"
+      env = {
+        PATH           = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        GITEA_WORK_DIR = "/var/lib/gitea"
+        GITEA_CUSTOM   = "/var/lib/gitea/custom"
+        GITEA_TEMP     = "/tmp/gitea"
+        TMPDIR         = "/tmp/gitea"
+        GITEA_APP_INI  = "/etc/gitea/app.ini"
+        HOME           = "/var/lib/gitea/git"
+      }
+    }
     # The buildpack images: the three servers and kinotic-migration
     cnb = {
       entrypoint = "/cnb/process/web"
@@ -210,6 +224,7 @@ locals {
     postgres      = proxmox_oci_image.postgres.id
     openfga       = proxmox_oci_image.openfga.id
     curl          = proxmox_oci_image.curl.id
+    gitea         = proxmox_oci_image.gitea.id
   })
 
   stack_containers = { for name, c in merge([for stack in module.stack : stack.containers]...) :
@@ -495,6 +510,12 @@ resource "proxmox_oci_image" "mimir" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/grafana/mimir:${var.mimir_version}"
+}
+
+resource "proxmox_oci_image" "gitea" {
+  node_name    = var.proxmox_node
+  datastore_id = var.files_datastore_id
+  reference    = "docker.io/gitea/gitea:${var.gitea_version}"
 }
 
 resource "proxmox_oci_image" "postgres" {

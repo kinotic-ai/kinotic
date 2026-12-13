@@ -6,6 +6,7 @@ import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.idl.api.annotations.AuthzCheck;
 import org.kinotic.idl.api.annotations.AuthzResource;
 import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.model.telemetry.LogQuery;
 import org.kinotic.management.api.model.telemetry.ServerLogQuery;
 import reactor.core.publisher.Flux;
@@ -44,6 +45,7 @@ public interface LogService {
      * @return a {@link Future} emitting the raw Loki {@code query_range} response
      */
     @AuthzCheck(permission = AuthzConstants.CAN_READ_TELEMETRY)
+    @McpTool
     Future<Buffer> history(LogQuery query);
 
     /**

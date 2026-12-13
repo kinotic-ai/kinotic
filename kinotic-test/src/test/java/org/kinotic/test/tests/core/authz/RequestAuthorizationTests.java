@@ -65,7 +65,7 @@ public class RequestAuthorizationTests extends KinoticTestBase {
     private static final String ENTITY_DEFINITION_SERVICE = "management-api~org.kinotic.management.api.services.EntityDefinitionService";
     private static final String MEMBER_SERVICE = "management-api~org.kinotic.management.api.services.security.MemberService";
     private static final String PERMISSION_SERVICE = "management-api~org.kinotic.management.api.services.security.PermissionService";
-    private static final String VULNERABILITY_ALERT_SERVICE = "management-api~org.kinotic.management.api.services.vulnerability.VulnerabilityAlertService";
+    private static final String ALERT_SERVICE = "management-api~org.kinotic.management.api.services.AlertService";
     // the organization V2__kinotic_test_users seeds, and the user it names as the creator
     private static final String SEEDED_ORGANIZATION_ID = TEST_ORG_ID;
     private static final String SEEDED_CREATOR_ID = "00000000-0000-0000-0000-000000000002";
@@ -131,8 +131,11 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         assertRefused(PROJECT_SERVICE, "findDependencies", caller, List.of(b.getId()), "project_can_read");
         // a read by id is admitted unchecked: the service answers it by what the caller may see
         authorize(PROJECT_SERVICE, "findById", caller, List.of(b.getId()));
-        // an editor does not delete
+        // an editor does not delete, nor move the repository, which deletes the one Kinotic hosts
         assertRefused(PROJECT_SERVICE, "deleteById", caller, List.of(a.getId()), "project_can_delete");
+        assertRefused(PROJECT_SERVICE, "moveRepositoryToGitHub", caller, List.of(a.getId()), "project_can_delete");
+        // the hosts repositories are kept on are the system's, the same for every caller
+        authorize(PROJECT_SERVICE, "findRepositoryHosts", caller, List.of());
         // a request naming no project is refused before the engine is asked
         Project nameless = new Project();
         nameless.setName("nameless");
@@ -192,8 +195,9 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         List<Object> listing = Arrays.asList(null, Map.of("pageNumber", 0, "pageSize", 10));
 
         assertRefused(MEMBER_SERVICE, "findMembers", caller, listing, "organization:" + TEST_ORG_ID);
-        List<Object> inbox = List.of(Map.of("pageNumber", 0, "pageSize", 10));
-        assertRefused(VULNERABILITY_ALERT_SERVICE, "findAll", caller, inbox, "organization_can_read_vulnerabilities");
+        // every type of alert: no types, then the page
+        List<Object> inbox = List.of(List.of(), Map.of("pageNumber", 0, "pageSize", 10));
+        assertRefused(ALERT_SERVICE, "findAll", caller, inbox, "organization_can_read_alerts");
 
         // a listing of the caller's own access is admitted by the zone alone
         authorize(PERMISSION_SERVICE, "listAccessible", caller, List.of(ProjectService.RESOURCE_TYPE, AuthzConstants.CAN_READ));
@@ -202,10 +206,10 @@ public class RequestAuthorizationTests extends KinoticTestBase {
                                                         new Resource(AuthzConstants.ORGANIZATION_TYPE, TEST_ORG_ID))));
         assertTrue(awaitUntil(() -> admitted(MEMBER_SERVICE, "findMembers", caller, listing)), "the viewer never saw the members");
         assertRefused(MEMBER_SERVICE, "removeMember", caller, List.of(member.getId()), "organization_can_manage_members");
-        // the vulnerability inbox is read with the organization, and an alert in it is acknowledged by who manages them
-        authorize(VULNERABILITY_ALERT_SERVICE, "findAll", caller, inbox);
-        authorize(VULNERABILITY_ALERT_SERVICE, "countUnacknowledged", caller, List.of());
-        assertRefused(VULNERABILITY_ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"), "organization_can_manage_vulnerabilities");
+        // the alert inbox is read with the organization, and an alert in it is acknowledged by who manages them
+        authorize(ALERT_SERVICE, "findAll", caller, inbox);
+        authorize(ALERT_SERVICE, "countUnacknowledged", caller, List.of(List.of()));
+        assertRefused(ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"), "organization_can_manage_alerts");
 
         // re-syncing the projects' index names no application, so the check is made on the organization, which
         // the organization's viewer holds no project permission on; an editor of projects granted on the

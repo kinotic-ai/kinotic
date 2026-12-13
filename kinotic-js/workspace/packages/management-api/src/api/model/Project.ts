@@ -1,5 +1,6 @@
 import type { Identifiable } from '@kinotic-ai/core'
 import { ProjectType } from '@/api/model/ProjectType'
+import type { RepoHostType } from '@/api/model/RepoHostType'
 import { RepositoryConnectionStatus } from '@/api/model/RepositoryConnectionStatus'
 
 export class Project implements Identifiable<string> {
@@ -38,7 +39,14 @@ export class Project implements Identifiable<string> {
     public sourceOfTruth: ProjectType | null = null
 
     /**
-     * Full name ({@code owner/repo}) of the GitHub repository backing this project.
+     * Where the repository backing this project is hosted. Stamped at create time by the server-side repo
+     * provisioner: GitHub when the project's organization has linked GitHub, otherwise the system's Gitea server
+     * where the deployment runs one.
+     */
+    public repoHost!: RepoHostType
+
+    /**
+     * Full name ({@code owner/repo}) of the repository backing this project on its `repoHost`.
      * Stamped at create time by the server-side repo provisioner.
      */
     public repoFullName!: string

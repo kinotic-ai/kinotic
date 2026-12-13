@@ -130,3 +130,9 @@ output "secrets_env" {
   value       = "AZURE_CLIENT_SECRET=${module.environment.server_client_secret}\nKINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_APITOKEN=${var.cloudflare_dns_api_token}\n"
   sensitive   = true
 }
+
+output "gitea_backup_env" {
+  description = "The Gitea backup's destination, for the keychain's gitea-backup.env, or stage-gitea-backup.env in the stage workspace (dev-server-secret-file.sh)"
+  value       = "GITEA_BACKUP_CONTAINER_URL=${azurerm_storage_account.snapshots.primary_blob_endpoint}${azurerm_storage_container.gitea_backups.name}\nGITEA_BACKUP_SAS=${trimprefix(data.azurerm_storage_account_blob_container_sas.gitea_backups.sas, "?")}"
+  sensitive   = true
+}

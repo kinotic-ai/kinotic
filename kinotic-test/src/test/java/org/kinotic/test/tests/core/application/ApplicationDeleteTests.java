@@ -70,6 +70,10 @@ import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.MicroserviceFailingAlert;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ApplicationService;
@@ -88,6 +92,7 @@ import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -199,6 +204,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     private WorkloadRepository workloads;
 
     @Autowired
+    private AlertRepository alerts;
+
+    @Autowired
     private JobService jobService;
 
     @Autowired
@@ -305,6 +313,11 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         runJob(appId, project.getId());
         assertEquals(1L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
 
+        // an alert of a project, and one of a project that no longer exists
+        await(alerts.saveSync(failingAlert(appId, project.getId()), organization.getId()));
+        await(alerts.saveSync(failingAlert(appId, appId + "-gone"), organization.getId()));
+        assertEquals(2L, totalOf(alerts.findAllOfTypesForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));
+
         // an entity definition of a project that no longer exists stays with the application
         EntityDefinition stray = strayDefinition(appId);
         await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
@@ -333,6 +346,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(usePreferences.countForApplication(appId, organization.getId())));
         assertEquals(0L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
+        assertEquals(0L, totalOf(alerts.findAllOfTypesForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));
         assertNull(await(workloads.findById(ended.getId())));
 
         Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setApplicationId(appId), Pageable.ofSize(10))));
@@ -383,6 +397,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             await(serviceDirectory.upsertEntry(directoryEntry(appId, other.getId())));
             runJob(appId, project.getId());
             runJob(appId, other.getId());
+            await(alerts.saveSync(failingAlert(appId, project.getId()), organization.getId()));
+            await(alerts.saveSync(failingAlert(appId, other.getId()), organization.getId()));
 
             await(asAdministrator(() -> projectService.deleteById(project.getId())));
 
@@ -395,6 +411,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             assertNotNull(await(asAdministrator(() -> entityDefinitionService.findById(kept.getId()))));
             List<ServiceDirectoryEntry> entries = await(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(10))).getContent();
             assertEquals(List.of(other.getId()), entries.stream().map(ServiceDirectoryEntry::getProjectId).toList());
+            assertEquals(0L, totalOf(alerts.findAllOfTypesForProject(project.getId(), organization.getId(), List.of(), Pageable.ofSize(1))));
+            assertEquals(1L, totalOf(alerts.findAllOfTypesForProject(other.getId(), organization.getId(), List.of(), Pageable.ofSize(1))));
             assertEquals(1, await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setProjectId(other.getId()), Pageable.ofSize(10))))
                     .getContent().size());
 
@@ -568,6 +586,17 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         ExecutionException refused = assertThrows(ExecutionException.class, () -> await(asAdministrator(call::get)));
         assertInstanceOf(IllegalStateException.class, refused.getCause());
         assertTrue(refused.getCause().getMessage().contains("is being deleted"), refused.getCause().getMessage());
+    }
+
+    private Alert failingAlert(String applicationId, String projectId) {
+        String deploymentId = "deployment-" + suffix();
+        return new MicroserviceFailingAlert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deploymentId))
+                                             .setOrganizationId(organization.getId())
+                                             .setApplicationId(applicationId)
+                                             .setProjectId(projectId)
+                                             .setSubjectId(deploymentId)
+                                             .setReason("Exited with code 1")
+                                             .setCreated(new Date());
     }
 
     private static long totalOf(Future<? extends Page<?>> page) throws Exception {

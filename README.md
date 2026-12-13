@@ -12,13 +12,13 @@
 Linux abstracted the hardware. Kinotic OS abstracts the cloud,<br>
 so humans and AI can build enterprise software at internet scale.
 
-[![Build](https://img.shields.io/endpoint?url=https%3A%2F%2Fkinotic.ai%2Ftest-results%2Fbuild-badge.json&cacheSeconds=300)](https://github.com/kinotic-ai/kinotic/actions/workflows/gradle-build.yml)
+[![Build](https://img.shields.io/endpoint?url=https%3A%2F%2Fkinotic-ai.github.io%2Fkinotic%2Ftest-results%2Fbuild-badge.json&cacheSeconds=300)](https://github.com/kinotic-ai/kinotic/actions/workflows/gradle-build.yml)
 [![Java 25](https://img.shields.io/badge/Java-25-171717)](buildSrc/src/main/groovy/org.kinotic.java-common-conventions.gradle)
 [![License Elastic 2.0 + Apache 2.0 + Enterprise](https://img.shields.io/badge/license-Elastic%202.0%20%2B%20Apache%202.0%20%2B%20Enterprise-28FEB4)](LICENSE.md)
-[![Documentation](https://img.shields.io/badge/docs-kinotic.ai-171717)](https://kinotic.ai/docs/)
+[![Documentation](https://img.shields.io/badge/docs-kinotic.ai-171717)](https://kinotic.ai/getting-started/introduction)
 [![GitHub stars](https://img.shields.io/github/stars/kinotic-ai/kinotic?style=flat&color=28FEB4)](https://github.com/kinotic-ai/kinotic/stargazers)
 
-[Website](https://kinotic.ai) · [Documentation](https://kinotic.ai/docs/) · [Get Started](https://kinotic.ai/get-started/) · [Test Reports](https://kinotic.ai/test-results) · [Videos](https://www.youtube.com/@Kinoticsoftware)
+[Website](https://kinotic.ai) · [Documentation](https://kinotic.ai/getting-started/introduction) · [Get Started](https://kinotic.ai/getting-started/quick-start) · [Test Reports](https://kinotic-ai.github.io/kinotic/test-results/) · [Videos](https://www.youtube.com/@Kinoticsoftware)
 
 <a href="https://www.youtube.com/watch?v=rApdW9iKt3g"><img src="website/public/images/vc/why-kinotic-poster.webp" width="640" alt="Watch Why Kinotic?"></a>
 
@@ -436,7 +436,7 @@ Kinotic continuously runs its Java and TypeScript end-to-end test suites.
 
 Test results and historical trends are published through Allure:
 
-**[View Test Reports](https://kinotic.ai/test-results)**
+**[View Test Reports](https://kinotic-ai.github.io/kinotic/test-results/)**
 
 ---
 

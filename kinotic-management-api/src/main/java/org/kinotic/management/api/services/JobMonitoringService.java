@@ -15,6 +15,7 @@ import org.kinotic.idl.api.annotations.AuthzCheck;
 import org.kinotic.idl.api.annotations.AuthzResource;
 import org.kinotic.idl.api.annotations.AuthzUnchecked;
 import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.idl.api.annotations.McpTool;
 import reactor.core.publisher.Flux;
 
 /**
@@ -50,6 +51,7 @@ public interface JobMonitoringService {
      *         organization other than the participant's own
      */
     @AuthzCheck(permission = AuthzConstants.CAN_READ_JOBS)
+    @McpTool
     @ScopeOptional
     Future<Page<JobRun>> findJobRuns(JobRunFilter filter, Pageable pageable);
 
@@ -61,6 +63,7 @@ public interface JobMonitoringService {
      *         or belongs to another organization
      */
     @AuthzCheck(permission = AuthzConstants.CAN_READ_JOBS)
+    @McpTool
     @ScopeOptional
     Future<JobRun> findJobRun(String jobRunId);
 
@@ -75,6 +78,7 @@ public interface JobMonitoringService {
      *         not exist or belongs to another organization
      */
     @AuthzCheck(permission = AuthzConstants.CAN_READ_JOBS)
+    @McpTool
     @ScopeOptional
     Future<Page<TaskRecord>> findTasks(String jobRunId, Pageable pageable);
 
