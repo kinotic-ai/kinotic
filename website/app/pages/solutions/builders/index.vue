@@ -87,13 +87,6 @@ const ui = useSitePage()
 <div>2. Tell me what I need to do to sign in to Kinotic.</div>
 <div style="margin-top: 12px">3. Then ask me what I want to build.</div>
 </div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 18px 16px 26px; border-top: 1px solid #2B2A32">
-<span style="font-family: var(--font-display); font-size: 15px; color: #8A8A92">Paste it into a new {{ ui.aiTool }} session.</span>
-<span style="display: flex; align-items: center; gap: 12px">
-<span role="status" style="font-family: var(--font-mono); font-size: 12px; color: #28FEB4">{{ ui.promptStatus }}</span>
-<button type="button" class="k-btn" @click="ui.copyPrompt" style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--radius-sm); background: #ffffff; font-family: var(--font-mono); font-size: 14px; color: #171717; cursor: pointer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"></rect><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"></path></svg>Copy prompt</button>
-</span>
-</div>
 </div>
 </div>
 </div>

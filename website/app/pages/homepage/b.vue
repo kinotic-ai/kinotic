@@ -85,13 +85,6 @@ const ui = useSitePage()
 <div>2. Tell me what I need to do to sign in to Kinotic.</div>
 <div style="margin-top: 12px">3. Then ask me what I want to build.</div>
 </div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 18px 16px 26px; border-top: 1px solid #2B2A32">
-<span style="font-family: var(--font-display); font-size: 15px; color: #8A8A92">Paste it into a new {{ ui.aiTool }} session.</span>
-<span style="display: flex; align-items: center; gap: 12px">
-<span role="status" style="font-family: var(--font-mono); font-size: 12px; color: #28FEB4">{{ ui.promptStatus }}</span>
-<button type="button" class="k-btn" @click="ui.copyPrompt" style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--radius-sm); background: #ffffff; font-family: var(--font-mono); font-size: 14px; color: #171717; cursor: pointer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"></rect><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"></path></svg>Copy prompt</button>
-</span>
-</div>
 </div>
 </div>
 </div>
@@ -103,7 +96,7 @@ const ui = useSitePage()
 <p style="margin: 20px 0 0; max-width: 960px; font-family: var(--font-body); font-size: 16px; line-height: 1.4; color: #45444A">Define data. Publish services. Configure identities. Follow deployments. Inspect supported telemetry and dependencies.</p>
 <div style="display: flex; flex-direction: column; gap: 24px; margin-top: clamp(32px, 4.4cqi, 56px)">
 <div style="display: flex; flex-wrap: wrap; gap: 24px">
-<NuxtLink class="k-card k-grain" to="/getting-started/introduction" style="flex: 1.34 1 460px; min-width: 0; min-height: 320px; box-sizing: border-box; padding: 32px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 28px 32px; border: 1px solid #EEEEF6; border-radius: var(--radius-xl); background: radial-gradient(ellipse 60% 55% at 12% 0%, #1FCB94 0%, transparent 100%), radial-gradient(ellipse 45% 50% at 100% 100%, #1FCB94 0%, transparent 100%), #0C0D0F; text-decoration: none">
+<NuxtLink class="k-card k-grain" to="/features/data-and-search" style="flex: 1.34 1 460px; min-width: 0; min-height: 320px; box-sizing: border-box; padding: 32px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 28px 32px; border: 1px solid #EEEEF6; border-radius: var(--radius-xl); background: radial-gradient(ellipse 60% 55% at 12% 0%, #1FCB94 0%, transparent 100%), radial-gradient(ellipse 45% 50% at 100% 100%, #1FCB94 0%, transparent 100%), #0C0D0F; text-decoration: none">
 <div style="position: relative; z-index: 1; flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
 <span style="font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; color: #E3E3EA">01</span>
 <h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 28px; line-height: 1.15; letter-spacing: -0.01em; color: #ffffff">Data</h3>
@@ -117,7 +110,7 @@ const ui = useSitePage()
 <div style="display: grid; grid-template-columns: 150px 1fr; padding: 15px 22px; color: #8A8A92"><span>startsAt</span><span style="color: #8A8A92">Date!</span></div>
 </div>
 </NuxtLink>
-<NuxtLink class="k-card" to="/getting-started/introduction" style="flex: 1 1 340px; min-width: 0; min-height: 320px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
+<NuxtLink class="k-card" to="/features/services-and-apis" style="flex: 1 1 340px; min-width: 0; min-height: 320px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
 <div aria-hidden="true" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: auto; padding-bottom: 24px; font-family: var(--font-mono); font-size: 12px; line-height: 1.3; color: #171717">
 <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border: 1px solid #E3E3EA; border-radius: var(--radius-lg); background: #ffffff"><span style="display: flex; align-items: center; gap: 10px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #009F68"></span>GraphQL</span><span style="color: #087A58">published</span></div>
 <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border: 1px solid #E3E3EA; border-radius: var(--radius-lg); background: #ffffff"><span style="display: flex; align-items: center; gap: 10px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #009F68"></span>OpenAPI</span><span style="color: #087A58">published</span></div>
@@ -129,7 +122,7 @@ const ui = useSitePage()
 </NuxtLink>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 24px">
-<NuxtLink class="k-card" to="/getting-started/introduction" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
+<NuxtLink class="k-card" to="/features/identity-and-tenant-boundaries" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
 <div aria-hidden="true" style="display: flex; align-items: center; margin-top: 16px; margin-bottom: auto; padding-bottom: 24px">
 <span style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; box-sizing: border-box; border: 1.5px solid #009F68; border-radius: 50%; background: #E4F6EF; color: #087A58"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg></span>
 <span style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-left: -12px; box-sizing: border-box; border: 1.5px solid #171717; border-radius: 50%; background: #ffffff; color: #171717"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg></span>
@@ -141,7 +134,7 @@ const ui = useSitePage()
 <h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 20px; line-height: 1.2; color: #171717">Identity</h3>
 <p style="margin: 0; font-family: var(--font-body); font-size: 16px; line-height: 1.4; color: #45444A">Configure identities</p>
 </NuxtLink>
-<NuxtLink class="k-card" to="/getting-started/introduction" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
+<NuxtLink class="k-card" to="/features/push-to-deploy" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
 <div aria-hidden="true" style="display: flex; flex-direction: column; gap: 10px; margin-top: 16px; margin-bottom: auto; padding-bottom: 24px">
 <div style="display: flex; align-items: center; padding: 0 8px">
 <span style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #009F68; color: #ffffff"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5"></path></svg></span>
@@ -156,7 +149,7 @@ const ui = useSitePage()
 <h3 style="margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 20px; line-height: 1.2; color: #171717">Deployment</h3>
 <p style="margin: 0; font-family: var(--font-body); font-size: 16px; line-height: 1.4; color: #45444A">Follow deployments</p>
 </NuxtLink>
-<NuxtLink class="k-card" to="/getting-started/introduction" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
+<NuxtLink class="k-card" to="/features/observability" style="flex: 1 1 300px; min-width: 0; min-height: 212px; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; border: 1px solid #E3E3EA; border-radius: var(--radius-xl); background: #F9F9F9; text-decoration: none">
 <div aria-hidden="true" style="margin-top: 16px; margin-bottom: auto; padding-bottom: 24px">
 <svg viewBox="0 0 300 68" fill="none" style="display: block; width: 100%; height: auto"><path d="M0 12h300M0 34h300M0 56h300" stroke="#E3E3EA" stroke-width="1"></path><path d="M0 50L30 46L60 48L90 38L120 42L150 32L180 36L210 14L240 32L270 26L300 20V68H0Z" fill="#009F68" fill-opacity="0.08"></path><path d="M0 50L30 46L60 48L90 38L120 42L150 32L180 36L210 14L240 32L270 26L300 20" stroke="#009F68" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path><path d="M210 14V68" stroke="#EC1F52" stroke-width="1" stroke-dasharray="3 3"></path><circle cx="210" cy="14" r="8" fill="#EC1F52" fill-opacity="0.18"></circle><circle cx="210" cy="14" r="4" fill="#EC1F52"></circle></svg>
 </div>
