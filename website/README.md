@@ -16,6 +16,8 @@ Every link to `https://portal.kinotic.ai/signup` records a `cloud_beta_cta_click
 
 Copying the install command on a marketing site page records `install_command_copied`.
 
+When a visitor allows Marketing, the site loads the Meta Pixel (`app/utils/metaPixel.ts`), which records a `PageView` for the first page and for each page the visitor moves to within the site. It loads only once Marketing is allowed, and turning Marketing off stops it sending.
+
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 
 ## Deployment
