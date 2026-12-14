@@ -89,31 +89,37 @@ public class DefaultAccessCheckService implements AccessCheckService {
         // whole, which holds the permission when a grant made to it gives it
         boolean aUser = AuthzConstants.USER_TYPE.equals(AuthzNameUtil.typeOf(holds.user()));
         return stores.modelId(store).compose(modelId -> {
-            // an administrator asks after changing access, so the answer must not predate the change
-            Future<Boolean> allowed = aUser
-                    ? check(store, modelId, asked, Consistency.HIGHER_CONSISTENCY, held, named)
-                    : Future.succeededFuture(false);
-            return OpenFgaService.requestEach(candidates, grant -> explains(store, modelId, grant, asked, held, named))
-                    .compose(explains -> allowed.map(holding -> {
-                        List<Grant> through = new ArrayList<>();
-                        for (int i = 0; i < candidates.size(); i++) {
-                            if (explains.get(i)) {
-                                through.add(candidates.get(i));
+            // an administrator asks after changing access, so the answer must not predate the change: the roles the
+            // user holds are listed for it, once for every check it makes, whatever list of them is kept
+            Future<Set<String>> listed = aUser ? listHeldRoles(store, modelId, holds.user()) : Future.succeededFuture(Set.of());
+            return listed.compose(roles -> {
+                Future<Boolean> allowed = aUser
+                        ? check(store, modelId, checkRequest(asked, Consistency.HIGHER_CONSISTENCY, held, named, roles), asked)
+                        : Future.succeededFuture(false);
+                return OpenFgaService.requestEach(candidates, grant -> explains(store, modelId, grant, asked, held, named, roles))
+                        .compose(explains -> allowed.map(holding -> {
+                            List<Grant> through = new ArrayList<>();
+                            for (int i = 0; i < candidates.size(); i++) {
+                                if (explains.get(i)) {
+                                    through.add(candidates.get(i));
+                                }
                             }
-                        }
-                        return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
-                    }));
+                            return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
+                        }));
+            });
         });
     }
 
     // Whether the grant gives the permission asked about to the user asked about: its role bundles the permission
-    // or one implying it, and it was made to the user, or to a group or a tenant the user is a member of
+    // or one implying it, and it was made to the user, or to a group or a tenant the user is a member of. The
+    // roles are the ones the user asked about holds, as listed for this explanation
     private Future<Boolean> explains(String store,
                                      String modelId,
                                      Grant grant,
                                      RelationshipTuple holds,
                                      List<RelationshipTuple> context,
-                                     String named) {
+                                     String named,
+                                     Set<String> roles) {
         // the role's relation also holds every permission a bundled one implies, and one bundled for what the
         // question names, which only a check evaluates
         RelationshipTuple bundles = new RelationshipTuple(AuthzConstants.EVERYONE, holds.relation(), DefaultRolePermissionsService.roleObject(store, grant.roleId()));
@@ -123,7 +129,8 @@ public class DefaultAccessCheckService implements AccessCheckService {
             member = Future.succeededFuture(true);
         } else if (grant.subject().type() != SubjectType.USER && AuthzConstants.USER_TYPE.equals(AuthzNameUtil.typeOf(holds.user()))) {
             // an admin asks after changing a group or moving a user, so the answer must not predate the change
-            member = check(store, modelId, oneOf(holds.user(), grant.subject()), Consistency.HIGHER_CONSISTENCY, List.of(), "");
+            RelationshipTuple oneOf = oneOf(holds.user(), grant.subject());
+            member = check(store, modelId, checkRequest(oneOf, Consistency.HIGHER_CONSISTENCY, List.of(), "", roles), oneOf);
         } else {
             member = Future.succeededFuture(false);
         }
