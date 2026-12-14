@@ -10,7 +10,7 @@ import java.util.List;
  * @param allowed true when the subject holds the permission
  * @param through the grants that give the subject the permission, ordered from the resource to the resources
  *                above it. Empty when the subject does not hold the permission. Also empty when the subject holds
- *                the permission and no grant accounts for it, as when a membership alone gives it
+ *                the permission and none of the grants on the resource or above it accounts for it
  * Created by Navíd Mitchell 🤪on 10/4/26
  */
 public record AccessExplanation(boolean allowed, List<Grant> through) {

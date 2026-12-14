@@ -11,7 +11,7 @@ export interface AccessExplanation {
     /**
      * The grants that give the subject the permission, ordered from the resource to the resources above it.
      * Empty when the subject does not hold the permission. Also empty when the subject holds the permission
-     * and no grant accounts for it, as when a membership alone gives it.
+     * and none of the grants on the resource or above it accounts for it.
      */
     through: Grant[]
 }

@@ -21,7 +21,7 @@
                         :subject-groups="[{ label: 'System users', options: systemUsers, search: searchSystemUsers }, { label: 'Machines', options: machines }]"
                         subject-placeholder="System user or machine" :permission-options="permissionOptions" :roles="roles"
                         :label-of="labelOf" :initial-subject="subjectFilter ?? undefined"
-                        held-without-grant="Held without a grant, for example through a membership." no-grant="No grant on the system gives the permission."
+                        held-without-grant="Held, but no grant on the system accounts for it." no-grant="No grant on the system gives the permission."
                         :explain="explain">
         <template #grant-resource>
           <span class="text-muted-color">on the system</span>

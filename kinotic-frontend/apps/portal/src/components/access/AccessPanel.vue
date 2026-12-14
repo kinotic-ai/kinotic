@@ -5,7 +5,7 @@
     <AccessCheckPanel :tint="tint" description="Ask whether someone holds a permission here, and which grants give it."
                       :subject-groups="[{ label: 'Members', options: members, search: searchMembers }, { label: 'Groups', options: groups }]"
                       subject-placeholder="Member or group" :permission-options="permissionOptions" :roles="roles" :label-of="labelOf"
-                      held-without-grant="Held without a grant, for example as a member of the organization."
+                      :held-without-grant="`Held, but no grant on this ${resourceTypeLabel} or above it accounts for it.`"
                       :no-grant="`No grant on this ${resourceTypeLabel} or above it gives the permission.`" :explain="explain">
       <template #grant-resource="{ grant }">
         <span class="text-muted-color">on</span>
