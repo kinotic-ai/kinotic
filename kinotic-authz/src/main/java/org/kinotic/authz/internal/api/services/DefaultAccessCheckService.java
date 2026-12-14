@@ -112,10 +112,23 @@ public class DefaultAccessCheckService implements AccessCheckService {
                     List<String> roleIds = reaching.stream().map(Grant::roleId).distinct().toList();
                     return OpenFgaService.requestEach(roleIds, roleId -> bundles(store, modelId, roleId, asked, held, named))
                                          .compose(bundling -> allowed.map(holding -> {
-                                             List<Grant> through = reaching.stream()
-                                                                           .filter(grant -> bundling.get(roleIds.indexOf(grant.roleId())))
-                                                                           .toList();
-                                             return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
+                                             List<Grant> giving = reaching.stream()
+                                                                          .filter(grant -> bundling.get(roleIds.indexOf(grant.roleId())))
+                                                                          .toList();
+                                             AccessExplanation ret;
+                                             if (aUser && !holding && !giving.isEmpty()) {
+                                                 // the engine decides what a user holds, so its refusal is the whole
+                                                 // answer. A grant that would give the permission then does not reach
+                                                 // the object, was revoked while the answer was read, or is of a model
+                                                 // version other than the one the engine runs
+                                                 log.warn("The store {} refuses {} what the grants {} would give it", store,
+                                                          KinoticUtil.singleLine(String.valueOf(holds)),
+                                                          KinoticUtil.singleLine(String.valueOf(giving.stream().map(Grant::id).toList())));
+                                                 ret = new AccessExplanation(false, List.of());
+                                             } else {
+                                                 ret = new AccessExplanation(aUser ? holding : !giving.isEmpty(), giving);
+                                             }
+                                             return ret;
                                          }));
                 });
             });

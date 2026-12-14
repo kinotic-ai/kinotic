@@ -10,7 +10,8 @@ export interface AccessExplanation {
     allowed: boolean
     /**
      * The grants it holds the permission through, in the order of the resource's lineage from the resource up;
-     * empty when it holds the permission through nothing a grant explains, such as a membership.
+     * empty when it does not hold the permission, and when it holds it through nothing a grant explains, such
+     * as a membership.
      */
     through: Grant[]
 }
