@@ -4,7 +4,7 @@
                     :subject-groups="[{ label: 'Users', options: users, search: searchUsers }, { label: 'Machines', options: machines }]"
                     subject-placeholder="User or machine" :permission-options="permissionOptions" :roles="roles" :label-of="labelOf"
                     :initial-subject="initialSubject" grid-class="md:grid-cols-[1fr_1fr_1fr_1fr_auto]"
-                    held-without-grant="Held through nothing a grant explains." no-grant="No grant reaching the resource gives the permission."
+                    held-without-grant="Held without a grant, for example through a membership." no-grant="No grant reaching the resource gives the permission."
                     :explain="explain">
     <template #selectors>
       <Select v-model="where" :options="whereOptions" option-label="label" option-value="id" editable placeholder="Whole application or a tenant id" class="w-full" />
