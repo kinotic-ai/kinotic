@@ -30,6 +30,8 @@ The footers (`app/components/site/Footer.vue`, `app/components/Footer.vue` and t
 
 Microsoft Clarity (`app/utils/clarity.ts`) loads only once the visitor allows Analytics, for everyone, everywhere; before that its script is not on the page and it records nothing. If Analytics is turned off after it has loaded, it is held back with Clarity's consent API, since it cannot be unloaded. Google Analytics loads for every visitor and starts in cookieless mode until Analytics is allowed.
 
+The HubSpot tracking code (`app/utils/hubspot.ts`, account 248135517, the same account that receives the contact form) also loads only once the visitor allows Analytics. HubSpot's own cookie banner is turned off with `window.disableHubSpotCookieBanner`, and the site passes its choice to HubSpot with `setHubSpotConsent`: Analytics as `analytics` and Marketing as `advertisement`. If Analytics is turned off after it has loaded, `revokeCookieConsent` deletes its tracking cookies. The contact form sends the `hubspotutk` cookie with each submission, so HubSpot links a message to the visitor's page views when the tracking code is running.
+
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 
 ## Deployment
