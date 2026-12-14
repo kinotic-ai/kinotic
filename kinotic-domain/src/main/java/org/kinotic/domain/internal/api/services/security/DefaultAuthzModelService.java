@@ -155,8 +155,9 @@ public class DefaultAuthzModelService implements AuthzModelService {
             }
             trials.add(partialModel(application.getOrganizationId(), application.getApplicationId(), left, List.of(),
                                     candidates.stream().map(ServiceDirectoryEntry::getServiceDefinition).toList())
-                               // required of a registration alone, so contracts stored with more roles than
-                               // a check names keep the model they have
+                               // required of a registration alone: contracts stored with more roles than a
+                               // check names still generate the model the stores run, and are registered again
+                               // only once they declare fewer
                                .map(model -> {
                                    model.requireCheckableServicePermissions();
                                    return model;
