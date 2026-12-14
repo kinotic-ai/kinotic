@@ -29,6 +29,6 @@ export function providerDisplayName(provider: string): string {
 export function emailNotVerifiedMessage(provider: string | null | undefined): string {
     const name = provider ? providerDisplayName(provider) : null
     return name
-        ? `${name} hasn't checked your email address yet. Confirm it with ${name}, then sign in again.`
+        ? `${name} hasn't checked your email address yet. Confirm it with ${name}, then try again.`
         : 'Your email address hasn\'t been checked yet. Confirm it where you signed in, then try again.'
 }
