@@ -79,7 +79,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
         JsonObject body = authEndpointSupport.readJsonBody(ctx);
         String email = body.getString("email");
         if (email == null || email.isBlank()) {
-            authEndpointSupport.respondError(ctx, 400, "Email is required");
+            authEndpointSupport.respondError(ctx, 400, "Enter your email address.");
             return;
         }
         turnstileVerifier.verify(body.getString("turnstileToken"))
@@ -87,7 +87,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
                              if (human) {
                                  startLocalSignUp(ctx, email);
                              } else {
-                                 authEndpointSupport.respondError(ctx, 400, "Complete the verification and try again");
+                                 authEndpointSupport.respondError(ctx, 400, "Finish the check that shows you are a person, then try again.");
                              }
                          })
                          .onFailure(err -> {

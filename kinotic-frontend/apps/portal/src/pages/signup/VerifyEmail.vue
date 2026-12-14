@@ -1,21 +1,21 @@
 <template>
-  <SignUpModalShell :label="request.token ? 'Choose your organization name' : 'Missing verification token'"
+  <SignUpModalShell :label="request.token ? 'Name your organization' : 'Something went wrong'"
                     :organization-name="request.orgName" :person-name="request.displayName">
     <div v-if="!request.token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>
-        <h2 class="signup-title">Missing verification token</h2>
-        <p class="my-1 leading-normal">
-          Open this page from the link in your verification email, or
-          <router-link to="/signup" class="login-link">start a new sign-up</router-link>.
+        <h2 class="signup-title">Something went wrong</h2>
+        <p class="mb-6 leading-normal">
+          Click Start over to try signing up again.
         </p>
+        <Button label="Start over" class="login-submit" @click="$router.push('/signup')" />
       </div>
     </div>
 
     <div v-else class="login-form">
       <div class="login-form__step">
-        <h2 class="signup-title">Choose your organization name</h2>
-        <p class="login-form__subtitle">Enter your name, name your organization and set a password to finish.</p>
+        <h2 class="signup-title">Name your organization</h2>
+        <p class="login-form__subtitle">Add your name, a name for your organization, and a password.</p>
 
         <div class="login-field">
           <InputText
@@ -134,10 +134,10 @@ function focusPassword() {
 async function handleSubmit() {
   request.value.displayName = request.value.displayName.trim()
   request.value.orgName = request.value.orgName.trim()
-  errors.displayName = request.value.displayName ? null : 'Enter your name'
-  errors.orgName = request.value.orgName ? null : 'Enter a name for your organization'
-  errors.password = !request.value.password ? 'Enter a password'
-                  : request.value.password !== confirmPassword.value ? 'Passwords do not match' : null
+  errors.displayName = request.value.displayName ? null : 'Enter your name.'
+  errors.orgName = request.value.orgName ? null : 'Enter a name for your organization.'
+  errors.password = !request.value.password ? 'Enter a password.'
+                  : request.value.password !== confirmPassword.value ? 'The passwords don\'t match.' : null
   if (errors.displayName || errors.orgName || errors.password) {
     if (errors.displayName) focusDisplayName()
     else if (errors.orgName) focusOrgName()
@@ -156,7 +156,7 @@ async function handleSubmit() {
     })
 
     if (!response.ok) {
-      formError.value = await readAuthError(response, 'Sign-up failed')
+      formError.value = await readAuthError(response, 'Something went wrong. Try again.')
       return
     }
 
@@ -165,7 +165,7 @@ async function handleSubmit() {
     await userState.login()
     await KINOTIC_UI.navigate('/')
   } catch (error: unknown) {
-    formError.value = error instanceof Error ? error.message : 'Sign-up failed'
+    formError.value = error instanceof Error ? error.message : 'Something went wrong. Try again.'
   } finally {
     loading.value = false
   }

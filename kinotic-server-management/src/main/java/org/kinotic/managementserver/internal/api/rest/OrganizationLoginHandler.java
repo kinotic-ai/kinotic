@@ -211,7 +211,7 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
         turnstileVerifier.verify(body.getString("turnstileToken"))
                          .compose(human -> human
                                  ? organizationService.sendOrganizationsEmail(email)
-                                 : Future.failedFuture(new HttpException(400, "Complete the verification and try again")))
+                                 : Future.failedFuture(new HttpException(400, "Finish the check that shows you are a person, then try again.")))
                          .onSuccess(links -> {
                              if (links == null) {
                                  ctx.response().setStatusCode(204).end();

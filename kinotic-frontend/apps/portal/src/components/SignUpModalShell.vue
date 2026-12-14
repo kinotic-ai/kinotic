@@ -125,9 +125,9 @@
           </button>
           <slot />
           <footer class="login-footer mt-6">
-            <a href="#" class="login-footer__link">Terms of use</a>
+            <a :href="TERMS_OF_SERVICE_URL" target="_blank" rel="noopener" class="login-footer__link">Terms of Service</a>
             <span class="login-footer__divider">|</span>
-            <a href="#" class="login-footer__link">Privacy policy</a>
+            <a :href="PRIVACY_POLICY_URL" target="_blank" rel="noopener" class="login-footer__link">Privacy Policy</a>
           </footer>
         </div>
       </div>
@@ -141,7 +141,8 @@ import { Bell, Building2, ChartLine, Check, CircleHelp, Copy, LaptopMinimalCheck
          ShieldAlert, Sun, Users, Zap } from '@lucide/vue'
 import Avatar from 'primevue/avatar'
 import FocusTrap from 'primevue/focustrap'
-import { HeaderIconButton, HeaderSearchButton, isDark, ScopePill, SidebarScope, toggleDark } from '@kinotic-ai/frontend-common'
+import { HeaderIconButton, HeaderSearchButton, isDark, ScopePill, SidebarScope, toggleDark,
+         PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '@kinotic-ai/frontend-common'
 
 /**
  * The frame of a sign-up's last step: the step's content in a modal that cannot be dismissed, over a blurred still of
