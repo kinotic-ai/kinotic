@@ -212,9 +212,11 @@ jobs:
         with:
           node-version: 26
 
-      # Corepack provides the pnpm version the project's packageManager field pins
-      - name: Enable Corepack
-        run: corepack enable
+      # The pnpm version the project's packageManager field pins
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: ${{ matrix.project }}/package.json
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

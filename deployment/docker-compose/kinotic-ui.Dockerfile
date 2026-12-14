@@ -6,11 +6,10 @@
 #   docker build -f deployment/docker-compose/kinotic-ui.Dockerfile -t kinoticai/kinotic-ui .
 FROM node:26.15.0-slim AS build
 WORKDIR /kinotic-frontend
-# corepack runs the pnpm release package.json pins as its packageManager, downloading it without asking
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable
 # The dependencies are fetched from the lockfile alone, so a change to the sources reuses this layer
 COPY kinotic-frontend/package.json kinotic-frontend/pnpm-lock.yaml kinotic-frontend/pnpm-workspace.yaml ./
+# The pnpm release package.json pins as its packageManager
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 RUN pnpm fetch
 COPY kinotic-frontend/ ./
 RUN pnpm install --offline --frozen-lockfile && pnpm build
