@@ -110,6 +110,7 @@ import { type IUserState } from '@/states/IUserState'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import SignUpModalShell from '@/components/SignUpModalShell.vue'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
+import { collectAdAttribution } from '@/composables/useAdAttribution'
 import { requiresGitHubLink } from '@/util/repositoryHost'
 import type { CompleteOrgRequest } from '@kinotic-ai/management-api'
 import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath } from '@/pages/login/organizationLogin'
@@ -137,6 +138,10 @@ const formError = ref<string | null>(null)
 const connectError = ref<string | null>(null)
 
 const { trackSignUp } = useSignUpAnalytics()
+
+// Looked up while the visitor fills in the form, and sent with the request that creates the organization so the
+// management server can report the sign-up to Meta; never rejects.
+const adAttribution = collectAdAttribution()
 const userState: IUserState = KinoticStates.getUserState()
 const route = useRoute()
 const router = useRouter()
@@ -200,7 +205,7 @@ async function handleSubmit() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify(req)
+      body: JSON.stringify({ ...req, adAttribution: await adAttribution })
     })
     if (!res.ok) {
       formError.value = await readAuthError(res, 'Could not create organization')
