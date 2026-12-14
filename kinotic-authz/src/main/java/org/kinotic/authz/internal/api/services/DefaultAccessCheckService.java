@@ -78,8 +78,8 @@ public class DefaultAccessCheckService implements AccessCheckService {
                 ? new RelationshipTuple(holds.user(), DefaultAuthzModelGenerator.SERVICE_PERMISSION, holds.object())
                 : holds;
         String named = ofService ? holds.relation() : definitionOf(holds.object());
-        List<RelationshipTuple> held = new ArrayList<>(context);
-        held.addAll(holdingByDeclaration(store, model.rolesHolding(holds.relation())));
+        List<RelationshipTuple> contextual = new ArrayList<>(context);
+        contextual.addAll(holdingByDeclaration(store, model.rolesHolding(holds.relation())));
         // a role's permissions are held by users, so the engine answers no for a group or a tenant asked about as a
         // whole, which holds the permission when a grant made to it gives it
         boolean aUser = AuthzConstants.USER_TYPE.equals(AuthzNameUtil.typeOf(holds.user()));
@@ -97,20 +97,20 @@ public class DefaultAccessCheckService implements AccessCheckService {
             // an administrator asks after changing access, so the answer must not predate the change: the roles the
             // user holds are listed for it, once for every check it makes, whatever list of them is kept
             Future<Set<String>> listed = aUser ? listHeldRoles(store, modelId, holds.user()) : Future.succeededFuture(Set.of());
-            return listed.compose(roles -> {
+            return listed.compose(heldRoleIds -> {
                 Future<Boolean> allowed = aUser
-                        ? check(store, modelId, checkRequest(asked, Consistency.HIGHER_CONSISTENCY, held, named, roles), asked)
+                        ? check(store, modelId, checkRequest(asked, Consistency.HIGHER_CONSISTENCY, contextual, named, heldRoleIds), asked)
                         : Future.succeededFuture(false);
                 return OpenFgaService.requestEach(standingFor, of -> {
                     RelationshipTuple oneOf = oneOf(holds.user(), of);
-                    return check(store, modelId, checkRequest(oneOf, Consistency.HIGHER_CONSISTENCY, List.of(), "", roles), oneOf);
+                    return check(store, modelId, checkRequest(oneOf, Consistency.HIGHER_CONSISTENCY, List.of(), "", heldRoleIds), oneOf);
                 }).compose(memberships -> {
                     List<Grant> reaching = candidates.stream()
                                                      .filter(grant -> grant.subject().equals(subject) || memberships.get(standingFor.indexOf(grant.subject())))
                                                      .toList();
                     // a role is asked about once however many of the grants reaching the subject give it
                     List<String> roleIds = reaching.stream().map(Grant::roleId).distinct().toList();
-                    return OpenFgaService.requestEach(roleIds, roleId -> bundles(store, modelId, roleId, asked, held, named))
+                    return OpenFgaService.requestEach(roleIds, roleId -> bundles(store, modelId, roleId, asked, contextual, named))
                                          .compose(bundling -> allowed.map(holding -> {
                                              List<Grant> giving = reaching.stream()
                                                                           .filter(grant -> bundling.get(roleIds.indexOf(grant.roleId())))
@@ -181,8 +181,8 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                                   Set<String> roles,
                                                   Consistency consistency) {
         RelationshipTuple relationship = new RelationshipTuple(user, DefaultAuthzModelGenerator.SERVICE_PERMISSION, object);
-        List<RelationshipTuple> held = holdingByDeclaration(store, roles);
-        return stores.modelId(store).compose(modelId -> check(store, modelId, relationship, consistency, held, permission));
+        List<RelationshipTuple> contextual = holdingByDeclaration(store, roles);
+        return stores.modelId(store).compose(modelId -> check(store, modelId, relationship, consistency, contextual, permission));
     }
 
     // A built-in role of a type of an application's own services holds its permissions by the contracts declaring
@@ -210,13 +210,13 @@ public class DefaultAccessCheckService implements AccessCheckService {
      *              which a role bundling a permission for what its parts name is compared with; the engine refuses
      *              a check that reaches such a part with nothing to compare, so a question about anything else
      *              names the empty string
-     * @param held  the ids of the roles the user asked about holds in the store, whose bindings the engine reads
+     * @param heldRoleIds the ids of the roles the user asked about holds in the store, whose bindings the engine reads
      */
     private static CheckRequest checkRequest(RelationshipTuple relationship,
                                              Consistency consistency,
                                              List<RelationshipTuple> context,
                                              String named,
-                                             Set<String> held) {
+                                             Set<String> heldRoleIds) {
         CheckRequest ret = new CheckRequest().consistency(preference(consistency))
                                              .tupleKey(new CheckRequestTupleKey().user(relationship.user())
                                                                                  .relation(relationship.relation())
@@ -228,14 +228,14 @@ public class DefaultAccessCheckService implements AccessCheckService {
             }
             ret.contextualTuples(new ContextualTupleKeys().tupleKeys(contextual));
         }
-        return ret.context(conditionContext(named, held));
+        return ret.context(conditionContext(named, heldRoleIds));
     }
 
     // What the model's conditions compare a tuple with: the definition or service permission asked for, with its
     // hash, and the roles the user asked about holds
-    private static Map<String, Object> conditionContext(String named, Set<String> held) {
+    private static Map<String, Object> conditionContext(String named, Set<String> heldRoleIds) {
         Map<String, Boolean> byRole = new TreeMap<>();
-        held.forEach(roleId -> byRole.put(roleId, true));
+        heldRoleIds.forEach(roleId -> byRole.put(roleId, true));
         return Map.of(DefaultAuthzModelGenerator.CHECKED_DEFINITION, named,
                       DefaultAuthzModelGenerator.CHECKED_DEFINITION_HASH, DefaultRolePermissionsService.definitionHash(named),
                       DefaultAuthzModelGenerator.HELD_ROLES, byRole);
@@ -249,8 +249,8 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                   List<RelationshipTuple> context,
                                   String named) {
         Set<String> kept = heldRoles.getIfPresent(heldRolesKey(store, asked.user()));
-        Future<Set<String>> held = kept != null ? Future.succeededFuture(kept) : listHeldRoles(store, modelId, asked.user());
-        return held.compose(roles -> check(store, modelId, checkRequest(asked, consistency, context, named, roles), asked));
+        Future<Set<String>> known = kept != null ? Future.succeededFuture(kept) : listHeldRoles(store, modelId, asked.user());
+        return known.compose(heldRoleIds -> check(store, modelId, checkRequest(asked, consistency, context, named, heldRoleIds), asked));
     }
 
     /**
@@ -323,17 +323,17 @@ public class DefaultAccessCheckService implements AccessCheckService {
                         // a relation or type the newest version lacks is held by no one: a permission of a type
                         // another store models, or of a service whose model the reconciler has yet to write
                         .recover(refused -> {
-                            Future<T> held;
+                            Future<T> answer;
                             if (isValidationError(refused)) {
                                 // a relation or type a caller named reaches here as it was sent, and comes back
                                 // in the engine's refusal
                                 log.warn("The model of store {} cannot answer {}: {}", store,
                                          KinoticUtil.singleLine(String.valueOf(asked)), KinoticUtil.singleLine(refused.getMessage()));
-                                held = Future.succeededFuture(heldByNone);
+                                answer = Future.succeededFuture(heldByNone);
                             } else {
-                                held = Future.failedFuture(refused);
+                                answer = Future.failedFuture(refused);
                             }
-                            return held;
+                            return answer;
                         });
         } else {
             ret = Future.failedFuture(refusal);
@@ -357,7 +357,7 @@ public class DefaultAccessCheckService implements AccessCheckService {
     public Future<List<String>> listObjects(String store, String user, String relation, String type, Consistency consistency) {
         // a listing names the roles the user holds as they are now
         return stores.modelId(store).compose(modelId -> listHeldRoles(store, modelId, user)
-                .compose(held -> listObjects(store, modelId, user, relation, type, preference(consistency), held)));
+                .compose(heldRoleIds -> listObjects(store, modelId, user, relation, type, preference(consistency), heldRoleIds)));
     }
 
     private Future<List<String>> listObjects(String store,
@@ -366,10 +366,10 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                              String relation,
                                              String type,
                                              ConsistencyPreference consistency,
-                                             Set<String> held) {
-        return requestListObjects(store, modelId, user, relation, type, consistency, held)
+                                             Set<String> heldRoleIds) {
+        return requestListObjects(store, modelId, user, relation, type, consistency, heldRoleIds)
                 .recover(e -> onNewestModel(store, modelId, e,
-                                            newest -> requestListObjects(store, newest, user, relation, type, consistency, held),
+                                            newest -> requestListObjects(store, newest, user, relation, type, consistency, heldRoleIds),
                                             List.of(), user + " " + relation + " " + type));
     }
 
@@ -379,14 +379,14 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                                     String relation,
                                                     String type,
                                                     ConsistencyPreference consistency,
-                                                    Set<String> held) {
+                                                    Set<String> heldRoleIds) {
         ListObjectsRequest request = new ListObjectsRequest()
                 .authorizationModelId(modelId)
                 .consistency(consistency)
                 .user(user)
                 .relation(relation)
                 .type(type)
-                .context(conditionContext("", held));
+                .context(conditionContext("", heldRoleIds));
         return stores.storeIdOf(store).compose(id -> fga.listObjects(id, request));
     }
 

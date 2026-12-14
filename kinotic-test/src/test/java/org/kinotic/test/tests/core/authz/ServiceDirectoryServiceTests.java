@@ -42,6 +42,7 @@ import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -178,6 +179,16 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         ungenerable.findDecorator(AuthzResourceC3Decorator.class)
                    .setRoles(List.of(new AuthzRoleDeclaration().setId(type + ".generator").setPermissions(List.of("can_generate"))));
         assertInstanceOf(IllegalArgumentException.class, failure(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, ungenerable))));
+        // a permission held by more roles than a check of it can name to the engine
+        ServiceDefinition overheld = reports(name, type);
+        List<AuthzRoleDeclaration> declared = new ArrayList<>(overheld.findDecorator(AuthzResourceC3Decorator.class).getRoles());
+        for (int i = 0; i < 100; i++) {
+            declared.add(new AuthzRoleDeclaration().setId(type + ".r" + i).setPermissions(List.of("can_generate")));
+        }
+        overheld.findDecorator(AuthzResourceC3Decorator.class).setRoles(declared);
+        Throwable refused = failure(runtimeCaller, () -> directoryService.register(entry(TEST_APP_ID, ZONE, overheld)));
+        assertInstanceOf(IllegalArgumentException.class, refused);
+        assertTrue(refused.getMessage().contains("_can_generate' is held by"), refused.getMessage());
         // the service stays registered as it was, generate checked
         ServiceDefinition kept = await(serviceDirectory.findEntry(service)).getServiceDefinition();
         assertEquals("can_generate", kept.getFunctions().stream().filter(f -> f.getName().equals("generate")).findFirst().orElseThrow()

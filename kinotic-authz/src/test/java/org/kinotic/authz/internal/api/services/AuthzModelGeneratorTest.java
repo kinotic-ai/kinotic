@@ -410,6 +410,28 @@ public class AuthzModelGeneratorTest {
     }
 
     @Test
+    public void aServicePermissionHeldByMoreRolesThanACheckNamesFails() {
+        // the type's viewer, editor and admin hold its reading permission beside the declared roles
+        List<AuthzRoleDeclaration> most = new ArrayList<>();
+        for (int i = 0; i < AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION - 3; i++) {
+            most.add(role("report.r" + i, "can_read"));
+        }
+        List<AuthzRoleDeclaration> oneMore = new ArrayList<>(most);
+        oneMore.add(role("report.extra", "can_read"));
+
+        AuthzModel allowed = generator.applicationModel(List.of(), List.of(
+                service("ReportService", "report", "tenant", most, function("findById", "report", "report", "can_read"))));
+        // contracts stored with more roles still generate their model, and a registration requires fewer
+        AuthzModel refused = generator.applicationModel(List.of(), List.of(
+                service("ReportService", "report", "tenant", oneMore, function("findById", "report", "report", "can_read"))));
+
+        allowed.requireCheckableServicePermissions();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, refused::requireCheckableServicePermissions);
+        assertEquals(AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION, allowed.rolesHolding("report_can_read").size());
+        assertTrue(e.getMessage().contains("'report_can_read' is held by 99 roles"), e.getMessage());
+    }
+
+    @Test
     public void aDeclaredRoleBundlingAPermissionNoFunctionRequiresFails() {
         List<ServiceDefinition> services = List.of(service("VmNodeService", "vm_node", "system",
                                                            List.of(role("vm_node.registrar", "can_fly")),
