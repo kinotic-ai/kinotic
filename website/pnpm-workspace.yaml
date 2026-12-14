@@ -1,8 +1,0 @@
-allowBuilds:
-  better-sqlite3: true
-  esbuild: true
-  vue-demi: true
-  workerd: true
-
-overrides:
-  "@nuxt/content": 3.16.2
