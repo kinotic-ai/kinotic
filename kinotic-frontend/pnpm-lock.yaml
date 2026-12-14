@@ -177,8 +177,8 @@ catalogs:
       specifier: ^5.0.0-beta.22
       version: 5.0.0-beta.22
     '@kinotic-ai/system-api':
-      specifier: ^5.0.0-beta.61
-      version: 5.0.0-beta.61
+      specifier: ^5.0.0-beta.62
+      version: 5.0.0-beta.62
     '@vitejs/plugin-vue':
       specifier: ^6.0.8
       version: 6.0.8
@@ -348,7 +348,7 @@ importers:
         version: 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/system-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.61(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))
+        version: 5.0.0-beta.62(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))
       '@lucide/vue':
         specifier: ^1.48.0
         version: 1.48.0(vue@3.5.47(typescript@5.8.3))
@@ -586,8 +586,8 @@ packages:
       vite:
         optional: true
 
-  '@kinotic-ai/system-api@5.0.0-beta.61':
-    resolution: {integrity: sha512-0iXYhxoXj+8FVhSGxb/hwT4uRZJXyBWno+42MOVtPpUEQ1zq2oY2dUuv2MMFyKtP3IzudeBRE0HL9mB7dXkfoQ==}
+  '@kinotic-ai/system-api@5.0.0-beta.62':
+    resolution: {integrity: sha512-8FUAi2OrLIvFXr+eJ69te8Voo3c+8KU5WmWsLTbF3diegyTAGzcAwknAnZpMlO4qXwKPfY68Hf1p6m/QxcPSHQ==}
     peerDependencies:
       '@kinotic-ai/core': ^5.0.0-beta.31
       '@kinotic-ai/management-api': ^5.0.0-beta.91
@@ -1965,7 +1965,7 @@ snapshots:
       typescript: 5.8.3
       vite: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
 
-  '@kinotic-ai/system-api@5.0.0-beta.61(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))':
+  '@kinotic-ai/system-api@5.0.0-beta.62(@kinotic-ai/core@5.0.0-beta.31)(@kinotic-ai/management-api@5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))':
     dependencies:
       '@kinotic-ai/core': 5.0.0-beta.31
       '@kinotic-ai/management-api': 5.0.0-beta.91(@kinotic-ai/core@5.0.0-beta.31)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
