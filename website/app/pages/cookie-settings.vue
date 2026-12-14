@@ -2,7 +2,7 @@
 // Ported from the "Cookie Settings" board of the Kinotic website design.
 definePageMeta({ layout: 'site', header: false, footer: false })
 
-usePageSeo({ title: 'Cookie Settings | Kinotic', description: 'Choose which optional cookies the Kinotic website may use. Analytics and marketing cookies each stay off until you turn them on.', robots: 'noindex' })
+usePageSeo({ title: 'Cookie Settings | Kinotic', description: 'Choose which optional cookies and tools the Kinotic website may use, and opt out of the sharing of your information with advertisers.', robots: 'noindex' })
 
 // The page is where the footer and the policies send visitors to change their cookie choice,
 // so it opens the cookie dialog once the saved choice has been read.

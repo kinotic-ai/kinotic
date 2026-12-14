@@ -9,7 +9,8 @@ const docsRedirects: Record<string, string> = {
 
 // Permanent path moves for marketing pages. Cloudflare also lists these in public/_redirects.
 const permanentRedirects: Record<string, string> = {
-  '/features/identity-and-tenant-boundaries': '/features/enterprise-security',
+  '/features/identity-and-tenant-boundaries': '/features/security-multi-tenancy',
+  '/features/enterprise-security': '/features/security-multi-tenancy',
 }
 
 // The marketing site's pages that search engines list. The A/B test versions of the home page and the
@@ -21,7 +22,7 @@ const sitePages = [
   '/enterprise',
   '/features/data-and-search',
   '/features/services-and-apis',
-  '/features/enterprise-security',
+  '/features/security-multi-tenancy',
   '/features/push-to-deploy',
   '/features/observability',
   '/features/ai-development-workflows',

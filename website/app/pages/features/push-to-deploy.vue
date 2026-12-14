@@ -12,9 +12,9 @@ const ui = useSitePage()
 <div class="k-page" :class="ui.slideCls" style="background: #F9F9F9; font-family: var(--font-body); color: #171717; position: relative">
 <span class="k-sentinel" :ref="ui.sentRef" aria-hidden="true"></span>
 <div class="k-tabs" :class="ui.tabsCls">
-<button type="button" class="k-tab is-prev" @click="ui.goPrev" aria-label="Previous feature: Enterprise Security"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"></path></svg><span class="k-tab-t">Enterprise Security</span></button>
+<button type="button" class="k-tab is-prev" @click="ui.goPrev" aria-label="Previous feature: Security"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"></path></svg><span class="k-tab-t">Security</span></button>
 <button type="button" class="k-tab is-next" @click="ui.goNext" aria-label="Next feature: Observability"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"></path></svg><span class="k-tab-t">Observability</span></button>
-<NuxtLink class="k-tab-go" :ref="ui.prevRef" to="/features/enterprise-security" tabindex="-1" aria-hidden="true"></NuxtLink>
+<NuxtLink class="k-tab-go" :ref="ui.prevRef" to="/features/security-multi-tenancy" tabindex="-1" aria-hidden="true"></NuxtLink>
 <NuxtLink class="k-tab-go" :ref="ui.nextRef" to="/features/observability" tabindex="-1" aria-hidden="true"></NuxtLink>
 </div>
 <SiteNav />
@@ -149,7 +149,7 @@ const ui = useSitePage()
 <nav aria-label="More platform features" style="box-sizing: content-box; max-width: 1140px; margin: 0 auto; padding-left: clamp(20px, 5.5cqi, 70px); padding-right: clamp(20px, 5.5cqi, 70px); padding-top: 0; padding-bottom: clamp(56px, 7.8cqi, 100px)">
 <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px 10px 0; border-top: 1px solid #E3E3EA; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #6B6B73"><span>Keep exploring the platform</span><span>Feature 04 of 09</span></div>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; margin-top: 20px">
-<NuxtLink class="k-nx" @click="ui.markPrev" to="/features/enterprise-security"><span class="k-nx-k"><svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 6H3M7 2L2 6l5 4"></path></svg>Previous feature</span><span class="k-nx-t">Enterprise Security &amp; Multi-Tenancy</span></NuxtLink>
+<NuxtLink class="k-nx" @click="ui.markPrev" to="/features/security-multi-tenancy"><span class="k-nx-k"><svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 6H3M7 2L2 6l5 4"></path></svg>Previous feature</span><span class="k-nx-t">Security &amp; Multi-Tenancy</span></NuxtLink>
 <NuxtLink class="k-nx is-next" @click="ui.markNext" to="/features/observability"><span class="k-nx-k">Next feature<svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h20M17 2l5 4-5 4"></path></svg></span><span class="k-nx-t">Observability</span></NuxtLink>
 </div>
 </nav>

@@ -1,5 +1,6 @@
 import { setClarityConsent } from '~/utils/clarity'
 import { setGoogleAnalyticsConsent } from '~/utils/googleAnalytics'
+import { setMetaPixelConsent } from '~/utils/metaPixel'
 
 /**
  * The cookie holding the visitor's choice. It is set on the site's own domain and its subdomains, so the
@@ -14,10 +15,28 @@ const CONSENT_MAX_AGE_SECONDS = 365 * 24 * 60 * 60
 export interface ConsentChoice {
   analytics: boolean
   marketing: boolean
+  /**
+   * True while the visitor has opted out of sharing through the footer's "Do Not Sell or Share My Personal
+   * Information" link and has not allowed Marketing since. Written only when true, so a cookie saved before the
+   * flag existed, or without an opt-out, keeps its old shape.
+   */
+  sharingOptOut?: boolean
 }
 
 /** The choice in effect before a visitor decides: every optional category off. */
 export const NO_CONSENT: ConsentChoice = { analytics: false, marketing: false }
+
+/**
+ * The choice a dialog or banner button saves, with a recorded sharing opt-out kept while Marketing stays off.
+ * Allowing Marketing opts the visitor back in to sharing, which clears the opt-out.
+ */
+export function withSharingOptOut(choice: ConsentChoice, previous: ConsentChoice | null): ConsentChoice {
+  const ret: ConsentChoice = { analytics: choice.analytics, marketing: choice.marketing }
+  if (!choice.marketing && (choice.sharingOptOut === true || previous?.sharingOptOut === true)) {
+    ret.sharingOptOut = true
+  }
+  return ret
+}
 
 /** Returns the visitor's saved choice, or null when they have not chosen yet. */
 export function readConsent(): ConsentChoice | null {
@@ -30,6 +49,9 @@ export function readConsent(): ConsentChoice | null {
       const parsed = JSON.parse(decodeURIComponent(stored))
       if (typeof parsed?.analytics === 'boolean' && typeof parsed?.marketing === 'boolean') {
         choice = { analytics: parsed.analytics, marketing: parsed.marketing }
+        if (parsed.sharingOptOut === true) {
+          choice.sharingOptOut = true
+        }
       }
     } catch {
       // An unreadable value counts as no choice, so the banner asks again.
@@ -44,12 +66,20 @@ export function persistConsent(choice: ConsentChoice): void {
   // A Domain attribute shares the cookie with subdomains; a single-label host such as localhost cannot take one.
   const domain = hostname.includes('.') ? `; Domain=${hostname}` : ''
   const secure = protocol === 'https:' ? '; Secure' : ''
-  document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(JSON.stringify(choice))}; Path=/; `
+  const stored: ConsentChoice = { analytics: choice.analytics, marketing: choice.marketing }
+  if (choice.sharingOptOut === true && !choice.marketing) {
+    stored.sharingOptOut = true
+  }
+  document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(JSON.stringify(stored))}; Path=/; `
     + `Max-Age=${CONSENT_MAX_AGE_SECONDS}; SameSite=Lax${domain}${secure}`
 }
 
-/** Grants or revokes each analytics provider's storage to match the visitor's choice. */
+/**
+ * Matches each provider to the visitor's choice: grants or revokes analytics and advertising storage for Clarity
+ * and Google Analytics, and sets whether the Meta Pixel runs in Meta's Limited Data Use mode.
+ */
 export function applyConsent(choice: ConsentChoice): void {
   setClarityConsent(choice)
   setGoogleAnalyticsConsent(choice)
+  setMetaPixelConsent(choice)
 }

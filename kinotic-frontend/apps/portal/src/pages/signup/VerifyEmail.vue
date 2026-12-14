@@ -73,6 +73,7 @@ import type { SignUpCompleteRequest } from '@kinotic-ai/management-api'
 
 import SignUpModalShell from '@/components/SignUpModalShell.vue'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
+import { collectAdAttribution } from '@/composables/useAdAttribution'
 import SetPasswordFields from '@/components/SetPasswordFields.vue'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { KINOTIC_UI } from '@/IKinoticUI'
@@ -80,6 +81,10 @@ import { KinoticStates } from '@/states/index'
 import { type IUserState } from '@/states/IUserState'
 
 const { trackSignUp } = useSignUpAnalytics()
+
+// Looked up while the visitor fills in the form, and sent with the request that creates the organization so the
+// management server can report the sign-up to Meta; never rejects.
+const adAttribution = collectAdAttribution()
 const userState: IUserState = KinoticStates.getUserState()
 const route = useRoute()
 
@@ -147,7 +152,7 @@ async function handleSubmit() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify(request.value),
+      body: JSON.stringify({ ...request.value, adAttribution: await adAttribution }),
     })
 
     if (!response.ok) {

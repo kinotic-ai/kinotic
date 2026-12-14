@@ -39,6 +39,14 @@
         />
       </div>
 
+      <!-- Covers every way to sign up on this page: the social buttons above and the email form -->
+      <p class="signup-terms">
+        By signing up, you agree to our
+        <a href="https://kinotic.ai/site-terms" target="_blank" rel="noopener">Terms of Service</a>
+        and
+        <a href="https://kinotic.ai/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.
+      </p>
+
       <div class="text-center mt-4 text-sm">
         Already signed up? <router-link to="/login" class="login-link">Sign in</router-link>
       </div>
@@ -160,6 +168,24 @@ function displayAlert(text: string) {
 </script>
 
 <style scoped>
+.signup-terms {
+  max-width: 20rem;
+  margin: 1rem auto 0;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--lp-text-muted);
+}
+
+.signup-terms a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.signup-terms a:hover {
+  color: var(--lp-text);
+}
+
 .signup-challenge {
   display: flex;
   justify-content: center;

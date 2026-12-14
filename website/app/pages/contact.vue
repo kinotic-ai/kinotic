@@ -63,7 +63,7 @@ const sendMessage = async () => {
 </ul>
 </div>
 <div style="flex: 1 1 380px; min-width: 0; max-width: 520px"><form class="k-ct-card" aria-label="Contact form" @submit.prevent="sendMessage">
-<div v-if="status === 'sent'" role="status" style="padding: 24px 0"><p class="k-ct-label" style="margin: 0; font-size: 22px; color: #171717">Thanks, we got your message.</p><p class="k-ct-note" style="margin-top: 12px; font-size: 15px">We'll get back to you soon at {{ form.email }}.</p></div>
+<div v-if="status === 'sent'" class="k-ct-sent" role="status" style="padding: 24px 0"><span class="k-ct-sent-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><p class="k-ct-label" style="margin: 0; font-size: 22px; color: #171717">Thanks, we got your message.</p><p class="k-ct-note" style="margin-top: 12px; font-size: 15px">We'll get back to you soon at {{ form.email }}.</p></div>
 <template v-else>
 <div class="k-ct-pair">
 <label class="k-ct-field"><span class="k-ct-label">First name<span aria-hidden="true">*</span></span><input v-model.trim="form.firstName" class="k-ct-in" type="text" name="firstName" autocomplete="given-name" required></label>
@@ -467,4 +467,13 @@ const sendMessage = async () => {
 .k-site-contact .k-ct-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:22px 0;border-bottom:1px solid #E3E3EA;text-decoration:none}
 .k-site-contact .k-ct-row:hover span:nth-child(3){color:#171717}
 .k-site-contact .k-ct-help{box-sizing:border-box;display:flex;align-items:center;gap:clamp(20px,3cqi,36px);padding:clamp(28px,4cqi,48px);border-radius:20px;background:#0F1011;text-decoration:none}
+.k-site-contact .k-ct-sent-mark{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-bottom:20px;border-radius:50%;background:rgba(40,254,180,0.18);color:#087A58}
+.k-site-contact .k-ct-sent-mark path{stroke-dasharray:21;stroke-dashoffset:0}
+@media (prefers-reduced-motion: no-preference){.k-site-contact .k-ct-sent-mark{animation:k-ct-pop .45s cubic-bezier(.2,.9,.3,1.3) both}
+.k-site-contact .k-ct-sent-mark path{animation:k-ct-draw .4s ease-out .25s both}
+.k-site-contact .k-ct-sent p{animation:k-ct-up .45s ease-out .35s both}
+.k-site-contact .k-ct-sent p + p{animation-delay:.45s}}
+@keyframes k-ct-pop{from{opacity:0;transform:scale(.6)}}
+@keyframes k-ct-draw{from{stroke-dashoffset:21}}
+@keyframes k-ct-up{from{opacity:0;transform:translateY(6px)}}
 </style>
