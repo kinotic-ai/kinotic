@@ -21,6 +21,7 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
+import org.kinotic.managementserver.internal.api.services.meta.MetaConversionsReporter;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
@@ -45,6 +46,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     private final AuthEndpointSupport authEndpointSupport;
     private final KinoticManagementApiProperties managementApiProperties;
     private final TurnstileVerifier turnstileVerifier;
+    private final MetaConversionsReporter metaConversionsReporter;
 
     @Override
     public void mountRoutes(Router router) {
@@ -113,7 +115,8 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
      * {@code POST /api/auth/org/signup/complete} — finish email/password sign-up. Called when the user has
      * clicked the verification link and submitted their name, an org name and a password; creates the organization,
      * its admin user, and the password credential, then establishes the browser session so the
-     * user is logged in — same as the social completion at {@link #handleSocialCompleteOrg}.
+     * user is logged in — same as the social completion at {@link #handleSocialCompleteOrg}. The new organization is
+     * reported to Meta's Conversions API, from the request's {@code adAttribution}, when its rules allow.
      */
     private void handleLocalComplete(RoutingContext ctx) {
         try {
@@ -125,7 +128,10 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
             String password = body.getString("password");
 
             signUpService.completeLocalSignUp(token, displayName, orgName, orgDescription, password)
-                    .onSuccess(user -> authEndpointSupport.respondSuccess(ctx, user))
+                    .onSuccess(user -> {
+                        authEndpointSupport.respondSuccess(ctx, user);
+                        metaConversionsReporter.reportCompleteRegistration(ctx, body, user);
+                    })
                     .onFailure(ex -> {
                         log.warn("Sign-up completion failed: {}", ex.getMessage());
                         ctx.response()
@@ -205,7 +211,8 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     /**
      * {@code POST /api/auth/org/signup/social/complete} — finish social sign-up. The user has named their org;
      * creates the organization and the founder as its first user, bound to the verified identity, from the pending
-     * sign-up identified by the token.
+     * sign-up identified by the token. The new organization is reported to Meta's Conversions API, from the request's
+     * {@code adAttribution}, when its rules allow.
      */
     private void handleSocialCompleteOrg(RoutingContext ctx) {
         JsonObject body = authEndpointSupport.readJsonBody(ctx);
@@ -226,6 +233,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
               .onSuccess(founder -> {
                   OrganizationLoginHandler.endOffer(ctx);
                   authEndpointSupport.respondSuccess(ctx, founder);
+                  metaConversionsReporter.reportCompleteRegistration(ctx, body, founder);
               })
               .onFailure(ex -> authEndpointSupport.respondError(ctx, 400, ex.getMessage()));
     }
