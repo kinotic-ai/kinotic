@@ -42,9 +42,9 @@
       <!-- Covers every way to sign up on this page: the social buttons above and the email form -->
       <p class="signup-terms">
         By signing up, you agree to our
-        <a href="https://kinotic.ai/site-terms" target="_blank" rel="noopener">Terms of Service</a>
+        <a :href="TERMS_OF_SERVICE_URL" target="_blank" rel="noopener">Terms of Service</a>
         and
-        <a href="https://kinotic.ai/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.
+        <a :href="PRIVACY_POLICY_URL" target="_blank" rel="noopener">Privacy Policy</a>.
       </p>
 
       <div class="text-center mt-4 text-sm">
@@ -80,7 +80,7 @@ import Button from 'primevue/button'
 import { useToast } from 'primevue/usetoast'
 import type { SignUpRequest } from '@kinotic-ai/management-api'
 
-import { apiUrl } from '@kinotic-ai/frontend-common'
+import { apiUrl, PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
