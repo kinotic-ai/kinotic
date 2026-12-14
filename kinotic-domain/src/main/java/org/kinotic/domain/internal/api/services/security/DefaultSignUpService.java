@@ -67,7 +67,7 @@ public class DefaultSignUpService implements SignUpService {
                         // saveSync: a link the UI shows in place of an email is opened at once, and the record must
                         // be searchable by then, as it must for a repeated request to find it
                         ret = cleared.compose(v -> pendingSignUpRepository.saveSync(pending))
-                                     .compose(saved -> emailService.sendVerificationEmail(email, token, emailTemplate));
+                                     .compose(saved -> sendVerification(saved, emailTemplate));
                     } else if (existing.getAuthType() == AuthType.PASSWORD && !domainProperties.getDomain().getEmail().isEnabled()) {
                         // no email carries the link, so asking again is the only way back to it
                         ret = emailService.sendVerificationEmail(existing.getEmail(), existing.getVerificationToken(), emailTemplate);
@@ -77,6 +77,25 @@ public class DefaultSignUpService implements SignUpService {
                     }
                     return ret;
                 });
+    }
+
+    // an emailed link is sent after the caller is answered, so a slow send does not hold up the page; a send that
+    // fails deletes the pending sign-up, which would otherwise refuse the person's next try until it expires
+    private Future<String> sendVerification(PendingSignUp pending, EmailTemplate emailTemplate) {
+        Future<String> sent = emailService.sendVerificationEmail(pending.getEmail(), pending.getVerificationToken(), emailTemplate);
+        Future<String> ret;
+        if (domainProperties.getDomain().getEmail().isEnabled()) {
+            sent.onFailure(err -> {
+                log.warn("Could not send the verification email of pending sign-up {}: {}", pending.getId(), err.getMessage());
+                pendingSignUpRepository.deleteById(pending.getId())
+                                       .onFailure(deleteErr -> log.warn("Could not delete pending sign-up {}: {}",
+                                                                        pending.getId(), deleteErr.getMessage()));
+            });
+            ret = Future.succeededFuture();
+        } else {
+            ret = sent;
+        }
+        return ret;
     }
 
     @Override
