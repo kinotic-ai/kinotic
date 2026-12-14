@@ -37,6 +37,7 @@ import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
 import org.kinotic.idl.api.schema.decorators.AuthzResourceC3Decorator;
+import org.kinotic.idl.api.schema.decorators.AuthzRoleDeclaration;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -759,6 +760,40 @@ class OpenFgaIntegrationTest {
                                                                     await(relationshipService.findGrants(store, tenant))));
         assertEquals(List.of(viewing), explained.through().stream().map(Grant::id).toList());
         assertTrue(explained.allowed(), "an explanation reflects every write that completed before it was asked for");
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void aServicePermissionIsCheckedWhenAsManyRolesHoldItAsAModelAllows() throws Exception {
+        String store = "acme.crm-most-roles";
+        await(storeService.ensureStore(store));
+        List<AuthzRoleDeclaration> declared = new ArrayList<>();
+        // the type's viewer, editor and admin hold its reading permission beside the declared roles
+        for (int i = 0; i < DefaultAuthzModelGenerator.MAX_ROLES_HOLDING_SERVICE_PERMISSION - 3; i++) {
+            declared.add(new AuthzRoleDeclaration().setId("report.r" + i).setPermissions(List.of("can_read")));
+        }
+        ServiceDefinition reports = new ServiceDefinition().setNamespace("org.kinotic.test").setName("ReportService");
+        reports.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType("report").setParent("tenant").setRoles(declared)));
+        reports.addFunction(function("findById", "report", "report", "can_read"));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of(reports));
+        await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
+        String tenant = "tenant:north-most-roles";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-most-roles", "application", tenant))));
+        String granted = await(relationshipService.bind(store, "report.r0", "user:sally-most-roles", tenant));
+        Set<String> holding = model.rolesHolding("report_can_read");
+        assertEquals(DefaultAuthzModelGenerator.MAX_ROLES_HOLDING_SERVICE_PERMISSION, holding.size());
+
+        assertTrue(await(accessChecks.checkServicePermission(store, "user:sally-most-roles", "report_can_read", tenant, holding,
+                                                             Consistency.HIGHER_CONSISTENCY)));
+        // an explanation asked about a definition within a tenant carries the definition's two edges as well
+        String rows = "tenant_definition:person@north-most-roles";
+        List<RelationshipTuple> edges = List.of(new RelationshipTuple("entity_definition:person", "definition", rows),
+                                                new RelationshipTuple(tenant, "tenant", rows));
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple("user:sally-most-roles", "report_can_read", tenant), edges,
+                await(relationshipService.findGrants(store, tenant))));
+        assertTrue(reads.allowed());
+        assertEquals(List.of(granted), reads.through().stream().map(Grant::id).toList());
         await(storeService.deleteStore(store));
     }
 

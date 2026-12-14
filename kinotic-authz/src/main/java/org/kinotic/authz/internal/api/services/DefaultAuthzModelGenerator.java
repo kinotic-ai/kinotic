@@ -98,6 +98,12 @@ public class DefaultAuthzModelGenerator implements AuthzModelGenerator {
      * name by their model names, and a check names the one it asks about as {@link #CHECKED_DEFINITION}.
      */
     static final String SERVICE_PERMISSION = AuthzUtil.permissionName(SERVICES, PERMISSION);
+    /**
+     * The most built-in roles that may hold one permission of an application's own services. A check of such a
+     * permission names each of them in a contextual tuple, beside the two edges of a definition within a tenant
+     * when it is asked about one, and the engine takes 100 contextual tuples in a request.
+     */
+    static final int MAX_ROLES_HOLDING_SERVICE_PERMISSION = 98;
     // the types a model defines beside the resource types, which a service's type would define a second time
     private static final Set<String> FIXED_TYPES = Set.of(USER, GROUP, TENANT_DEFINITION, ROLE_PART, ROLE_HOLDERS);
     // the types an application's store places a resource of; any other type in it is one of the application's services
@@ -162,11 +168,33 @@ public class DefaultAuthzModelGenerator implements AuthzModelGenerator {
         Map<String, Set<String>> bindable = bindable(declared, Set.of());
         bindable.keySet().retainAll(placed.keySet());
         bindable.put(TENANT_DEFINITION, Set.of(ENTITY_DEFINITION));
+        Map<String, Set<String>> roles = applicationRoles(types, declared);
+        requireCheckable(roles, servicePermissions);
         return model(declared,
                      applicationTypeDefinitions(types, placedHomes(bindable, placed.keySet()), ofServices),
                      bindable,
-                     applicationRoles(types, declared),
+                     roles,
                      servicePermissions);
+    }
+
+    // Requires that a check can name every role holding a permission of the application's services, as
+    // AuthzModel.rolesHolding gives them
+    private static void requireCheckable(Map<String, Set<String>> roles, Map<String, Set<String>> servicePermissions) {
+        Map<String, Integer> holders = new TreeMap<>();
+        roles.forEach((roleId, bundled) -> {
+            Set<String> held = new TreeSet<>();
+            for (String permission : bundled) {
+                held.addAll(servicePermissions.getOrDefault(permission, Set.of()));
+            }
+            held.forEach(permission -> holders.merge(permission, 1, Integer::sum));
+        });
+        holders.forEach((permission, count) -> {
+            if (count > MAX_ROLES_HOLDING_SERVICE_PERMISSION) {
+                throw new IllegalArgumentException("Permission '" + permission + "' is held by " + count + " roles, counting those its services declare "
+                                                           + "and the built-in roles of its type, and at most " + MAX_ROLES_HOLDING_SERVICE_PERMISSION
+                                                           + " may hold one permission; declare fewer roles that bundle it");
+            }
+        });
     }
 
     // The system's services an application's users call: the tenant's, and the entities repository declared on the
