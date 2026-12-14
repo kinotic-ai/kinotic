@@ -73,8 +73,7 @@
         "test": "mocha --forbid-only \"test/**/*.test.ts\"",
         "version": "git add README.md",
         "copy-files": "cp -r ./src/templates/  ./dist/templates/",
-        "prepublishOnly": "node -e \"if(require('./package.json').version.includes('-beta.')&&!process.env.KINOTIC_BETA_PUBLISH){console.error('This is a beta prerelease; publish it with: pnpm release');process.exit(1)}\"",
-        "release": "KINOTIC_BETA_PUBLISH=1 pnpm publish --tag beta"
+        "prepublishOnly": "node -e \"console.error('The CLI is published by the npm-publish workflow (.github/workflows/npm-publish.yml)');process.exit(1)\""
     },
     "engines": {
         "node": ">=26.0.0"

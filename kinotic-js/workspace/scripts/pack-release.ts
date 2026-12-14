@@ -1,13 +1,16 @@
 import { spawnSync } from 'child_process'
-import { readdirSync, readFileSync } from 'fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
 import { runInThisContext } from 'vm'
 
+// Packs every package whose version is not on the registry yet into .npm-release/, beside a
+// release.json listing them in publish order. The npm-publish workflow publishes what it lists.
 const root = process.cwd()
 const packagesDir = resolve(root, 'packages')
+const releaseDir = resolve(root, '.npm-release')
 
-// `bun run publish --skip-tests` skips the verification step, for when manually
-// republishing many artifacts where the suite has already been run.
+// `bun run pack:release --skip-tests` skips the verification step, for when manually
+// repacking many artifacts where the suite has already been run.
 const skipTests = process.argv.includes('--skip-tests')
 
 const registry = (process.env.npm_config_registry ?? 'https://registry.npmjs.org').replace(/\/$/, '')
@@ -49,9 +52,9 @@ async function verifyGraalBundle(): Promise<void> {
     console.log('Graal bundle OK')
 }
 
-// Install from the lockfile so the publish builds against the same resolution as development
+// Install from the lockfile so the release builds against the same resolution as development
 console.log('Running bun install...')
-const installResult = spawnSync('bun', ['install'], { cwd: root, stdio: 'inherit' })
+const installResult = spawnSync('bun', ['install', '--frozen-lockfile'], { cwd: root, stdio: 'inherit' })
 if (installResult.status !== 0) {
     console.error('bun install failed')
     process.exit(1)
@@ -79,8 +82,8 @@ const packages: Pkg[] = readdirSync(packagesDir)
     })
     .filter((p): p is Pkg => p !== null)
 
-// Decide what to publish before publishing anything, so the skip notice prints once up front
-// instead of scattered between each package's publish output.
+// Decide what to release before testing anything, so the skip notice prints once up front
+// instead of scattered between each package's test and pack output.
 console.log(`\nChecking ${packages.length} packages...`)
 const toPublish: Pkg[] = []
 const skipped: Pkg[] = []
@@ -92,11 +95,14 @@ for (const pkg of packages) {
     }
 }
 
-const published: Pkg[] = []
-const failedToPublish: Pkg[] = []
+rmSync(releaseDir, { recursive: true, force: true })
+mkdirSync(releaseDir, { recursive: true })
+
+type Release = { name: string, version: string, tag: string, file: string }
+const releases: Release[] = []
 
 if (toPublish.length > 0) {
-    // Verify only the packages being published, so e.g. a spawn-only publish doesn't
+    // Verify only the packages being packed, so e.g. a spawn-only release doesn't
     // spin up core's gateway. The GraalJS bundle smoke test runs only when spawn is
     // among them, since that's whose bundle it is. --skip-tests bypasses all of it.
     if (skipTests) {
@@ -116,30 +122,28 @@ if (toPublish.length > 0) {
     }
 
     for (const pkg of toPublish) {
-        console.log(`\nPublishing ${pkg.name}@${pkg.version}...`)
-
+        console.log(`\nPacking ${pkg.name}@${pkg.version}...`)
+        // bun writes each workspace: dependency as the version bun.lock records, as bun publish does
+        const result = spawnSync('bun', ['pm', 'pack', '--destination', releaseDir, '--quiet'],
+                                 { cwd: pkg.dir, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf-8' })
+        if (result.status !== 0) {
+            console.error(`Failed to pack ${pkg.name}`)
+            process.exit(1)
+        }
+        const file = result.stdout.trim().split('\n').pop()!.split('/').pop()!
         // a -beta prerelease publishes under the beta dist-tag, so `latest` always points
         // at a stable version
-        const publishArgs = pkg.version.includes('-beta.') ? ['publish', '--tag', 'beta'] : ['publish']
-
-        const result = spawnSync('bun', publishArgs, { cwd: pkg.dir, stdio: 'inherit' })
-
-        if (result.status !== 0) {
-            console.error(`Failed to publish ${pkg.name}`)
-            failedToPublish.push(pkg)
-        } else {
-            published.push(pkg)
-        }
+        releases.push({ name: pkg.name, version: pkg.version, tag: pkg.version.includes('-beta.') ? 'beta' : 'latest', file })
     }
 }
 
-// Single end-of-run summary, so the outcome isn't buried under each package's
-// verbose bun publish output (file lists, shasums, sizes).
+writeFileSync(resolve(releaseDir, 'release.json'), JSON.stringify(releases, null, 2))
+
 console.log(`\n${'='.repeat(48)}`)
-if (published.length > 0) {
-    console.log(`Published ${published.length} package(s):`)
-    for (const pkg of published) {
-        console.log(`  ✓ ${pkg.name}@${pkg.version}`)
+if (releases.length > 0) {
+    console.log(`Packed ${releases.length} package(s) into ${releaseDir}:`)
+    for (const release of releases) {
+        console.log(`  ✓ ${release.name}@${release.version} (${release.tag})`)
     }
 }
 if (skipped.length > 0) {
@@ -148,16 +152,6 @@ if (skipped.length > 0) {
         console.log(`  – ${pkg.name}@${pkg.version}`)
     }
 }
-if (failedToPublish.length > 0) {
-    console.log(`Failed to publish ${failedToPublish.length} package(s):`)
-    for (const pkg of failedToPublish) {
-        console.log(`  ✗ ${pkg.name}@${pkg.version}`)
-    }
+if (releases.length === 0) {
+    console.log('Nothing new to release.')
 }
-if (published.length === 0 && failedToPublish.length === 0) {
-    console.log('Nothing new to publish.')
-}
-if (failedToPublish.length > 0) {
-    process.exit(1)
-}
-

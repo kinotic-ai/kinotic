@@ -39,7 +39,7 @@ For the same reason a chart registers its ECharts modules when it renders (`regi
 ## Publishing frontend-common
 
 The workspace's `package.json` points `main` and `exports` at `src`; `publishConfig` replaces them with
-`dist` in the published `package.json`, and `pnpm publish` turns the `catalog:` versions into ranges.
+`dist` in the published `package.json`, and `pnpm pack` turns the `catalog:` versions into ranges.
 `pnpm --filter @kinotic-ai/frontend-common build:lib` runs the library build in
 `packages/common/vite.config.ts` and emits the `.d.ts` files with `vue-tsc -p tsconfig.build.json`; the
 root `build` leaves it out, since the apps read `src`. The build:
@@ -51,10 +51,13 @@ root `build` leaves it out, since the apps read `src`. The build:
   icon files between minor versions
 - keeps `import.meta.env.VITE_KINOTIC_*` for the consumer's build to supply
 
-To release, bump `version` in `packages/common/package.json` and run `pnpm run publish` at the
-workspace root (`pnpm publish` would be pnpm's own command): it installs from the lockfile, skips every
-package whose version is already on the registry, builds the rest and publishes them, a `-beta.`
-version under the `beta` dist-tag. `packages/common/README.md` is the consumer's guide.
+To release, bump `version` in `packages/common/package.json` and run the **Publish npm packages**
+workflow (`.github/workflows/npm-publish.yml`) with `frontend-common`. Its pack job runs
+`pnpm run pack:release` at the workspace root, which installs from the lockfile, skips every package
+whose version is already on the registry, builds the rest and packs them into `.npm-release/` with a
+`release.json` listing each one's `-beta.` version under the `beta` dist-tag. Once approved in the
+`npm-release` environment, its publish job publishes those tarballs through npm trusted publishing.
+`packages/common/README.md` is the consumer's guide.
 
 ## Add and edit forms open in a right-hand drawer
 
@@ -73,7 +76,7 @@ confirmation (`useConfirm`), a value shown once (`MachineSecretDialog`), or a lo
 - Use `pnpm install` at the workspace root to install dependencies
 - Use `pnpm add <package>` in the app/package that needs the dependency
 - Use `pnpm <script>` to run scripts (root `build` builds every app; `dev` runs the portal,
-  `dev:system` runs the system console; `pnpm run publish` releases frontend-common)
+  `dev:system` runs the system console; `pnpm run pack:release` packs frontend-common for release)
 - **DO NOT** use bun, yarn, or npm
 
 Note: the `kinotic-js/workspace` packages use bun — that does not apply here.

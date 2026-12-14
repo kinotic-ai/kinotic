@@ -23,7 +23,7 @@ Its versions start at `5.0.0-beta.3`: `5.0.0-beta.1` and `5.0.0-beta.2` on the r
 package of the same name with other contents, which peer-depends on `management-api`, and the
 registry's `latest` tag still names `5.0.0-beta.1`.
 
-Inside `workspace/`, `bun publish` writes each `workspace:` dependency as the version
+Inside `workspace/`, `bun pm pack` writes each `workspace:` dependency as the version
 `bun.lock` records (see `workspace/CLAUDE.md`), and a package is published only when its own
 `version` is not on the registry yet. So bumping one package means bumping the `version` of
 **every published package downstream of it**, in the same change. An unbumped dependent
@@ -59,9 +59,19 @@ last day is refused.
 
 ### Publishing and lockfiles
 
+Packages are published only by the **Publish npm packages** workflow
+(`.github/workflows/npm-publish.yml`), run on the branch holding the bump with one of `kinotic-js`
+(every `workspace/` package, packed by `bun run pack:release`), `frontend-common` or `kinotic-cli`. It
+skips each version already on the registry and summarizes what it packed, with each tarball's
+SHA-256. Its publish job waits for approval in the `npm-release` environment, then publishes the
+tarballs through npm trusted publishing, which needs no token and records a provenance attestation
+for each version.
+
 1. Publish in the order of the graph, so each package's dependencies exist when it is
    installed: `idl`, `core`, `app-api`, `persistence`, `management-api`, `system-api`,
-   `vm-manager`, then `kinotic-cli`.
+   `vm-manager`, then `kinotic-cli`. A `kinotic-js` run publishes the workspace's packages in
+   one go; `kinotic-cli` is a run of its own once they are on the registry and its lockfile is
+   refreshed.
 2. Refresh each lockfile in the table only after its packages are on the registry: CI and
    the workload runner's image install with frozen lockfiles, so a pin the lockfile does
    not resolve fails the build. Merge the change after the lockfiles are refreshed, since

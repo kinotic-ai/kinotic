@@ -1,9 +1,12 @@
 import { spawnSync } from 'child_process'
-import { readdirSync, readFileSync } from 'fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
 
+// Packs every package whose version is not on the registry yet into .npm-release/, beside a
+// release.json listing them in publish order. The npm-publish workflow publishes what it lists.
 const root = process.cwd()
 const packagesDir = resolve(root, 'packages')
+const releaseDir = resolve(root, '.npm-release')
 
 const registry = (process.env.npm_config_registry ?? 'https://registry.npmjs.org').replace(/\/$/, '')
 
@@ -20,7 +23,7 @@ async function isAlreadyPublished(name: string, version: string): Promise<boolea
     }
 }
 
-// Install from the lockfile so the publish builds against the same resolution as development
+// Install from the lockfile so the release builds against the same resolution as development
 console.log('Running pnpm install...')
 const installResult = spawnSync('pnpm', ['install', '--frozen-lockfile'], { cwd: root, stdio: 'inherit' })
 if (installResult.status !== 0) {
@@ -42,8 +45,8 @@ const packages: Pkg[] = readdirSync(packagesDir)
     })
     .filter((p): p is Pkg => p !== null)
 
-// Decide what to publish before building anything, so the skip notice prints once up front
-// instead of scattered between each package's build and publish output.
+// Decide what to release before building anything, so the skip notice prints once up front
+// instead of scattered between each package's build and pack output.
 console.log(`\nChecking ${packages.length} packages...`)
 const toPublish: Pkg[] = []
 const skipped: Pkg[] = []
@@ -55,9 +58,6 @@ for (const pkg of packages) {
     }
 }
 
-const published: Pkg[] = []
-const failedToPublish: Pkg[] = []
-
 for (const pkg of toPublish) {
     console.log(`\nBuilding ${pkg.name}...`)
     const buildResult = spawnSync('pnpm', ['run', 'build:lib'], { cwd: pkg.dir, stdio: 'inherit' })
@@ -67,30 +67,33 @@ for (const pkg of toPublish) {
     }
 }
 
+rmSync(releaseDir, { recursive: true, force: true })
+mkdirSync(releaseDir, { recursive: true })
+
+type Release = { name: string, version: string, tag: string, file: string }
+const releases: Release[] = []
+
 for (const pkg of toPublish) {
-    console.log(`\nPublishing ${pkg.name}@${pkg.version}...`)
-
-    // a -beta prerelease publishes under the beta dist-tag, so `latest` always points at a stable
-    // version. pnpm's git checks require the publish branch, which defaults to master or main; this
-    // repository releases from develop.
-    const publishArgs = ['publish', '--publish-branch', 'develop', ...(pkg.version.includes('-beta.') ? ['--tag', 'beta'] : [])]
-
-    const result = spawnSync('pnpm', publishArgs, { cwd: pkg.dir, stdio: 'inherit' })
-
+    console.log(`\nPacking ${pkg.name}@${pkg.version}...`)
+    // pnpm applies publishConfig and turns the catalog: versions into ranges, as pnpm publish does
+    const result = spawnSync('pnpm', ['pack', '--pack-destination', releaseDir, '--json'],
+                             { cwd: pkg.dir, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf-8' })
     if (result.status !== 0) {
-        console.error(`Failed to publish ${pkg.name}`)
-        failedToPublish.push(pkg)
-    } else {
-        published.push(pkg)
+        console.error(`Failed to pack ${pkg.name}`)
+        process.exit(1)
     }
+    const file = (JSON.parse(result.stdout) as { filename: string }).filename.split('/').pop()!
+    // a -beta prerelease publishes under the beta dist-tag, so `latest` always points at a stable version
+    releases.push({ name: pkg.name, version: pkg.version, tag: pkg.version.includes('-beta.') ? 'beta' : 'latest', file })
 }
 
-// Single end-of-run summary, so the outcome isn't buried under each package's verbose publish output
+writeFileSync(resolve(releaseDir, 'release.json'), JSON.stringify(releases, null, 2))
+
 console.log(`\n${'='.repeat(48)}`)
-if (published.length > 0) {
-    console.log(`Published ${published.length} package(s):`)
-    for (const pkg of published) {
-        console.log(`  ✓ ${pkg.name}@${pkg.version}`)
+if (releases.length > 0) {
+    console.log(`Packed ${releases.length} package(s) into ${releaseDir}:`)
+    for (const release of releases) {
+        console.log(`  ✓ ${release.name}@${release.version} (${release.tag})`)
     }
 }
 if (skipped.length > 0) {
@@ -99,15 +102,6 @@ if (skipped.length > 0) {
         console.log(`  – ${pkg.name}@${pkg.version}`)
     }
 }
-if (failedToPublish.length > 0) {
-    console.log(`Failed to publish ${failedToPublish.length} package(s):`)
-    for (const pkg of failedToPublish) {
-        console.log(`  ✗ ${pkg.name}@${pkg.version}`)
-    }
-}
-if (published.length === 0 && failedToPublish.length === 0) {
-    console.log('Nothing new to publish.')
-}
-if (failedToPublish.length > 0) {
-    process.exit(1)
+if (releases.length === 0) {
+    console.log('Nothing new to release.')
 }
