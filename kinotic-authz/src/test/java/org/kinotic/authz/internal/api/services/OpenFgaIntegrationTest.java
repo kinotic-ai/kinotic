@@ -697,6 +697,48 @@ class OpenFgaIntegrationTest {
     }
 
     @Test
+    void anExplanationOfAPermissionAUserDoesNotHoldNamesNoGrant() throws Exception {
+        String store = "acme.crm-refused";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String north = "tenant:north-refused";
+        String south = "tenant:south-refused";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-refused", "application", north),
+                                                        new RelationshipTuple("application:crm-refused", "application", south))));
+        await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-refused", north));
+        // the grants of one tenant given as reaching another, which they do not
+        List<Grant> ofNorth = await(relationshipService.findGrants(store, north));
+        assertEquals(1, ofNorth.size());
+
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple("user:sally-refused", "entity_definition_can_read", south), List.of(), ofNorth));
+
+        assertFalse(reads.allowed());
+        assertEquals(List.of(), reads.through());
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationOfAPermissionHeldThroughAGrantNotGivenNamesNone() throws Exception {
+        String store = "acme.crm-left-out";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String tenant = "tenant:north-left-out";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-left-out", "application", tenant))));
+        await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-left-out", tenant));
+
+        // the grants reaching the tenant are left out, as by a caller whose lineage misses the tenant
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple("user:sally-left-out", "entity_definition_can_read", tenant), List.of(), List.of()));
+
+        assertTrue(reads.allowed());
+        assertEquals(List.of(), reads.through());
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
     void anExplanationSeesAGrantWhoseAnnouncementItsNodeMissed() throws Exception {
         String store = "acme.crm-unannounced";
         await(storeService.ensureStore(store));

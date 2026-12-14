@@ -52,6 +52,7 @@ import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -474,6 +475,51 @@ public class PermissionServiceTests extends KinoticTestBase {
         assertTrue(awaitUntil(() -> List.of(granted.getId()).equals(
                            await(runAs(caller, () -> permissions.listAccessible(ProjectService.RESOURCE_TYPE, AuthzConstants.CAN_READ))))),
                    "the caller never listed the project it was granted");
+    }
+
+    @Test
+    public void everyPermissionOfTheOrganizationHeldIsHeldThroughAGrant() throws Exception {
+        AuthzModel model = modelGenerator.systemModel(await(serviceDirectory.findSystemDefinitions()));
+        Application application = application();
+        Resource onOrganization = new Resource(AuthzConstants.ORGANIZATION_TYPE, TEST_ORG_ID);
+        List<Resource> resources = List.of(onOrganization,
+                                           new Resource(AuthzConstants.APPLICATION_TYPE, application.getId()),
+                                           new Resource(ProjectService.RESOURCE_TYPE, project(application).getId()));
+        // a member of the organization and of one of its groups, neither granted a role
+        OrganizationParticipantIdentity ungranted = member(TEST_ORG_ID, "ungranted");
+        Group group = await(runAsOrganization(() -> permissions.saveGroup(new Group().setName("Ungranted " + suffix()).setDescription("holds no role"))));
+        await(runAsOrganization(() -> permissions.addGroupMember(group.getId(), ungranted.getId())));
+        Subject administrator = await(runAsOrganization(() -> permissions.findGrants(onOrganization)))
+                .stream()
+                .filter(grant -> grant.roleId().equals(AuthzNameUtil.roleId(AuthzConstants.ORGANIZATION_TYPE, AuthzConstants.ADMIN)))
+                .map(Grant::subject)
+                .filter(subject -> subject.type() == SubjectType.USER)
+                .findFirst()
+                .orElseThrow();
+
+        List<String> heldByTheUngranted = new ArrayList<>();
+        List<String> heldByTheAdministrator = new ArrayList<>();
+        List<String> heldThroughNoGrant = new ArrayList<>();
+        for (Resource resource : resources) {
+            for (String permission : model.permissions().getOrDefault(resource.type(), Set.of())) {
+                String asked = permission + " on " + resource.type();
+                if (await(runAsOrganization(() -> permissions.explain(user(ungranted), permission, resource))).allowed()) {
+                    heldByTheUngranted.add(asked);
+                }
+                AccessExplanation ofTheAdministrator = await(runAsOrganization(() -> permissions.explain(administrator, permission, resource)));
+                if (ofTheAdministrator.allowed()) {
+                    heldByTheAdministrator.add(asked);
+                    if (ofTheAdministrator.through().isEmpty()) {
+                        heldThroughNoGrant.add(asked);
+                    }
+                }
+            }
+        }
+
+        assertEquals(List.of(), heldByTheUngranted, "being a member of the organization or of a group gives no permission");
+        assertFalse(heldByTheAdministrator.isEmpty());
+        assertEquals(List.of(), heldThroughNoGrant, "every permission an administrator holds is explained by a grant");
+        await(runAsOrganization(() -> permissions.deleteGroup(group.getId())));
     }
 
     private boolean held(UserParticipantIdentity member, String permission, Resource resource) throws Exception {

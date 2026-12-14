@@ -112,14 +112,47 @@ public class DefaultAccessCheckService implements AccessCheckService {
                     List<String> roleIds = reaching.stream().map(Grant::roleId).distinct().toList();
                     return OpenFgaService.requestEach(roleIds, roleId -> bundles(store, modelId, roleId, asked, held, named))
                                          .compose(bundling -> allowed.map(holding -> {
-                                             List<Grant> through = reaching.stream()
-                                                                           .filter(grant -> bundling.get(roleIds.indexOf(grant.roleId())))
-                                                                           .toList();
-                                             return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
+                                             List<Grant> giving = reaching.stream()
+                                                                          .filter(grant -> bundling.get(roleIds.indexOf(grant.roleId())))
+                                                                          .toList();
+                                             return aUser ? explanationOfUser(store, holds, holding, giving, grants.size())
+                                                          : new AccessExplanation(!giving.isEmpty(), giving);
                                          }));
                 });
             });
         });
+    }
+
+    // A user's explanation from the engine's answer and the grants found to give the permission. A permission is
+    // only ever held through a grant made on the object or above it, so the two agree unless what they were read
+    // from is inconsistent, which is logged with the causes to look into
+    private AccessExplanation explanationOfUser(String store, RelationshipTuple holds, boolean holding, List<Grant> giving, int given) {
+        AccessExplanation ret;
+        if (!holding && !giving.isEmpty()) {
+            // The engine refuses what a grant would give, and its refusal is the answer. One of:
+            // - a grant given does not reach the object: the caller's lineage of the object is wrong
+            // - a grant was revoked after the caller listed the grants and before the engine was asked
+            // - the model the caller generated differs from the version the engine runs, so a role's relation
+            //   answers differently in each
+            log.warn("The store {} refuses {} what the grants {} would give it: a grant that does not reach the object, "
+                             + "one revoked as this was asked, or a model other than the version the store runs",
+                     store, KinoticUtil.singleLine(String.valueOf(holds)),
+                     KinoticUtil.singleLine(String.valueOf(giving.stream().map(Grant::id).toList())));
+            ret = new AccessExplanation(false, List.of());
+        } else if (holding && giving.isEmpty()) {
+            // The engine allows what no grant given explains. One of:
+            // - a grant was made after the caller listed the grants and before the engine was asked
+            // - the caller gave too few grants: its lineage of the object misses a resource a grant was made on
+            // - the model the caller generated differs from the version the engine runs, so a grant was left out
+            //   as one whose role cannot hold the permission, or its role answered no
+            log.warn("The store {} allows {} what none of the {} grants given explains: a grant made as this was asked, "
+                             + "one on a resource the grants given leave out, or a model other than the version the store runs",
+                     store, KinoticUtil.singleLine(String.valueOf(holds)), given);
+            ret = new AccessExplanation(true, List.of());
+        } else {
+            ret = new AccessExplanation(holding, giving);
+        }
+        return ret;
     }
 
     // Whether the role bundles the permission asked about, or one implying it
