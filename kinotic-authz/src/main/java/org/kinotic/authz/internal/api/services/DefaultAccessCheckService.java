@@ -80,14 +80,19 @@ public class DefaultAccessCheckService implements AccessCheckService {
         String named = ofService ? holds.relation() : definitionOf(holds.object());
         List<RelationshipTuple> held = new ArrayList<>(context);
         held.addAll(holdingByDeclaration(store, model.rolesHolding(holds.relation())));
-        // a role has a relation only for the permissions of its home and of the types inside it, and the engine
-        // refuses a check for any other, so a grant of a role that cannot hold the permission is left out unasked
-        List<Grant> candidates = grants.stream()
-                                       .filter(grant -> model.hasRelation(AuthzNameUtil.typeOf(DefaultRolePermissionsService.roleObject(store, grant.roleId())), asked.relation()))
-                                       .toList();
         // a role's permissions are held by users, so the engine answers no for a group or a tenant asked about as a
         // whole, which holds the permission when a grant made to it gives it
         boolean aUser = AuthzConstants.USER_TYPE.equals(AuthzNameUtil.typeOf(holds.user()));
+        Subject subject = AuthzNameUtil.subjectOf(holds.user());
+        // a role has a relation only for the permissions of its home and of the types inside it, and the engine
+        // refuses a check for any other, so a grant of a role that cannot hold the permission is left out unasked,
+        // as is one made to another user
+        List<Grant> candidates = grants.stream()
+                                       .filter(grant -> grant.subject().equals(subject) || aUser && grant.subject().type() != SubjectType.USER)
+                                       .filter(grant -> model.hasRelation(AuthzNameUtil.typeOf(DefaultRolePermissionsService.roleObject(store, grant.roleId())), asked.relation()))
+                                       .toList();
+        // the groups and tenants the candidates were made to, each asked about once however many grants it has
+        List<Subject> standingFor = candidates.stream().map(Grant::subject).filter(of -> !of.equals(subject)).distinct().toList();
         return stores.modelId(store).compose(modelId -> {
             // an administrator asks after changing access, so the answer must not predate the change: the roles the
             // user holds are listed for it, once for every check it makes, whatever list of them is kept
@@ -96,45 +101,38 @@ public class DefaultAccessCheckService implements AccessCheckService {
                 Future<Boolean> allowed = aUser
                         ? check(store, modelId, checkRequest(asked, Consistency.HIGHER_CONSISTENCY, held, named, roles), asked)
                         : Future.succeededFuture(false);
-                return OpenFgaService.requestEach(candidates, grant -> explains(store, modelId, grant, asked, held, named, roles))
-                        .compose(explains -> allowed.map(holding -> {
-                            List<Grant> through = new ArrayList<>();
-                            for (int i = 0; i < candidates.size(); i++) {
-                                if (explains.get(i)) {
-                                    through.add(candidates.get(i));
-                                }
-                            }
-                            return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
-                        }));
+                return OpenFgaService.requestEach(standingFor, of -> {
+                    RelationshipTuple oneOf = oneOf(holds.user(), of);
+                    return check(store, modelId, checkRequest(oneOf, Consistency.HIGHER_CONSISTENCY, List.of(), "", roles), oneOf);
+                }).compose(memberships -> {
+                    List<Grant> reaching = candidates.stream()
+                                                     .filter(grant -> grant.subject().equals(subject) || memberships.get(standingFor.indexOf(grant.subject())))
+                                                     .toList();
+                    // a role is asked about once however many of the grants reaching the subject give it
+                    List<String> roleIds = reaching.stream().map(Grant::roleId).distinct().toList();
+                    return OpenFgaService.requestEach(roleIds, roleId -> bundles(store, modelId, roleId, asked, held, named))
+                                         .compose(bundling -> allowed.map(holding -> {
+                                             List<Grant> through = reaching.stream()
+                                                                           .filter(grant -> bundling.get(roleIds.indexOf(grant.roleId())))
+                                                                           .toList();
+                                             return new AccessExplanation(aUser ? holding : !through.isEmpty(), through);
+                                         }));
+                });
             });
         });
     }
 
-    // Whether the grant gives the permission asked about to the user asked about: its role bundles the permission
-    // or one implying it, and it was made to the user, or to a group or a tenant the user is a member of. The
-    // roles are the ones the user asked about holds, as listed for this explanation
-    private Future<Boolean> explains(String store,
-                                     String modelId,
-                                     Grant grant,
-                                     RelationshipTuple holds,
-                                     List<RelationshipTuple> context,
-                                     String named,
-                                     Set<String> roles) {
+    // Whether the role bundles the permission asked about, or one implying it
+    private Future<Boolean> bundles(String store,
+                                    String modelId,
+                                    String roleId,
+                                    RelationshipTuple asked,
+                                    List<RelationshipTuple> context,
+                                    String named) {
         // the role's relation also holds every permission a bundled one implies, and one bundled for what the
         // question names, which only a check evaluates
-        RelationshipTuple bundles = new RelationshipTuple(AuthzConstants.EVERYONE, holds.relation(), DefaultRolePermissionsService.roleObject(store, grant.roleId()));
-        Future<Boolean> bundled = check(store, modelId, bundles, Consistency.HIGHER_CONSISTENCY, context, named);
-        Future<Boolean> member;
-        if (grant.subject().equals(AuthzNameUtil.subjectOf(holds.user()))) {
-            member = Future.succeededFuture(true);
-        } else if (grant.subject().type() != SubjectType.USER && AuthzConstants.USER_TYPE.equals(AuthzNameUtil.typeOf(holds.user()))) {
-            // an admin asks after changing a group or moving a user, so the answer must not predate the change
-            RelationshipTuple oneOf = oneOf(holds.user(), grant.subject());
-            member = check(store, modelId, checkRequest(oneOf, Consistency.HIGHER_CONSISTENCY, List.of(), "", roles), oneOf);
-        } else {
-            member = Future.succeededFuture(false);
-        }
-        return Future.all(bundled, member).map(both -> both.<Boolean>resultAt(0) && both.<Boolean>resultAt(1));
+        RelationshipTuple bundles = new RelationshipTuple(AuthzConstants.EVERYONE, asked.relation(), DefaultRolePermissionsService.roleObject(store, roleId));
+        return check(store, modelId, bundles, Consistency.HIGHER_CONSISTENCY, context, named);
     }
 
     @Override

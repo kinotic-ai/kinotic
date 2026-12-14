@@ -527,6 +527,11 @@ class OpenFgaIntegrationTest {
         return engineMetric("openfga_datastore_query_count_sum", "check");
     }
 
+    // The checks the engine has answered
+    private static double checkRequestCount() throws Exception {
+        return engineMetric("openfga_datastore_query_count_count", "check");
+    }
+
     // The listings the engine has answered, which the service asks for as streams
     private static double listObjectsRequestCount() throws Exception {
         return engineMetric("openfga_datastore_query_count_count", "streamedlistobjects");
@@ -653,6 +658,41 @@ class OpenFgaIntegrationTest {
         assertEquals(5, reads.through().size());
         assertEquals(1, listObjectsRequestCount() - before,
                      "the roles the user holds are listed once for an explanation, however many of its grants are made to groups");
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationAsksOnceAboutEachRoleAndGroupThatCanReachItsUser() throws Exception {
+        Assumptions.assumeTrue(openfga != null, "the engine's metrics are read from the container this test starts");
+        String store = "acme.crm-asked-once";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String tenant = "tenant:north-asked-once";
+        String user = "user:sally-asked-once";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-asked-once", "application", tenant),
+                                                        new RelationshipTuple(user, "member", "group:team0-asked-once"))));
+        String direct = await(relationshipService.bind(store, "entity_definition.viewer", user, tenant));
+        List<String> throughGroups = new ArrayList<>();
+        // the user is a member of the first group alone
+        for (int i = 0; i < 3; i++) {
+            throughGroups.add(await(relationshipService.bind(store, "entity_definition.viewer", "group:team" + i + "-asked-once#member", tenant)));
+        }
+        for (int i = 0; i < 20; i++) {
+            await(relationshipService.bind(store, "entity_definition.viewer", "user:other" + i + "-asked-once", tenant));
+        }
+        List<Grant> grants = await(relationshipService.findGrants(store, tenant));
+        assertEquals(24, grants.size());
+        double before = checkRequestCount();
+
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple(user, "entity_definition_can_read", tenant), List.of(), grants));
+
+        assertTrue(reads.allowed());
+        assertEquals(Set.of(direct, throughGroups.get(0)), reads.through().stream().map(Grant::id).collect(Collectors.toSet()));
+        assertEquals(5, checkRequestCount() - before,
+                     "an explanation checks the permission, each of the three groups granted a role and the one role granted, "
+                             + "however many grants are made to other users or give the same role");
         await(storeService.deleteStore(store));
     }
 
