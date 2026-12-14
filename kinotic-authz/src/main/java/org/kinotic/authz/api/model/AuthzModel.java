@@ -44,6 +44,13 @@ public record AuthzModel(ObjectNode definition,
                          Map<String, Set<String>> servicePermissions) {
 
     /**
+     * The most built-in roles that may hold one permission of an application's own services: a check of the
+     * permission names each of them to the engine, beside the two edges of a definition within a tenant when it is
+     * asked about one, and the engine takes 100 in a request.
+     */
+    public static final int MAX_ROLES_HOLDING_SERVICE_PERMISSION = 98;
+
+    /**
      * The resource types of the tier rooted at a type: the root and the types inside it within its trust boundary,
      * the types whose roles a grant on the root may give.
      *
@@ -169,6 +176,30 @@ public record AuthzModel(ObjectNode definition,
             }
         });
         return ret;
+    }
+
+    /**
+     * Requires that a check can name every built-in role holding a permission of an application's own services,
+     * as {@link #rolesHolding} gives them: at most {@link #MAX_ROLES_HOLDING_SERVICE_PERMISSION} hold any one.
+     *
+     * @throws IllegalArgumentException naming a permission more roles hold, and how many
+     */
+    public void requireCheckableServicePermissions() {
+        Map<String, Integer> holders = new TreeMap<>();
+        roles.forEach((roleId, bundled) -> {
+            Set<String> held = new TreeSet<>();
+            for (String permission : bundled) {
+                held.addAll(servicePermissions.getOrDefault(permission, Set.of()));
+            }
+            held.forEach(permission -> holders.merge(permission, 1, Integer::sum));
+        });
+        holders.forEach((permission, count) -> {
+            if (count > MAX_ROLES_HOLDING_SERVICE_PERMISSION) {
+                throw new IllegalArgumentException("Permission '" + permission + "' is held by " + count + " roles, counting those its services declare "
+                                                           + "and the built-in roles of its type, and at most " + MAX_ROLES_HOLDING_SERVICE_PERMISSION
+                                                           + " may hold one permission; declare fewer roles that bundle it");
+            }
+        });
     }
 
     /**

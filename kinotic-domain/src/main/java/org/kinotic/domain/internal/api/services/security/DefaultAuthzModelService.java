@@ -155,6 +155,12 @@ public class DefaultAuthzModelService implements AuthzModelService {
             }
             trials.add(partialModel(application.getOrganizationId(), application.getApplicationId(), left, List.of(),
                                     candidates.stream().map(ServiceDirectoryEntry::getServiceDefinition).toList())
+                               // required of a registration alone, so contracts stored with more roles than
+                               // a check names keep the model they have
+                               .map(model -> {
+                                   model.requireCheckableServicePermissions();
+                                   return model;
+                               })
                                .onSuccess(model -> ret.put(store, model.permissions().keySet()))
                                // the refusal goes back to whoever registers; logged, it also says which
                                // application's developers declared what no model can be generated from

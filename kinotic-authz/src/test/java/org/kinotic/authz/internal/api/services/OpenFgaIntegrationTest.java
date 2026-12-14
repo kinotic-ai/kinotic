@@ -769,7 +769,7 @@ class OpenFgaIntegrationTest {
         await(storeService.ensureStore(store));
         List<AuthzRoleDeclaration> declared = new ArrayList<>();
         // the type's viewer, editor and admin hold its reading permission beside the declared roles
-        for (int i = 0; i < DefaultAuthzModelGenerator.MAX_ROLES_HOLDING_SERVICE_PERMISSION - 3; i++) {
+        for (int i = 0; i < AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION - 3; i++) {
             declared.add(new AuthzRoleDeclaration().setId("report.r" + i).setPermissions(List.of("can_read")));
         }
         ServiceDefinition reports = new ServiceDefinition().setNamespace("org.kinotic.test").setName("ReportService");
@@ -781,7 +781,7 @@ class OpenFgaIntegrationTest {
         await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-most-roles", "application", tenant))));
         String granted = await(relationshipService.bind(store, "report.r0", "user:sally-most-roles", tenant));
         Set<String> holding = model.rolesHolding("report_can_read");
-        assertEquals(DefaultAuthzModelGenerator.MAX_ROLES_HOLDING_SERVICE_PERMISSION, holding.size());
+        assertEquals(AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION, holding.size());
 
         assertTrue(await(accessChecks.checkServicePermission(store, "user:sally-most-roles", "report_can_read", tenant, holding,
                                                              Consistency.HIGHER_CONSISTENCY)));
