@@ -617,16 +617,17 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
 
-      # pnpm 11 needs Node 22.13 or later.
+      # The Node release the CLI's package.json requires
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: 26
 
+      # The pnpm version the CLI's packageManager field pins
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 11
+          package_json_file: kinotic-js/kinotic-cli/package.json
 
       - name: Build first-party packages and the CLI
         run: |
