@@ -980,7 +980,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         AuthzStoreService stores = new DefaultAuthzStoreService(fga, authzProperties, vertx, storeRecords);
         await(stores.ensureStore(store));
         DefaultAuthzStoreService writing = (DefaultAuthzStoreService) stores;
-        RelationshipService writer = new DefaultRelationshipService(fga, writing, new DefaultObjectLockService(vertx), eventService);
+        RelationshipService writer = new DefaultRelationshipService(fga, writing, new DefaultObjectLockService(vertx), eventService, vertx);
         AuthzModel kernel = generator.applicationModel(List.of(), List.of());
         AuthzModel grown = generator.applicationModel(List.of(tenantService()), List.of());
         await(new DefaultRolePermissionsService(fga, writing).ensureModelWithRoles(store, grown));

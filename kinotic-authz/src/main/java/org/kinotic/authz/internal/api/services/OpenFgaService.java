@@ -1,7 +1,6 @@
 package org.kinotic.authz.internal.api.services;
 
 import dev.openfga.sdk.api.OpenFgaApi;
-import dev.openfga.sdk.api.StreamedListObjectsApi;
 import dev.openfga.sdk.api.client.ApiClient;
 import dev.openfga.sdk.api.client.ApiResponse;
 import dev.openfga.sdk.api.configuration.ApiToken;
@@ -40,6 +39,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -62,9 +63,13 @@ public class OpenFgaService {
     // how long the engine lists before it answers with what it has found, where it is configured no other deadline,
     // as in every deployment
     private static final long LIST_DEADLINE_NANOS = Duration.ofSeconds(3).toNanos();
+    // how long a listing is waited on before it is given up: past the engine's deadline by the time a whole listing
+    // takes to arrive. The client's own timeout ends with the response's headers, so it bounds no listing the engine
+    // has begun to answer
+    private static final long LIST_TIMEOUT_MILLIS = 5_000;
 
     private final OpenFgaApi api;
-    private final StreamedListObjectsApi streamedListObjectsApi;
+    private final CancellableStreamedListObjectsApi streamedListObjectsApi;
 
     public OpenFgaService(KinoticAuthzProperties properties) {
         AuthzProperties authz = properties.getAuthz();
@@ -77,7 +82,7 @@ public class OpenFgaService {
         try {
             ApiClient client = new ApiClient();
             this.api = new OpenFgaApi(configuration, client);
-            this.streamedListObjectsApi = new StreamedListObjectsApi(configuration, client);
+            this.streamedListObjectsApi = new CancellableStreamedListObjectsApi(configuration, client);
         } catch (FgaInvalidParameterException e) {
             throw new IllegalArgumentException("Invalid OpenFGA client configuration", e);
         }
@@ -182,7 +187,8 @@ public class OpenFgaService {
      * The objects the request lists. An error the engine reports partway through fails the listing, and so does
      * the engine's listing deadline, three seconds, with an {@link IllegalStateException}: the engine answers a
      * listing its deadline ended with the objects found so far, which may leave out objects the user holds the
-     * relation on.
+     * relation on. A listing the engine has not ended after five seconds fails with an
+     * {@link IllegalStateException} too.
      */
     public Future<List<String>> listObjects(String storeId, ListObjectsRequest request) {
         long started = System.nanoTime();
@@ -191,20 +197,27 @@ public class OpenFgaService {
         // future completes after the last of them
         List<String> objects = new ArrayList<>();
         AtomicReference<Throwable> streamError = new AtomicReference<>();
-        Future<Void> streamed;
+        CompletableFuture<Void> begun;
         try {
-            streamed = KinoticUtil.toFuture(streamedListObjectsApi.streamedListObjects(storeId,
-                                                                                       request,
-                                                                                       response -> objects.add(response.getObject()),
-                                                                                       e -> streamError.compareAndSet(null, e)));
+            begun = streamedListObjectsApi.streamedListObjects(storeId,
+                                                               request,
+                                                               response -> objects.add(response.getObject()),
+                                                               e -> streamError.compareAndSet(null, e));
         } catch (Exception e) {
-            streamed = Future.failedFuture(e);
+            begun = CompletableFuture.failedFuture(e);
         }
+        CompletableFuture<Void> listing = begun;
+        Future<Void> streamed = KinoticUtil.toFuture(listing).timeout(LIST_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
         // a refused request fails the future with the engine's ApiException wrapped in a RuntimeException, after
         // handing the ApiException itself to the error consumer, so the consumer's error is the one reported
         return streamed.transform(result -> {
             Future<List<String>> ret;
-            if (streamError.get() != null) {
+            if (result.failed() && result.cause() instanceof TimeoutException) {
+                // given up, so its request and connection end with the wait for it
+                listing.cancel(true);
+                ret = Future.failedFuture(new IllegalStateException("The engine did not end the listing of the %s objects %s holds %s on within %d ms"
+                                                                            .formatted(request.getType(), request.getUser(), request.getRelation(), LIST_TIMEOUT_MILLIS)));
+            } else if (streamError.get() != null) {
                 ret = Future.failedFuture(streamError.get());
             } else if (result.failed()) {
                 ret = Future.failedFuture(result.cause());

@@ -6,6 +6,7 @@ import dev.openfga.sdk.api.model.Tuple;
 import dev.openfga.sdk.api.model.TupleKey;
 import dev.openfga.sdk.api.model.TupleKeyWithoutCondition;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import org.kinotic.core.api.crud.CursorPage;
 import org.kinotic.core.api.crud.CursorPageable;
 import lombok.RequiredArgsConstructor;
@@ -36,12 +37,13 @@ import java.util.concurrent.TimeUnit;
 public class DefaultRelationshipService implements RelationshipService {
 
     // how long a write waits for every server to drop the kept role lists of the users it gave roles
-    private static final long ANNOUNCE_DEADLINE_MILLIS = 1_000;
+    static final long ANNOUNCE_DEADLINE_MILLIS = 1_000;
 
     private final OpenFgaService fga;
     private final DefaultAuthzStoreService stores;
     private final ObjectLockService locks;
     private final EventService eventService;
+    private final Vertx vertx;
 
     // Adds and removes relationships, in as many requests as the engine's limit per request takes
     private Future<Void> write(String store, List<RelationshipTuple> writes, List<RelationshipTuple> deletes) {
@@ -189,11 +191,16 @@ public class DefaultRelationshipService implements RelationshipService {
     // answering until the cluster drops it, so the write answers after ANNOUNCE_DEADLINE_MILLIS while the publish
     // carries on and still reaches a server that recovers
     private Future<Void> announce(HeldRolesChangedEvent event) {
+        long began = System.nanoTime();
         return eventService.publish(event)
                            .timeout(ANNOUNCE_DEADLINE_MILLIS, TimeUnit.MILLISECONDS)
                            .recover(e -> {
                                log.warn("Not every server was told that users of store {} may hold new roles: {}", event.getStore(), e.getMessage());
-                               return Future.succeededFuture();
+                               // a server shares a listing of a user's roles among the user's checks for
+                               // ANNOUNCE_DEADLINE_MILLIS after it began, which holds a grant only when no write
+                               // answers sooner unannounced, so a publish that failed sooner is waited out
+                               long remaining = ANNOUNCE_DEADLINE_MILLIS - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
+                               return remaining > 0 ? vertx.timer(remaining).<Void>mapEmpty() : Future.succeededFuture();
                            });
     }
 

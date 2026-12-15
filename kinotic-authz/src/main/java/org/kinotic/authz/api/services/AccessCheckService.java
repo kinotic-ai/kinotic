@@ -83,7 +83,8 @@ public interface AccessCheckService {
     /**
      * The objects of a type on which the user holds the relation, by the rules of the model the store runs. The
      * future fails with an {@link IllegalStateException} when the engine's listing deadline, three seconds, ended
-     * the listing, which may then be missing objects.
+     * the listing, which may then be missing objects, or when the engine has not ended the listing after five
+     * seconds.
      *
      * @param store       the store, named as its record is
      * @param user        who holds the relation

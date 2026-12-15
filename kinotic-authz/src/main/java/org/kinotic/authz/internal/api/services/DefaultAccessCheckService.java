@@ -30,12 +30,17 @@ import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 @Slf4j
@@ -45,6 +50,8 @@ public class DefaultAccessCheckService implements AccessCheckService {
 
     private static final long HELD_ROLES_CAPACITY = 100_000;
     private static final Duration HELD_ROLES_RETENTION = Duration.ofMinutes(5);
+    // how long after a listing of held roles began a check still shares it
+    private static final long SHARED_LISTING_NANOS = TimeUnit.MILLISECONDS.toNanos(DefaultRelationshipService.ANNOUNCE_DEADLINE_MILLIS);
 
     private final OpenFgaService fga;
     private final DefaultAuthzStoreService stores;
@@ -56,10 +63,12 @@ public class DefaultAccessCheckService implements AccessCheckService {
                                                                  .maximumSize(HELD_ROLES_CAPACITY)
                                                                  .expireAfterWrite(HELD_ROLES_RETENTION)
                                                                  .build();
-    // Counts the lists dropped by handleHeldRolesChanged, so a listing that began before a drop is not kept after
-    // it; both are guarded by heldRolesLock
+    // The listings of held roles under way, by heldRolesKey, each key's in the order they began: the checks of a
+    // user made before its list is kept share the newest. A listing is kept when it ends among those under way for
+    // its key, which it no longer is after a drop, since it may predate the membership, or after a listing begun
+    // later was kept. Guarded by heldRolesLock, as are the puts and drops of heldRoles
+    private final Map<String, Deque<HeldRolesListing>> heldRolesListings = new HashMap<>();
     private final Object heldRolesLock = new Object();
-    private long heldRolesDrops;
 
     // What a user holds when it is one of those a grant to a group, a tenant or an application stands for
     private static RelationshipTuple oneOf(String user, Subject subject) {
@@ -241,16 +250,39 @@ public class DefaultAccessCheckService implements AccessCheckService {
                       DefaultAuthzModelGenerator.HELD_ROLES, byRole);
     }
 
-    // Asks with the roles the user is known to hold, listed when none are kept
+    // Asks with the roles the user is known to hold
     private Future<Boolean> check(String store,
                                   String modelId,
                                   RelationshipTuple asked,
                                   Consistency consistency,
                                   List<RelationshipTuple> context,
                                   String named) {
-        Set<String> kept = heldRoles.getIfPresent(heldRolesKey(store, asked.user()));
-        Future<Set<String>> known = kept != null ? Future.succeededFuture(kept) : listHeldRoles(store, modelId, asked.user());
-        return known.compose(heldRoleIds -> check(store, modelId, checkRequest(asked, consistency, context, named, heldRoleIds), asked));
+        return knownHeldRoles(store, modelId, asked.user())
+                .compose(heldRoleIds -> check(store, modelId, checkRequest(asked, consistency, context, named, heldRoleIds), asked));
+    }
+
+    // The roles kept for the user, or with none kept the ones the listing under way answers, begun when there is none
+    private Future<Set<String>> knownHeldRoles(String store, String modelId, String user) {
+        String key = heldRolesKey(store, user);
+        Set<String> kept = heldRoles.getIfPresent(key);
+        Future<Set<String>> ret;
+        if (kept != null) {
+            ret = Future.succeededFuture(kept);
+        } else {
+            synchronized (heldRolesLock) {
+                Deque<HeldRolesListing> ofUser = heldRolesListings.get(key);
+                HeldRolesListing underWay = ofUser == null ? null : ofUser.peekLast();
+                // A write answers once its announcement has dropped the listings under way or
+                // ANNOUNCE_DEADLINE_MILLIS has passed, so a listing begun less than that ago predates no write
+                // that answered before this check. An older one is left to end and another begun, which also
+                // keeps a listing the engine never ends from holding up the checks after it.
+                // Each caller bridges the stage onto its own context
+                ret = underWay != null && System.nanoTime() - underWay.startedNanos() < SHARED_LISTING_NANOS
+                        ? KinoticUtil.toFuture(underWay.roles())
+                        : listHeldRoles(store, modelId, user);
+            }
+        }
+        return ret;
     }
 
     /**
@@ -259,12 +291,15 @@ public class DefaultAccessCheckService implements AccessCheckService {
     @KinoticConsumer(delivery = EventDelivery.CONFIRMED)
     public void handleHeldRolesChanged(HeldRolesChangedEvent event) {
         synchronized (heldRolesLock) {
-            heldRolesDrops++;
             if (event.isEveryUser()) {
                 String prefix = heldRolesKey(event.getStore(), "");
                 heldRoles.asMap().keySet().removeIf(key -> key.startsWith(prefix));
+                heldRolesListings.keySet().removeIf(key -> key.startsWith(prefix));
             } else {
-                event.getUsers().forEach(user -> heldRoles.invalidate(heldRolesKey(event.getStore(), user)));
+                event.getUsers().forEach(user -> {
+                    heldRoles.invalidate(heldRolesKey(event.getStore(), user));
+                    heldRolesListings.remove(heldRolesKey(event.getStore(), user));
+                });
             }
         }
     }
@@ -278,31 +313,52 @@ public class DefaultAccessCheckService implements AccessCheckService {
         return store + "|" + user;
     }
 
-    // Lists the roles the user holds on anything in the store, directly or as a member of what a role was granted
-    // to, and keeps the list. Everyone together is granted no role, so is listed none
+    // Lists the roles the user holds on anything in the store as they are now, directly or as a member of what a
+    // role was granted to, and keeps the list. The listing becomes the one under way for the user, which the
+    // user's checks share until it ends. Everyone together is granted no role, so is listed none
     private Future<Set<String>> listHeldRoles(String store, String modelId, String user) {
         Future<Set<String>> ret;
         if (AuthzConstants.EVERYONE.equals(user)) {
             ret = Future.succeededFuture(Set.of());
         } else {
-            long drops;
+            String key = heldRolesKey(store, user);
+            HeldRolesListing listing = new HeldRolesListing(new CompletableFuture<>(), System.nanoTime());
             synchronized (heldRolesLock) {
-                drops = heldRolesDrops;
+                heldRolesListings.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(listing);
             }
-            // the list is kept until a membership drops it, so it must hold a grant made a moment before
-            ret = listObjects(store, modelId, user, DefaultAuthzModelGenerator.HOLDER, DefaultAuthzModelGenerator.ROLE_HOLDERS,
-                              ConsistencyPreference.HIGHER_CONSISTENCY, Set.of())
-                    .map(objects -> {
-                        Set<String> roles = new TreeSet<>();
-                        objects.forEach(object -> roles.add(AuthzNameUtil.idOf(object)));
-                        // a list read while a membership was dropping it may predate the membership
-                        synchronized (heldRolesLock) {
-                            if (drops == heldRolesDrops) {
-                                heldRoles.put(heldRolesKey(store, user), roles);
-                            }
+            // composed, so a listing that throws as it begins fails like any other and the checks sharing it are
+            // answered. The list is kept until a membership drops it, so it must hold a grant made a moment before
+            Future.succeededFuture().compose(begun -> listObjects(store, modelId, user, DefaultAuthzModelGenerator.HOLDER, DefaultAuthzModelGenerator.ROLE_HOLDERS,
+                                                                  ConsistencyPreference.HIGHER_CONSISTENCY, Set.of())).<Set<String>>map(listed -> {
+                Set<String> roles = new TreeSet<>();
+                listed.forEach(object -> roles.add(AuthzNameUtil.idOf(object)));
+                return roles;
+            }).onComplete(listed -> {
+                synchronized (heldRolesLock) {
+                    Deque<HeldRolesListing> ofUser = heldRolesListings.get(key);
+                    if (ofUser != null && ofUser.contains(listing)) {
+                        if (listed.succeeded()) {
+                            // the listings begun before this one would replace its list with an earlier one
+                            HeldRolesListing begunBefore;
+                            do {
+                                begunBefore = ofUser.pollFirst();
+                            } while (begunBefore != listing);
+                            heldRoles.put(key, listed.result());
+                        } else {
+                            ofUser.remove(listing);
                         }
-                        return roles;
-                    });
+                        if (ofUser.isEmpty()) {
+                            heldRolesListings.remove(key);
+                        }
+                    }
+                }
+                if (listed.succeeded()) {
+                    listing.roles().complete(listed.result());
+                } else {
+                    listing.roles().completeExceptionally(listed.cause());
+                }
+            });
+            ret = KinoticUtil.toFuture(listing.roles());
         }
         return ret;
     }

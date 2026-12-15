@@ -240,12 +240,15 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         Grant viewing = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, viewer, application)));
         assertTrue(awaitUntil(() -> admitted(service, "findReport", caller, List.of("q3"))), "the viewer granted on the application was never admitted");
         assertRefused(service, "generate", caller, List.of("q3"), type + "_can_generate");
-        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, type + ".generator", application)));
+        Grant generating = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, type + ".generator", application)));
         assertTrue(awaitUntil(() -> admitted(service, "generate", caller, List.of("q3"))), "the generator granted on the application was never admitted");
         AccessExplanation explained = await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, type + "_can_read",
                                                                                    new Resource(AuthzConstants.TENANT_TYPE, tenantId))));
         assertTrue(explained.allowed());
         assertEquals(List.of(viewing), explained.through());
+        // the application is shared with the other tests, which read the grants made on it
+        await(runAsOrganization(() -> access.revoke(TEST_APP_ID, application, viewing.id())));
+        await(runAsOrganization(() -> access.revoke(TEST_APP_ID, application, generating.id())));
     }
 
     private static ServiceDirectoryEntry entry(String applicationId, String zone, ServiceDefinition definition) {
