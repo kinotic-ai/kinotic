@@ -4,6 +4,8 @@ import io.vertx.core.Future;
 import org.junit.jupiter.api.Test;
 import org.kinotic.app.api.services.ApplicationServiceDirectory;
 import org.kinotic.authz.api.model.AuthzNameUtil;
+import org.kinotic.authz.api.model.AccessExplanation;
+import org.kinotic.authz.api.model.Grant;
 import org.kinotic.authz.api.model.Resource;
 import org.kinotic.authz.api.model.RoleDefinition;
 import org.kinotic.authz.api.model.RolePermissions;
@@ -45,6 +47,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -193,6 +196,56 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         ServiceDefinition kept = await(serviceDirectory.findEntry(service)).getServiceDefinition();
         assertEquals("can_generate", kept.getFunctions().stream().filter(f -> f.getName().equals("generate")).findFirst().orElseThrow()
                                          .findDecorator(AuthzCheckC3Decorator.class).getPermission());
+    }
+
+    @Test
+    public void theRolesOfAServiceTypeWithNoParentAreGrantedOnTheApplication() throws Exception {
+        await(runAsOrganization(() -> applicationService.createApplicationIfNotExist(TEST_APP_ID, "Sample application", null)));
+        MachineParticipantIdentity runtime = runtime();
+        Participant runtimeCaller = machine(runtime.getId());
+        String type = "ledger" + suffix();
+        String name = "LedgerService" + suffix();
+        String service = ZONE + "~" + NAMESPACE + "." + name;
+        // a root type: its service names no parent, so each function names the resource of the type it acts on
+        ServiceDefinition definition = new ServiceDefinition().setNamespace(NAMESPACE).setName(name);
+        definition.setDecorators(List.of(new AuthzResourceC3Decorator()
+                                                 .setResourceType(type)
+                                                 .setRoles(List.of(new AuthzRoleDeclaration().setId(type + ".generator").setPermissions(List.of("can_generate"))))));
+        definition.addFunction(function("findReport", new AuthzCheckC3Decorator().setPermission(AuthzConstants.CAN_READ).setResource(type).setResourceId("{name}"), "name"));
+        definition.addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate").setResource(type).setResourceId("{name}"), "name"));
+        ServiceDirectoryEntry entry = entry(TEST_APP_ID, ZONE, definition);
+        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
+                                 AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()), AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, TEST_APP_ID))));
+        assertTrue(awaitUntil(() -> admitted(DIRECTORY_SERVICE, "register", runtimeCaller, List.of(entry))), "the runtime was never admitted");
+        await(runAs(runtimeCaller, () -> directoryService.register(entry)));
+
+        // the application lists the type's roles, the built-in ones and the one its service declares, each granted
+        // on a tenant or on the whole application
+        String viewer = AuthzNameUtil.roleId(type, AuthzConstants.VIEWER);
+        Map<String, Set<String>> grantableOn = new HashMap<>();
+        for (RoleDefinition role : await(runAsOrganization(() -> access.findRoles(TEST_APP_ID)))) {
+            grantableOn.put(role.id(), role.grantableOn());
+        }
+        for (String role : List.of(viewer, AuthzNameUtil.roleId(type, AuthzConstants.ADMIN), type + ".generator")) {
+            assertEquals(Set.of(AuthzConstants.APPLICATION_TYPE, AuthzConstants.TENANT_TYPE), grantableOn.get(role), role);
+        }
+
+        // a grant made on the application reaches the user in its tenant
+        String tenantId = createTenant(TEST_APP_ID);
+        ApplicationParticipantIdentity bob = endUser(tenantId);
+        Participant caller = applicationParticipant(tenantId, bob.getId());
+        Subject subject = new Subject(SubjectType.USER, bob.getId());
+        Resource application = new Resource(AuthzConstants.APPLICATION_TYPE, TEST_APP_ID);
+        assertRefused(service, "findReport", caller, List.of("q3"), type + "_can_read on tenant:" + tenantId);
+        Grant viewing = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, viewer, application)));
+        assertTrue(awaitUntil(() -> admitted(service, "findReport", caller, List.of("q3"))), "the viewer granted on the application was never admitted");
+        assertRefused(service, "generate", caller, List.of("q3"), type + "_can_generate");
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, type + ".generator", application)));
+        assertTrue(awaitUntil(() -> admitted(service, "generate", caller, List.of("q3"))), "the generator granted on the application was never admitted");
+        AccessExplanation explained = await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, type + "_can_read",
+                                                                                   new Resource(AuthzConstants.TENANT_TYPE, tenantId))));
+        assertTrue(explained.allowed());
+        assertEquals(List.of(viewing), explained.through());
     }
 
     private static ServiceDirectoryEntry entry(String applicationId, String zone, ServiceDefinition definition) {

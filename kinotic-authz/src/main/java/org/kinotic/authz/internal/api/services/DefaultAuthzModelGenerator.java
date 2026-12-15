@@ -154,6 +154,9 @@ public class DefaultAuthzModelGenerator implements AuthzModelGenerator {
         for (ResourceType type : declared.declared()) {
             if (!APPLICATION.equals(type.name)) {
                 declared.carry(TENANT, type.name);
+                // a type declared with no parent is a root beside the application, which holds it all the same:
+                // the application carries it as it carries the types inside it, so its roles are granted there
+                declared.carry(APPLICATION, type.name);
             }
         }
 
