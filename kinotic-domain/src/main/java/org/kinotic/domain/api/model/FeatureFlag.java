@@ -7,6 +7,7 @@ import lombok.experimental.Accessors;
 import org.apache.commons.lang3.Validate;
 
 import java.util.Date;
+import java.util.regex.Pattern;
 
 /**
  * A named switch that turns a feature on or off for one scope: the whole system, an {@link Organization}, one of its
@@ -25,6 +26,9 @@ public class FeatureFlag implements OrganizationScoped<String> {
 
     /** The most characters a name may hold. */
     public static final int MAX_NAME_LENGTH = 200;
+
+    /** A name holds ASCII letters, digits, {@code .}, {@code _} and {@code -}, at most {@link #MAX_NAME_LENGTH} of them. */
+    public static final Pattern NAME_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1," + MAX_NAME_LENGTH + "}$");
 
     private String id;
 
@@ -69,8 +73,8 @@ public class FeatureFlag implements OrganizationScoped<String> {
         Validate.notBlank(organizationId, "organizationId cannot be blank");
         Validate.isTrue(applicationId != null || tenantId == null, "A tenant's flag names its application");
         Validate.notBlank(name, "name cannot be blank");
-        // organization, application and tenant ids are host labels, which hold no ':', so the first three separators
-        // always end the ids and the name may hold any character
+        // organization, application and tenant ids are host labels and a name matches NAME_PATTERN, so none holds
+        // a ':' and the separators always split the id the same way
         return organizationId + ":" + (applicationId != null ? applicationId : "") + ":"
                + (tenantId != null ? tenantId : "") + ":" + name;
     }

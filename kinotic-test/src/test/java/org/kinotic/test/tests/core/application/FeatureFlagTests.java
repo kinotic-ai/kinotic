@@ -39,9 +39,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies feature flags: the most specific flag of a name decides for a scope, the tenant's over the application's
  * over the organization's over the system's, as the organization reads it, as an application's user does, and as a
- * runtime of the organization's applications does for an application and a tenant it names, which must be the
+ * microservice of the organization's applications does for an application and a tenant it names, which must be the
  * organization's; a feature no flag names is off; a save replaces its scope's flag of the name and keeps its id and creation time; a
- * name starting with {@code kinotic.} is the system's alone; an organization neither reads nor deletes another's
+ * name holds only ASCII letters, digits, {@code .}, {@code _} and {@code -}; a name starting with {@code kinotic.} is
+ * the system's alone; an organization neither reads nor deletes another's
  * flags; a flag names an application and a tenant of the organization's; and deleting a tenant deletes its flags.
  */
 @SpringBootTest
@@ -105,7 +106,7 @@ public class FeatureFlagTests extends KinoticTestBase {
         assertEquals(Boolean.FALSE, await(runAs(globexUser, () -> applicationFeatureFlags.findAllEnabled())).get(name));
         assertEquals(Boolean.TRUE, await(runAs(initechUser, () -> applicationFeatureFlags.findAllEnabled())).get(name));
 
-        // a runtime of the organization's applications names the application and the tenant it decides for
+        // a microservice of the organization's applications names the application and the tenant it decides for
         assertFalse(await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, appId, globex.getId()))));
         assertTrue(await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, appId, initech.getId()))));
         assertTrue(await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, appId, null))));
@@ -154,6 +155,15 @@ public class FeatureFlagTests extends KinoticTestBase {
             assertTrue(await(asAdministrator(() -> ownedFeatureFlags.isEnabled(name, null, null))));
         } finally {
             await(asSystem(() -> ownedFeatureFlags.deleteById(FeatureFlag.idOf(DomainUtil.SYSTEM_ID, null, null, name))));
+        }
+    }
+
+    @Test
+    public void aNameHoldsOnlyAsciiLettersDigitsAndPunctuation() {
+        for (String name : List.of("checkout:newFlow", "checkout newFlow", "中".repeat(10), "a".repeat(FeatureFlag.MAX_NAME_LENGTH + 1))) {
+            ExecutionException refused = assertThrows(ExecutionException.class,
+                                                      () -> await(asAdministrator(() -> ownedFeatureFlags.save(flag(name, null, null, true)))));
+            assertInstanceOf(IllegalArgumentException.class, refused.getCause());
         }
     }
 

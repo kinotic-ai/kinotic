@@ -34,16 +34,16 @@ public class DefaultApplicationFeatureFlagService implements ApplicationFeatureF
 
     @Override
     public Future<Boolean> isEnabledFor(String name, String applicationId, String tenantId) {
-        return runtimeScope(applicationId, tenantId).compose(scope -> featureFlagService.isEnabled(scope, name));
+        return microserviceScope(applicationId, tenantId).compose(scope -> featureFlagService.isEnabled(scope, name));
     }
 
     @Override
     public Future<Map<String, Boolean>> findAllEnabledFor(String applicationId, String tenantId) {
-        return runtimeScope(applicationId, tenantId).compose(featureFlagService::findAllForScope);
+        return microserviceScope(applicationId, tenantId).compose(featureFlagService::findAllForScope);
     }
 
-    // a runtime is a participant of its organization, so the application it names must be one of that organization's
-    private Future<ParticipantScope> runtimeScope(String applicationId, String tenantId) {
+    // a microservice signs in as a participant of its organization, so the application it names must be one of that organization's
+    private Future<ParticipantScope> microserviceScope(String applicationId, String tenantId) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");
         String organizationId = securityContext.requireParticipant(OrganizationParticipant.class).getOrganizationId();
         return applicationRepository.findById(applicationId, organizationId)

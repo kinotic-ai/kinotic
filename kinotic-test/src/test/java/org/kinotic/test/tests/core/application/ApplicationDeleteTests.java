@@ -237,6 +237,11 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                                                                .setApplicationId(appId)
                                                                                                .setTenantId(tenant.getId())
                                                                                                .setEnabled(false))));
+        // a flag of another application of the organization stays
+        String keptAppId = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Kept " + suffix(), "Keeps its flags", TenantManagement.TENANT_ADMINISTRATORS))).getId();
+        FeatureFlag keptFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                             .setApplicationId(keptAppId)
+                                                                                             .setEnabled(true))));
         await(asAdministrator(() -> inviteEmailTemplates.save(new InviteEmailTemplate().setApplicationId(appId)
                                                                                        .setSubject("Join {{applicationName}}")
                                                                                        .setHtmlBody("<a href=\"{{acceptUrl}}\">Join</a>")
@@ -324,6 +329,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                                                                     .stream().map(FeatureFlag::getId).toList();
         assertFalse(flagsLeft.contains(applicationFlag.getId()), flagsLeft.toString());
         assertFalse(flagsLeft.contains(tenantFlag.getId()), flagsLeft.toString());
+        assertTrue(flagsLeft.contains(keptFlag.getId()), flagsLeft.toString());
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForApplication(appId))));

@@ -85,8 +85,10 @@ public class DefaultFeatureFlagService implements FeatureFlagService {
         requireOwner(organizationId);
         String name = flag.getName();
         Validate.notBlank(name, "name cannot be blank");
-        Validate.isTrue(name.length() <= FeatureFlag.MAX_NAME_LENGTH,
-                        "Feature flag name '%s' is longer than %d characters", name, FeatureFlag.MAX_NAME_LENGTH);
+        // the name is part of the document id, which Elasticsearch caps at 512 bytes, so it is held to ASCII
+        Validate.isTrue(FeatureFlag.NAME_PATTERN.matcher(name).matches(),
+                        "Feature flag name '%s' must be at most %d ASCII letters, digits, '.', '_' or '-'",
+                        name, FeatureFlag.MAX_NAME_LENGTH);
         boolean systemFlag = DomainUtil.SYSTEM_ID.equals(organizationId);
         Validate.isTrue(!systemFlag || flag.getApplicationId() == null, "A flag of the system names no application");
         Validate.isTrue(systemFlag || !name.startsWith(FeatureFlag.RESERVED_NAME_PREFIX),
