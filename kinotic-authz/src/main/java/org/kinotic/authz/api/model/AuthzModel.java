@@ -88,7 +88,8 @@ public record AuthzModel(ObjectNode definition,
     }
 
     /**
-     * The types of a tier a role homed at a type may be granted on.
+     * The types within a tier a role homed at a type may be granted on: each type whose grants give roles of the
+     * tier alone, the home's among them. A definition's rows within a tenant are one, for a role of the definition.
      *
      * @param home the role's home type
      * @param root the tier's root type
@@ -96,11 +97,11 @@ public record AuthzModel(ObjectNode definition,
      */
     public Set<String> grantableOn(String home, String root) {
         Set<String> ret = new TreeSet<>();
-        for (String type : tier(root)) {
-            if (tier(type).contains(home)) {
+        bindable.forEach((type, homes) -> {
+            if (homes.contains(home) && tier(root).containsAll(homes)) {
                 ret.add(type);
             }
-        }
+        });
         return ret;
     }
 
