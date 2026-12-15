@@ -59,6 +59,8 @@ export function useSiteChrome() {
     vidOpen: computed(() => video.value !== null),
     videoId: computed(() => video.value),
     openCk: () => consent.open(),
+    /** The footer's Do Not Sell or Share My Personal Information link. */
+    optOutCk: () => consent.optOutOfSharing(),
     /** Function ref for the element at the top of the page: the bar turns solid once it scrolls out of view. */
     sentRef: (el: Element | ComponentPublicInstance | null) => {
       sentinelObserver?.disconnect()

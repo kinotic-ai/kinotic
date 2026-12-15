@@ -17,7 +17,8 @@
 #                                             server; the org and system servers', which load the
 #                                             GitHub module, also the GitHub App's private key and
 #                                             webhook secret; the org server's also the Turnstile
-#                                             site's secret key
+#                                             site's secret key and the Meta Conversions API's
+#                                             dataset id and access token
 #   kinotic-<org|system|app>-server/platform-secrets/jwt-signing-keys
 #                                             the server's own JWT key set: an activeKeyId and
 #                                             a keys list, so a key can be added at migration
@@ -77,7 +78,13 @@ turnstile_yaml="  managementServer:
     turnstile:
       # The portal's Turnstile site's secret key: terraform output -raw turnstile_secret_key, in
       # deployment/terraform/azure/dev-server
-      secretKey: \"\""
+      secretKey: \"\"
+    metaConversions:
+      # Reports each new organization to Meta's Conversions API. Set enabled to true with the Meta
+      # Pixel's id as datasetId and the access token from Events Manager (Settings, Conversions API)
+      enabled: false
+      datasetId: \"\"
+      accessToken: \"\""
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
   printf '{"activeKeyId":"v1","keys":[{"id":"v1","key":"%s"}]}\n' "$(key)" \

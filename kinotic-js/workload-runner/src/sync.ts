@@ -83,13 +83,17 @@ async function syncSource(workspaceDir: string, cloneUrl: string, ref: string, t
     const remoteExists = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: workspaceDir }).status === 0
     await run('git', ['remote', remoteExists ? 'set-url' : 'add', 'origin', cloneUrl], workspaceDir)
 
-    // The token travels as a per-invocation config value, never `git config`-ed or embedded
-    // in the remote URL: the checkout lives on a shared host directory the runtime workload
-    // mounts, so nothing under .git may hold a credential
-    const auth = token
-        ? ['-c', `http.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`]
-        : []
-    await run('git', [...auth, 'fetch', '--depth', '1', 'origin', ref], workspaceDir)
+    // The token travels as a config value in the environment of this one invocation: the checkout
+    // lives on a shared host directory the runtime workload mounts, so nothing under .git may
+    // hold a credential, and the arguments of a command are named in the error of its failure
+    const auth: Record<string, string> = token
+        ? {
+            GIT_CONFIG_COUNT: '1',
+            GIT_CONFIG_KEY_0: 'http.extraheader',
+            GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+        }
+        : {}
+    await run('git', ['fetch', '--depth', '1', 'origin', ref], workspaceDir, auth)
     await run('git', ['checkout', '--force', '--detach', 'FETCH_HEAD'], workspaceDir)
 }
 
@@ -210,6 +214,8 @@ async function main(): Promise<void> {
     const cloneUrl = require_('GIT_CLONE_URL')
     const ref = require_('GIT_REF')
     const token = process.env.GIT_TOKEN
+    // Only the fetch presents the token, so the project's own install and build scripts run without it
+    delete process.env.GIT_TOKEN
     const workspaceDir = process.env.KINOTIC_WORKSPACE_DIR ?? '/workspace'
 
     log(`[workload-runner] syncing ${ref} into ${workspaceDir}`)

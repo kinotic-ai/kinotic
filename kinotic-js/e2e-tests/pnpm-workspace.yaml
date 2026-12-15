@@ -9,7 +9,12 @@ overrides:
   brace-expansion@1: '^1.1.16'
   brace-expansion@2: '^2.1.2'
   brace-expansion@5: '^5.0.7'
+  minimatch@11: '^11.0.10'
   protobufjs@7: '^7.5.5'
+  # archiver 7, which testcontainers copies files into containers with, pins glob 10 and readdir-glob 1;
+  # glob 14 still exports the sync archiver-utils calls, and minimatch 11 the Minimatch readdir-glob builds
+  archiver-utils>glob: '^14.0.6'
+  readdir-glob>minimatch: '^11.0.10'
   # Branch-only: resolves the first-party packages to their sources in ../workspace (built with
   # `bunx bunup`) and ../kinotic-cli (built with `pnpm build`), so this branch needs no npm publish.
   # Never merge into develop.

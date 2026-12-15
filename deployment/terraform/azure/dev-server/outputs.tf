@@ -29,7 +29,7 @@ output "portal_hostname" {
 }
 
 output "turnstile_site_key" {
-  description = "The site key of the Turnstile site the portal's find-my-organizations form presents; public"
+  description = "The site key of the Turnstile site the portal's sign-up and find-my-organizations forms present; public"
   value       = cloudflare_turnstile_widget.portal.sitekey
 }
 

@@ -1,5 +1,5 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="StructuresCLI" type="NodeJSConfigurationType" application-parameters="synchronize --dryRun" path-to-node="$USER_HOME$/.local/share/mise/installs/node/22/bin/node" path-to-js-file="bin/dev.js" working-dir="$PROJECT_DIR$/../structures/structures-js/structures-cli">
+  <configuration default="false" name="StructuresCLI" type="NodeJSConfigurationType" application-parameters="synchronize --dryRun" path-to-node="$USER_HOME$/.local/share/mise/installs/node/26/bin/node" path-to-js-file="bin/dev.js" working-dir="$PROJECT_DIR$/../structures/structures-js/structures-cli">
     <method v="2" />
   </configuration>
 </component>

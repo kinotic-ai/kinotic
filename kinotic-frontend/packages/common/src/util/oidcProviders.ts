@@ -29,6 +29,6 @@ export function providerDisplayName(provider: string): string {
 export function emailNotVerifiedMessage(provider: string | null | undefined): string {
     const name = provider ? providerDisplayName(provider) : null
     return name
-        ? `${name} has not verified your email address. Verify it with ${name} before signing in to Kinotic.`
-        : 'Your identity provider has not verified your email address. Verify it there before signing in to Kinotic.'
+        ? `${name} hasn't checked your email address yet. Confirm it with ${name}, then try again.`
+        : 'Your email address hasn\'t been checked yet. Confirm it where you signed in, then try again.'
 }
