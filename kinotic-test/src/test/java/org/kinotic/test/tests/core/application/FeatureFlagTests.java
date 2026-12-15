@@ -38,8 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies feature flags: the most specific flag of a name decides for a scope, the tenant's over the application's
- * over the organization's over the system's, as the organization reads it and as an application's user does; a
- * feature no flag names is off; a save replaces its scope's flag of the name and keeps its id and creation time; a
+ * over the organization's over the system's, as the organization reads it, as an application's user does, and as a
+ * runtime of the organization's applications does for an application and a tenant it names, which must be the
+ * organization's; a feature no flag names is off; a save replaces its scope's flag of the name and keeps its id and creation time; a
  * name starting with {@code kinotic.} is the system's alone; an organization neither reads nor deletes another's
  * flags; a flag names an application and a tenant of the organization's; and deleting a tenant deletes its flags.
  */
@@ -103,6 +104,15 @@ public class FeatureFlagTests extends KinoticTestBase {
         assertTrue(await(runAs(initechUser, () -> applicationFeatureFlags.isEnabled(name))));
         assertEquals(Boolean.FALSE, await(runAs(globexUser, () -> applicationFeatureFlags.findAllEnabled())).get(name));
         assertEquals(Boolean.TRUE, await(runAs(initechUser, () -> applicationFeatureFlags.findAllEnabled())).get(name));
+
+        // a runtime of the organization's applications names the application and the tenant it decides for
+        assertFalse(await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, appId, globex.getId()))));
+        assertTrue(await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, appId, initech.getId()))));
+        assertTrue(await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, appId, null))));
+        assertEquals(Boolean.FALSE, await(asAdministrator(() -> applicationFeatureFlags.findAllEnabledFor(appId, globex.getId()))).get(name));
+        ExecutionException notTheOrganizations = assertThrows(ExecutionException.class,
+                                                              () -> await(asAdministrator(() -> applicationFeatureFlags.isEnabledFor(name, "no-such-app-" + suffix(), null))));
+        assertInstanceOf(IllegalArgumentException.class, notTheOrganizations.getCause());
 
         // without the organization's flags, the system's decides again
         await(asAdministrator(() -> ownedFeatureFlags.deleteById(FeatureFlag.idOf(organization.getId(), null, null, name))));
