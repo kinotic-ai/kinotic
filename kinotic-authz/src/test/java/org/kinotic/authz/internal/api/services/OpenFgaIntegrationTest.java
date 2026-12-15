@@ -37,6 +37,7 @@ import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
 import org.kinotic.idl.api.schema.decorators.AuthzResourceC3Decorator;
+import org.kinotic.idl.api.schema.decorators.AuthzRoleDeclaration;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -524,11 +525,26 @@ class OpenFgaIntegrationTest {
 
     // The sum of the engine's histogram of datastore queries per Check request
     private static double checkQueryCount() throws Exception {
+        return engineMetric("openfga_datastore_query_count_sum", "check");
+    }
+
+    // The checks the engine has answered
+    private static double checkRequestCount() throws Exception {
+        return engineMetric("openfga_datastore_query_count_count", "check");
+    }
+
+    // The listings the engine has answered, which the service asks for as streams
+    private static double listObjectsRequestCount() throws Exception {
+        return engineMetric("openfga_datastore_query_count_count", "streamedlistobjects");
+    }
+
+    // One series of the engine's Prometheus metrics, summed over the label sets of one gRPC method
+    private static double engineMetric(String series, String method) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://" + openfga.getHost() + ":" + openfga.getMappedPort(2112) + "/metrics")).build();
         String metrics = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).body();
         double ret = 0;
         for (String line : metrics.split("\n")) {
-            if (line.startsWith("openfga_datastore_query_count_sum{") && line.toLowerCase().contains("grpc_method=\"check\"")) {
+            if (line.startsWith(series + "{") && line.toLowerCase().contains("grpc_method=\"" + method + "\"")) {
                 ret += Double.parseDouble(line.substring(line.lastIndexOf(' ') + 1));
             }
         }
@@ -611,6 +627,173 @@ class OpenFgaIntegrationTest {
 
         assertTrue(reads.allowed());
         assertEquals(List.of(administering), reads.through().stream().map(Grant::id).toList());
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationListsTheRolesItsUserHoldsOnce() throws Exception {
+        Assumptions.assumeTrue(openfga != null, "the engine's metrics are read from the container this test starts");
+        String store = "acme.crm-listed-once";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String tenant = "tenant:north-listed-once";
+        String user = "user:sally-listed-once";
+        List<RelationshipTuple> written = new ArrayList<>();
+        written.add(new RelationshipTuple("application:crm-listed-once", "application", tenant));
+        for (int i = 0; i < 5; i++) {
+            written.add(new RelationshipTuple(user, "member", "group:team" + i + "-listed-once"));
+        }
+        await(relationshipService.ensure(store, written));
+        for (int i = 0; i < 5; i++) {
+            await(relationshipService.bind(store, "entity_definition.viewer", "group:team" + i + "-listed-once#member", tenant));
+        }
+        List<Grant> grants = await(relationshipService.findGrants(store, tenant));
+        // the user has been asked about by no check, so no list of its roles is kept
+        double before = listObjectsRequestCount();
+
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple(user, "entity_definition_can_read", tenant), List.of(), grants));
+
+        assertTrue(reads.allowed());
+        assertEquals(5, reads.through().size());
+        assertEquals(1, listObjectsRequestCount() - before,
+                     "the roles the user holds are listed once for an explanation, however many of its grants are made to groups");
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationAsksOnceAboutEachRoleAndGroupThatCanReachItsUser() throws Exception {
+        Assumptions.assumeTrue(openfga != null, "the engine's metrics are read from the container this test starts");
+        String store = "acme.crm-asked-once";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String tenant = "tenant:north-asked-once";
+        String user = "user:sally-asked-once";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-asked-once", "application", tenant),
+                                                        new RelationshipTuple(user, "member", "group:team0-asked-once"))));
+        String direct = await(relationshipService.bind(store, "entity_definition.viewer", user, tenant));
+        List<String> throughGroups = new ArrayList<>();
+        // the user is a member of the first group alone
+        for (int i = 0; i < 3; i++) {
+            throughGroups.add(await(relationshipService.bind(store, "entity_definition.viewer", "group:team" + i + "-asked-once#member", tenant)));
+        }
+        for (int i = 0; i < 20; i++) {
+            await(relationshipService.bind(store, "entity_definition.viewer", "user:other" + i + "-asked-once", tenant));
+        }
+        List<Grant> grants = await(relationshipService.findGrants(store, tenant));
+        assertEquals(24, grants.size());
+        double before = checkRequestCount();
+
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple(user, "entity_definition_can_read", tenant), List.of(), grants));
+
+        assertTrue(reads.allowed());
+        assertEquals(Set.of(direct, throughGroups.get(0)), reads.through().stream().map(Grant::id).collect(Collectors.toSet()));
+        assertEquals(5, checkRequestCount() - before,
+                     "an explanation checks the permission, each of the three groups granted a role and the one role granted, "
+                             + "however many grants are made to other users or give the same role");
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationOfAPermissionAUserDoesNotHoldNamesNoGrant() throws Exception {
+        String store = "acme.crm-refused";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String north = "tenant:north-refused";
+        String south = "tenant:south-refused";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-refused", "application", north),
+                                                        new RelationshipTuple("application:crm-refused", "application", south))));
+        await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-refused", north));
+        // the grants of one tenant given as reaching another, which they do not
+        List<Grant> ofNorth = await(relationshipService.findGrants(store, north));
+        assertEquals(1, ofNorth.size());
+
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple("user:sally-refused", "entity_definition_can_read", south), List.of(), ofNorth));
+
+        assertFalse(reads.allowed());
+        assertEquals(List.of(), reads.through());
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationOfAPermissionHeldThroughAGrantNotGivenNamesNone() throws Exception {
+        String store = "acme.crm-left-out";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String tenant = "tenant:north-left-out";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-left-out", "application", tenant))));
+        await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-left-out", tenant));
+
+        // the grants reaching the tenant are left out, as by a caller whose lineage misses the tenant
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple("user:sally-left-out", "entity_definition_can_read", tenant), List.of(), List.of()));
+
+        assertTrue(reads.allowed());
+        assertEquals(List.of(), reads.through());
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void anExplanationSeesAGrantWhoseAnnouncementItsNodeMissed() throws Exception {
+        String store = "acme.crm-unannounced";
+        await(storeService.ensureStore(store));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        await(rolePermissions.ensureModelWithRoles(store, model));
+        String tenant = "tenant:north-unannounced";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-unannounced", "application", tenant))));
+        // a node that consumes no event, as one the announcement of a grant fails to reach
+        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(
+                fga, new DefaultAuthzStoreService(fga, properties, vertx, engineStores));
+        RelationshipTuple reads = new RelationshipTuple("user:sally-unannounced", "entity_definition_can_read", tenant);
+        // the node lists the roles the user holds, none, and keeps the list
+        assertFalse(await(checksElsewhere.explain(store, model, reads, List.of(), List.of())).allowed());
+
+        String viewing = await(relationshipService.bind(store, "entity_definition.viewer", "user:sally-unannounced", tenant));
+
+        AccessExplanation explained = await(checksElsewhere.explain(store, model, reads, List.of(),
+                                                                    await(relationshipService.findGrants(store, tenant))));
+        assertEquals(List.of(viewing), explained.through().stream().map(Grant::id).toList());
+        assertTrue(explained.allowed(), "an explanation reflects every write that completed before it was asked for");
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void aServicePermissionIsCheckedWhenAsManyRolesHoldItAsAModelAllows() throws Exception {
+        String store = "acme.crm-most-roles";
+        await(storeService.ensureStore(store));
+        List<AuthzRoleDeclaration> declared = new ArrayList<>();
+        // the type's viewer, editor and admin hold its reading permission beside the declared roles
+        for (int i = 0; i < AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION - 3; i++) {
+            declared.add(new AuthzRoleDeclaration().setId("report.r" + i).setPermissions(List.of("can_read")));
+        }
+        ServiceDefinition reports = new ServiceDefinition().setNamespace("org.kinotic.test").setName("ReportService");
+        reports.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType("report").setParent("tenant").setRoles(declared)));
+        reports.addFunction(function("findById", "report", "report", "can_read"));
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of(reports));
+        await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
+        String tenant = "tenant:north-most-roles";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-most-roles", "application", tenant))));
+        String granted = await(relationshipService.bind(store, "report.r0", "user:sally-most-roles", tenant));
+        Set<String> holding = model.rolesHolding("report_can_read");
+        assertEquals(AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION, holding.size());
+
+        assertTrue(await(accessChecks.checkServicePermission(store, "user:sally-most-roles", "report_can_read", tenant, holding,
+                                                             Consistency.HIGHER_CONSISTENCY)));
+        // an explanation asked about a definition within a tenant carries the definition's two edges as well
+        String rows = "tenant_definition:person@north-most-roles";
+        List<RelationshipTuple> edges = List.of(new RelationshipTuple("entity_definition:person", "definition", rows),
+                                                new RelationshipTuple(tenant, "tenant", rows));
+        AccessExplanation reads = await(accessChecks.explain(
+                store, model, new RelationshipTuple("user:sally-most-roles", "report_can_read", tenant), edges,
+                await(relationshipService.findGrants(store, tenant))));
+        assertTrue(reads.allowed());
+        assertEquals(List.of(granted), reads.through().stream().map(Grant::id).toList());
         await(storeService.deleteStore(store));
     }
 

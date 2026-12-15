@@ -54,6 +54,7 @@ import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -703,6 +704,51 @@ public class ApplicationStoreTests extends KinoticTestBase {
         } finally {
             await(runAsOrganization(() -> applicationService.deleteById(again.getId())));
         }
+    }
+
+    @Test
+    public void everyPermissionOfAnApplicationHeldIsHeldThroughAGrant() throws Exception {
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Ungranted " + suffix(), "ungranted", TenantManagement.SYSTEM)));
+        String appId = application.getId();
+        String tenantAdmin = AuthzNameUtil.roleId(AuthzConstants.TENANT_TYPE, AuthzConstants.ADMIN);
+        // each a user of a tenant of its own and a member of the application's default group: one granted no role,
+        // one granted a role itself, and one holding the role granted to its tenant's users
+        ApplicationParticipantIdentity ungranted = endUser(appId, null);
+        ApplicationParticipantIdentity granted = endUser(appId, null);
+        ApplicationParticipantIdentity ofGrantedTenant = endUser(appId, null);
+        await(runAsOrganization(() -> access.grant(appId, new Subject(SubjectType.USER, granted.getId()), tenantAdmin,
+                                                   new Resource(AuthzConstants.TENANT_TYPE, granted.getTenantId()))));
+        await(runAsOrganization(() -> access.grant(appId, new Subject(SubjectType.TENANT, ofGrantedTenant.getTenantId()), tenantAdmin,
+                                                   new Resource(AuthzConstants.TENANT_TYPE, ofGrantedTenant.getTenantId()))));
+        Set<String> permissions = new HashSet<>();
+        await(runAsOrganization(() -> access.findPermissions(appId))).values().forEach(permissions::addAll);
+
+        List<String> heldByTheUngranted = new ArrayList<>();
+        List<String> heldByTheGranted = new ArrayList<>();
+        List<String> heldThroughNoGrant = new ArrayList<>();
+        for (ApplicationParticipantIdentity user : List.of(ungranted, granted, ofGrantedTenant)) {
+            Subject subject = new Subject(SubjectType.USER, user.getId());
+            for (Resource resource : List.of(new Resource(AuthzConstants.TENANT_TYPE, user.getTenantId()),
+                                             new Resource(AuthzConstants.APPLICATION_TYPE, appId))) {
+                for (String permission : permissions) {
+                    AccessExplanation explained = await(runAsOrganization(() -> access.explain(appId, subject, permission, resource)));
+                    String asked = permission + " on " + resource.type();
+                    if (explained.allowed() && user == ungranted) {
+                        heldByTheUngranted.add(asked);
+                    } else if (explained.allowed()) {
+                        heldByTheGranted.add(asked);
+                        if (explained.through().isEmpty()) {
+                            heldThroughNoGrant.add(asked);
+                        }
+                    }
+                }
+            }
+        }
+
+        assertEquals(List.of(), heldByTheUngranted, "being a user of a tenant or a member of a group gives no permission");
+        assertFalse(heldByTheGranted.isEmpty());
+        assertEquals(List.of(), heldThroughNoGrant, "every permission a user holds is explained by a grant");
+        await(runAsOrganization(() -> applicationService.deleteById(appId)));
     }
 
     private Set<String> roleIds() throws Exception {
