@@ -51,9 +51,9 @@ root `build` leaves it out, since the apps read `src`. The build:
   icon files between minor versions
 - keeps `import.meta.env.VITE_KINOTIC_*` for the consumer's build to supply
 
-To release, bump `version` in `packages/common/package.json` and run the **Publish npm packages**
-workflow (`.github/workflows/npm-publish.yml`) with `frontend-common`. Its pack job runs
-`pnpm run pack:release` at the workspace root, which installs from the lockfile, skips every package
+To release, bump `version` in `packages/common/package.json`, merge it, and run the **Publish npm
+packages** workflow (`.github/workflows/npm-publish.yml`) on `develop` with `frontend-common`. Its pack
+job runs `pnpm run pack:release` at the workspace root, which installs from the lockfile, skips every package
 whose version is already on the registry, builds the rest and packs them into `.npm-release/` with a
 `release.json` listing each one's `-beta.` version under the `beta` dist-tag. Once approved in the
 `npm-release` environment, its publish job publishes those tarballs through npm trusted publishing.

@@ -3,10 +3,15 @@ name: Publish npm packages
 # Publishes the @kinotic-ai packages through npm trusted publishing: each package names this workflow
 # file and the npm-release environment as its trusted publisher, so no npm token exists anywhere.
 #
-# The pack job installs, tests, builds and packs with no credential. The publish job waits for a
-# reviewer's approval in the npm-release environment, then publishes the tarballs the pack job made
-# and runs nothing else, so dependency code never runs where the publish identity can be requested.
-# npm records a provenance attestation for every version published here.
+# The pack job installs, tests, builds and packs with no credential, and summarizes for the reviewer
+# what each tarball holds and how it differs from the version it follows. The publish job waits for a
+# reviewer's approval in the npm-release environment, checks the tarballs are the ones summarized and
+# that none runs an install script, publishes them and runs nothing else, so dependency code never runs
+# where the publish identity can be requested. A version is published only with a provenance
+# attestation, which the job reads back from the registry.
+#
+# Releases are cut from develop alone. The npm-release environment allows only develop, so a branch
+# carrying its own copy of this file cannot reach the publish identity.
 
 on:
   workflow_dispatch:
@@ -27,11 +32,14 @@ concurrency:
 
 jobs:
   pack:
+    # The npm-release environment enforces develop; this stops a run elsewhere before it builds
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       count: ${{ steps.summary.outputs.count }}
+      sha256sums: ${{ steps.summary.outputs.sha256sums }}
 
     steps:
       - name: Choose the release
@@ -56,7 +64,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: 26.15.0
 
       - name: Set up Bun
         if: inputs.packages == 'kinotic-js'
@@ -104,7 +112,8 @@ jobs:
                '[{ name: $name, version: $version, tag: $tag, file: $file }]' > .npm-release/release.json
           fi
 
-      # What the reviewer approves: each package, its dist-tag and the digest of its tarball
+      # What the reviewer approves: each package, its dist-tag and the digest of its tarball. The
+      # digests, release.json's included, go to the publish job, which publishes only what they match.
       - name: Summarize the release
         id: summary
         working-directory: ${{ steps.release.outputs.dir }}/.npm-release
@@ -113,6 +122,12 @@ jobs:
         run: |
           count=$(jq length release.json)
           echo "count=$count" >> "$GITHUB_OUTPUT"
+          delimiter="EOF_$(openssl rand -hex 16)"
+          {
+            echo "sha256sums<<$delimiter"
+            sha256sum -- *
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
           {
             echo "## npm release: $PACKAGES"
             if [ "$count" -eq 0 ]; then
@@ -127,6 +142,48 @@ jobs:
                   echo "| \`$name\` | \`$version\` | \`$tag\` | \`$(sha256sum "$file" | cut -d' ' -f1)\` |"
                 done
             fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Against the version each package's dist-tag names: the files added and removed, the unpacked
+      # size, and every dependency added, removed or changed, so an unexpected file or dependency
+      # stands out before approval
+      - name: Compare with the previous release
+        if: steps.summary.outputs.count != '0'
+        working-directory: ${{ steps.release.outputs.dir }}/.npm-release
+        run: |
+          work=$(mktemp -d)
+          deps() { jq -r '(.dependencies // {}), (.peerDependencies // {}), (.optionalDependencies // {}) | to_entries[] | "\(.key)@\(.value)"' | sort -u; }
+          size() { tar -tvzf "$1" | awk '{ total += $3 } END { printf "%.1f kB", total / 1000 }'; }
+          section() {
+            echo
+            if [ -z "$2" ]; then
+              echo "**$1:** none"
+            else
+              printf '**%s:**\n```\n%s\n```\n' "$1" "$2"
+            fi
+          }
+          {
+            echo "## Changes since the previous release"
+            jq -r '.[] | [.name, .version, .tag, .file] | @tsv' release.json |
+              while IFS=$'\t' read -r name version tag file; do
+                previous=$(npm view "$name" "dist-tags.$tag" 2>/dev/null || true)
+                echo
+                echo "### \`$name\` $version"
+                if [ -z "$previous" ]; then
+                  echo "No earlier version under \`$tag\`, so nothing to compare."
+                  continue
+                fi
+                previous_file=$(cd "$work" && npm pack "$name@$previous" --json | jq -r '.[0].filename')
+                tar -tzf "$work/$previous_file" | sort > "$work/old-files"
+                tar -tzf "$file" | sort > "$work/new-files"
+                tar -xzOf "$work/$previous_file" package/package.json | deps > "$work/old-deps"
+                tar -xzOf "$file" package/package.json | deps > "$work/new-deps"
+                echo "Against \`$previous\` under \`$tag\`: unpacked $(size "$work/$previous_file") → $(size "$file")"
+                section "Files added" "$(comm -13 "$work/old-files" "$work/new-files")"
+                section "Files removed" "$(comm -23 "$work/old-files" "$work/new-files")"
+                section "Dependencies added or changed" "$(comm -13 "$work/old-deps" "$work/new-deps")"
+                section "Dependencies removed or changed" "$(comm -23 "$work/old-deps" "$work/new-deps")"
+              done
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the tarballs
@@ -151,7 +208,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: 26.15.0
 
       # Trusted publishing exchanges the job's OIDC token for a publish credential from npm 11.5.1 on
       - name: Check the npm version
@@ -168,17 +225,66 @@ jobs:
           name: npm-release
           path: npm-release
 
-      # In release.json order; the first failure stops the rest
+      # Everything is checked before anything is published, so a refusal publishes nothing
+      - name: Verify the tarballs
+        working-directory: npm-release
+        env:
+          SHA256SUMS: ${{ needs.pack.outputs.sha256sums }}
+        run: |
+          # the files the reviewer approved, byte for byte, and no others
+          sha256sum --check --strict <<<"$SHA256SUMS"
+          diff <(ls -1 | sort) <(cut -d' ' -f3- <<<"$SHA256SUMS" | sort)
+          jq -r '.[] | [.name, .version, .tag, .file] | @tsv' release.json |
+            while IFS=$'\t' read -r name version tag file; do
+              if [[ "$name" != @kinotic-ai/* ]]; then
+                echo "::error::$name is not a @kinotic-ai package"
+                exit 1
+              fi
+              if [ "$tag" != beta ] && [ "$tag" != latest ]; then
+                echo "::error::$name@$version has the unexpected dist-tag $tag"
+                exit 1
+              fi
+              manifest=$(tar -xzOf "$file" package/package.json)
+              if [ "$(jq -r '.name + "@" + .version' <<<"$manifest")" != "$name@$version" ]; then
+                echo "::error::$file does not hold $name@$version"
+                exit 1
+              fi
+              # none of these packages installs with a script, so one appearing is refused
+              hooks=$(jq -r '(.scripts // {}) | keys[] | select(. == "preinstall" or . == "install" or . == "postinstall" or . == "prepare")' <<<"$manifest")
+              if [ -n "$hooks" ]; then
+                echo "::error::$name@$version runs $hooks when installed"
+                exit 1
+              fi
+            done
+
+      # In release.json order; the first failure stops the rest. --provenance refuses a publish npm
+      # cannot attest.
       - name: Publish
         working-directory: npm-release
         run: |
           jq -r '.[] | [.name, .version, .tag, .file] | @tsv' release.json |
             while IFS=$'\t' read -r name version tag file; do
-              if [ "$tag" != beta ] && [ "$tag" != latest ]; then
-                echo "::error::$name@$version has the unexpected dist-tag $tag"
-                exit 1
-              fi
               echo "::group::Publishing $name@$version under $tag"
-              npm publish "./$file" --access public --tag "$tag"
+              npm publish "./$file" --access public --tag "$tag" --provenance
               echo "::endgroup::"
+            done
+
+      # The registry can take a moment to show a new version, so each is read back a few times
+      - name: Check the provenance on the registry
+        working-directory: npm-release
+        run: |
+          jq -r '.[] | .name + "@" + .version' release.json |
+            while read -r spec; do
+              for attempt in 1 2 3 4 5 6; do
+                type=$(npm view "$spec" dist.attestations.provenance.predicateType 2>/dev/null || true)
+                if [ -n "$type" ]; then
+                  echo "$spec: provenance $type"
+                  break
+                fi
+                if [ "$attempt" -eq 6 ]; then
+                  echo "::error::$spec shows no provenance attestation on the registry"
+                  exit 1
+                fi
+                sleep 10
+              done
             done
