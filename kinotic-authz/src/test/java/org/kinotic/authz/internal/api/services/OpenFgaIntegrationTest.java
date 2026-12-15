@@ -33,6 +33,8 @@ import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.authz.api.services.RolePermissionsService;
+import org.kinotic.core.api.event.Event;
+import org.kinotic.core.api.event.EventConsumer;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -647,11 +649,60 @@ class OpenFgaIntegrationTest {
         }
     }
 
+    @Test
+    void aGrantWhoseAnnouncementFailsIsHeldByTheCheckMadeOnceItAnswers() throws Exception {
+        await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
+        AtomicReference<ListingFault> fault = new AtomicReference<>(ListingFault.NONE);
+        HttpServer proxy = await(engineProxy(fault, new AtomicInteger(), new AtomicInteger()));
+        try {
+            DefaultAccessCheckService checksThroughProxy = checksThrough(proxy);
+            // a node whose announcements reach no server, as when the cluster cannot be asked which servers listen
+            EventService failing = new EventService() {
+                @Override
+                public Future<Void> send(Event<byte[]> event) {
+                    return eventService.send(event);
+                }
+
+                @Override
+                public EventConsumer listen(String cri) {
+                    return eventService.listen(cri);
+                }
+
+                @Override
+                public Future<Void> publish(Object event) {
+                    return Future.failedFuture(new IllegalStateException("the servers listening could not be found"));
+                }
+            };
+            DefaultRelationshipService unannounced = new DefaultRelationshipService(
+                    fga, new DefaultAuthzStoreService(fga, properties, vertx, engineStores), locks, failing, vertx);
+            String project = "project:billing-unheard";
+            RelationshipTuple reading = new RelationshipTuple("user:sally-unheard", "project_can_read", project);
+            assertFalse(await(checksThroughProxy.check(SYSTEM, new RelationshipTuple("user:nobody-unheard", "project_can_read", project),
+                                                       Consistency.MINIMIZE_LATENCY)));
+            fault.set(ListingFault.HELD);
+
+            // the listing of the user's roles is under way, read by the engine before the grant
+            Future<Boolean> before = checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY);
+            Thread.sleep(300);
+            String viewing = await(unannounced.bind(SYSTEM, "project.viewer", "user:sally-unheard", project));
+
+            assertTrue(await(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY)),
+                       "a check made after a grant answered lists the roles the grant gave");
+            assertFalse(await(before));
+            fault.set(ListingFault.NONE);
+            await(relationshipService.revoke(SYSTEM, viewing, project));
+        } finally {
+            await(proxy.close());
+        }
+    }
+
     // What the proxy does to a listing in place of passing it to the engine
     private enum ListingFault {
         NONE,
         // the listing is passed to the engine two seconds after it arrives, within the engine's listing deadline
         SLOW,
+        // the listing is passed to the engine at once and its answer passed back two seconds later
+        HELD,
         // the request is taken and nothing is sent back
         NEVER_ANSWERED,
         // the response is begun and no object or end of it follows
@@ -685,11 +736,17 @@ class OpenFgaIntegrationTest {
                                               forwarded.headers().set("Content-Type", "application/json");
                                               return forwarded.send(body);
                                           })
-                                          .compose(answered -> answered.body().onSuccess(
-                                                  answer -> request.response()
-                                                                   .setStatusCode(answered.statusCode())
-                                                                   .putHeader("Content-Type", answered.getHeader("Content-Type"))
-                                                                   .end(answer)))
+                                          .compose(answered -> answered.body().onSuccess(answer -> {
+                                              Runnable answerBack = () -> request.response()
+                                                                                 .setStatusCode(answered.statusCode())
+                                                                                 .putHeader("Content-Type", answered.getHeader("Content-Type"))
+                                                                                 .end(answer);
+                                              if (listing == ListingFault.HELD) {
+                                                  vertx.setTimer(2_000, timer -> answerBack.run());
+                                              } else {
+                                                  answerBack.run();
+                                              }
+                                          }))
                                           .onFailure(e -> request.response().setStatusCode(502).end());
             switch (listing) {
                 case SLOW -> vertx.setTimer(2_000, timer -> pass.run());
@@ -699,7 +756,7 @@ class OpenFgaIntegrationTest {
                     request.response().setChunked(true).writeHead();
                 }
                 case REFUSED -> request.connection().close();
-                case NONE -> pass.run();
+                case NONE, HELD -> pass.run();
             }
         })).listen(0, "127.0.0.1");
     }
