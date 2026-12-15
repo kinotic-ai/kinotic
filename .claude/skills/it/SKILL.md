@@ -1,9 +1,9 @@
 ---
-name: fast
-description: Fast design iteration mode. Use whenever the user invokes /fast, or asks to "go fast", "iterate quickly", "rapid iteration", or to work through code changes and API design without running tests or builds. While active, Claude edits code directly, explains every code change and design change it makes, and never runs tests, builds, installs or any other long-running process. Code quality and API design stay the primary goal; only verification is deferred. The mode holds for the rest of the conversation until the user turns it off.
+name: it
+description: Iterate - rapid code and API design iteration mode. Use whenever the user invokes /it, or asks to "go fast", "iterate quickly", "rapid iteration", or to work through code changes and API design without running tests or builds. While active, Claude edits code directly, explains every code change and design change it makes, and never runs tests, builds, installs or any other long-running process. Code quality and API design stay the primary goal; only verification is deferred. The mode holds for the rest of the conversation until the user turns it off.
 ---
 
-# FAST - Rapid code and API design iteration
+# IT - Iterate on code and API design
 
 The user wants to converge on the right code design quickly. Each round trip should be: read the
 code, change it, explain it, hand it back. A test run or a Gradle build turns a one-minute
