@@ -87,7 +87,9 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
     // application's projects
     private Future<Void> requireScope(NamedQueriesDefinition definition) {
         String organizationId = requireOrganizationId();
-        return applications.requireById(definition.getApplicationId(), organizationId)
+        // composed so that a blank id fails the returned future instead of throwing
+        return Future.succeededFuture()
+                     .compose(v -> applications.requireById(definition.getApplicationId(), organizationId))
                            .compose(application -> definition.getProjectId() == null
                                    ? Future.succeededFuture()
                                    : projects.requireOfApplication(definition.getProjectId(),

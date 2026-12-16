@@ -366,7 +366,9 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     // A new definition names an application of the caller's organization and one of that application's projects
     private Future<Void> requireScope(EntityDefinition entityDefinition) {
         String organizationId = requireOrganizationId();
-        return applications.requireById(entityDefinition.getApplicationId(), organizationId)
+        // composed so that a blank id fails the returned future instead of throwing
+        return Future.succeededFuture()
+                     .compose(v -> applications.requireById(entityDefinition.getApplicationId(), organizationId))
                            .compose(application -> projects.requireOfApplication(entityDefinition.getProjectId(),
                                                                                 entityDefinition.getApplicationId(),
                                                                                 organizationId));
