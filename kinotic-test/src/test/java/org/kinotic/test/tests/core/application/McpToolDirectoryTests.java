@@ -92,6 +92,12 @@ public class McpToolDirectoryTests extends KinoticTestBase {
         Assertions.assertFalse(CRI.create(findJobRun.getCri()).hasScope(), findJobRun.getCri());
         // a function only the instance running the job can answer stays off the listing
         Assertions.assertFalse(names.contains(WATCH_JOB_RUN));
+
+        // the tools that diagnose a failed deployment are served as safe to call unattended
+        for (String readOnly : List.of(FIND_JOB_RUN, FIND_WORKLOAD_LOG)) {
+            McpToolDefinition tool = tools.stream().filter(t -> t.getName().equals(readOnly)).findFirst().orElseThrow();
+            Assertions.assertTrue(tool.getAnnotations().isReadOnlyHint(), readOnly);
+        }
     }
 
     @Test

@@ -58,7 +58,7 @@ public interface LogService {
      * @return a {@link Future} emitting the page, failing when the participant may read no workload of
      *         that id
      */
-    @McpTool
+    @McpTool(readOnlyHint = true)
     Future<WorkloadLogPage> findWorkloadLog(String workloadId, String before, int limit);
 
     /**

@@ -93,19 +93,18 @@ public class WorkloadLogTests extends KinoticTestBase {
         push("stdout", base + 4, 0, "four");
         awaitLines(5);
 
-        List<String> read = new ArrayList<>();
-        String before = null;
-        int pages = 0;
-        do {
-            String cursor = before;
-            WorkloadLogPage page = await(runAsOrganization(() -> logService.findWorkloadLog(workload.getId(), cursor, 3)));
-            List<String> texts = page.getLines().stream().map(WorkloadLogLine::text).toList();
-            read.addAll(0, texts);
-            before = page.getBefore();
-            pages++;
-        } while (before != null && pages < 10);
+        assertEquals(List.of("one", "two", "three-a", "three-b", "four"), readAllPages(3));
+    }
 
-        assertEquals(List.of("one", "two", "three-a", "three-b", "four"), read);
+    @Test
+    public void pagesBackwardThroughAMillisecondHoldingMoreLinesThanAPage() throws Exception {
+        push("stdout", base + 1, 0, "before");
+        for (int i = 1; i <= 4; i++) {
+            push("stdout", base + 2, i * 100, "trace-" + i);
+        }
+        awaitLines(5);
+
+        assertEquals(List.of("before", "trace-1", "trace-2", "trace-3", "trace-4"), readAllPages(3));
     }
 
     @Test
@@ -126,6 +125,21 @@ public class WorkloadLogTests extends KinoticTestBase {
         ExecutionException denied = assertThrows(ExecutionException.class,
                 () -> await(runAsOrganization(() -> logService.findWorkloadLog("no-such-workload-" + suffix(), null, 10))));
         assertInstanceOf(AuthorizationException.class, denied.getCause());
+    }
+
+    // Follows the before cursor from the run's last page to its first, oldest line first
+    private List<String> readAllPages(int limit) throws Exception {
+        List<String> ret = new ArrayList<>();
+        String before = null;
+        int pages = 0;
+        do {
+            String cursor = before;
+            WorkloadLogPage page = await(runAsOrganization(() -> logService.findWorkloadLog(workload.getId(), cursor, limit)));
+            ret.addAll(0, page.getLines().stream().map(WorkloadLogLine::text).toList());
+            before = page.getBefore();
+            pages++;
+        } while (before != null && pages < 10);
+        return ret;
     }
 
     // Lines become queryable asynchronously once pushed

@@ -23,6 +23,7 @@ import reactor.core.publisher.Flux;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -76,8 +77,8 @@ public class DefaultLogService implements LogService {
             String tenant = tenantAccess.readableTenant(tenantAccess.currentParticipant(), query.getOrganizationId());
             ret = lokiClient.queryRange(tenant,
                                         TelemetryTenant.workloadLogSelector(query.getWorkloadId()),
-                                        query.getStart(),
-                                        query.getEnd(),
+                                        Instant.ofEpochMilli(query.getStart()),
+                                        Instant.ofEpochMilli(query.getEnd()),
                                         query.getLimit());
         } catch (Exception e) {
             ret = Future.failedFuture(e);
@@ -91,7 +92,7 @@ public class DefaultLogService implements LogService {
         try {
             Validate.notBlank(workloadId, "workloadId cannot be blank");
             Validate.inclusiveBetween(1, MAX_WORKLOAD_LOG_LINES, limit, "limit must be between 1 and " + MAX_WORKLOAD_LOG_LINES);
-            Long beforeMs = before != null ? Long.valueOf(before) : null;
+            Instant beforeAt = before != null ? epochNanos(Long.parseLong(before)) : null;
             // the participant is read from the calling Vert.x context, before the lookup leaves it
             Participant participant = tenantAccess.currentParticipant();
             ret = workloadRepository.findById(workloadId)
@@ -103,8 +104,8 @@ public class DefaultLogService implements LogService {
                                             throw new AuthorizationException("Access denied");
                                         }
                                         String tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());
-                                        long start = workload.getCreated().getTime() - RUN_MARGIN_MS;
-                                        long end = beforeMs != null ? beforeMs : runEnd(workload);
+                                        Instant start = Instant.ofEpochMilli(workload.getCreated().getTime() - RUN_MARGIN_MS);
+                                        Instant end = beforeAt != null ? beforeAt : runEnd(workload);
                                         return lokiClient.queryRange(tenant, TelemetryTenant.workloadLogSelector(workloadId), start, end, limit)
                                                          .map(response -> toPage(response, limit));
                                     });
@@ -115,14 +116,18 @@ public class DefaultLogService implements LogService {
     }
 
     // The exclusive end of a run's window: a minute past the end of a run that has ended, now while it runs
-    private static long runEnd(Workload workload) {
-        long ret;
+    private static Instant runEnd(Workload workload) {
+        Instant ret;
         if (workload.getStatus().isComplete()) {
-            ret = workload.getUpdated().getTime() + RUN_MARGIN_MS;
+            ret = Instant.ofEpochMilli(workload.getUpdated().getTime() + RUN_MARGIN_MS);
         } else {
-            ret = System.currentTimeMillis();
+            ret = Instant.now();
         }
         return ret;
+    }
+
+    private static Instant epochNanos(long nanos) {
+        return Instant.ofEpochSecond(0, nanos);
     }
 
     /**
@@ -146,21 +151,21 @@ public class DefaultLogService implements LogService {
             }
         }
         timed.sort(Map.Entry.comparingByKey());
-        List<WorkloadLogLine> lines = new ArrayList<>(timed.stream().map(Map.Entry::getValue).toList());
 
         String before = null;
-        if (lines.size() >= limit) {
-            Date oldest = lines.getFirst().timestamp();
-            // the range's end is exclusive, so the next page ends past the oldest millisecond and reads every
-            // line written in it; this page leaves them out, unless they are all it holds
-            if (lines.getLast().timestamp().after(oldest)) {
-                lines.removeIf(line -> line.timestamp().equals(oldest));
-                before = Long.toString(oldest.getTime() + 1);
+        if (timed.size() >= limit) {
+            long oldest = timed.getFirst().getKey();
+            // the range's end is exclusive, so the next page ends past the oldest nanosecond and reads every
+            // line Loki stamped with it; this page leaves them out, unless they are all it holds
+            if (timed.getLast().getKey() > oldest) {
+                timed.removeIf(entry -> entry.getKey() == oldest);
+                before = Long.toString(oldest + 1);
             } else {
-                before = Long.toString(oldest.getTime());
+                before = Long.toString(oldest);
             }
         }
-        return new WorkloadLogPage().setLines(lines).setBefore(before);
+        return new WorkloadLogPage().setLines(new ArrayList<>(timed.stream().map(Map.Entry::getValue).toList()))
+                                    .setBefore(before);
     }
 
     // The line as a terminal shows it: escapes and invisible controls removed, and only what the last
@@ -200,7 +205,8 @@ public class DefaultLogService implements LogService {
             String selector = TelemetryTenant.serverLogSelector(query.getTelemetryServiceName(),
                                                                 query.getTelemetryServiceInstanceId());
             String tenant = tenantAccess.readableTenant(tenantAccess.currentParticipant(), null);
-            ret = lokiClient.queryRange(tenant, selector, query.getStart(), query.getEnd(), query.getLimit());
+            ret = lokiClient.queryRange(tenant, selector, Instant.ofEpochMilli(query.getStart()),
+                                        Instant.ofEpochMilli(query.getEnd()), query.getLimit());
         } catch (Exception e) {
             ret = Future.failedFuture(e);
         }

@@ -285,6 +285,11 @@ public class ProjectDeployJobDefinitionFactory {
                     + " with exit code " + finished.getExitCode();
             // the node's reply carries the run's outcome alone, so the reason the workload reported is read from its record
             ret = workloadRepository.findById(finished.getId())
+                    // the run's outcome is reported whether or not its reason can be read
+                    .recover(error -> {
+                        log.warn("Could not read the failure reason of workload {}", finished.getId(), error);
+                        return Future.succeededFuture();
+                    })
                     .compose(recorded -> {
                         String reason = recorded != null ? recorded.getFailureReason() : null;
                         String message = reason != null ? ended + ": " + reason : ended;
