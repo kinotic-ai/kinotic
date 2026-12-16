@@ -1,0 +1,1 @@
+{"id":"0442e62b80395480909b223839b6dd7d.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.CompositeTypeTest.whenUpdateSetsObjectLiteral_thenMergedIntoStoredObject","name":"whenUpdateSetsObjectLiteral_thenMergedIntoStoredObject()","status":"passed","testResultsByEnv":{"default":"e4284b90f090ce41063ed149363d612f"}}
