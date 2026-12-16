@@ -287,22 +287,24 @@ jobs:
               echo "::endgroup::"
             done
 
-      # The registry can take a moment to show a new version, so each is read back a few times
+      # The registry's CDN can serve a packument from before the publish for up to five minutes, so each
+      # version is read back for longer than that; --prefer-online keeps npm's own HTTP cache from
+      # answering every retry with the first, stale response
       - name: Check the provenance on the registry
         working-directory: npm-release
         run: |
           jq -r '.[] | .name + "@" + .version' release.json |
             while read -r spec; do
-              for attempt in 1 2 3 4 5 6; do
-                type=$(npm view "$spec" dist.attestations.provenance.predicateType 2>/dev/null || true)
+              for attempt in $(seq 1 24); do
+                type=$(npm view "$spec" dist.attestations.provenance.predicateType --prefer-online 2>/dev/null || true)
                 if [ -n "$type" ]; then
                   echo "$spec: provenance $type"
                   break
                 fi
-                if [ "$attempt" -eq 6 ]; then
+                if [ "$attempt" -eq 24 ]; then
                   echo "::error::$spec shows no provenance attestation on the registry"
                   exit 1
                 fi
-                sleep 10
+                sleep 15
               done
             done
