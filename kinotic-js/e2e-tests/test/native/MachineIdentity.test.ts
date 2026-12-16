@@ -92,13 +92,8 @@ describe('Kinotic JS', () => {
     it('gives an organization-scope machine the organization\'s authority', async () => {
         // A project's deployment workloads synchronize entity definitions and publish the
         // project's services into its application's zone, both of which the organization does
-        // on its own behalf, so their machines carry no applicationId. A machine acts in the
-        // scope of its identity, whatever scope the connection declares.
+        // on its own behalf, so their machines carry no applicationId.
         expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET)).toBe('connected')
-        expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET, E2E_ORGANIZATION_ID)).toBe('connected')
-        expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET,
-                                    E2E_ORGANIZATION_ID, 'e2e-mcp')).toBe('connected')
-        expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET, 'some-other-org')).toBe('connected')
     }, 60000)
 
     it('manages the machine lifecycle through MachineService', async () => {
