@@ -130,7 +130,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
             signUpService.completeLocalSignUp(token, displayName, orgName, orgDescription, password)
                     .onSuccess(user -> {
                         authEndpointSupport.respondSuccess(ctx, user);
-                        metaConversionsReporter.reportCompleteRegistration(ctx, body, user);
+                        metaConversionsReporter.reportSignUp(ctx, body, user);
                     })
                     .onFailure(ex -> {
                         log.warn("Sign-up completion failed: {}", ex.getMessage());
@@ -233,7 +233,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
               .onSuccess(founder -> {
                   OrganizationLoginHandler.endOffer(ctx);
                   authEndpointSupport.respondSuccess(ctx, founder);
-                  metaConversionsReporter.reportCompleteRegistration(ctx, body, founder);
+                  metaConversionsReporter.reportSignUp(ctx, body, founder);
               })
               .onFailure(ex -> authEndpointSupport.respondError(ctx, 400, ex.getMessage()));
     }

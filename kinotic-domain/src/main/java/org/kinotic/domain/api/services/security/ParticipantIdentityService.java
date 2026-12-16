@@ -236,6 +236,12 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
     Future<Page<DelegatingParticipantIdentity>> findDelegatesByOwner(Participant owner, Pageable pageable);
 
     /**
+     * Whether a user of organization {@code organizationId} has authorized a client of type {@code type} in the
+     * organization's own scope, revoked or not.
+     */
+    Future<Boolean> hasDelegate(String organizationId, DelegateType type);
+
+    /**
      * Provisions a machine identity, assigning id and dates, enabling it, and generating the
      * client secret it connects with. The identity's id is its {@code clientId}; the secret is
      * returned in plaintext exactly once and stored only as a hash.

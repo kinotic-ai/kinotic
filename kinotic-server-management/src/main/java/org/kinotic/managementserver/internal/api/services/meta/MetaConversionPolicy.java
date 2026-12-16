@@ -7,7 +7,8 @@ import java.util.Set;
  * who creates a Kinotic Cloud account agrees to the Terms of Service and this Privacy Policy at sign-up, so every
  * completed sign-up is reported, wherever the visitor is: known, unknown, outside the United States, or in an
  * opt-in-only state. It is reported in Meta's Limited Data Use mode unless the visitor allowed Marketing and their
- * browser sends no Global Privacy Control signal.
+ * browser sends no Global Privacy Control signal. The organization's first deployment is reported, or not, as its
+ * sign-up was.
  * <p>
  * The exceptions: nothing is reported for a visitor in an opt-in-only state whose browser sends Global Privacy
  * Control, which those states treat as an opt-out of sharing, or who opted out of sharing with the website footer's
