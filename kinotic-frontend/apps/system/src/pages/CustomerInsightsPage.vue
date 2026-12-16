@@ -35,6 +35,8 @@
         </DashboardSection>
       </div>
 
+      <ActiveOrganizationsChart :points="trend" :days="TREND_DAYS" />
+
     <CrudTable
       ref="crudTable"
       :headers="headers"
@@ -46,7 +48,7 @@
       :default-sort="DEFAULT_SORT"
       empty-state-text="No activity recorded yet"
       @update:search="tableSearch = $event"
-      @on-row-click="row => router.push(organizationPath((row as OrganizationActivity).id))"
+      @on-row-click="row => { selected = row as OrganizationActivity }"
     >
       <template #item.organizationName="{ item, index }">
         <span class="flex min-w-0 items-center gap-2.5">
@@ -73,12 +75,17 @@
         <TableChip :icon="LayoutGrid">{{ item.applicationCount }} {{ item.applicationCount === 1 ? 'app' : 'apps' }}</TableChip>
       </template>
 
-      <template #item.memberCount="{ item }">
-        <TableChip :icon="Users">{{ item.memberCount }} / {{ item.applicationUserCount }}</TableChip>
+      <template #item.activeApplicationUsersLast7Days="{ item }">
+        <TableChip :icon="Users" v-tooltip.top="`${item.activeMembersLast7Days} of ${item.memberCount} members, ${item.activeApplicationUsersLast7Days} of ${item.applicationUserCount} app users`">
+          {{ item.activeMembersLast7Days }} / {{ item.activeApplicationUsersLast7Days }}
+        </TableChip>
       </template>
 
-      <template #item.deploysLast7Days="{ item }">
-        <TableChip :icon="CloudUpload">{{ item.deploysLast7Days }} / {{ item.deploysLast30Days }}</TableChip>
+      <template #item.active="{ item }">
+        <TableChip :icon="Activity" v-tooltip.top="`${item.deploysLast7Days} deploys, ${item.conversationsLast7Days} assistant chats`">
+          <span :class="['h-2 w-2 rounded-full', item.active ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
+          {{ item.active ? 'Active' : 'Idle' }}
+        </TableChip>
       </template>
 
       <template #item.lastSignedIn="{ item }">
@@ -87,6 +94,9 @@
       </template>
     </CrudTable>
     </div>
+
+    <OrganizationInsightDrawer :activity="selected" @close="selected = null"
+                               @open="id => router.push(organizationPath(id))" />
 
     <p v-if="summary?.rolledUp" class="mt-3 text-xs text-muted-color">
       Rolled up <TimePill :date="summary.rolledUp" />
@@ -99,10 +109,10 @@ import { computed, onMounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, CloudUpload, Globe, LayoutGrid, MonitorSmartphone, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Globe, LayoutGrid, MonitorSmartphone, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
-import { DeviceType, type OrganizationActivity, type OrganizationActivitySummary } from '@kinotic-ai/system-api'
+import { DeviceType, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
 import {
   CrudTable,
   DashboardSection,
@@ -118,6 +128,8 @@ import {
   type DescriptiveIdentifiable
 } from '@kinotic-ai/frontend-common'
 
+import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
+import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
 import { organizationPath } from '@/util/scope'
 
 interface FunnelStep {
@@ -166,6 +178,8 @@ const PERIODS: Period[] = [
 
 const DAY_MS = 86_400_000
 
+const TREND_DAYS = 30
+
 // the newest organizations first
 const DEFAULT_SORT = [new Order('created', Direction.DESC)]
 
@@ -174,8 +188,8 @@ const headers: CrudHeader[] = [
   { field: 'created', header: 'Signed up', sortable: true, optional: true, width: '12%' },
   { field: 'llmFirstConnected', header: 'LLM', sortable: true, optional: true, width: '14%' },
   { field: 'applicationCount', header: 'Apps', sortable: true, optional: true, width: '10%' },
-  { field: 'memberCount', header: 'Members / app users', sortable: true, optional: true, width: '14%' },
-  { field: 'deploysLast7Days', header: 'Deploys 7d / 30d', sortable: true, optional: true, width: '13%' },
+  { field: 'activeApplicationUsersLast7Days', header: 'Members / app users active 7d', sortable: true, optional: true, width: '14%' },
+  { field: 'active', header: 'Last 7 days', sortable: true, optional: true, width: '13%' },
   { field: 'lastSignedIn', header: 'Last sign-in', sortable: true, optional: true, width: '13%' }
 ]
 
@@ -183,6 +197,8 @@ const router = useRouter()
 const summary = ref<OrganizationActivitySummary | null>(null)
 const error = ref<string | null>(null)
 const period = ref<Period>(PERIODS[PERIODS.length - 1]!)
+const trend = ref<OrganizationActivityTrendPoint[]>([])
+const selected = ref<OrganizationActivity | null>(null)
 
 function signedUpSince(): string | null {
   const days = period.value.days
@@ -257,5 +273,16 @@ watch(period, () => {
   refreshTable()
 })
 
-onMounted(loadSummary)
+async function loadTrend() {
+  try {
+    trend.value = await Kinotic.organizationActivities.findActiveTrend(new Date(Date.now() - TREND_DAYS * DAY_MS).toISOString())
+  } catch (e) {
+    error.value = errorMessage(e, 'Failed to load the customer insights')
+  }
+}
+
+onMounted(() => {
+  void loadSummary()
+  void loadTrend()
+})
 </script>
