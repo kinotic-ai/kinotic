@@ -7,44 +7,28 @@
       Customer insights are recorded only while the system's <code>kinotic.cloud</code> feature flag is on.
     </Message>
 
-    <!-- the funnel: each step counts the organizations that reached it -->
-    <section v-if="summary"
-             class="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-surface-200 bg-surface-0 px-5 py-4 md:grid-cols-4 dark:border-surface-700 dark:bg-surface-800/30">
-      <div v-for="step in funnel" :key="step.label" class="flex items-center gap-3">
-        <span :class="['flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', step.tint]">
-          <component :is="step.icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
-        </span>
-        <div class="leading-tight">
-          <div class="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">{{ step.label }}</div>
-          <div class="mt-0.5 text-lg font-semibold tabular-nums text-surface-950 dark:text-surface-0">
-            {{ step.count }}
-            <span v-if="step.share !== null" class="ml-1 text-xs font-medium text-muted-color">{{ step.share }}%</span>
-          </div>
-        </div>
-      </div>
-    </section>
+    <Message v-if="error" severity="error" class="mb-4" :closable="false">{{ error }}</Message>
 
-    <!-- where and on what the founders signed up -->
-    <section v-if="summary" class="mb-4 grid gap-3 md:grid-cols-2">
-      <div class="rounded-xl border border-surface-200 bg-surface-0 px-5 py-4 dark:border-surface-700 dark:bg-surface-800/30">
-        <div class="mb-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Signed up from</div>
-        <ul class="flex flex-col gap-1.5">
-          <li v-for="row in countries" :key="row.label" class="flex items-center justify-between text-sm">
-            <span class="text-surface-700 dark:text-surface-200">{{ row.label }}</span>
-            <span class="tabular-nums text-surface-950 dark:text-surface-0">{{ row.count }}</span>
-          </li>
-        </ul>
+    <div class="flex flex-col gap-4">
+      <!-- the funnel: each card counts the organizations that reached its step -->
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <StatCard v-for="step in funnel" :key="step.label" :icon="step.icon" :tint="step.tint" :label="step.label"
+                  :value="step.count" :detail="step.detail" :loading="step.count === null && !error" />
       </div>
-      <div class="rounded-xl border border-surface-200 bg-surface-0 px-5 py-4 dark:border-surface-700 dark:bg-surface-800/30">
-        <div class="mb-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Signed up on</div>
-        <ul class="flex flex-col gap-1.5">
-          <li v-for="row in devices" :key="row.label" class="flex items-center justify-between text-sm">
-            <span class="text-surface-700 dark:text-surface-200">{{ row.label }}</span>
-            <span class="tabular-nums text-surface-950 dark:text-surface-0">{{ row.count }}</span>
-          </li>
-        </ul>
+
+      <!-- where and on what the founders signed up -->
+      <div class="grid gap-4 lg:grid-cols-2">
+        <DashboardSection v-for="breakdown in breakdowns" :key="breakdown.title" :icon="breakdown.icon" :tint="breakdown.tint"
+                          :title="breakdown.title" :description="breakdown.description">
+          <ul class="divide-y divide-surface-100 px-5 text-sm dark:divide-surface-800">
+            <li v-for="row in breakdown.rows" :key="row.label" class="flex items-center justify-between py-2.5">
+              <span class="text-surface-700 dark:text-surface-200">{{ row.label }}</span>
+              <span class="tabular-nums font-medium text-surface-950 dark:text-surface-0">{{ row.count }}</span>
+            </li>
+            <li v-if="breakdown.rows.length === 0" class="py-6 text-center text-muted-color">No sign-ups recorded yet</li>
+          </ul>
+        </DashboardSection>
       </div>
-    </section>
 
     <CrudTable
       ref="crudTable"
@@ -97,6 +81,7 @@
         <span v-else class="text-xs text-muted-color">Never</span>
       </template>
     </CrudTable>
+    </div>
 
     <p v-if="summary?.rolledUp" class="mt-3 text-xs text-muted-color">
       Rolled up <TimePill :date="summary.rolledUp" />
@@ -108,18 +93,21 @@
 import { computed, onMounted, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import Message from 'primevue/message'
-import { Activity, BrainCircuit, Building2, CloudUpload, LayoutGrid, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, CloudUpload, Globe, LayoutGrid, MonitorSmartphone, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { DeviceType, type OrganizationActivity, type OrganizationActivitySummary } from '@kinotic-ai/system-api'
 import {
   CrudTable,
+  DashboardSection,
   InitialsTile,
   PageHeader,
+  StatCard,
   TableChip,
   TimePill,
   TINTS,
   useCrudTablePage,
+  errorMessage,
   type CrudHeader,
   type DescriptiveIdentifiable
 } from '@kinotic-ai/frontend-common'
@@ -130,9 +118,18 @@ interface FunnelStep {
   label: string
   icon: Component
   tint: string
-  count: number
-  /** The step's share of all organizations, or null for the first step. */
-  share: number | null
+  /** The organizations that reached the step, or null while the summary loads. */
+  count: number | null
+  /** The step's share of all organizations, absent for the first step. */
+  detail?: string
+}
+
+interface Breakdown {
+  title: string
+  description: string
+  icon: Component
+  tint: string
+  rows: BreakdownRow[]
 }
 
 interface BreakdownRow {
@@ -162,6 +159,7 @@ const headers: CrudHeader[] = [
 
 const router = useRouter()
 const summary = ref<OrganizationActivitySummary | null>(null)
+const error = ref<string | null>(null)
 
 const { tableSearch, dataSource } = useCrudTablePage(load)
 
@@ -175,15 +173,16 @@ async function load(pageable: Pageable, searchText: string | null): Promise<Iter
 
 const funnel = computed<FunnelStep[]>(() => {
   const value = summary.value
-  if (!value) {
-    return []
+  const total = value?.organizationCount ?? 0
+  const share = (count: number | undefined) => {
+    const percent = total > 0 && count !== undefined ? Math.round(count * 100 / total) : 0
+    return value ? `${percent}% of sign-ups` : undefined
   }
-  const share = (count: number) => value.organizationCount > 0 ? Math.round(count * 100 / value.organizationCount) : 0
   return [
-    { label: 'Signed up', icon: Building2, tint: TINTS.ink, count: value.organizationCount, share: null },
-    { label: 'Connected an LLM', icon: BrainCircuit, tint: TINTS.purple, count: value.llmConnectedCount, share: share(value.llmConnectedCount) },
-    { label: 'Created an app', icon: LayoutGrid, tint: TINTS.blue, count: value.withApplicationCount, share: share(value.withApplicationCount) },
-    { label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value.activeLast7DaysCount, share: share(value.activeLast7DaysCount) }
+    { label: 'Signed up', icon: Building2, tint: TINTS.ink, count: value?.organizationCount ?? null, detail: value ? 'Founders who created an organization' : undefined },
+    { label: 'Connected an LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
+    { label: 'Created an app', icon: LayoutGrid, tint: TINTS.blue, count: value?.withApplicationCount ?? null, detail: share(value?.withApplicationCount) },
+    { label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
   ]
 })
 
@@ -201,8 +200,12 @@ function breakdown(counts: Record<string, number | undefined>, label: (key: stri
   return rows
 }
 
-const countries = computed(() => breakdown(summary.value?.countByCountry ?? {}, key => key))
-const devices = computed(() => breakdown(summary.value?.countByDeviceType ?? {}, key => DEVICE_LABELS[key as DeviceType] ?? key))
+const breakdowns = computed<Breakdown[]>(() => [
+  { title: 'Signed up from', description: 'The country each founder signed up from.', icon: Globe, tint: TINTS.blue,
+    rows: breakdown(summary.value?.countByCountry ?? {}, key => key) },
+  { title: 'Signed up on', description: 'The device each founder signed up on.', icon: MonitorSmartphone, tint: TINTS.purple,
+    rows: breakdown(summary.value?.countByDeviceType ?? {}, key => DEVICE_LABELS[key as DeviceType] ?? key) }
+])
 
 function place(activity: OrganizationActivity): string {
   const parts = [activity.region, activity.country].filter(part => part)
@@ -213,8 +216,8 @@ function place(activity: OrganizationActivity): string {
 onMounted(async () => {
   try {
     summary.value = await Kinotic.organizationActivities.findSummary()
-  } catch {
-    // the summary stays hidden; the table still lists
+  } catch (e) {
+    error.value = errorMessage(e, 'Failed to load the customer insights')
   }
 })
 </script>
