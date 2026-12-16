@@ -13,7 +13,7 @@
                          title="Never deployed" hint="Pushing to the repository's default branch deploys this project." />
 
     <template v-if="latestRun">
-      <div class="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard :icon="CloudUpload" :tint="TINTS.purple" label="Status"
                   :detail="latestRun.started ? `Started ${DatetimeUtil.formatRelativeDate(latestRun.started)}` : undefined">
           <Tag :value="latestRun.status" :severity="executionStatusSeverity(latestRun.status)" />
@@ -24,6 +24,8 @@
         </StatCard>
         <StatCard :icon="Server" :tint="TINTS.purple" label="Microservices" :value="services.length"
                   :detail="`${runningServices} running, each in a VM of its own`" />
+        <StatCard :icon="Globe" :tint="TINTS.purple" label="UIs" :value="uis.length"
+                  detail="each served from a site of its own" />
         <StatCard :icon="LaptopMinimalCheck" :tint="TINTS.purple" label="Deploy runs" :value="deployRuns.length"
                   :detail="`${failedRuns} failed`" :to="`${basePath}/jobs`" />
       </div>
@@ -89,6 +91,12 @@
           <EmptyChartCharacter v-else class="py-6" title="No microservice workload is running" />
         </DashboardSection>
 
+        <DashboardSection :icon="Globe" :tint="TINTS.purple" title="UIs" :count="uis.length"
+                          description="The UIs this project's deployments have published, each served from a site of its own, with the phase it reports and the commit it serves.">
+          <UiDeploymentsTable v-if="uis.length > 0" :deployments="uis" />
+          <EmptyChartCharacter v-else class="py-6" title="No UI has been published yet" />
+        </DashboardSection>
+
         <DashboardSection :icon="Clock" :tint="TINTS.purple" title="Previous runs" :count="previousRuns.length"
                           description="Earlier deployments of this project. Open one to see its tasks.">
           <DataTable v-if="previousRuns.length > 0" :value="previousRuns" size="small" class="text-sm" row-hover
@@ -123,13 +131,14 @@ import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
-import { Activity, Ban, CircleCheck, CircleX, Clock, CloudUpload, GitCommitHorizontal, History, LaptopMinimalCheck, LoaderCircle, Network, Server } from '@lucide/vue'
+import { Activity, Ban, CircleCheck, CircleX, Clock, CloudUpload, GitCommitHorizontal, Globe, History, LaptopMinimalCheck, LoaderCircle, Network, Server } from '@lucide/vue'
 
-import { ExecutionStatus, type JobRun, type Workload } from '@kinotic-ai/management-api'
+import { Kinotic } from '@kinotic-ai/core'
+import { ExecutionStatus, type JobRun, type UiDeployment, type Workload } from '@kinotic-ai/management-api'
 import type { VmNode } from '@kinotic-ai/system-api'
 import { DashboardSection, DatetimeUtil, PageHeader, StatCard, TimePill, TINTS, errorMessage, shortSha,
          EmptyChartCharacter } from '@kinotic-ai/frontend-common'
-import { JobRunProgress, ProjectDeployResultNames, executionStatusSeverity,
+import { JobRunProgress, ProjectDeployResultNames, UiDeploymentsTable, executionStatusSeverity,
          scanJobRuns } from '@kinotic-ai/frontend-common/management'
 
 import WorkloadsTable from '@/components/WorkloadsTable.vue'
@@ -141,7 +150,7 @@ import { scanWorkloads, workloadSeverity } from '@/util/workloads'
 /**
  * The project's deployment as the runtime records it: the latest deploy run with its tasks
  * rendered live, the microservice workloads the deployments left running with their node and
- * the orchestration actions, and the runs before it.
+ * the orchestration actions, the UIs they published with their sites, and the runs before it.
  */
 const props = defineProps<{
   organizationId: string
@@ -170,6 +179,7 @@ const basePath = computed(() => projectPath(props.organizationId, props.applicat
 
 const deployRuns = ref<JobRun[]>([])
 const workloads = ref<Workload[]>([])
+const uis = ref<UiDeployment[]>([])
 const nodes = ref<VmNode[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -227,14 +237,16 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const [runs, workloadList, nodeList] = await Promise.all([
+    const [runs, workloadList, nodeList, uiList] = await Promise.all([
       scanJobRuns(scope.value),
       scanWorkloads(scope.value),
-      loadNodes()
+      loadNodes(),
+      Kinotic.systemOrganizations.findProjectUiDeployments(props.organizationId, props.projectId)
     ])
     deployRuns.value = runs.filter(isDeployRun)
     workloads.value = workloadList
     nodes.value = nodeList
+    uis.value = uiList
   } catch (err) {
     error.value = errorMessage(err, 'Failed to load the deployment')
   } finally {
