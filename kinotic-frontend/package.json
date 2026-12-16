@@ -8,6 +8,6 @@
     "dev": "pnpm --filter kinotic-portal dev",
     "build": "pnpm -r build",
     "dev:system": "pnpm --filter kinotic-system-console dev",
-    "publish": "node --experimental-strip-types scripts/publish.ts"
+    "pack:release": "node --experimental-strip-types scripts/pack-release.ts"
   }
 }
