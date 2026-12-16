@@ -118,11 +118,12 @@ const usage = computed(() => {
   const activity = props.activity
   return activity ? [
     { label: 'Status', icon: Activity, value: activity.active ? 'Active in the last 7 days' : 'Idle for 7 days' },
-    { label: 'Members', icon: Users, value: `${activity.activeMembersLast7Days} of ${activity.memberCount} signed in` },
-    { label: 'App users', icon: UserCheck,
-      value: `${activity.activeApplicationUsersLast7Days} / ${activity.activeApplicationUsersLast30Days} of ${activity.applicationUserCount} signed in` },
-    { label: 'Assistant chats', icon: MessagesSquare, value: `${activity.conversationsLast7Days} / ${activity.conversationsLast30Days}` },
-    { label: 'Deploys', icon: CloudUpload, value: `${activity.deploysLast7Days} / ${activity.deploysLast30Days}` },
+    { label: 'Member calls', icon: Users,
+      value: `${activity.memberCallsLast7Days} / ${activity.memberCallsLast30Days} by ${activity.memberCount} members` },
+    { label: 'App user calls', icon: UserCheck,
+      value: `${activity.applicationUserCallsLast7Days} / ${activity.applicationUserCallsLast30Days} by ${activity.applicationUserCount} app users` },
+    { label: 'LLM tool calls', icon: BrainCircuit, value: `${activity.llmCallsLast7Days} / ${activity.llmCallsLast30Days}` },
+    { label: 'Assistant turns', icon: MessagesSquare, value: `${activity.assistantTurnsLast7Days} / ${activity.assistantTurnsLast30Days}` },
     { label: 'Data model', icon: Database,
       value: `${activity.entityDefinitionCount} entities in ${activity.projectCount} ${activity.projectCount === 1 ? 'project' : 'projects'}` },
     { label: 'Last sign-in', icon: Users, value: activity.lastSignedIn ? DatetimeUtil.formatRelativeDate(activity.lastSignedIn) : 'Never' }
@@ -157,9 +158,10 @@ const option = computed(() => {
       axisLabel: { color: chartTextColor(dark), fontSize: 11 }
     },
     series: [
-      series('App users, 7 days', history.value.map(snapshot => snapshot.activeApplicationUsersLast7Days), accentColor('sky', dark)),
-      series('Assistant chats, 7 days', history.value.map(snapshot => snapshot.conversationsLast7Days), accentColor('violet', dark)),
-      series('Deploys, 7 days', history.value.map(snapshot => snapshot.deploysLast7Days), accentColor('green', dark))
+      series('Member calls, 7 days', history.value.map(snapshot => snapshot.memberCallsLast7Days), accentColor('sky', dark)),
+      series('App user calls, 7 days', history.value.map(snapshot => snapshot.applicationUserCallsLast7Days), accentColor('teal', dark)),
+      series('LLM tool calls, 7 days', history.value.map(snapshot => snapshot.llmCallsLast7Days), accentColor('violet', dark)),
+      series('Assistant turns, 7 days', history.value.map(snapshot => snapshot.assistantTurnsLast7Days), accentColor('amber', dark))
     ]
   }
 })

@@ -75,14 +75,14 @@
         <TableChip :icon="LayoutGrid">{{ item.applicationCount }} {{ item.applicationCount === 1 ? 'app' : 'apps' }}</TableChip>
       </template>
 
-      <template #item.activeApplicationUsersLast7Days="{ item }">
-        <TableChip :icon="Users" v-tooltip.top="`${item.activeMembersLast7Days} of ${item.memberCount} members, ${item.activeApplicationUsersLast7Days} of ${item.applicationUserCount} app users`">
-          {{ item.activeMembersLast7Days }} / {{ item.activeApplicationUsersLast7Days }}
+      <template #item.applicationUserCallsLast7Days="{ item }">
+        <TableChip :icon="Users" v-tooltip.top="`Calls by ${item.memberCount} members and ${item.applicationUserCount} app users`">
+          {{ item.memberCallsLast7Days }} / {{ item.applicationUserCallsLast7Days }}
         </TableChip>
       </template>
 
       <template #item.active="{ item }">
-        <TableChip :icon="Activity" v-tooltip.top="`${item.deploysLast7Days} deploys, ${item.conversationsLast7Days} assistant chats`">
+        <TableChip :icon="Activity" v-tooltip.top="`${item.llmCallsLast7Days} LLM tool calls, ${item.assistantTurnsLast7Days} assistant turns`">
           <span :class="['h-2 w-2 rounded-full', item.active ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
           {{ item.active ? 'Active' : 'Idle' }}
         </TableChip>
@@ -188,7 +188,7 @@ const headers: CrudHeader[] = [
   { field: 'created', header: 'Signed up', sortable: true, optional: true, width: '12%' },
   { field: 'llmFirstConnected', header: 'LLM', sortable: true, optional: true, width: '14%' },
   { field: 'applicationCount', header: 'Apps', sortable: true, optional: true, width: '10%' },
-  { field: 'activeApplicationUsersLast7Days', header: 'Members / app users active 7d', sortable: true, optional: true, width: '14%' },
+  { field: 'applicationUserCallsLast7Days', header: 'Member / app user calls 7d', sortable: true, optional: true, width: '14%' },
   { field: 'active', header: 'Last 7 days', sortable: true, optional: true, width: '13%' },
   { field: 'lastSignedIn', header: 'Last sign-in', sortable: true, optional: true, width: '13%' }
 ]
