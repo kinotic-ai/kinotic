@@ -36,6 +36,7 @@ declare module 'vue' {
     GlobalObjectNode: typeof import('./src/components/nodes/GlobalObjectNode.vue')['default']
     GroupDetail: typeof import('./src/components/access/GroupDetail.vue')['default']
     GroupDrawer: typeof import('./src/components/access/GroupDrawer.vue')['default']
+    GroupMembersCard: typeof import('./src/components/access/GroupMembersCard.vue')['default']
     GroupsList: typeof import('./src/components/access/GroupsList.vue')['default']
     HeldRolesField: typeof import('./src/components/access/HeldRolesField.vue')['default']
     InviteEmailTemplateEditor: typeof import('./src/components/InviteEmailTemplateEditor.vue')['default']
@@ -53,10 +54,10 @@ declare module 'vue' {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SetPasswordFields: typeof import('./src/components/SetPasswordFields.vue')['default']
+    SignUpModalShell: typeof import('./src/components/SignUpModalShell.vue')['default']
     Tag: typeof import('primevue/tag')['default']
     TemplateCodeEditor: typeof import('./src/components/TemplateCodeEditor.vue')['default']
     Textarea: typeof import('primevue/textarea')['default']
-    UiDeploymentsTable: typeof import('./src/components/UiDeploymentsTable.vue')['default']
     UnionNode: typeof import('./src/components/nodes/UnionNode.vue')['default']
   }
   export interface GlobalDirectives {

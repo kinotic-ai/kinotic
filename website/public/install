@@ -35,7 +35,9 @@ add_to_path() {
 main() {
     command -v docker >/dev/null 2>&1 || fail "Docker is required. Install Docker Desktop (https://docs.docker.com/get-docker/), start it, and run this again."
     docker info >/dev/null 2>&1 || fail "Docker is not running. Start Docker Desktop or the Docker daemon, and run this again."
-    command -v node >/dev/null 2>&1 || fail "Node.js 18 or later is required to run the Kinotic CLI. Install it from https://nodejs.org and run this again."
+    command -v node >/dev/null 2>&1 || fail "Node.js 26 or later (the current LTS) is required to run the Kinotic CLI. Install it from https://nodejs.org and run this again."
+    node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+    [ "$node_major" -ge 26 ] 2>/dev/null || fail "Node.js 26 or later (the current LTS) is required to run the Kinotic CLI, and this is Node.js $(node --version). Install it from https://nodejs.org and run this again."
 
     BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
     ORIGINAL_PATH="$PATH"

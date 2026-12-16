@@ -13,6 +13,9 @@ import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIde
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.PendingInviteSummary;
+import org.kinotic.management.api.model.deployment.UiDeployment;
+
+import java.util.List;
 
 /**
  * Cross-organization reads for system users. Published in the system zone, which only
@@ -74,6 +77,25 @@ public interface SystemOrganizationService {
      * @return a page of the organization's {@link Project}s
      */
     Future<Page<Project>> findProjects(String organizationId, Pageable pageable);
+
+    /**
+     * Returns the UI deployments of all the projects of one of the given organization's applications,
+     * ordered by UI name: the sites serving the UIs those projects publish.
+     *
+     * @param organizationId the organization that owns the application
+     * @param applicationId the application whose UI deployments to return
+     * @return the deployments, empty when the application's projects never published a UI
+     */
+    Future<List<UiDeployment>> findApplicationUiDeployments(String organizationId, String applicationId);
+
+    /**
+     * Returns the UI deployments of one of the given organization's projects, ordered by UI name.
+     *
+     * @param organizationId the organization that owns the project
+     * @param projectId the project whose UI deployments to return
+     * @return the deployments, empty when the project never published a UI
+     */
+    Future<List<UiDeployment>> findProjectUiDeployments(String organizationId, String projectId);
 
     /**
      * Returns the given organization's members.

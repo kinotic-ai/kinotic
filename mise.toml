@@ -1,2 +1,3 @@
 [tools]
 java = "latest"
+node = "26"

@@ -22,6 +22,7 @@ import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
@@ -43,6 +44,8 @@ import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.RepoHostType;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
@@ -50,10 +53,12 @@ import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.WorkloadRemovalService;
+import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.sql.executor.MigrationExecutor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -72,6 +77,7 @@ public class DeleteJobRunner {
 
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
+    private final AlertRepository alertRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
@@ -80,6 +86,7 @@ public class DeleteJobRunner {
     private final OidcConfigurationService oidcConfigurationService;
     private final PasswordConfigurationService passwordConfigurationService;
     private final TenantRepository tenantRepository;
+    private final FeatureFlagService featureFlagService;
     private final UseViewRepository useViewRepository;
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
@@ -93,6 +100,7 @@ public class DeleteJobRunner {
     private final ApplicationStoreProvisioner storeProvisioner;
     private final ObjectLockService locks;
     private final RelationshipService relationships;
+    private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
     private final JobRunRepository jobRunRepository;
     private final SecurityContext securityContext;
     private final JobService jobService;
@@ -124,8 +132,9 @@ public class DeleteJobRunner {
      * the project as being deleted, so writes for it are refused, and asks for the removal of its deployment, which
      * the deployment's worker carries out, deleting the records and logs of the deployment's workloads with it. It
      * then deletes the project's named queries, the history of the migrations applied to it, its entity definitions
-     * with their data, its service directory entries, its earlier job runs that have ended, and last the project
-     * itself with every grant made on it.
+     * with their data, its service directory entries, its earlier job runs that have ended, its repository when the
+     * system's Gitea hosts it, and last the project itself with every grant made on it. A repository on GitHub is
+     * the organization's own and stays.
      *
      * @param project     the project to delete
      * @param participant the member of the project's organization who asked for the deletion, whom every task
@@ -151,7 +160,7 @@ public class DeleteJobRunner {
                 // one name for every application: the run's owner names the application, and the latest run of each
                 // name outlives the retention of job runs
                 .name("application-delete")
-                .version("1")
+                .version("2")
                 .exclusive()
                 // the projects are marked with the application, so no write is taken for one whose own job, further
                 // down the run, has yet to mark it
@@ -175,6 +184,8 @@ public class DeleteJobRunner {
                 .task(task("Delete sign-in providers", "key-round", participant,
                            () -> oidcConfigurationService.deleteAllForApplication(organizationId, applicationId)
                                                          .compose(v -> passwordConfigurationService.deleteAllForApplication(organizationId, applicationId))))
+                .task(task("Delete feature flags", "toggle-right", participant,
+                           () -> featureFlagService.deleteAllForApplication(organizationId, applicationId)))
                 .task(task("Delete tenants", "building-2", participant,
                            () -> tenantRepository.deleteAllForApplication(applicationId, organizationId)))
                 .task(task("Delete named queries", "file-search", participant,
@@ -192,6 +203,8 @@ public class DeleteJobRunner {
                                                                   .compose(v -> deleteEntityDefinitions(definitions)))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForApplication(applicationId, organizationId)))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForApplication(applicationId, organizationId)))
                 .task(task("Delete workload records and logs", "scroll-text", participant,
                            () -> workloadRemovalService.deleteEndedForApplication(applicationId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
@@ -208,7 +221,7 @@ public class DeleteJobRunner {
     private JobDefinition projectDeleteJob(Project project, OrganizationParticipant participant) {
         String organizationId = project.getOrganizationId();
         String projectId = project.getId();
-        return JobDefinition.create("Delete project " + project.getName())
+        JobDefinition ret = JobDefinition.create("Delete project " + project.getName())
                 // one name for every project, as for applications
                 .name("project-delete")
                 .version("1")
@@ -228,10 +241,22 @@ public class DeleteJobRunner {
                                                              this::deleteEntityDefinitions))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, organizationId)))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForProject(projectId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
-                           () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))))
-                .task(task("Delete the project", "trash-2", participant,
-                           () -> deleteProjectRecord(organizationId, projectId)));
+                           () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))));
+        if (project.getRepoHost() == RepoHostType.GITEA) {
+            ret.task(task("Delete the repository", "git-branch", participant, () -> deleteGiteaRepository(project)));
+        }
+        return ret.task(task("Delete the project", "trash-2", participant,
+                             () -> deleteProjectRecord(organizationId, projectId)));
+    }
+
+    private Future<Void> deleteGiteaRepository(Project project) {
+        return giteaProjectRepoService
+                .map(service -> service.deleteRepository(project))
+                .orElseGet(() -> Future.failedFuture(new IllegalStateException(
+                        "The repository of project " + project.getId() + " is on Gitea, which this server is not configured for")));
     }
 
     // The project leaves the graph with every grant made on it while no caller creates a project of its id, so a

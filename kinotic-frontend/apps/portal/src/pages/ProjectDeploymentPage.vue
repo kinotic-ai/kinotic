@@ -57,7 +57,12 @@
 
         <DashboardSection :icon="Globe" :tint="TINTS.purple" class="order-3" title="UIs" :count="uis.length"
                           description="Each is served from a site of its own. Remove takes the site down until the next deployment republishes it.">
-          <UiDeploymentsTable v-if="uis.length" :deployments="uis" @remove="confirmRemoveUi" />
+          <UiDeploymentsTable v-if="uis.length" :deployments="uis">
+            <template #actions="{ deployment }">
+              <Button label="Remove" icon="pi pi-trash" size="small" severity="danger" text
+                      @click="confirmRemoveUi(deployment)" />
+            </template>
+          </UiDeploymentsTable>
           <EmptyChartCharacter v-else class="py-6" title="No UI has been published yet" />
         </DashboardSection>
 
@@ -137,6 +142,7 @@
 
 <script setup lang="ts">
 import { computed, markRaw, onUnmounted, ref } from 'vue'
+import Button from 'primevue/button'
 import Column from 'primevue/column'
 import ConfirmDialog from 'primevue/confirmdialog'
 import DataTable from 'primevue/datatable'
@@ -146,7 +152,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { Activity, ArrowDown, Clock, GitCommitHorizontal, Globe, KeyRound, LaptopMinimalCheck, Server } from '@lucide/vue'
 import { DatetimeUtil, HeartbeatIcon, PageHeader, shortSha, showErrorToast, EmptyChartCharacter, HEARTBEAT_TINTS } from '@kinotic-ai/frontend-common'
-import { JobRunProgress, ProjectDeployResultNames, WatchEventsTimeline, WorkloadLogsDialog, deploymentStatusSeverity,
+import { JobRunProgress, ProjectDeployResultNames, UiDeploymentsTable, WatchEventsTimeline, WorkloadLogsDialog, deploymentStatusSeverity,
          observedPhaseSeverity, deploymentHeartbeat } from '@kinotic-ai/frontend-common/management'
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { DeploymentStatusType,
@@ -158,7 +164,6 @@ import { DeploymentStatusType,
          WatchedType } from '@kinotic-ai/management-api'
 import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
 import MicroserviceDeploymentsTable from '@/components/MicroserviceDeploymentsTable.vue'
-import UiDeploymentsTable from '@/components/UiDeploymentsTable.vue'
 import { DashboardSection, StatCard, TINTS } from '@kinotic-ai/frontend-common'
 
 /** One row — a machine the deployment provisioned, labelled by the workload it authenticates. */

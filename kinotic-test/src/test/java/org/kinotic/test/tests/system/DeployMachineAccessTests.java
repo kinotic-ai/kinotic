@@ -32,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -49,8 +50,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies what the machines a project's deployment provisions are admitted to, through the authorizer the gateway
  * calls: the sync machine to every function {@code kinotic sync --publish} and the workload runner call, finding,
  * creating, saving and publishing the application's entity definitions and their named queries, running the
- * project's migrations and recording its artifacts; a runtime machine to registering the application's services and
- * to every operation on the rows of the application's definitions; and a machine the project's deployment recorded
+ * project's migrations and recording its artifacts; a runtime machine to registering the application's services, to
+ * every operation on the rows of the application's definitions and to reading the feature flags of its own
+ * application alone; and a machine the project's deployment recorded
  * before, whose credentials are issued again, to the same.
  */
 @SpringBootTest
@@ -62,6 +64,7 @@ public class DeployMachineAccessTests extends KinoticTestBase {
     private static final String ARTIFACT_SERVICE = "management-api~org.kinotic.management.api.services.deployment.ProjectArtifactService";
     private static final String DIRECTORY_SERVICE = "app-api~org.kinotic.app.api.services.ApplicationServiceDirectory";
     private static final String ENTITIES_SERVICE = "app-api~org.kinotic.persistence.api.services.JsonEntitiesRepository";
+    private static final String FEATURE_FLAG_SERVICE = "app-api~org.kinotic.app.api.services.ApplicationFeatureFlagService";
 
     @Autowired
     private ProjectDeployIdentityService deployIdentities;
@@ -174,6 +177,24 @@ public class DeployMachineAccessTests extends KinoticTestBase {
         assertAdmitted(DIRECTORY_SERVICE, "register", runtime, List.of(Map.of("applicationId", TEST_APP_ID)));
         for (String function : List.of("save", "update", "findById", "search", "deleteById")) {
             assertAdmitted(ENTITIES_SERVICE, function, runtime, List.of(person.getId()));
+        }
+    }
+
+    @Test
+    public void aRuntimeMachineReadsTheFeatureFlagsOfItsOwnApplicationAlone() throws Exception {
+        Project project = deployedProject();
+        Application other = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Flags Elsewhere " + suffix(), "another application's flags", null)));
+
+        try {
+            Participant runtime = machine(issued(deployIdentities.issueRuntimeCredentials(project, microservice(project))));
+
+            // a name, the application, then no tenant for the application itself
+            assertAdmitted(FEATURE_FLAG_SERVICE, "isEnabledFor", runtime, Arrays.asList("checkout.newFlow", TEST_APP_ID, null));
+            assertAdmitted(FEATURE_FLAG_SERVICE, "findAllEnabledFor", runtime, List.of(TEST_APP_ID, "globex"));
+            assertRefused(FEATURE_FLAG_SERVICE, "isEnabledFor", runtime, Arrays.asList("checkout.newFlow", other.getId(), null),
+                          "application_can_read_feature_flags");
+        } finally {
+            await(runAsOrganization(() -> applicationService.deleteById(other.getId())));
         }
     }
 

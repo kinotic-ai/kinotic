@@ -1,6 +1,7 @@
 import type { IKinotic, KinoticPlugin } from '@kinotic-ai/core'
 import { ApplicationService, type IApplicationService } from '@/api/services/IApplicationService'
 import { TenantService, type ITenantService } from '@/api/services/ITenantService'
+import { OrganizationFeatureFlagService, type IOrganizationFeatureFlagService } from '@/api/services/IOrganizationFeatureFlagService'
 import { ProjectService, type IProjectService } from '@/api/services/IProjectService'
 import { ProjectArtifactService, type IProjectArtifactService } from '@/api/services/deployment/IProjectArtifactService'
 import { MicroserviceDeploymentService, type IMicroserviceDeploymentService } from '@/api/services/deployment/IMicroserviceDeploymentService'
@@ -21,11 +22,12 @@ import { ApplicationAccessService, type IApplicationAccessService } from '@/api/
 import { OwnedPasswordConfigurationService, type IOwnedPasswordConfigurationService } from '@/api/services/security/IOwnedPasswordConfigurationService'
 import { GitHubAppInstallationService, type IGitHubAppInstallationService } from '@/api/services/IGitHubAppInstallationService'
 import { JobMonitoringService, type IJobMonitoringService } from '@/api/services/IJobMonitoringService'
-import { VulnerabilityAlertService, type IVulnerabilityAlertService } from '@/api/services/IVulnerabilityAlertService'
+import { AlertService, type IAlertService } from '@/api/services/IAlertService'
 
 export interface IManagementApiExtension {
     applications: IApplicationService
     tenants: ITenantService
+    organizationFeatureFlags: IOrganizationFeatureFlagService
     projects: IProjectService
     projectArtifacts: IProjectArtifactService
     microserviceDeployments: IMicroserviceDeploymentService
@@ -46,7 +48,7 @@ export interface IManagementApiExtension {
     permissions: IPermissionService
     applicationAccess: IApplicationAccessService
     githubAppInstallations: IGitHubAppInstallationService
-    vulnerabilityAlerts: IVulnerabilityAlertService
+    alerts: IAlertService
 }
 
 export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
@@ -54,6 +56,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
         return {
             applications: new ApplicationService(kinotic),
             tenants: new TenantService(kinotic),
+            organizationFeatureFlags: new OrganizationFeatureFlagService(kinotic),
             projects: new ProjectService(kinotic),
             projectArtifacts: new ProjectArtifactService(kinotic),
             microserviceDeployments: new MicroserviceDeploymentService(kinotic),
@@ -74,7 +77,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             permissions: new PermissionService(kinotic),
             applicationAccess: new ApplicationAccessService(kinotic),
             githubAppInstallations: new GitHubAppInstallationService(kinotic),
-            vulnerabilityAlerts: new VulnerabilityAlertService(kinotic),
+            alerts: new AlertService(kinotic),
         }
     }
 }

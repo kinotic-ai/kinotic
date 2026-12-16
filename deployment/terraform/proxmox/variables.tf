@@ -140,7 +140,7 @@ variable "summit42_version" {
 
 variable "elasticsearch_version" {
   type    = string
-  default = "9.5.1"
+  default = "9.6.0"
 }
 
 variable "loki_version" {
@@ -174,6 +174,12 @@ variable "curl_version" {
   description = "The curl image the one-shot store creation runs; the tag compose.openfga.yml runs"
   type        = string
   default     = "8.17.0"
+}
+
+variable "gitea_version" {
+  description = "Each stack's Gitea, which hosts the repositories of organizations that have not linked GitHub; the rootless image compose.gitea.yml runs"
+  type        = string
+  default     = "28.2.0-rootless"
 }
 
 variable "postgres_version" {

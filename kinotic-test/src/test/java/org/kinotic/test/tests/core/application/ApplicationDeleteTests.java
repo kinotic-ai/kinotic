@@ -13,6 +13,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.InviteEmailTemplate;
@@ -70,6 +71,10 @@ import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.MicroserviceFailingAlert;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ApplicationService;
@@ -79,6 +84,7 @@ import org.kinotic.management.api.services.JobMonitoringService;
 import org.kinotic.management.api.services.MigrationService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.management.api.services.TenantService;
 import org.kinotic.management.api.services.security.ApplicationAccessService;
 import org.kinotic.management.api.services.security.MachineService;
@@ -88,6 +94,7 @@ import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -95,6 +102,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -106,8 +114,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
  * its groups, the default group among them;
  * the view, conversation and preference the User Specific Experience kept for a user;
- * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
- * left by a project that no longer exists among them; the record of the migrations applied to its project; the
+ * its sign-in providers and feature flags, and its tenant with theirs; its named queries; its entity definitions with
+ * their data, one left by a project that no longer exists among them; the record of the migrations applied to its project; the
  * service directory entry of a service it registered; the record of a workload that ran for it and has ended; and a
  * job run made for it earlier, leaving the run of the delete as its only one. An
  * application created again under the same name starts with none of them. An application being deleted takes
@@ -163,6 +171,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     private PasswordConfigurationService passwordConfigurations;
 
     @Autowired
+    private OrganizationFeatureFlagService featureFlags;
+
+    @Autowired
     private EntityDefinitionService entityDefinitionService;
 
     @Autowired
@@ -197,6 +208,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private WorkloadRepository workloads;
+
+    @Autowired
+    private AlertRepository alerts;
 
     @Autowired
     private JobService jobService;
@@ -242,6 +256,18 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                                                                                                       .setTenantId(tenant.getId())), null)));
         PasswordConfiguration applicationPassword = await(asAdministrator(() -> passwordConfigurations.save(password(appId, null))));
         PasswordConfiguration tenantPassword = await(asAdministrator(() -> passwordConfigurations.save(password(appId, tenant.getId()))));
+        FeatureFlag applicationFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                                    .setApplicationId(appId)
+                                                                                                    .setEnabled(true))));
+        FeatureFlag tenantFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                               .setApplicationId(appId)
+                                                                                               .setTenantId(tenant.getId())
+                                                                                               .setEnabled(false))));
+        // a flag of another application of the organization stays
+        String keptAppId = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Kept " + suffix(), "Keeps its flags", TenantManagement.TENANT_ADMINISTRATORS))).getId();
+        FeatureFlag keptFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                             .setApplicationId(keptAppId)
+                                                                                             .setEnabled(true))));
         await(asAdministrator(() -> inviteEmailTemplates.save(new InviteEmailTemplate().setApplicationId(appId)
                                                                                        .setSubject("Join {{applicationName}}")
                                                                                        .setHtmlBody("<a href=\"{{acceptUrl}}\">Join</a>")
@@ -305,6 +331,11 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         runJob(appId, project.getId());
         assertEquals(1L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
 
+        // an alert of a project, and one of a project that no longer exists
+        await(alerts.saveSync(failingAlert(appId, project.getId()), organization.getId()));
+        await(alerts.saveSync(failingAlert(appId, appId + "-gone"), organization.getId()));
+        assertEquals(2L, totalOf(alerts.findAllOfTypesForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));
+
         // an entity definition of a project that no longer exists stays with the application
         EntityDefinition stray = strayDefinition(appId);
         await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
@@ -325,6 +356,11 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertNull(await(oidcConfigurations.findOwnedById(tenantProvider.getId(), organization.getId())));
         assertNull(await(passwordConfigurations.findById(applicationPassword.getId(), organization.getId())));
         assertNull(await(passwordConfigurations.findById(tenantPassword.getId(), organization.getId())));
+        List<String> flagsLeft = await(asAdministrator(() -> featureFlags.findAll(Pageable.ofSize(10)))).getContent()
+                                                                                                    .stream().map(FeatureFlag::getId).toList();
+        assertFalse(flagsLeft.contains(applicationFlag.getId()), flagsLeft.toString());
+        assertFalse(flagsLeft.contains(tenantFlag.getId()), flagsLeft.toString());
+        assertTrue(flagsLeft.contains(keptFlag.getId()), flagsLeft.toString());
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForApplication(appId))));
@@ -333,6 +369,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(usePreferences.countForApplication(appId, organization.getId())));
         assertEquals(0L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
+        assertEquals(0L, totalOf(alerts.findAllOfTypesForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));
         assertNull(await(workloads.findById(ended.getId())));
 
         Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setApplicationId(appId), Pageable.ofSize(10))));
@@ -383,6 +420,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             await(serviceDirectory.upsertEntry(directoryEntry(appId, other.getId())));
             runJob(appId, project.getId());
             runJob(appId, other.getId());
+            await(alerts.saveSync(failingAlert(appId, project.getId()), organization.getId()));
+            await(alerts.saveSync(failingAlert(appId, other.getId()), organization.getId()));
 
             await(asAdministrator(() -> projectService.deleteById(project.getId())));
 
@@ -395,6 +434,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             assertNotNull(await(asAdministrator(() -> entityDefinitionService.findById(kept.getId()))));
             List<ServiceDirectoryEntry> entries = await(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(10))).getContent();
             assertEquals(List.of(other.getId()), entries.stream().map(ServiceDirectoryEntry::getProjectId).toList());
+            assertEquals(0L, totalOf(alerts.findAllOfTypesForProject(project.getId(), organization.getId(), List.of(), Pageable.ofSize(1))));
+            assertEquals(1L, totalOf(alerts.findAllOfTypesForProject(other.getId(), organization.getId(), List.of(), Pageable.ofSize(1))));
             assertEquals(1, await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setProjectId(other.getId()), Pageable.ofSize(10))))
                     .getContent().size());
 
@@ -455,6 +496,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(applicationRepository.markDeleting(new ApplicationKey(organization.getId(), appId)));
 
         assertBeingDeleted(() -> projectService.createSync(project(appId, "Main")));
+        assertBeingDeleted(() -> projectService.createProjectIfNotExist(project(appId, "Main")));
         assertBeingDeleted(() -> tenantService.createTenantIfNotExist(appId, "Initech", "Another customer"));
         // a named query kept for no project has only the application's mark to refuse it
         NamedQueriesDefinition unowned = countQuery(personDefinition(appId, null, "PersonUnowned").setId("unowned-" + suffix()));
@@ -568,6 +610,17 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         ExecutionException refused = assertThrows(ExecutionException.class, () -> await(asAdministrator(call::get)));
         assertInstanceOf(IllegalStateException.class, refused.getCause());
         assertTrue(refused.getCause().getMessage().contains("is being deleted"), refused.getCause().getMessage());
+    }
+
+    private Alert failingAlert(String applicationId, String projectId) {
+        String deploymentId = "deployment-" + suffix();
+        return new MicroserviceFailingAlert().setId(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deploymentId))
+                                             .setOrganizationId(organization.getId())
+                                             .setApplicationId(applicationId)
+                                             .setProjectId(projectId)
+                                             .setSubjectId(deploymentId)
+                                             .setReason("Exited with code 1")
+                                             .setCreated(new Date());
     }
 
     private static long totalOf(Future<? extends Page<?>> page) throws Exception {

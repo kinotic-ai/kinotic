@@ -10,6 +10,7 @@ import { VulnerabilityAdvisoryService, type IVulnerabilityAdvisoryService } from
 import { SystemOrganizationService, type ISystemOrganizationService } from '@/api/services/ISystemOrganizationService'
 import { SystemMemberService, type ISystemMemberService } from '@/api/services/ISystemMemberService'
 import { SystemAccessService, type ISystemAccessService } from '@/api/services/ISystemAccessService'
+import { SystemAlertService, type ISystemAlertService } from '@/api/services/ISystemAlertService'
 import { WatchEventService, type IWatchEventService } from '@/api/services/IWatchEventService'
 import { LlmConfigurationService, type ILlmConfigurationService } from '@/api/services/ILlmConfigurationService'
 import { SystemJobService, type ISystemJobService } from '@/api/services/ISystemJobService'
@@ -26,6 +27,7 @@ export interface ISystemApiExtension {
     systemOrganizations: ISystemOrganizationService
     systemMembers: ISystemMemberService
     systemAccess: ISystemAccessService
+    systemAlerts: ISystemAlertService
     watchEvents: IWatchEventService
     llmConfigurations: ILlmConfigurationService
     systemJobs: ISystemJobService
@@ -45,6 +47,7 @@ export const SystemApiPlugin: KinoticPlugin<ISystemApiExtension> = {
             systemOrganizations: new SystemOrganizationService(kinotic),
             systemMembers: new SystemMemberService(kinotic),
             systemAccess: new SystemAccessService(kinotic),
+            systemAlerts: new SystemAlertService(kinotic),
             watchEvents: new WatchEventService(kinotic),
             llmConfigurations: new LlmConfigurationService(kinotic),
             systemJobs: new SystemJobService(kinotic),

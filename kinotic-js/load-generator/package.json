@@ -16,7 +16,7 @@
     "test": "vitest"
   },
   "devDependencies": {
-    "@types/node": "^25.9.5",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.1",
     "magic-string": "^0.30.21",
     "rollup": "^4.59.0",

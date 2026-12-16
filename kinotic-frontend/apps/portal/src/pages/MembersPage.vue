@@ -64,10 +64,29 @@
       <template #title>
         <span v-if="selectedMember" class="truncate text-sm font-medium text-surface-950 dark:text-surface-0">{{ selectedMember.displayName || selectedMember.email }}</span>
       </template>
-      <MemberDetail v-if="selectedMember" :member="selectedMember" :tint="memberTint" :index="position - 1" />
-      <PersonAccessPanel v-if="selectedMember" class="mt-4" :user-id="selectedMember.id" :application-id="props.applicationId ?? undefined"
-                         :tint="memberTint" :resource-label="props.applicationId !== null ? applicationResourceLabel : undefined" />
+      <template v-if="selectedMember">
+        <MemberDetail :member="selectedMember" :tint="memberTint" :index="position - 1">
+          <template v-if="managesAccess" #actions>
+            <Button label="Edit access" icon="pi pi-pencil" severity="secondary" outlined class="shrink-0" @click="editingAccess = selectedMember" />
+          </template>
+        </MemberDetail>
+        <!-- the key reads the access again once its editor closes -->
+        <PersonAccessPanel :key="accessVersion" class="mt-4" form-id="member-access" :user-id="selectedMember.id" :application-id="props.applicationId ?? undefined"
+                           :tint="memberTint" :resource-label="accessResourceLabel" disabled />
+      </template>
     </SteppingDrawer>
+
+    <FormDrawer :visible="editingAccess !== null" title="Edit access"
+                :description="`The groups ${editingAccess?.displayName || editingAccess?.email} is in and the roles given to them directly.`"
+                @close="closeAccessEditor">
+      <PersonAccessPanel v-if="editingAccess" ref="accessForm" form-id="member-access-form" :user-id="editingAccess.id"
+                         :application-id="props.applicationId ?? undefined" :tint="memberTint" :resource-label="accessResourceLabel"
+                         @saved="closeAccessEditor" />
+      <template #footer>
+        <Button type="button" label="Cancel" severity="secondary" outlined @click="closeAccessEditor" />
+        <Button type="submit" form="member-access-form" label="Save access" icon="pi pi-check" :loading="accessForm?.saving" :disabled="!accessForm?.canSave" />
+      </template>
+    </FormDrawer>
 
     <FormDrawer :visible="memberFormVisible" :title="addLabel" :description="addDescription" @close="memberFormVisible = false">
       <form id="member-form" @submit.prevent="submitMember">
@@ -150,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, onMounted, ref, type Component } from 'vue'
+import { computed, markRaw, onMounted, ref, useTemplateRef, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -188,6 +207,7 @@ import type { DescriptiveIdentifiable } from '@kinotic-ai/frontend-common'
 import { CopyableUrl, MachinesTable, type MachineOperations } from '@kinotic-ai/frontend-common/management'
 import PersonAccessPanel from '@/components/access/PersonAccessPanel.vue'
 import { resourceLabel } from '@/components/access/applicationResources'
+import { useManagesAccess } from '@/composables/useAccess'
 import { useQueryTab } from '@/composables/useQueryTab'
 import { KinoticStates } from '@/states'
 import { findLoginProviders, type LoginProvider } from '@/pages/login/organizationLogin'
@@ -275,6 +295,19 @@ const machines: MachineOperations = {
 // a definition a role was granted on is named by the last part of its id
 function applicationResourceLabel(resource: Resource): string {
   return resourceLabel(resource, [])
+}
+// how a person's access names a resource: an application's by its own names, the organization's by type and id
+const accessResourceLabel = computed(() => props.applicationId !== null ? applicationResourceLabel : undefined)
+const managesAccess = useManagesAccess(() => props.applicationId ?? undefined)
+// the person whose access the editor changes, or null while the editor is closed
+const editingAccess = ref<MemberRow | null>(null)
+const accessForm = useTemplateRef<InstanceType<typeof PersonAccessPanel>>('accessForm')
+// counts the times the access editor closed, each of which has the open person's access read again
+const accessVersion = ref(0)
+
+function closeAccessEditor(): void {
+  editingAccess.value = null
+  accessVersion.value++
 }
 const toast = useToast()
 const confirm = useConfirm()
@@ -532,13 +565,18 @@ function rowActions(item: MemberRow): MenuItem[] {
   if (isSelf(item)) {
     return []
   }
+  const editAccess: MenuItem[] = managesAccess.value
+      ? [{ label: 'Edit access', icon: 'pi pi-pencil', command: () => { editingAccess.value = item } }]
+      : []
   if (item.pending) {
     return [
+      ...editAccess,
       { label: 'Send invitation', icon: 'pi pi-send', command: () => sendInvitationTo(item) },
       { label: 'Remove member', icon: 'pi pi-trash', command: () => confirmRemove(item) }
     ]
   }
   return [
+    ...editAccess,
     {
       label: item.enabled ? 'Disable member' : 'Enable member',
       icon: item.enabled ? 'pi pi-ban' : 'pi pi-check-circle',

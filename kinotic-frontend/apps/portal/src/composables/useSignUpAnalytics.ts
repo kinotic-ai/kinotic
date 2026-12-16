@@ -110,9 +110,14 @@ export function useSignUpAnalytics() {
       loadGoogleAnalytics()
     }
     const router = useRouter()
-    onBeforeRouteLeave((to) => {
-      window.location.assign(router.resolve(to).href)
-      return false
+    // the reload follows the router's own navigation, since aborting a Back makes the router undo it with history.go
+    onBeforeRouteLeave(() => {
+      const removeHook = router.afterEach((_to, _from, failure) => {
+        if (!failure) {
+          removeHook()
+          window.location.reload()
+        }
+      })
     })
   }
 

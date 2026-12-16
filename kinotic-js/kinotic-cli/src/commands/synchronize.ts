@@ -68,6 +68,19 @@ export class Synchronize extends Command {
                     this.error(`Project ${kinoticProjectConfig.projectId} does not exist on ${serverUrl}. `
                                + 'Create it in Kinotic OS first, then set projectId in .config/kinotic.config.ts to its id.')
                 }
+                // the server's project decides the ids, and the config repeats them for generation
+                if(project.organizationId !== kinoticProjectConfig.organizationId
+                    || project.applicationId !== kinoticProjectConfig.applicationId) {
+                    this.error(`.config/kinotic.config.ts names organization ${kinoticProjectConfig.organizationId} and application `
+                               + `${kinoticProjectConfig.applicationId}, but project ${project.id} belongs to organization `
+                               + `${project.organizationId} and application ${project.applicationId}. `
+                               + 'Set organizationId and applicationId in .config/kinotic.config.ts to the project\'s.')
+                }
+                const deployedProjectId = process.env.KINOTIC_PROJECT_ID
+                if(deployedProjectId && deployedProjectId !== kinoticProjectConfig.projectId) {
+                    this.error(`.config/kinotic.config.ts names project ${kinoticProjectConfig.projectId}, but this deployment `
+                               + `is for project ${deployedProjectId}. Set projectId in .config/kinotic.config.ts to ${deployedProjectId}.`)
+                }
             }
 
             const codeGenerationService = new EntityCodeGenerationService(kinoticProjectConfig.applicationId,

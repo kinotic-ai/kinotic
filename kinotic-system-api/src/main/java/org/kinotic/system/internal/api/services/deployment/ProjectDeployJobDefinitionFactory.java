@@ -3,6 +3,7 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import java.util.function.Supplier;
 import org.kinotic.domain.api.model.Reconcilable;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.model.WatchedParent;
@@ -33,6 +34,7 @@ import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Store;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
+import org.kinotic.system.internal.api.services.workload.PlacementAlertRecorder;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.system.api.model.deployment.MicroserviceDeployments;
@@ -88,6 +90,7 @@ public class ProjectDeployJobDefinitionFactory {
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final KinoticSystemApiProperties properties;
     private final KinoticManagementApiProperties managementApiProperties;
+    private final PlacementAlertRecorder placementAlertRecorder;
 
     /**
      * Creates the job definition deploying the given commit of the project.
@@ -215,8 +218,15 @@ public class ProjectDeployJobDefinitionFactory {
                         Future<DeployTarget> resolved;
 
                         if (node == null) {
-                            resolved = Future.failedFuture(new IllegalStateException(
-                                    "No available node with sufficient resources to deploy project " + projectId));
+                            IllegalStateException refused = new IllegalStateException(
+                                    "No available node with sufficient resources to deploy project " + projectId);
+                            PlacementRequest request = new PlacementRequest().setCpus(ProjectWorkloadSizes.SYNC_CPUS)
+                                                                             .setMemoryMb(ProjectWorkloadSizes.SYNC_MEMORY_MB)
+                                                                             .setDiskMb(ProjectWorkloadSizes.SYNC_DISK_SIZE_MB);
+                            resolved = placementAlertRecorder.refused(null, request, refused.getMessage())
+                                                             .onFailure(error -> log.warn("Could not raise the placement alert for project {}",
+                                                                                          projectId, error))
+                                                             .transform(_ -> Future.failedFuture(refused));
                         } else if (node.getWorkloadDataDir() == null) {
                             resolved = Future.failedFuture(new IllegalStateException(
                                     "Node " + node.getId() + " does not advertise a workload data directory"));

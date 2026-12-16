@@ -143,6 +143,23 @@
   border-color: var(--lp-input-focus-border);
 }
 
+.login-input.p-inputtext.p-invalid {
+  border-color: var(--p-red-500);
+}
+
+.login-input.p-inputtext.p-invalid::placeholder {
+  color: var(--lp-input-placeholder);
+}
+
+/* The error of the field above it, in the field's bottom margin */
+.login-field-error {
+  display: block;
+  width: 100%;
+  margin: -0.5rem 0 1rem;
+  font-size: 0.8125rem;
+  color: var(--p-red-500);
+}
+
 .login-input--disabled.p-inputtext {
   color: var(--lp-input-disabled-color);
   background: var(--lp-input-disabled-bg);

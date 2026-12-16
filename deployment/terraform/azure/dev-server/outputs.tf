@@ -29,7 +29,7 @@ output "portal_hostname" {
 }
 
 output "turnstile_site_key" {
-  description = "The site key of the Turnstile site the portal's find-my-organizations form presents; public"
+  description = "The site key of the Turnstile site the portal's sign-up and find-my-organizations forms present; public"
   value       = cloudflare_turnstile_widget.portal.sitekey
 }
 
@@ -128,5 +128,11 @@ output "dev_server_env" {
 output "secrets_env" {
   description = "The Azure and Cloudflare half of the servers' secrets, as env-file lines"
   value       = "AZURE_CLIENT_SECRET=${module.environment.server_client_secret}\nKINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_APITOKEN=${var.cloudflare_dns_api_token}\n"
+  sensitive   = true
+}
+
+output "gitea_backup_env" {
+  description = "The Gitea backup's destination, for the keychain's gitea-backup.env, or stage-gitea-backup.env in the stage workspace (dev-server-secret-file.sh)"
+  value       = "GITEA_BACKUP_CONTAINER_URL=${azurerm_storage_account.snapshots.primary_blob_endpoint}${azurerm_storage_container.gitea_backups.name}\nGITEA_BACKUP_SAS=${trimprefix(data.azurerm_storage_account_blob_container_sas.gitea_backups.sas, "?")}"
   sensitive   = true
 }

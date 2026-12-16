@@ -33,30 +33,49 @@
             </template>
           </p>
         </div>
+        <Button v-if="changeable(shownRow)" label="Edit" icon="pi pi-pencil" severity="secondary" outlined class="shrink-0" @click="openEditor(shownRow)" />
       </div>
-      <form class="flex flex-col gap-4" @submit.prevent="saveRoles">
-        <DashboardSection :icon="ShieldCheck" :tint="tint" title="Roles"
-                          :description="changeable(shownRow) ? 'A role added is granted here and one removed is revoked, once saved.' : 'The roles held here. They are changed where they were granted.'">
-          <PickedList v-model="picked" :options="offered" add-placeholder="Add a role" empty-text="No role yet"
-                      none-left-text="No other role can be granted here" :disabled="!changeable(shownRow)">
-            <template #item="{ item }"><RoleLabel :role="item" /></template>
-          </PickedList>
-        </DashboardSection>
-        <div v-if="changeable(shownRow)" class="flex justify-end">
-          <Button type="submit" label="Save roles" icon="pi pi-check" size="small" :loading="saving" :disabled="!changed" />
-        </div>
-      </form>
+      <DashboardSection :icon="ShieldCheck" :tint="tint" title="Roles"
+                        :description="changeable(shownRow) ? 'The roles held here.' : 'The roles held here. They are changed where they were granted.'">
+        <ul class="divide-y divide-surface-100 dark:divide-surface-800">
+          <li v-for="grant in shownRow.grants" :key="grant.id" class="px-5 py-2.5">
+            <RoleLabel v-if="roleOf(grant.roleId)" :role="roleOf(grant.roleId)!" />
+            <span v-else class="text-sm text-surface-950 dark:text-surface-0">{{ grant.roleId }}</span>
+          </li>
+        </ul>
+      </DashboardSection>
     </div>
   </SteppingDrawer>
+
+  <FormDrawer :visible="editing !== null" title="Edit access" description="The roles one member or group holds in one place." @close="editing = null">
+    <form v-if="editing" id="grant-roles-form" class="flex flex-col gap-4" @submit.prevent="saveRoles">
+      <DashboardSection :icon="UserRound" :tint="tint" title="Who" description="Whose access this is.">
+        <div class="flex flex-wrap items-center gap-3 px-5 py-4">
+          <SubjectCell class="font-sans" :subject="editing.subject" :label="labelOf(editing.subject)" :detail="detailOf?.(editing.subject)" :index="0" />
+          <slot name="where" :grant="editing.grants[0]" />
+        </div>
+      </DashboardSection>
+      <DashboardSection :icon="ShieldCheck" :tint="tint" title="Roles" description="A role added is granted here and one removed is revoked, once saved.">
+        <PickedList v-model="picked" :options="offered" add-placeholder="Add a role" empty-text="No role yet"
+                    none-left-text="No other role can be granted here">
+          <template #item="{ item }"><RoleLabel :role="item" /></template>
+        </PickedList>
+      </DashboardSection>
+    </form>
+    <template #footer>
+      <Button type="button" label="Cancel" severity="secondary" outlined @click="editing = null" />
+      <Button type="submit" form="grant-roles-form" label="Save access" icon="pi pi-check" :loading="saving" :disabled="!changed" />
+    </template>
+  </FormDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useSlots, watch } from 'vue'
+import { computed, ref, useSlots } from 'vue'
 import Button from 'primevue/button'
 import type { MenuItem } from 'primevue/menuitem'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { ShieldCheck } from '@lucide/vue'
+import { ShieldCheck, UserRound } from '@lucide/vue'
 import { type Grant, type Resource, type RoleDefinition, type Subject, SubjectType } from '@kinotic-ai/management-api'
 import { useSteppingDrawer } from '../../composables/useSteppingDrawer'
 import type { CrudHeader } from '../../types/CrudHeader'
@@ -65,6 +84,7 @@ import { describePermission, isAuthorizationError } from '../../util/access'
 import { settleAll, showErrorToast } from '../../util/helpers'
 import CrudTable from '../CrudTable.vue'
 import DashboardSection from '../DashboardSection.vue'
+import FormDrawer from '../FormDrawer.vue'
 import InitialsTile from '../InitialsTile.vue'
 import PickedList from '../PickedList.vue'
 import SteppingDrawer from '../SteppingDrawer.vue'
@@ -83,9 +103,9 @@ interface GrantRow extends DescriptiveIdentifiable {
 /**
  * The grants of a store as a list: a row for each subject and the resource its grants were made on, saying who
  * holds which roles, each role a chip, and where the grants were made when the `where` slot says so. The list is
- * searched and paged, and a button starts a new grant when `addLabel` names it. A row opens beside the list with
- * its roles, which a viewer given a `grant` and a `revoke` adds to, removes from and saves, and a row's menu revokes
- * each of its grants once the viewer confirms it. The `toolbar` slot holds the page's filters.
+ * searched and paged, and a button starts a new grant when `addLabel` names it. A row opens beside the list,
+ * showing its roles. A viewer given a `grant` and a `revoke` changes a row's roles in its editor, and a row's menu
+ * revokes each of its grants once the viewer confirms it. The `toolbar` slot holds the page's filters.
  */
 const props = defineProps<{
   /** Reads the grants to list. A refusal is shown in place of the rows. */
@@ -133,14 +153,16 @@ const { selected, visible: drawerVisible, position, open, step, highlighted, hov
 // the row as the table holds it now, so roles saved while the drawer is open show as saved
 const shownRow = computed(() => shownGrantRows.value.find(row => row.id === selected.value?.id) ?? selected.value)
 
-// the ids of the roles picked in the open row
+// the row whose roles the editor changes, as it was when the editor opened, or null while the editor is closed
+const editing = ref<GrantRow | null>(null)
+// the ids of the roles picked in the editor
 const picked = ref<string[]>([])
 const saving = ref(false)
 
-// the roles a row can hold, and any it holds beyond them, so every role held is listed
+// the roles the edited row can hold, and any it holds beyond them, so every role held is listed
 const offered = computed(() => {
   const ret = [...props.offeredRoles ?? props.roles]
-  for (const grant of shownRow.value?.grants ?? []) {
+  for (const grant of editing.value?.grants ?? []) {
     const role = roleOf(grant.roleId)
     if (role && !ret.includes(role)) {
       ret.push(role)
@@ -150,7 +172,7 @@ const offered = computed(() => {
 })
 
 const changed = computed(() => {
-  const held = shownRow.value?.grants.map(grant => grant.roleId) ?? []
+  const held = editing.value?.grants.map(grant => grant.roleId) ?? []
   return picked.value.length !== held.length || held.some(roleId => !picked.value.includes(roleId))
 })
 
@@ -200,7 +222,7 @@ function rowId(grant: Grant): string {
 function rowActions(row: GrantRow): MenuItem[] {
   const actions: MenuItem[] = []
   if (changeable(row)) {
-    actions.push({ label: 'Edit access', icon: 'pi pi-pencil', command: () => open(row) })
+    actions.push({ label: 'Edit access', icon: 'pi pi-pencil', command: () => openEditor(row) })
   }
   if (props.revoke) {
     actions.push(...row.grants.filter(grant => props.revocable?.(grant) ?? true)
@@ -209,9 +231,14 @@ function rowActions(row: GrantRow): MenuItem[] {
   return actions
 }
 
-// grants the roles added since the row was read and revokes the ones removed
+function openEditor(row: GrantRow): void {
+  picked.value = row.grants.map(grant => grant.roleId)
+  editing.value = row
+}
+
+// grants the roles added since the editor opened and revokes the ones removed
 async function saveRoles(): Promise<void> {
-  const row = shownRow.value
+  const row = editing.value
   if (!row || !props.grant || !props.revoke) {
     return
   }
@@ -224,8 +251,12 @@ async function saveRoles(): Promise<void> {
   try {
     await settleAll([...granted.map(roleId => props.grant!(row.subject, roleId, resource)), ...revoked.map(grant => props.revoke!(grant))])
     toast.add({ severity: 'success', summary: 'Access saved', life: 4000 })
-    if (emptied) {
+    if (emptied && selected.value?.id === row.id) {
       drawerVisible.value = false
+    }
+    // an editor opened for another row while this one was saved stays open
+    if (editing.value === row) {
+      editing.value = null
     }
   } catch (err) {
     showErrorToast(toast, 'Failed to save access', err, { life: 8000 })
@@ -273,11 +304,4 @@ async function revokeConfirmed(grant: Grant): Promise<void> {
     showErrorToast(toast, 'Failed to revoke access', err, { life: 8000 })
   }
 }
-
-// The drawer shows the roles of the row it is given, and again when it opens or is given another, as a row stepped
-// to. The same row read again after a save leaves the roles picked as they are, so a change that failed can be
-// saved again. Declared last, since it runs at once and reads what is declared above
-watch([() => shownRow.value?.id, drawerVisible], () => {
-  picked.value = shownRow.value?.grants.map(grant => grant.roleId) ?? []
-}, { immediate: true })
 </script>

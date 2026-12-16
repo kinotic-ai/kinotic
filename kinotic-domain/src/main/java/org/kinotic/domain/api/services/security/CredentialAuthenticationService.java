@@ -15,8 +15,7 @@ import java.util.function.BiPredicate;
  * password, checked against the kind of user the scope headers select: an application's user in the application
  * the {@code organizationId} and {@code applicationId} headers name, an organization user acting in the
  * organization the {@code organizationId} header names, or a system user when they name none — or a machine's id
- * and secret, whose scope those headers must agree with
- * when supplied. Each server's {@link SecurityService} delegates here with the surface it serves and the
+ * and secret, which acts in the machine's own scope whatever those headers name. Each server's {@link SecurityService} delegates here with the surface it serves and the
  * participants it admits.
  */
 public interface CredentialAuthenticationService {

@@ -106,24 +106,26 @@ public final class AuthzConstants {
      * declaration, a grant, a check and a test name one thing.
      */
     public static final String CAN_MANAGE_ACCESS = "can_manage_access";
+    public static final String CAN_MANAGE_ALERTS = "can_manage_alerts";
     public static final String CAN_MANAGE_CLUSTER = "can_manage_cluster";
     public static final String CAN_MANAGE_DEPLOYMENTS = "can_manage_deployments";
+    public static final String CAN_MANAGE_FEATURE_FLAGS = "can_manage_feature_flags";
     public static final String CAN_MANAGE_INTEGRATIONS = "can_manage_integrations";
     public static final String CAN_MANAGE_MACHINES = "can_manage_machines";
     public static final String CAN_MANAGE_MEMBERS = "can_manage_members";
-    public static final String CAN_MANAGE_VULNERABILITIES = "can_manage_vulnerabilities";
     public static final String CAN_MANAGE_WORKLOADS = "can_manage_workloads";
     public static final String CAN_REGISTER_NODE = "can_register_node";
     public static final String CAN_REGISTER_SERVICES = "can_register_services";
     public static final String CAN_READ_ACCESS = "can_read_access";
+    public static final String CAN_READ_ALERTS = "can_read_alerts";
     public static final String CAN_READ_CLUSTER = "can_read_cluster";
     public static final String CAN_READ_DEPLOYMENTS = "can_read_deployments";
+    public static final String CAN_READ_FEATURE_FLAGS = "can_read_feature_flags";
     public static final String CAN_READ_INTEGRATIONS = "can_read_integrations";
     public static final String CAN_READ_JOBS = "can_read_jobs";
     public static final String CAN_READ_MACHINES = "can_read_machines";
     public static final String CAN_READ_MEMBERS = "can_read_members";
     public static final String CAN_READ_TELEMETRY = "can_read_telemetry";
-    public static final String CAN_READ_VULNERABILITIES = "can_read_vulnerabilities";
     public static final String CAN_READ_WORKLOADS = "can_read_workloads";
     /**
      * The permissions deciding who may act: granting roles, issuing machine credentials and admitting members. A
