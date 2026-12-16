@@ -46,7 +46,14 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 }
             }""";
 
-    private static final String RECORD_SIGN_IN_SCRIPT = "ctx._source.lastSignedIn = params.lastSignedIn";
+    // keeps the latest sign-in when two sign-ins' updates apply out of order
+    private static final String RECORD_SIGN_IN_SCRIPT = """
+            if (ctx._source.lastSignedIn != null && ctx._source.lastSignedIn >= params.lastSignedIn) {
+                ctx.op = 'noop';
+            } else {
+                ctx._source.lastSignedIn = params.lastSignedIn;
+            }
+            """;
 
     public ParticipantIdentityRepository(CrudServiceTemplate crudServiceTemplate) {
         super("kinotic_participant_identity", ParticipantIdentity.class, crudServiceTemplate);
@@ -87,7 +94,7 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
      */
     public Future<Void> recordSignIn(String id) {
         Validate.notBlank(id, "id cannot be blank");
-        return crudServiceTemplate.scriptedUpdate(indexName, id, RECORD_SIGN_IN_SCRIPT, Map.of("lastSignedIn", new Date()), null)
+        return crudServiceTemplate.scriptedUpdate(indexName, id, RECORD_SIGN_IN_SCRIPT, Map.of("lastSignedIn", System.currentTimeMillis()), null)
                                   .mapEmpty();
     }
 

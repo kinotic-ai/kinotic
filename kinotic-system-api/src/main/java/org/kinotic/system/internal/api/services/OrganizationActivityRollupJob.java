@@ -3,8 +3,6 @@ package org.kinotic.system.internal.api.services;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Order;
-import org.kinotic.core.api.crud.Page;
-import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
@@ -16,6 +14,7 @@ import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -29,6 +28,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The daily rollup of each organization's {@link OrganizationActivity} as a system job. A run records
@@ -66,7 +66,7 @@ public class OrganizationActivityRollupJob {
                                  .compose(enabled -> {
                                      Future<Long> ret;
                                      if (enabled) {
-                                         ret = rollUpFrom(0, new Date(), 0L);
+                                         ret = rollUpAll(new Date());
                                      } else {
                                          ret = Future.succeededFuture(0L);
                                      }
@@ -74,24 +74,18 @@ public class OrganizationActivityRollupJob {
                                  });
     }
 
-    private Future<Long> rollUpFrom(int pageNumber, Date now, long rolledUp) {
-        return organizationService.findAll(Pageable.create(pageNumber, PAGE_SIZE, Sort.by(Order.asc("id"))))
-                                  .compose(page -> rollUpPage(page, now)
-                                          .compose(v -> {
-                                              long total = rolledUp + page.getContent().size();
-                                              Future<Long> ret;
-                                              if (page.getContent().size() < PAGE_SIZE) {
-                                                  ret = Future.succeededFuture(total);
-                                              } else {
-                                                  ret = rollUpFrom(pageNumber + 1, now, total);
-                                              }
-                                              return ret;
-                                          }));
+    private Future<Long> rollUpAll(Date now) {
+        AtomicLong rolledUp = new AtomicLong();
+        return CursorPaging.forEachPage(organizationService::findAll, PAGE_SIZE, Sort.by(Order.asc("id")),
+                                        organizations -> {
+                                            rolledUp.addAndGet(organizations.size());
+                                            return rollUpPage(organizations, now);
+                                        })
+                           .map(v -> rolledUp.get());
     }
 
-    private Future<Void> rollUpPage(Page<Organization> page, Date now) {
-        List<Future<OrganizationActivity>> saved = page.getContent()
-                                                       .stream()
+    private Future<Void> rollUpPage(List<Organization> organizations, Date now) {
+        List<Future<OrganizationActivity>> saved = organizations.stream()
                                                        .map(organization -> rollUpOrganization(organization, now))
                                                        .toList();
         return Future.all(saved).mapEmpty();
@@ -134,7 +128,7 @@ public class OrganizationActivityRollupJob {
 
     private Future<Long> countDeploysSince(String organizationId, Date now, int days) {
         Date since = Date.from(now.toInstant().minus(Duration.ofDays(days)));
-        return jobRunRepository.countStartedSince(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId, since);
+        return jobRunRepository.countStartedBetween(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId, since, now);
     }
 
 }

@@ -10,6 +10,7 @@ import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.services.OrganizationActivityService;
@@ -17,7 +18,6 @@ import org.kinotic.system.internal.api.repositories.OrganizationActivityReposito
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -48,23 +48,10 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     @Override
     public Future<OrganizationActivitySummary> findSummary(Date signedUpSince) {
         Future<Boolean> enabled = featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
-        Future<List<OrganizationActivity>> activities = readAll(signedUpSince, 0, new ArrayList<>());
+        Future<List<OrganizationActivity>> activities = CursorPaging.readAll(pageable -> activityRepository.search(null, signedUpSince, pageable),
+                                                                               SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")));
         return Future.all(enabled, activities)
                      .map(v -> summarize(activities.result()).setEnabled(enabled.result()));
-    }
-
-    private Future<List<OrganizationActivity>> readAll(Date signedUpSince, int pageNumber, List<OrganizationActivity> collected) {
-        return activityRepository.search(null, signedUpSince, Pageable.create(pageNumber, SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id"))))
-                                 .compose(page -> {
-                                     collected.addAll(page.getContent());
-                                     Future<List<OrganizationActivity>> ret;
-                                     if (page.getContent().size() < SUMMARY_PAGE_SIZE) {
-                                         ret = Future.succeededFuture(collected);
-                                     } else {
-                                         ret = readAll(signedUpSince, pageNumber + 1, collected);
-                                     }
-                                     return ret;
-                                 });
     }
 
     private static OrganizationActivitySummary summarize(List<OrganizationActivity> activities) {
