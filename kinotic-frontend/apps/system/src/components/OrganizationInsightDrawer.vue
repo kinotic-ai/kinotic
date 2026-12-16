@@ -41,7 +41,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import VChart from 'vue-echarts'
-import { Activity, BrainCircuit, Building2, CloudUpload, Database, LayoutGrid, Mail, MessagesSquare, UserCheck, UserPlus, UserRound, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, CloudUpload, Database, LayoutGrid, Mail, Megaphone, MessagesSquare, UserCheck, UserPlus, UserRound, Users } from '@lucide/vue'
 import '@/util/echarts'
 
 import { Kinotic } from '@kinotic-ai/core'
@@ -99,9 +99,17 @@ const founder = computed(() => {
   const activity = props.activity
   return activity ? [
     { label: 'Name', icon: UserRound, value: activity.founderName ?? 'Not recorded' },
-    { label: 'Email', icon: Mail, value: activity.founderEmail ?? 'Not recorded' }
+    { label: 'Email', icon: Mail, value: activity.founderEmail ?? 'Not recorded' },
+    { label: 'Ad', icon: Megaphone, value: adOf(activity) }
   ] : []
 })
+
+// the ad as utm_source / utm_campaign / utm_content, the tags the summary groups ads by
+function adOf(activity: OrganizationActivity): string {
+  const tags = activity.utmTags
+  const parts = tags ? [tags.source, tags.campaign, tags.content].filter(part => part) : []
+  return parts.length > 0 ? parts.join(' / ') : 'No campaign'
+}
 
 const milestones = computed(() => {
   const activity = props.activity

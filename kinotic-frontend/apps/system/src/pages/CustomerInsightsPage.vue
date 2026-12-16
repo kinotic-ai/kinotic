@@ -35,6 +35,34 @@
         </DashboardSection>
       </div>
 
+      <!-- which ads brought the founders, and how far each ad's organizations got -->
+      <DashboardSection :icon="Megaphone" :tint="TINTS.orange" title="By campaign"
+                        description="The organizations whose founders first came to the website through each ad, from its UTM tags.">
+        <table class="w-full text-sm">
+          <thead class="text-left text-xs text-muted-color">
+            <tr>
+              <th class="px-5 py-2 font-medium">Ad</th>
+              <th class="px-3 py-2 text-right font-medium">Sign-ups</th>
+              <th class="px-3 py-2 text-right font-medium">LLM</th>
+              <th class="px-3 py-2 text-right font-medium">App</th>
+              <th class="px-5 py-2 text-right font-medium">Active</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-100 dark:divide-surface-800">
+            <tr v-for="ad in summary?.funnelByCampaign ?? []" :key="adLabel(ad)">
+              <td class="px-5 py-2.5 text-surface-700 dark:text-surface-200">{{ adLabel(ad) }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums font-medium text-surface-950 dark:text-surface-0">{{ ad.funnel.organizationCount }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.llmConnectedCount, ad.funnel) }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.withApplicationCount, ad.funnel) }}</td>
+              <td class="px-5 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.activeLast7DaysCount, ad.funnel) }}</td>
+            </tr>
+            <tr v-if="(summary?.funnelByCampaign ?? []).length === 0">
+              <td colspan="5" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
+            </tr>
+          </tbody>
+        </table>
+      </DashboardSection>
+
       <ActiveOrganizationsChart :points="trend" :days="TREND_DAYS" />
 
     <CrudTable
@@ -109,10 +137,10 @@ import { computed, onMounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Globe, LayoutGrid, MonitorSmartphone, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Globe, LayoutGrid, Megaphone, MonitorSmartphone, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
-import { DeviceType, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
+import { DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
 import {
   CrudTable,
   DashboardSection,
@@ -217,12 +245,8 @@ async function load(pageable: Pageable, searchText: string | null): Promise<Iter
 }
 
 const funnel = computed<FunnelStep[]>(() => {
-  const value = summary.value
-  const total = value?.organizationCount ?? 0
-  const share = (count: number | undefined) => {
-    const percent = total > 0 && count !== undefined ? Math.round(count * 100 / total) : 0
-    return value ? `${percent}% of sign-ups` : undefined
-  }
+  const value = summary.value?.funnel
+  const share = (count: number | undefined) => value ? `${percentOf(count ?? 0, value)} of sign-ups` : undefined
   return [
     { label: 'Signed up', icon: Building2, tint: TINTS.ink, count: value?.organizationCount ?? null, detail: value ? 'Founders who created an organization' : undefined },
     { label: 'Connected an LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
@@ -231,9 +255,20 @@ const funnel = computed<FunnelStep[]>(() => {
   ]
 })
 
+function percentOf(count: number, funnel: ActivityFunnel): string {
+  const percent = funnel.organizationCount > 0 ? Math.round(count * 100 / funnel.organizationCount) : 0
+  return `${percent}%`
+}
+
+// an ad is named by its utm_content within utm_source / utm_campaign; sign-ups without tags came from no ad
+function adLabel(ad: CampaignFunnel): string {
+  const parts = [ad.source, ad.campaign, ad.content].filter(part => part)
+  return parts.length > 0 ? parts.join(' / ') : 'No campaign'
+}
+
 // the organizations whose sign-up was not recorded are counted as unknown
 function breakdown(counts: Record<string, number | undefined>, label: (key: string) => string): BreakdownRow[] {
-  const total = summary.value?.organizationCount ?? 0
+  const total = summary.value?.funnel.organizationCount ?? 0
   const rows = Object.entries(counts)
                      .filter((entry): entry is [string, number] => entry[1] !== undefined)
                      .map(([key, count]) => ({ label: label(key), count }))
