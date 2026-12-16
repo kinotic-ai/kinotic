@@ -6,7 +6,8 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * What only the browser knows about a sign-up that Meta's Conversions API can use, sent by the portal with the
+ * What only the browser knows about a sign-up, which Meta's Conversions API and the organization's
+ * {@code OrganizationSignUp} use, sent by the portal with the
  * request that creates the organization as {@code adAttribution}: Meta's {@code _fbc} and {@code _fbp} cookies, the
  * visitor's Marketing choice from the {@code kinotic-consent} cookie, whether the visitor opted out of sharing with
  * the website footer's "Do Not Sell or Share My Personal Information" link ({@code sharingOptOut} in that cookie),

@@ -135,6 +135,9 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
      */
     Future<Void> setPassword(String identityId, String password);
 
+    /** Records that user {@code identityId} signed in now, as its {@code lastSignedIn}. */
+    Future<Void> recordSignIn(String identityId);
+
     /** The system users. */
     Future<Page<SystemParticipantIdentity>> findSystemUsers(Pageable pageable);
 

@@ -450,6 +450,11 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     }
 
     @Override
+    public Future<Void> recordSignIn(String identityId) {
+        return identityRepository.recordSignIn(identityId);
+    }
+
+    @Override
     public Future<Void> setPassword(String identityId, String password) {
         Validate.notBlank(identityId, "identityId cannot be blank");
         Validate.notBlank(password, "password cannot be blank");

@@ -7,16 +7,14 @@ import lombok.experimental.Accessors;
 /**
  * Meta's Conversions API, through which the management server tells Meta that a new organization signed up, bound
  * under {@code kinotic.managementServer.metaConversions.*}: one {@code CompleteRegistration} event per organization,
- * so the ads that brought the founder can be measured. Off unless turned on with a dataset and an access token; the
- * rules for which sign-ups are reported are in {@code MetaConversionPolicy}.
+ * so the ads that brought the founder can be measured. Sent only while the system's {@code kinotic.cloud} feature flag
+ * is on and a dataset and an access token are set; the rules for which sign-ups are reported are in
+ * {@code MetaConversionPolicy}.
  */
 @Getter
 @Setter
 @Accessors(chain = true)
 public class MetaConversionsProperties {
-
-    /** Whether sign-ups are reported. Off by default; with no dataset id or access token nothing is sent either. */
-    private boolean enabled = false;
 
     /** The Meta dataset (the pixel's id) the events go to. */
     private String datasetId;
