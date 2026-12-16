@@ -460,8 +460,8 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         Validate.notBlank(organizationId, "organizationId cannot be blank");
         Future<Long> members = identityRepository.countOrganizationUsers(organizationId);
         Future<Long> applicationUsers = identityRepository.countApplicationUsersOfOrganization(organizationId);
-        Future<Long> mcpClients = identityRepository.countDelegatesOfOrganization(organizationId, DelegateType.MCP_CLIENT);
-        Future<DelegatingParticipantIdentity> firstMcpClient = identityRepository.findFirstDelegateOfOrganization(organizationId, DelegateType.MCP_CLIENT);
+        Future<Long> mcpClients = identityRepository.countDelegates(organizationId, DelegateType.MCP_CLIENT);
+        Future<DelegatingParticipantIdentity> firstMcpClient = identityRepository.findFirstDelegate(organizationId, DelegateType.MCP_CLIENT);
         Future<OrganizationParticipantIdentity> latestSignIn = identityRepository.findLatestSignedInOrganizationUser(organizationId);
         Future<ApplicationParticipantIdentity> firstApplicationUser = identityRepository.findFirstApplicationUserOfOrganization(organizationId);
         return Future.all(members, applicationUsers, mcpClients, firstMcpClient, latestSignIn, firstApplicationUser)
@@ -690,6 +690,11 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     public Future<Page<DelegatingParticipantIdentity>> findDelegatesByOwner(Participant owner, Pageable pageable) {
         ParticipantScope scope = DomainUtil.scopeOf(owner);
         return identityRepository.findDelegatesByOwner(owner.getId(), scope.organizationId(), scope.applicationId(), pageable);
+    }
+
+    @Override
+    public Future<Boolean> hasDelegate(String organizationId, DelegateType type) {
+        return identityRepository.countDelegates(organizationId, type).map(count -> count > 0);
     }
 
     @Override

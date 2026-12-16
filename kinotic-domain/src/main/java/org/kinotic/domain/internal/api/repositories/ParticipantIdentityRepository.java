@@ -190,18 +190,11 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                                                 termFilter("organizationId", organizationId))));
     }
 
-    /** The number of delegates of type {@code delegateType} authorized in organization {@code organizationId}. */
-    public Future<Long> countDelegatesOfOrganization(String organizationId, DelegateType delegateType) {
-        Validate.notBlank(organizationId, "organizationId cannot be blank");
-        Validate.notNull(delegateType, "delegateType cannot be null");
-        return count(b -> b.query(delegatesOfOrganization(organizationId, delegateType)));
-    }
-
     /**
-     * The first delegate of type {@code delegateType} authorized in organization {@code organizationId}, or
-     * {@code null} when there is none.
+     * The first delegate of type {@code delegateType} users authorized in organization {@code organizationId}'s own
+     * scope, revoked or not, or {@code null} when there is none.
      */
-    public Future<DelegatingParticipantIdentity> findFirstDelegateOfOrganization(String organizationId, DelegateType delegateType) {
+    public Future<DelegatingParticipantIdentity> findFirstDelegate(String organizationId, DelegateType delegateType) {
         Validate.notBlank(organizationId, "organizationId cannot be blank");
         Validate.notNull(delegateType, "delegateType cannot be null");
         return findFirst(b -> b.query(delegatesOfOrganization(organizationId, delegateType))
@@ -232,9 +225,8 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
     }
 
     private Query delegatesOfOrganization(String organizationId, DelegateType delegateType) {
-        return composeFilter(termFilter("type", ParticipantIdentityType.DELEGATE.name()),
-                             termFilter("delegateType", delegateType.name()),
-                             termFilter("organizationId", organizationId));
+        return composeFilter(termFilter("delegateType", delegateType.name()),
+                             scopeFilter(organizationId, null));
     }
 
     private Future<Page<ParticipantIdentity>> findUsers(ParticipantIdentityType type, Query scope, Pageable pageable) {
@@ -289,6 +281,13 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 termFilter("ownerId", ownerId),
                 scopeFilter(organizationId, applicationId))))
                 .map(page -> page.map(DelegatingParticipantIdentity.class::cast));
+    }
+
+    /** How many delegates of type {@code type} users authorized in organization {@code organizationId}'s own scope, revoked or not. */
+    public Future<Long> countDelegates(String organizationId, DelegateType type) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(type, "type cannot be null");
+        return count(b -> b.query(delegatesOfOrganization(organizationId, type)));
     }
 
     /** Every delegate owner {@code ownerId} authorized, in any scope. */

@@ -244,8 +244,8 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     }
 
     private void recordSignUp(RoutingContext ctx, JsonObject body, Participant founder) {
-        metaConversionsReporter.reportCompleteRegistration(ctx, body, founder);
         if (founder instanceof OrganizationParticipant organizationFounder) {
+            metaConversionsReporter.reportSignUp(ctx, body, organizationFounder);
             signUpRecorder.record(ctx, body, organizationFounder);
         }
     }
