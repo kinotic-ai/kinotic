@@ -7,6 +7,7 @@ import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -32,6 +33,8 @@ import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.authz.api.services.RelationshipService;
 import org.kinotic.authz.api.services.RolePermissionsService;
+import org.kinotic.core.api.event.Event;
+import org.kinotic.core.api.event.EventConsumer;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -64,8 +67,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.regex.Matcher;
@@ -307,7 +313,7 @@ class OpenFgaIntegrationTest {
         AuthzModel model = generator.applicationModel(List.of(), List.of());
         RelationshipTuple bob = new RelationshipTuple("user:bob", "member", "tenant:" + store);
         DefaultAuthzStoreService elsewhere = new DefaultAuthzStoreService(fga, properties, vertx, engineStores);
-        DefaultRelationshipService relationshipsElsewhere = new DefaultRelationshipService(fga, elsewhere, locks, eventService);
+        DefaultRelationshipService relationshipsElsewhere = new DefaultRelationshipService(fga, elsewhere, locks, eventService, vertx);
         DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere);
         String storeId = await(storeService.ensureStore(store));
         String modelId = await(storeService.ensureModel(store, model));
@@ -512,6 +518,278 @@ class OpenFgaIntegrationTest {
             assertFalse(await(relationshipService.holds(SYSTEM, new RelationshipTuple(AuthzNameUtil.bindingObject(project, roleId), "binding",
                                                                                       "role_holders:" + roleId))));
         }
+    }
+
+    @Test
+    void aRoleGrantedToATenantOrAGroupIsHeldByTheNextCheckOfEachUserItStandsFor() throws Exception {
+        String store = "acme.crm-stands-for";
+        await(storeService.ensureStore(store));
+        await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
+        String tenant = "tenant:north-stands-for";
+        String group = "group:staff-stands-for";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-stands-for", "application", tenant),
+                                                        new RelationshipTuple("user:bob-stands-for", "member", tenant),
+                                                        new RelationshipTuple("user:gail-stands-for", "member", group))));
+        RelationshipTuple bobReads = new RelationshipTuple("user:bob-stands-for", "entity_definition_can_read", tenant);
+        RelationshipTuple carolReads = new RelationshipTuple("user:carol-stands-for", "entity_definition_can_read", tenant);
+        RelationshipTuple gailEdits = new RelationshipTuple("user:gail-stands-for", "entity_definition_can_edit", tenant);
+        // each user's roles are listed for its first check, none held, and kept for the ones after it
+        for (RelationshipTuple refused : List.of(bobReads, carolReads, gailEdits)) {
+            assertFalse(await(accessChecks.check(store, refused, Consistency.HIGHER_CONSISTENCY)));
+        }
+
+        await(relationshipService.bind(store, "entity_definition.viewer", tenant + "#member", tenant));
+        assertTrue(await(accessChecks.check(store, bobReads, Consistency.MINIMIZE_LATENCY)));
+        assertFalse(await(accessChecks.check(store, carolReads, Consistency.MINIMIZE_LATENCY)));
+
+        // a user who joins the tenant holds what the tenant was granted
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:carol-stands-for", "member", tenant))));
+        assertTrue(await(accessChecks.check(store, carolReads, Consistency.MINIMIZE_LATENCY)));
+
+        await(relationshipService.bind(store, "entity_definition.editor", group + "#member", tenant));
+        assertTrue(await(accessChecks.check(store, gailEdits, Consistency.MINIMIZE_LATENCY)));
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void checksMadeTogetherForAUserListItsRolesOnce() throws Exception {
+        Assumptions.assumeTrue(openfga != null, "the engine's metrics are read from the container this test starts");
+        await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
+        String project = "project:billing-together";
+        String viewing = await(relationshipService.bind(SYSTEM, "project.viewer", "user:sally-together", project));
+        RelationshipTuple reading = new RelationshipTuple("user:sally-together", "project_can_read", project);
+        // the user has been asked about by no check, so no list of its roles is kept
+        double before = listObjectsRequestCount();
+
+        List<Future<Boolean>> together = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            together.add(accessChecks.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY));
+        }
+        await(Future.all(together));
+
+        for (Future<Boolean> check : together) {
+            assertTrue(check.result());
+        }
+        assertEquals(1, listObjectsRequestCount() - before,
+                     "checks of one user made before its roles are listed share the one listing");
+        await(relationshipService.revoke(SYSTEM, viewing, project));
+    }
+
+    @Test
+    void aListingTheEngineNeverEndsFailsItsChecksAndTheNextCheckIsAnswered() throws Exception {
+        await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
+        AtomicReference<ListingFault> fault = new AtomicReference<>(ListingFault.NONE);
+        AtomicInteger givenUp = new AtomicInteger();
+        HttpServer proxy = await(engineProxy(fault, givenUp, new AtomicInteger()));
+        try {
+            DefaultAccessCheckService checksThroughProxy = checksThrough(proxy);
+            for (ListingFault stalling : List.of(ListingFault.NEVER_ANSWERED, ListingFault.NEVER_ENDED)) {
+                String user = "user:sally-" + stalling.name().toLowerCase().replace('_', '-');
+                String project = "project:billing-" + stalling.name().toLowerCase().replace('_', '-');
+                String viewing = await(relationshipService.bind(SYSTEM, "project.viewer", user, project));
+                RelationshipTuple reading = new RelationshipTuple(user, "project_can_read", project);
+                fault.set(stalling);
+
+                List<Future<Boolean>> together = new ArrayList<>();
+                for (int i = 0; i < 5; i++) {
+                    together.add(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY));
+                }
+
+                for (Future<Boolean> check : together) {
+                    CompletableFuture<Boolean> answer = check.toCompletionStage().toCompletableFuture();
+                    assertThrows(ExecutionException.class, () -> answer.get(20, TimeUnit.SECONDS),
+                                 "a check whose listing is " + stalling + " fails rather than waits on it");
+                }
+                // the checks shared one listing, whose connection the node closes as it gives the listing up
+                int closedBefore = givenUp.get();
+                for (int waited = 0; waited < 50 && givenUp.get() == 0; waited++) {
+                    Thread.sleep(100);
+                }
+                assertEquals(1, givenUp.getAndSet(0), "the connection of a listing " + stalling + " is closed, with " + closedBefore + " closed as its checks failed");
+                fault.set(ListingFault.NONE);
+                assertTrue(await(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY)),
+                           "the check after a listing " + stalling + " lists again");
+                await(relationshipService.revoke(SYSTEM, viewing, project));
+            }
+        } finally {
+            await(proxy.close());
+        }
+    }
+
+    @Test
+    void aListingTheEngineRefusesFailsTheChecksSharingItAndTheNextCheckIsAnswered() throws Exception {
+        await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
+        AtomicReference<ListingFault> fault = new AtomicReference<>(ListingFault.NONE);
+        HttpServer proxy = await(engineProxy(fault, new AtomicInteger(), new AtomicInteger()));
+        try {
+            DefaultAccessCheckService checksThroughProxy = checksThrough(proxy);
+            String project = "project:billing-refused";
+            String viewing = await(relationshipService.bind(SYSTEM, "project.viewer", "user:sally-refused", project));
+            RelationshipTuple reading = new RelationshipTuple("user:sally-refused", "project_can_read", project);
+            fault.set(ListingFault.REFUSED);
+
+            List<Future<Boolean>> together = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                together.add(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY));
+            }
+
+            for (Future<Boolean> check : together) {
+                assertThrows(ExecutionException.class, () -> await(check));
+            }
+            fault.set(ListingFault.NONE);
+            assertTrue(await(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY)));
+            await(relationshipService.revoke(SYSTEM, viewing, project));
+        } finally {
+            await(proxy.close());
+        }
+    }
+
+    @Test
+    void aListingSlowerThanItIsSharedIsKeptWhenItEnds() throws Exception {
+        await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
+        AtomicReference<ListingFault> fault = new AtomicReference<>(ListingFault.NONE);
+        AtomicInteger listings = new AtomicInteger();
+        HttpServer proxy = await(engineProxy(fault, new AtomicInteger(), listings));
+        try {
+            DefaultAccessCheckService checksThroughProxy = checksThrough(proxy);
+            String project = "project:billing-slow";
+            String viewing = await(relationshipService.bind(SYSTEM, "project.viewer", "user:sally-slow", project));
+            RelationshipTuple reading = new RelationshipTuple("user:sally-slow", "project_can_read", project);
+            // the node resolves the store for another user's check, so the first check below lists at once
+            assertFalse(await(checksThroughProxy.check(SYSTEM, new RelationshipTuple("user:nobody-slow", "project_can_read", project),
+                                                       Consistency.MINIMIZE_LATENCY)));
+            listings.set(0);
+            fault.set(ListingFault.SLOW);
+
+            // the first check's listing is answered after two seconds
+            Future<Boolean> first = checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY);
+            Thread.sleep(1_300);
+            // the first listing is shared no longer, so this check begins another
+            Future<Boolean> second = checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY);
+            assertTrue(await(first));
+            Thread.sleep(600);
+            // the first listing has ended and the second is shared no longer
+            assertTrue(await(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY)));
+
+            assertTrue(await(second));
+            assertEquals(2, listings.get(), "a check made after a listing ended is answered from the roles it listed");
+            fault.set(ListingFault.NONE);
+            await(relationshipService.revoke(SYSTEM, viewing, project));
+        } finally {
+            await(proxy.close());
+        }
+    }
+
+    @Test
+    void aGrantWhoseAnnouncementFailsIsHeldByTheCheckMadeOnceItAnswers() throws Exception {
+        await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
+        AtomicReference<ListingFault> fault = new AtomicReference<>(ListingFault.NONE);
+        HttpServer proxy = await(engineProxy(fault, new AtomicInteger(), new AtomicInteger()));
+        try {
+            DefaultAccessCheckService checksThroughProxy = checksThrough(proxy);
+            // a node whose announcements reach no server, as when the cluster cannot be asked which servers listen
+            EventService failing = new EventService() {
+                @Override
+                public Future<Void> send(Event<byte[]> event) {
+                    return eventService.send(event);
+                }
+
+                @Override
+                public EventConsumer listen(String cri) {
+                    return eventService.listen(cri);
+                }
+
+                @Override
+                public Future<Void> publish(Object event) {
+                    return Future.failedFuture(new IllegalStateException("the servers listening could not be found"));
+                }
+            };
+            DefaultRelationshipService unannounced = new DefaultRelationshipService(
+                    fga, new DefaultAuthzStoreService(fga, properties, vertx, engineStores), locks, failing, vertx);
+            String project = "project:billing-unheard";
+            RelationshipTuple reading = new RelationshipTuple("user:sally-unheard", "project_can_read", project);
+            assertFalse(await(checksThroughProxy.check(SYSTEM, new RelationshipTuple("user:nobody-unheard", "project_can_read", project),
+                                                       Consistency.MINIMIZE_LATENCY)));
+            fault.set(ListingFault.HELD);
+
+            // the listing of the user's roles is under way, read by the engine before the grant
+            Future<Boolean> before = checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY);
+            Thread.sleep(300);
+            String viewing = await(unannounced.bind(SYSTEM, "project.viewer", "user:sally-unheard", project));
+
+            assertTrue(await(checksThroughProxy.check(SYSTEM, reading, Consistency.MINIMIZE_LATENCY)),
+                       "a check made after a grant answered lists the roles the grant gave");
+            assertFalse(await(before));
+            fault.set(ListingFault.NONE);
+            await(relationshipService.revoke(SYSTEM, viewing, project));
+        } finally {
+            await(proxy.close());
+        }
+    }
+
+    // What the proxy does to a listing in place of passing it to the engine
+    private enum ListingFault {
+        NONE,
+        // the listing is passed to the engine two seconds after it arrives, within the engine's listing deadline
+        SLOW,
+        // the listing is passed to the engine at once and its answer passed back two seconds later
+        HELD,
+        // the request is taken and nothing is sent back
+        NEVER_ANSWERED,
+        // the response is begun and no object or end of it follows
+        NEVER_ENDED,
+        // the connection is closed on the request
+        REFUSED
+    }
+
+    // A node's checks made of the engine through the proxy
+    private DefaultAccessCheckService checksThrough(HttpServer proxy) {
+        KinoticAuthzProperties proxied = new KinoticAuthzProperties();
+        proxied.getAuthz().setApiUrl("http://127.0.0.1:" + proxy.actualPort());
+        OpenFgaService proxiedFga = new OpenFgaService(proxied);
+        return new DefaultAccessCheckService(proxiedFga, new DefaultAuthzStoreService(proxiedFga, proxied, vertx, engineStores));
+    }
+
+    // An HTTP server passing every request to the engine and its answer back, but a listing while a fault is set;
+    // givenUp counts the listings left unanswered or unended whose connection the caller closed, and listings every
+    // listing asked for
+    private Future<HttpServer> engineProxy(AtomicReference<ListingFault> fault, AtomicInteger givenUp, AtomicInteger listings) {
+        URI engine = URI.create(apiUrl);
+        io.vertx.core.http.HttpClient toEngine = vertx.createHttpClient();
+        return vertx.createHttpServer().requestHandler(request -> request.body().onSuccess(body -> {
+            boolean isListing = request.path().endsWith("/streamed-list-objects");
+            if (isListing) {
+                listings.incrementAndGet();
+            }
+            ListingFault listing = isListing ? fault.get() : ListingFault.NONE;
+            Runnable pass = () -> toEngine.request(request.method(), engine.getPort(), engine.getHost(), request.uri())
+                                          .compose(forwarded -> {
+                                              forwarded.headers().set("Content-Type", "application/json");
+                                              return forwarded.send(body);
+                                          })
+                                          .compose(answered -> answered.body().onSuccess(answer -> {
+                                              Runnable answerBack = () -> request.response()
+                                                                                 .setStatusCode(answered.statusCode())
+                                                                                 .putHeader("Content-Type", answered.getHeader("Content-Type"))
+                                                                                 .end(answer);
+                                              if (listing == ListingFault.HELD) {
+                                                  vertx.setTimer(2_000, timer -> answerBack.run());
+                                              } else {
+                                                  answerBack.run();
+                                              }
+                                          }))
+                                          .onFailure(e -> request.response().setStatusCode(502).end());
+            switch (listing) {
+                case SLOW -> vertx.setTimer(2_000, timer -> pass.run());
+                case NEVER_ANSWERED -> request.connection().closeHandler(closed -> givenUp.incrementAndGet());
+                case NEVER_ENDED -> {
+                    request.connection().closeHandler(closed -> givenUp.incrementAndGet());
+                    request.response().setChunked(true).writeHead();
+                }
+                case REFUSED -> request.connection().close();
+                case NONE, HELD -> pass.run();
+            }
+        })).listen(0, "127.0.0.1");
     }
 
     // The datastore queries the engine counts for one check, averaged over ten
