@@ -9,6 +9,7 @@ import org.kinotic.management.api.model.telemetry.ServerLogQuery;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.services.telemetry.LokiClient;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -23,7 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 class DefaultLogServiceTest extends ParticipantCallTest {
 
     private final RecordingLokiClient lokiClient = new RecordingLokiClient();
-    private final DefaultLogService service = new DefaultLogService(lokiClient, tenantAccess);
+    // findWorkloadLog reads the workload's record, so WorkloadLogTests covers it against a real repository
+    private final DefaultLogService service = new DefaultLogService(lokiClient, tenantAccess, null, JsonMapper.builder().build());
 
     @Test
     void organizationParticipantReadsItsOwnWorkload() throws Throwable {

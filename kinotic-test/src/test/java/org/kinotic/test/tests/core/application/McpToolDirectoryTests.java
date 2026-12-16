@@ -43,7 +43,7 @@ public class McpToolDirectoryTests extends KinoticTestBase {
     // each node publishes its own instance of JobMonitoringService, scoped by its node id
     private static final String FIND_JOB_RUN = KinoticUtil.mcpToolName(JOB_MONITORING_SERVICE, "findJobRun");
     private static final String WATCH_JOB_RUN = KinoticUtil.mcpToolName(JOB_MONITORING_SERVICE, "watch");
-    private static final String LOG_HISTORY = KinoticUtil.mcpToolName(LOG_SERVICE, "history");
+    private static final String FIND_WORKLOAD_LOG = KinoticUtil.mcpToolName(LOG_SERVICE, "findWorkloadLog");
 
     @Autowired
     private ServiceDirectory serviceDirectory;
@@ -59,7 +59,7 @@ public class McpToolDirectoryTests extends KinoticTestBase {
         // the directory publishes on ApplicationReadyEvent and liveness flips entries online one at a
         // time, so the poll must wait for every expected tool before asserting anything
         List<String> expected = List.of(FIND_PROJECTS_BY_REPO, GET_LOGIN_METHODS, FIND_MICROSERVICE_DEPLOYMENTS, COUNT_APPLICATIONS,
-                                      ISSUE_WRITE_TOKEN, FIND_JOB_RUN, LOG_HISTORY);
+                                      ISSUE_WRITE_TOKEN, FIND_JOB_RUN, FIND_WORKLOAD_LOG);
         CursorPageable pageable = Pageable.create(null, 1000, Sort.by("id"));
         List<McpToolDefinition> tools = List.of();
         List<String> names = List.of();

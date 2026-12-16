@@ -8,10 +8,12 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
+import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.management.api.model.deployment.MicroserviceArtifact;
 import org.kinotic.management.api.model.deployment.ProjectArtifacts;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.model.deployment.WorkloadFailure;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.services.ProjectService;
@@ -36,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The SBOM a project's deployment keeps, and what the organization's members read of it: only a
  * participant of the project's organization records an SBOM, only of the dependencies the sync
- * workload last reported, and a report of other dependencies drops it.
+ * workload last reported, and a report of other dependencies drops it. A failure the deployment's
+ * current sync or SBOM workload reports is kept on the deployment, and no other workload's is.
  */
 @SpringBootTest
 public class ProjectSbomTests extends KinoticTestBase {
@@ -244,6 +247,41 @@ public class ProjectSbomTests extends KinoticTestBase {
      * dependencies hash to {@code hash-1}. No project record exists, so the reconcile master leaves
      * it be.
      */
+    @Test
+    public void theFailureTheSyncWorkloadReportsIsKeptOnTheDeployment() throws Exception {
+        String projectId = deployedProject("failure-recorded");
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, "wl-sync", null, "wl-sbom")));
+
+        await(runAs(syncMachine(), () -> projectArtifactService.recordWorkloadFailure(projectId, "wl-sync",
+                "Generate and publish entities failed\nerror: Entity Order was rejected")));
+
+        assertEquals(new WorkloadFailure("wl-sync", "Generate and publish entities failed\nerror: Entity Order was rejected"),
+                     await(runAsOrganization(() -> projectService.findDeployment(projectId))).getWorkloadFailure());
+    }
+
+    @Test
+    public void aFailureOfAWorkloadTheDeploymentDidNotRunIsRefused() throws Exception {
+        String projectId = deployedProject("failure-other-workload");
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, "wl-sync", null, null)));
+
+        Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
+                () -> projectArtifactService.recordWorkloadFailure(projectId, "wl-earlier-sync", "failed"))));
+
+        assertTrue(failure.getMessage().contains("is not a sync or SBOM workload"), failure.getMessage());
+        assertNull(await(projectDeployments.findById(projectId, TEST_ORG_ID)).getWorkloadFailure());
+    }
+
+    @Test
+    public void theNextRunsTargetClearsTheFailureAnEarlierRunReported() throws Exception {
+        String projectId = deployedProject("failure-cleared");
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, "wl-sync", null, null)));
+        await(runAs(syncMachine(), () -> projectArtifactService.recordWorkloadFailure(projectId, "wl-sync", "failed")));
+
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, "wl-next-sync", null, null)));
+
+        assertNull(await(projectDeployments.findById(projectId, TEST_ORG_ID)).getWorkloadFailure());
+    }
+
     private String deployedProject(String projectId) throws Exception {
         ProjectDeployment upsert = new ProjectDeployment().setId(projectId)
                                                           .setOrganizationId(TEST_ORG_ID)

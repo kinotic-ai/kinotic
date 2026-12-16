@@ -14,6 +14,7 @@ import org.kinotic.management.api.model.deployment.ProjectArtifacts;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.deployment.UiArtifact;
+import org.kinotic.management.api.model.deployment.WorkloadFailure;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.services.deployment.ProjectArtifactService;
@@ -37,6 +38,9 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
 
     // How long a report waits for another report of the same project to be recorded
     private static final long REPORT_LOCK_TIMEOUT_MS = 30_000;
+
+    // The reason becomes the deployment's failure message, shown at the top of the portal's project pages
+    private static final int MAX_FAILURE_REASON_LENGTH = 4_000;
 
     // IPv4 address or CIDR, the form the vm-manager's EgressPolicyManager turns into a rule
     private static final Pattern ADDRESS_OR_CIDR = Pattern.compile("^((\\d{1,3})\\.){3}(\\d{1,3})(/([0-9]|[12][0-9]|3[0-2]))?$");
@@ -111,6 +115,27 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
                                   })
                                   .compose(saved -> projectDeploymentRepository.recordSbomGenerated(projectId, organizationId)))
                 .compose(recorded -> scanProject(dependencies));
+    }
+
+    @Override
+    public Future<Void> recordWorkloadFailure(String projectId, String workloadId, String reason) {
+        Validate.notBlank(projectId, "projectId is required");
+        Validate.notBlank(workloadId, "workloadId is required");
+        Validate.notBlank(reason, "reason is required");
+        Validate.isTrue(reason.length() <= MAX_FAILURE_REASON_LENGTH,
+                        "reason must be at most %d characters", MAX_FAILURE_REASON_LENGTH);
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        String organizationId = participant.getOrganizationId();
+        return loadOwned(projectId, participant)
+                .compose(deployment -> {
+                    // only the current run's workloads report, so a reason is never read as another run's
+                    Validate.isTrue(workloadId.equals(deployment.getSyncWorkloadId())
+                                            || workloadId.equals(deployment.getSbomWorkloadId()),
+                                    "Workload %s is not a sync or SBOM workload of the most recent deployment of project %s",
+                                    workloadId, projectId);
+                    return projectDeploymentRepository.recordWorkloadFailure(projectId, organizationId,
+                                                                             new WorkloadFailure(workloadId, reason));
+                });
     }
 
     // Runs the recording of a report while this node holds the project's cluster lock, so the

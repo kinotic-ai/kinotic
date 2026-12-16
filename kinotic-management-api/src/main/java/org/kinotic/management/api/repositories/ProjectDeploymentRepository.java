@@ -19,6 +19,7 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.management.api.model.deployment.ProjectArtifacts;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.model.deployment.WorkloadFailure;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -190,8 +191,8 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
     }
 
     /**
-     * Records where a deployment run put the project and the workloads it ran, leaving every other
-     * field as it is.
+     * Records where a deployment run put the project and the workloads it ran, and clears the failure
+     * an earlier run's workload reported, leaving every other field as it is.
      */
     public Future<Void> recordTarget(String projectId, String orgId, DeployTarget target) {
         Validate.notNull(target, "target cannot be null");
@@ -201,6 +202,7 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
         fields.put("syncWorkloadId", target.syncWorkloadId());
         fields.put("uiPublishWorkloadId", target.uiPublishWorkloadId());
         fields.put("sbomWorkloadId", target.sbomWorkloadId());
+        fields.put("workloadFailure", null);
         return partial(projectId, orgId, fields);
     }
 
@@ -236,6 +238,17 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
     public Future<Void> recordSbomGenerated(String projectId, String orgId) {
         Map<String, Object> fields = new HashMap<>();
         fields.put("sbomGenerated", true);
+        return partial(projectId, orgId, fields);
+    }
+
+    /**
+     * Records why one of the deployment's workloads failed, replacing an earlier report, leaving every
+     * other field as it is.
+     */
+    public Future<Void> recordWorkloadFailure(String projectId, String orgId, WorkloadFailure failure) {
+        Validate.notNull(failure, "failure cannot be null");
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("workloadFailure", failure);
         return partial(projectId, orgId, fields);
     }
 
