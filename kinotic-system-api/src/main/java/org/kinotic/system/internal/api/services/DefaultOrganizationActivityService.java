@@ -9,9 +9,12 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.UtmTags;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.system.api.model.ActivityFunnel;
+import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
@@ -22,6 +25,7 @@ import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshot
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
@@ -92,21 +96,22 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     }
 
     private static OrganizationActivitySummary summarize(List<OrganizationActivity> activities) {
-        long llmConnected = 0;
-        long withApplication = 0;
-        long activeLast7Days = 0;
+        ActivityFunnel funnel = new ActivityFunnel();
+        Map<List<String>, CampaignFunnel> byCampaign = new HashMap<>();
         Date rolledUp = null;
         Map<String, Long> countByCountry = new HashMap<>();
         Map<DeviceType, Long> countByDeviceType = new EnumMap<>(DeviceType.class);
         for (OrganizationActivity activity : activities) {
-            if (activity.getLlmConnectionCount() > 0) {
-                llmConnected++;
-            }
-            if (activity.getApplicationCount() > 0) {
-                withApplication++;
-            }
-            if (activity.isActive()) {
-                activeLast7Days++;
+            count(funnel, activity);
+            UtmTags tags = activity.getUtmTags();
+            if (tags != null) {
+                // Arrays.asList keeps the null tags a List.of would refuse, and a list compares by its elements
+                CampaignFunnel ad = byCampaign.computeIfAbsent(Arrays.asList(tags.getSource(), tags.getCampaign(), tags.getContent()),
+                                                               key -> new CampaignFunnel().setSource(tags.getSource())
+                                                                                          .setCampaign(tags.getCampaign())
+                                                                                          .setContent(tags.getContent())
+                                                                                          .setFunnel(new ActivityFunnel()));
+                count(ad.getFunnel(), activity);
             }
             if (activity.getCountry() != null) {
                 countByCountry.merge(activity.getCountry(), 1L, Long::sum);
@@ -118,13 +123,26 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
                 rolledUp = activity.getRolledUp();
             }
         }
-        return new OrganizationActivitySummary().setOrganizationCount(activities.size())
-                                                .setLlmConnectedCount(llmConnected)
-                                                .setWithApplicationCount(withApplication)
-                                                .setActiveLast7DaysCount(activeLast7Days)
+        List<CampaignFunnel> funnelByCampaign = new ArrayList<>(byCampaign.values());
+        funnelByCampaign.sort(Comparator.comparingLong((CampaignFunnel ad) -> ad.getFunnel().getOrganizationCount()).reversed());
+        return new OrganizationActivitySummary().setFunnel(funnel)
+                                                .setFunnelByCampaign(funnelByCampaign)
                                                 .setCountByCountry(countByCountry)
                                                 .setCountByDeviceType(countByDeviceType)
                                                 .setRolledUp(rolledUp);
+    }
+
+    private static void count(ActivityFunnel funnel, OrganizationActivity activity) {
+        funnel.setOrganizationCount(funnel.getOrganizationCount() + 1);
+        if (activity.getLlmConnectionCount() > 0) {
+            funnel.setLlmConnectedCount(funnel.getLlmConnectedCount() + 1);
+        }
+        if (activity.getApplicationCount() > 0) {
+            funnel.setWithApplicationCount(funnel.getWithApplicationCount() + 1);
+        }
+        if (activity.isActive()) {
+            funnel.setActiveLast7DaysCount(funnel.getActiveLast7DaysCount() + 1);
+        }
     }
 
 }

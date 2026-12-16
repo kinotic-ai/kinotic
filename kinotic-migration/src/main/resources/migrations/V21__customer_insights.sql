@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_sign_up (
     created DATE,
     country KEYWORD,
     region KEYWORD,
-    deviceType KEYWORD
+    deviceType KEYWORD,
+    utmTags OBJECT (source KEYWORD, medium KEYWORD, campaign KEYWORD, content KEYWORD, term KEYWORD)
 );
 
 -- When each user last signed in through a browser.
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_activity (
     country KEYWORD,
     region KEYWORD,
     deviceType KEYWORD,
+    utmTags OBJECT (source KEYWORD, medium KEYWORD, campaign KEYWORD, content KEYWORD, term KEYWORD),
     applicationCount LONG,
     projectCount LONG,
     entityDefinitionCount LONG,

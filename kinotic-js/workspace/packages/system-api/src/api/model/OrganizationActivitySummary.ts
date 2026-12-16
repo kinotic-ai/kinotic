@@ -1,3 +1,5 @@
+import type { ActivityFunnel } from '@/api/model/ActivityFunnel'
+import type { CampaignFunnel } from '@/api/model/CampaignFunnel'
 import type { DeviceType } from '@/api/model/DeviceType'
 
 /**
@@ -9,17 +11,11 @@ export interface OrganizationActivitySummary {
     /** Whether the system's `kinotic.cloud` feature flag is on, so sign-ups and the daily rollup are recorded. */
     enabled: boolean
 
-    /** The number of organizations. */
-    organizationCount: number
+    /** How far all the organizations got. */
+    funnel: ActivityFunnel
 
-    /** The number of organizations whose users connected an LLM assistant. */
-    llmConnectedCount: number
-
-    /** The number of organizations with at least one application. */
-    withApplicationCount: number
-
-    /** The number of organizations with a user who signed in, or a project deploy that started, in the last 7 days. */
-    activeLast7DaysCount: number
+    /** How far the organizations whose founders came through each ad got, the ad with the most organizations first. */
+    funnelByCampaign: CampaignFunnel[]
 
     /** The number of organizations by the country their founder signed up from, for those whose country was recorded. */
     countByCountry: Record<string, number>

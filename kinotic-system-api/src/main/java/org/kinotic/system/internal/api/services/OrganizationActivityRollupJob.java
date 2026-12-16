@@ -177,7 +177,8 @@ public class OrganizationActivityRollupJob {
                          if (signUp.result() != null) {
                              activity.setCountry(signUp.result().getCountry())
                                      .setRegion(signUp.result().getRegion())
-                                     .setDeviceType(signUp.result().getDeviceType());
+                                     .setDeviceType(signUp.result().getDeviceType())
+                                     .setUtmTags(signUp.result().getUtmTags());
                          }
                          if (founder.result() instanceof UserParticipantIdentity user) {
                              activity.setFounderEmail(user.getEmail())

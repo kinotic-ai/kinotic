@@ -7,11 +7,12 @@ import lombok.experimental.Accessors;
 import org.kinotic.domain.api.model.DeviceType;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 
 /**
- * How many organizations reached each step from signing up to using Kinotic, and where their founders signed
- * up from, as of the last daily rollup.
+ * How many organizations reached each step from signing up to using Kinotic, which ads brought them, and where
+ * their founders signed up from, as of the last daily rollup.
  */
 @Getter
 @Setter
@@ -22,17 +23,14 @@ public class OrganizationActivitySummary {
     /** Whether the system's {@code kinotic.cloud} feature flag is on, so sign-ups and the daily rollup are recorded. */
     private boolean enabled;
 
-    /** The number of organizations. */
-    private long organizationCount;
+    /** How far all the organizations got. */
+    private ActivityFunnel funnel;
 
-    /** The number of organizations whose users connected an LLM assistant. */
-    private long llmConnectedCount;
-
-    /** The number of organizations with at least one application. */
-    private long withApplicationCount;
-
-    /** The number of organizations with a user who signed in, or a project deploy that started, in the last 7 days. */
-    private long activeLast7DaysCount;
+    /**
+     * How far the organizations each ad brought got, for those whose founder came through a link with UTM tags, the
+     * ad with the most organizations first.
+     */
+    private List<CampaignFunnel> funnelByCampaign;
 
     /** The number of organizations by the country their founder signed up from, for those whose country was recorded. */
     private Map<String, Long> countByCountry;

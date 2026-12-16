@@ -1,6 +1,7 @@
 package org.kinotic.managementserver.internal.api.services.meta;
 
 import io.vertx.core.json.JsonObject;
+import org.kinotic.domain.api.model.UtmTags;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -11,8 +12,9 @@ import java.util.regex.Pattern;
  * request that creates the organization as {@code adAttribution}: Meta's {@code _fbc} and {@code _fbp} cookies, the
  * visitor's Marketing choice from the {@code kinotic-consent} cookie, whether the visitor opted out of sharing with
  * the website footer's "Do Not Sell or Share My Personal Information" link ({@code sharingOptOut} in that cookie),
- * whether the browser sends Global Privacy Control, and the visitor's country, region and IP address as Cloudflare saw
- * them (the website's {@code /api/geo}).
+ * whether the browser sends Global Privacy Control, the visitor's country, region and IP address as Cloudflare saw
+ * them (the website's {@code /api/geo}), and the UTM tags of the link that first brought the visitor to the website
+ * ({@code utm}, from the website's {@code kinotic-utm} cookie).
  * The browser can send anything, so every value is checked and an unusable one is dropped; a forged value can only
  * change whether and how a sign-up is reported.
  *
@@ -25,6 +27,7 @@ import java.util.regex.Pattern;
  * @param country              the ISO 3166-1 country code, upper case, or null when unknown
  * @param region               the ISO 3166-2 subdivision code within the country, upper case, or null when unknown
  * @param clientIp             the visitor's IP address, or null
+ * @param utmTags              the UTM tags of the visitor's first link to the website, or null when it had none
  */
 public record AdAttribution(String fbc,
                             String fbp,
@@ -33,16 +36,19 @@ public record AdAttribution(String fbc,
                             boolean globalPrivacyControl,
                             String country,
                             String region,
-                            String clientIp) {
+                            String clientIp,
+                            UtmTags utmTags) {
 
     /** Nothing known: no cookies, no Marketing, no location, which reports the sign-up in Limited Data Use mode. */
-    public static final AdAttribution NONE = new AdAttribution(null, null, false, false, false, null, null, null);
+    public static final AdAttribution NONE = new AdAttribution(null, null, false, false, false, null, null, null, null);
 
     // Meta's cookie format: fb.<subdomain index>.<creation time>.<value>
     private static final Pattern META_COOKIE = Pattern.compile("fb\\.[0-9]\\.[0-9]{1,16}\\.[A-Za-z0-9_\\-.]{1,400}");
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9]{1,3}");
     private static final Pattern IPV4 = Pattern.compile("(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}");
     private static final Pattern IPV6 = Pattern.compile("[0-9A-Fa-f:.]{2,45}");
+    // a tag is whatever the ad's link put in it, so only its length and printability are checked
+    private static final Pattern UTM_TAG = Pattern.compile("[^\\p{Cntrl}]{1,200}");
 
     /** Reads {@code adAttribution} from a request body, {@link #NONE} when it is absent or not an object. */
     public static AdAttribution fromRequestBody(JsonObject body) {
@@ -56,13 +62,31 @@ public record AdAttribution(String fbc,
                                     Boolean.TRUE.equals(json.getValue("globalPrivacyControl")),
                                     upperCase(matching(json, "country", CODE)),
                                     upperCase(matching(json, "region", CODE)),
-                                    ipAddress(json.getValue("clientIp")));
+                                    ipAddress(json.getValue("clientIp")),
+                                    utmTags(json.getValue("utm")));
         }
         return ret;
     }
 
     private static String matching(JsonObject json, String key, Pattern pattern) {
         return json.getValue(key) instanceof String s && pattern.matcher(s).matches() ? s : null;
+    }
+
+    // null unless at least one tag is usable, so a sign-up without a tagged link records none
+    private static UtmTags utmTags(Object value) {
+        UtmTags ret = null;
+        if (value instanceof JsonObject json) {
+            UtmTags tags = new UtmTags().setSource(matching(json, "source", UTM_TAG))
+                                        .setMedium(matching(json, "medium", UTM_TAG))
+                                        .setCampaign(matching(json, "campaign", UTM_TAG))
+                                        .setContent(matching(json, "content", UTM_TAG))
+                                        .setTerm(matching(json, "term", UTM_TAG));
+            if (tags.getSource() != null || tags.getMedium() != null || tags.getCampaign() != null
+                    || tags.getContent() != null || tags.getTerm() != null) {
+                ret = tags;
+            }
+        }
+        return ret;
     }
 
     private static String upperCase(String value) {

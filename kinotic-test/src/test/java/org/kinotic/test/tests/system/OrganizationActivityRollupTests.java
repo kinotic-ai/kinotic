@@ -11,6 +11,7 @@ import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.UtmTags;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
@@ -26,6 +27,7 @@ import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.repositories.TaskRecordRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
+import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
@@ -150,7 +152,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
 
         OrganizationActivitySummary summary = await(organizationActivities.findSummary(null));
         assertTrue(summary.isEnabled());
-        assertTrue(summary.getWithApplicationCount() >= 1);
+        assertTrue(summary.getFunnel().getWithApplicationCount() >= 1);
         assertNotNull(summary.getRolledUp());
     }
 
@@ -167,7 +169,10 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                                                        .setCreated(new Date())
                                                        .setCountry("US")
                                                        .setRegion("CO")
-                                                       .setDeviceType(DeviceType.MOBILE)));
+                                                       .setDeviceType(DeviceType.MOBILE)
+                                                       .setUtmTags(new UtmTags().setSource("meta")
+                                                                                .setCampaign("launch-" + suffix())
+                                                                                .setContent("video-a"))));
         try {
             runRollup();
 
@@ -176,6 +181,14 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
             assertEquals("Activity Founder", activity.getFounderName());
             assertEquals("US", activity.getCountry());
             assertEquals(DeviceType.MOBILE, activity.getDeviceType());
+            assertEquals("video-a", activity.getUtmTags().getContent());
+
+            CampaignFunnel campaign = await(organizationActivities.findSummary(null)).getFunnelByCampaign().stream()
+                                                                                      .filter(ad -> activity.getUtmTags().getCampaign().equals(ad.getCampaign()))
+                                                                                      .findFirst()
+                                                                                      .orElseThrow();
+            assertEquals("meta", campaign.getSource());
+            assertEquals(1, campaign.getFunnel().getOrganizationCount());
         } finally {
             await(signUps.deleteByIdSync(organization.getId()));
             await(identities.deleteById(founder.getId()));
@@ -208,8 +221,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                    "a period that starts after every sign-up includes no organization");
         assertTrue(await(organizationActivities.search(organization.getName(), beforeSignUp, pageable)).getContent().stream()
                                                                                                          .anyMatch(a -> a.getId().equals(organization.getId())));
-        assertEquals(0, await(organizationActivities.findSummary(afterSignUp)).getOrganizationCount());
-        assertTrue(await(organizationActivities.findSummary(beforeSignUp)).getOrganizationCount() >= 1);
+        assertEquals(0, await(organizationActivities.findSummary(afterSignUp)).getFunnel().getOrganizationCount());
+        assertTrue(await(organizationActivities.findSummary(beforeSignUp)).getFunnel().getOrganizationCount() >= 1);
     }
 
     private void runRollup() throws Exception {

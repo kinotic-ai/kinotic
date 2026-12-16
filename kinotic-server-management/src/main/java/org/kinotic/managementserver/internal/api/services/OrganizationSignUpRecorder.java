@@ -19,8 +19,8 @@ import java.util.Date;
 
 /**
  * Records the {@link OrganizationSignUp} of a sign-up that created an organization, while the system's
- * {@link FeatureFlag#KINOTIC_CLOUD} flag is on: the country and region the request's {@code adAttribution} carries and
- * the device its {@code User-Agent} names. Recording never holds up or fails a sign-up: it runs after the sign-up has
+ * {@link FeatureFlag#KINOTIC_CLOUD} flag is on: the country, region and UTM tags the request's {@code adAttribution}
+ * carries and the device its {@code User-Agent} names. Recording never holds up or fails a sign-up: it runs after the sign-up has
  * succeeded, and a failure is only logged.
  */
 @Slf4j
@@ -45,7 +45,8 @@ public class OrganizationSignUpRecorder {
                                                                 .setCreated(new Date())
                                                                 .setCountry(attribution.country())
                                                                 .setRegion(attribution.region())
-                                                                .setDeviceType(DeviceType.fromUserAgent(ctx.request().getHeader("User-Agent")));
+                                                                .setDeviceType(DeviceType.fromUserAgent(ctx.request().getHeader("User-Agent")))
+                                                                .setUtmTags(attribution.utmTags());
             featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD)
                               .compose(cloud -> cloud ? signUpRepository.create(signUp).mapEmpty() : Future.<Void>succeededFuture())
                               .onFailure(err -> log.warn("Could not record the sign-up of organization {}: {}",

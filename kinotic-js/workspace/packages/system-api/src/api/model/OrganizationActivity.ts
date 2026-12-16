@@ -1,5 +1,6 @@
 import type { Identifiable } from '@kinotic-ai/core'
 import type { DeviceType } from '@/api/model/DeviceType'
+import type { UtmTags } from '@/api/model/UtmTags'
 
 /**
  * How far one organization has come with Kinotic and how active it is, as of the last daily rollup.
@@ -30,6 +31,9 @@ export interface OrganizationActivity extends Identifiable<string> {
 
     /** The type of device its founder signed up on, or null when that is not known. */
     deviceType: DeviceType | null
+
+    /** The UTM tags of the ad link that first brought its founder to the website, or null when none was recorded. */
+    utmTags: UtmTags | null
 
     /** The number of the organization's applications. */
     applicationCount: number

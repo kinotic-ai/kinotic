@@ -16,11 +16,11 @@ import static org.kinotic.managementserver.internal.api.services.meta.MetaConver
 class MetaConversionPolicyTest {
 
     private static AdAttribution visitor(boolean marketing, boolean gpc, String country, String region) {
-        return new AdAttribution(null, null, marketing, false, gpc, country, region, null);
+        return new AdAttribution(null, null, marketing, false, gpc, country, region, null, null);
     }
 
     private static AdAttribution optedOutVisitor(boolean marketing, boolean gpc, String country, String region) {
-        return new AdAttribution(null, null, marketing, true, gpc, country, region, null);
+        return new AdAttribution(null, null, marketing, true, gpc, country, region, null, null);
     }
 
     @Test

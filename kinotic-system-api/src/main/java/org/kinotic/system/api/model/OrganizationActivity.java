@@ -6,6 +6,7 @@ import lombok.Setter;
 import lombok.experimental.Accessors;
 import org.kinotic.core.api.crud.Identifiable;
 import org.kinotic.domain.api.model.DeviceType;
+import org.kinotic.domain.api.model.UtmTags;
 
 import java.util.Date;
 
@@ -42,6 +43,9 @@ public class OrganizationActivity implements Identifiable<String> {
 
     /** The type of device its founder signed up on, or {@code null} when that is not known. */
     private DeviceType deviceType;
+
+    /** The UTM tags of the ad link that brought its founder to the website, or {@code null} when there were none. */
+    private UtmTags utmTags;
 
     /** The number of the organization's applications. */
     private long applicationCount;

@@ -35,4 +35,7 @@ public class OrganizationSignUp implements Identifiable<String> {
 
     /** The kind of device the founder signed up on. */
     private DeviceType deviceType;
+
+    /** The UTM tags of the link that first brought the founder to the website, or {@code null} when it had none. */
+    private UtmTags utmTags;
 }
