@@ -807,6 +807,23 @@ public class RpcTests {
     }
 
     @Test
+    public void testStreamThrowingErrorOnSubscribeReleasesItsCorrelationId() throws Exception {
+        CRI serviceCri = CRI.create(EventConstants.SERVICE_DESTINATION_SCHEME,
+                                    "org.kinotic.core.internal.api.support.RpcTestService");
+        try (StreamReplyProbe probe = new StreamReplyProbe(eventBusService, serviceCri, "getFluxThrowingErrorOnSubscribe")) {
+            probe.request("[]");
+            Awaitility.await("the first request fails").atMost(Duration.ofSeconds(10)).until(() -> probe.errors().size() == 1);
+
+            // a second request under the same correlation id is refused while the first stream is still registered
+            probe.request("[]");
+            Awaitility.await("the second request fails").atMost(Duration.ofSeconds(10)).until(() -> probe.errors().size() == 2);
+
+            Assertions.assertEquals(List.of("Everything erred on subscribe Sucka!", "Everything erred on subscribe Sucka!"),
+                                    probe.errors());
+        }
+    }
+
+    @Test
     public void testUnknownFailure(){
         Mono<String> mono = rpcTestServiceProxy.getUnknownFailure();
 

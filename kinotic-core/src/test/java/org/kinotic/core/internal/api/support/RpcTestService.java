@@ -69,6 +69,11 @@ public interface RpcTestService {
 
     Flux<String> getInfiniteFlux();
 
+    /**
+     * Returns a stream that throws an {@link Error} when it is subscribed.
+     */
+    Flux<Integer> getFluxThrowingErrorOnSubscribe();
+
     Flux<Integer> getLimitedFlux();
 
     List<String> getListOfStrings();

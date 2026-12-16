@@ -102,6 +102,13 @@ public class DefaultRpcTestService implements RpcTestService{
     }
 
     @Override
+    public Flux<Integer> getFluxThrowingErrorOnSubscribe() {
+        return Flux.from(_ -> {
+            throw new InternalError("Everything erred on subscribe Sucka!");
+        });
+    }
+
+    @Override
     public Flux<Integer> getLimitedFlux() {
         return Flux.just(1,2,3,4,5);
     }

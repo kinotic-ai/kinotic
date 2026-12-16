@@ -478,7 +478,14 @@ public class ServiceInvocationSupervisor {
                 }
                 // registered before subscribing, and subscribed outside the map's lock: control events for the
                 // stream arrive on this same context, and a synchronous source ends inside subscribe
-                Flux.from(reactiveAdapter.toPublisher(result)).subscribe(streamSubscriber);
+                try {
+                    Flux.from(reactiveAdapter.toPublisher(result)).subscribe(streamSubscriber);
+                } catch (Throwable e) {
+                    // Reactor rethrows a fatal Error from subscribe before any terminal signal, so hookFinally
+                    // never runs and the stream is released here before the error reply
+                    streamSubscriber.abandon();
+                    throw e;
+                }
             }
         }
     }
@@ -901,9 +908,27 @@ public class ServiceInvocationSupervisor {
             if(finished.compareAndSet(false, true)){
                 log.trace("Stream Cleanup Now");
                 span.end();
-                replyListenerStatusSubscriber.cancel();
-                activeStreamingResults.remove(incomingMetadata.get(EventConstants.CORRELATION_ID_HEADER));
+                release();
             }
+        }
+
+        /**
+         * Releases a stream whose subscribe threw, leaving its span to the invocation that fails it.
+         */
+        public void abandon(){
+            if(finished.compareAndSet(false, true)){
+                release();
+                // cancels a subscription the source may already hold; the hookFinally it runs finds the stream finished
+                cancel();
+            }
+        }
+
+        private void release(){
+            // null when the subscribe threw before onSubscribe
+            if(replyListenerStatusSubscriber != null){
+                replyListenerStatusSubscriber.cancel();
+            }
+            activeStreamingResults.remove(incomingMetadata.get(EventConstants.CORRELATION_ID_HEADER));
         }
 
     }
