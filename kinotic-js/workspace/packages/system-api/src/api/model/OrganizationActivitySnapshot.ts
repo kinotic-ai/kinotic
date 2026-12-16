@@ -27,19 +27,19 @@ export interface OrganizationActivitySnapshot extends Identifiable<string> {
     /** The number of users of all the organization's applications. */
     applicationUserCount: number
 
-    /** The number of users of the organization who signed in in the 7 days before the rollup. */
-    activeMembersLast7Days: number
-
-    /** The number of users of the organization's applications who signed in in the 7 days before the rollup. */
-    activeApplicationUsersLast7Days: number
-
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     llmConnectionCount: number
 
-    /** The number of the organization's project deploys started in the 7 days before the rollup. */
-    deploysLast7Days: number
+    /** The number of service calls the organization's users made in the 7 days before the rollup. */
+    memberCallsLast7Days: number
 
-    /** The number of assistant conversations in the organization's applications updated in the 7 days before the rollup. */
-    conversationsLast7Days: number
+    /** The number of service calls the users of the organization's applications made in the 7 days before the rollup. */
+    applicationUserCallsLast7Days: number
+
+    /** The number of tool calls the organization's connected LLM assistants made in the 7 days before the rollup. */
+    llmCallsLast7Days: number
+
+    /** The number of turns of the assistant in the organization's applications in the 7 days before the rollup. */
+    assistantTurnsLast7Days: number
 
 }

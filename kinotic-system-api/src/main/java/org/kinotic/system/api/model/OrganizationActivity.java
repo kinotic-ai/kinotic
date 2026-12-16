@@ -55,23 +55,32 @@ public class OrganizationActivity implements Identifiable<String> {
     /** The number of users of the organization. */
     private long memberCount;
 
-    /** The number of users of the organization who signed in in the 7 days before the rollup. */
-    private long activeMembersLast7Days;
-
     /** The number of users of all the organization's applications. */
     private long applicationUserCount;
 
-    /** The number of users of the organization's applications who signed in in the 7 days before the rollup. */
-    private long activeApplicationUsersLast7Days;
+    /** The number of service calls the organization's users made in the 7 days before the rollup. */
+    private long memberCallsLast7Days;
 
-    /** The number of users of the organization's applications who signed in in the 30 days before the rollup. */
-    private long activeApplicationUsersLast30Days;
+    /** The number of service calls the organization's users made in the 30 days before the rollup. */
+    private long memberCallsLast30Days;
 
-    /** The number of assistant conversations in the organization's applications updated in the 7 days before the rollup. */
-    private long conversationsLast7Days;
+    /** The number of service calls the users of the organization's applications made in the 7 days before the rollup. */
+    private long applicationUserCallsLast7Days;
 
-    /** The number of assistant conversations in the organization's applications updated in the 30 days before the rollup. */
-    private long conversationsLast30Days;
+    /** The number of service calls the users of the organization's applications made in the 30 days before the rollup. */
+    private long applicationUserCallsLast30Days;
+
+    /** The number of tool calls the organization's connected LLM assistants made in the 7 days before the rollup. */
+    private long llmCallsLast7Days;
+
+    /** The number of tool calls the organization's connected LLM assistants made in the 30 days before the rollup. */
+    private long llmCallsLast30Days;
+
+    /** The number of turns of the assistant in the organization's applications in the 7 days before the rollup. */
+    private long assistantTurnsLast7Days;
+
+    /** The number of turns of the assistant in the organization's applications in the 30 days before the rollup. */
+    private long assistantTurnsLast30Days;
 
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     private long llmConnectionCount;
@@ -82,15 +91,9 @@ public class OrganizationActivity implements Identifiable<String> {
     /** When a user of the organization last signed in, or {@code null} when none has. */
     private Date lastSignedIn;
 
-    /** The number of the organization's project deploys started in the 7 days before the rollup. */
-    private long deploysLast7Days;
-
-    /** The number of the organization's project deploys started in the 30 days before the rollup. */
-    private long deploysLast30Days;
-
     /**
-     * Whether, in the 7 days before the rollup, a member or an application user signed in, an assistant
-     * conversation was updated or a project deploy started.
+     * Whether, in the 7 days before the rollup, a member, an application user or a connected LLM assistant made a
+     * call, or the assistant took a turn.
      */
     private boolean active;
 

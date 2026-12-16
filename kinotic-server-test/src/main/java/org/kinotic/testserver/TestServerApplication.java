@@ -11,8 +11,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * {@link TestSecurityService} authenticating connections and {@link ITestService} to call.
  * It needs no Elasticsearch.
  */
-// Only kinotic-domain's participant types and their zone rules (KinoticDomainZoneRulesAutoConfiguration) are used
-// here; its services, and the kinotic-sql executors it carries, need Elasticsearch
+// Only kinotic-domain's participant types, their zone rules and telemetry attributes (KinoticDomainParticipantAutoConfiguration)
+// are used here; its services, and the kinotic-sql executors it carries, need Elasticsearch
 @SpringBootApplication(exclude = {KinoticDomainAutoConfiguration.class, KinoticSqlAutoConfiguration.class})
 @EnableKinotic
 public class TestServerApplication {

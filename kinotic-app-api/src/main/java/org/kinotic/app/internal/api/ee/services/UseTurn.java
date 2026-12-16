@@ -13,6 +13,7 @@ import org.kinotic.app.api.model.use.UseApproval;
 import org.kinotic.app.api.model.use.UseEvent;
 import org.kinotic.app.api.model.use.UseViewInfo;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
+import org.kinotic.domain.api.utils.DomainUtil;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
@@ -69,8 +70,8 @@ public class UseTurn {
                           .setAttribute("gen_ai.operation.name", "invoke_agent")
                           .setAttribute("gen_ai.agent.name", AGENT_NAME)
                           .setAttribute("gen_ai.conversation.id", conversationId)
-                          .setAttribute("kinotic.organization.id", participant.getOrganizationId())
-                          .setAttribute("kinotic.application.id", participant.getApplicationId())
+                          .setAttribute(DomainUtil.ORGANIZATION_ID_ATTRIBUTE, participant.getOrganizationId())
+                          .setAttribute(DomainUtil.APPLICATION_ID_ATTRIBUTE, participant.getApplicationId())
                           .setAttribute("kinotic.participant.id", participant.getId())
                           .startSpan();
         if (participant.getTenantId() != null) {

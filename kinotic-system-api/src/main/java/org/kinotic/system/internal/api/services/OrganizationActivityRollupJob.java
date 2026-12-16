@@ -1,16 +1,17 @@
 package org.kinotic.system.internal.api.services;
 
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Sort;
-import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
-import org.kinotic.domain.api.model.security.identity.ParticipantIdentityType;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
@@ -24,7 +25,9 @@ import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.management.api.services.telemetry.MimirClient;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
@@ -38,7 +41,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -50,8 +55,14 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequiredArgsConstructor
 public class OrganizationActivityRollupJob {
 
-    // each organization of a page is rolled up concurrently, with fourteen queries apiece
+    // each organization of a page is rolled up concurrently, with eight queries apiece
     private static final int PAGE_SIZE = 20;
+    // the service calls each participant of an organization made, from the span metrics Tempo derives from the
+    // servers' invocation spans; %s is the window
+    private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_application_id, kinotic_participant_type) "
+            + "(increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", kinotic_organization_id!=\"\"}[%s]))";
+    private static final String ASSISTANT_TURNS_QUERY = "sum by (kinotic_organization_id) "
+            + "(increase(traces_spanmetrics_calls_total{span_name=~\"invoke_agent .*\", kinotic_organization_id!=\"\"}[%s]))";
 
     private final FeatureFlagService featureFlagService;
     private final OrganizationService organizationService;
@@ -61,7 +72,7 @@ public class OrganizationActivityRollupJob {
     private final ParticipantIdentityService participantIdentityService;
     private final JobRunRepository jobRunRepository;
     private final EntityDefinitionRepository entityDefinitionRepository;
-    private final UseConversationRepository conversationRepository;
+    private final MimirClient mimirClient;
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
 
@@ -90,25 +101,35 @@ public class OrganizationActivityRollupJob {
 
     private Future<Long> rollUpAll(Date now) {
         AtomicLong rolledUp = new AtomicLong();
-        return CursorPaging.forEachPage(organizationService::findAll, PAGE_SIZE, Sort.by(Order.asc("id")),
-                                        organizations -> {
-                                            rolledUp.addAndGet(organizations.size());
-                                            return rollUpPage(organizations, now);
-                                        })
-                           .map(v -> rolledUp.get());
+        Future<Map<String, OrganizationCalls>> week = findCalls(Duration.ofDays(7), now);
+        Future<Map<String, OrganizationCalls>> month = findCalls(Duration.ofDays(30), now);
+        return Future.all(week, month)
+                     .compose(v -> CursorPaging.forEachPage(organizationService::findAll, PAGE_SIZE, Sort.by(Order.asc("id")),
+                                                            organizations -> {
+                                                                rolledUp.addAndGet(organizations.size());
+                                                                return rollUpPage(organizations, now, week.result(), month.result());
+                                                            }))
+                     .map(v -> rolledUp.get());
     }
 
-    private Future<Void> rollUpPage(List<Organization> organizations, Date now) {
+    private Future<Void> rollUpPage(List<Organization> organizations,
+                                    Date now,
+                                    Map<String, OrganizationCalls> week,
+                                    Map<String, OrganizationCalls> month) {
         List<Future<OrganizationActivity>> saved = organizations.stream()
-                                                       .map(organization -> rollUpOrganization(organization, now))
+                                                       .map(organization -> rollUpOrganization(organization,
+                                                                                               now,
+                                                                                               week.getOrDefault(organization.getId(), OrganizationCalls.NONE),
+                                                                                               month.getOrDefault(organization.getId(), OrganizationCalls.NONE)))
                                                        .toList();
         return Future.all(saved).mapEmpty();
     }
 
-    private Future<OrganizationActivity> rollUpOrganization(Organization organization, Date now) {
+    private Future<OrganizationActivity> rollUpOrganization(Organization organization,
+                                                            Date now,
+                                                            OrganizationCalls week,
+                                                            OrganizationCalls month) {
         String organizationId = organization.getId();
-        Date weekAgo = Date.from(now.toInstant().minus(Duration.ofDays(7)));
-        Date monthAgo = Date.from(now.toInstant().minus(Duration.ofDays(30)));
         Future<OrganizationActivity> previous = activityRepository.findById(organizationId);
         Future<OrganizationSignUp> signUp = signUpRepository.findById(organizationId);
         Future<ParticipantIdentity> founder = signUp.compose(record -> record != null
@@ -118,17 +139,8 @@ public class OrganizationActivityRollupJob {
         Future<Long> projects = projectRepository.count(organizationId);
         Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
         Future<OrganizationIdentitySummary> identities = participantIdentityService.summarizeOrganization(organizationId);
-        Future<Long> activeMembers = participantIdentityService.countUsersSignedInSince(organizationId, ParticipantIdentityType.ORGANIZATION_USER, weekAgo);
-        Future<Long> activeApplicationUsersWeek = participantIdentityService.countUsersSignedInSince(organizationId, ParticipantIdentityType.APPLICATION_USER, weekAgo);
-        Future<Long> activeApplicationUsersMonth = participantIdentityService.countUsersSignedInSince(organizationId, ParticipantIdentityType.APPLICATION_USER, monthAgo);
-        Future<Long> conversationsWeek = conversationRepository.countUpdatedSince(organizationId, weekAgo);
-        Future<Long> conversationsMonth = conversationRepository.countUpdatedSince(organizationId, monthAgo);
-        Future<Long> deploysWeek = countDeploys(organizationId, weekAgo, now);
-        Future<Long> deploysMonth = countDeploys(organizationId, monthAgo, now);
         Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
-        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, activeMembers,
-                                  activeApplicationUsersWeek, activeApplicationUsersMonth, conversationsWeek, conversationsMonth,
-                                  deploysWeek, deploysMonth, firstDeploy))
+        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, firstDeploy))
                      .compose(v -> {
                          OrganizationIdentitySummary identitySummary = identities.result();
                          OrganizationActivity before = previous.result();
@@ -140,23 +152,21 @@ public class OrganizationActivityRollupJob {
                                  .setProjectCount(projects.result())
                                  .setEntityDefinitionCount(entityDefinitions.result())
                                  .setMemberCount(identitySummary.memberCount())
-                                 .setActiveMembersLast7Days(activeMembers.result())
                                  .setApplicationUserCount(identitySummary.applicationUserCount())
-                                 .setActiveApplicationUsersLast7Days(activeApplicationUsersWeek.result())
-                                 .setActiveApplicationUsersLast30Days(activeApplicationUsersMonth.result())
-                                 .setConversationsLast7Days(conversationsWeek.result())
-                                 .setConversationsLast30Days(conversationsMonth.result())
+                                 .setMemberCallsLast7Days(week.member())
+                                 .setMemberCallsLast30Days(month.member())
+                                 .setApplicationUserCallsLast7Days(week.applicationUser())
+                                 .setApplicationUserCallsLast30Days(month.applicationUser())
+                                 .setLlmCallsLast7Days(week.llm())
+                                 .setLlmCallsLast30Days(month.llm())
+                                 .setAssistantTurnsLast7Days(week.assistantTurns())
+                                 .setAssistantTurnsLast30Days(month.assistantTurns())
+                                 .setActive(!week.equals(OrganizationCalls.NONE))
                                  .setLlmConnectionCount(identitySummary.mcpClientCount())
                                  .setLlmFirstConnected(identitySummary.firstMcpClientAuthorized())
                                  .setLastSignedIn(identitySummary.lastSignedIn())
-                                 .setDeploysLast7Days(deploysWeek.result())
-                                 .setDeploysLast30Days(deploysMonth.result())
                                  .setFirstApplicationUserCreated(identitySummary.firstApplicationUser())
                                  .setRolledUp(now);
-                         activity.setActive(activity.getActiveMembersLast7Days() > 0
-                                            || activity.getActiveApplicationUsersLast7Days() > 0
-                                            || activity.getConversationsLast7Days() > 0
-                                            || activity.getDeploysLast7Days() > 0);
                          // applications carry no creation time, so the first rollup that counts one dates it
                          activity.setFirstApplicationCreated(firstOf(before != null ? before.getFirstApplicationCreated() : null,
                                                                      activity.getApplicationCount() > 0 ? now : null));
@@ -187,11 +197,11 @@ public class OrganizationActivityRollupJob {
                                                  .setApplicationCount(activity.getApplicationCount())
                                                  .setMemberCount(activity.getMemberCount())
                                                  .setApplicationUserCount(activity.getApplicationUserCount())
-                                                 .setActiveMembersLast7Days(activity.getActiveMembersLast7Days())
-                                                 .setActiveApplicationUsersLast7Days(activity.getActiveApplicationUsersLast7Days())
                                                  .setLlmConnectionCount(activity.getLlmConnectionCount())
-                                                 .setDeploysLast7Days(activity.getDeploysLast7Days())
-                                                 .setConversationsLast7Days(activity.getConversationsLast7Days());
+                                                 .setMemberCallsLast7Days(activity.getMemberCallsLast7Days())
+                                                 .setApplicationUserCallsLast7Days(activity.getApplicationUserCallsLast7Days())
+                                                 .setLlmCallsLast7Days(activity.getLlmCallsLast7Days())
+                                                 .setAssistantTurnsLast7Days(activity.getAssistantTurnsLast7Days());
     }
 
     private static Date firstOf(Date a, Date b) {
@@ -206,8 +216,55 @@ public class OrganizationActivityRollupJob {
         return ret;
     }
 
-    private Future<Long> countDeploys(String organizationId, Date from, Date to) {
-        return jobRunRepository.countStartedBetween(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId, from, to);
+    /** The calls of each organization, by its id, in the {@code window} before {@code now}. */
+    private Future<Map<String, OrganizationCalls>> findCalls(Duration window, Date now) {
+        String range = window.toDays() + "d";
+        Future<JsonArray> calls = queryAt(CALLS_QUERY.formatted(range), now);
+        Future<JsonArray> turns = queryAt(ASSISTANT_TURNS_QUERY.formatted(range), now);
+        return Future.all(calls, turns).map(v -> {
+            Map<String, OrganizationCalls> ret = new HashMap<>();
+            for (Object entry : calls.result()) {
+                JsonObject series = (JsonObject) entry;
+                JsonObject labels = series.getJsonObject("metric");
+                ret.merge(labels.getString("kinotic_organization_id"), callsOf(labels, valueOf(series)), OrganizationCalls::plus);
+            }
+            for (Object entry : turns.result()) {
+                JsonObject series = (JsonObject) entry;
+                ret.merge(series.getJsonObject("metric").getString("kinotic_organization_id"),
+                          new OrganizationCalls(0, 0, 0, valueOf(series)),
+                          OrganizationCalls::plus);
+            }
+            return ret;
+        });
+    }
+
+    // a participant's type and whether its calls name an application tell an organization's members, the users of
+    // its applications and its connected LLM assistants apart; a microservice's calls are none of them
+    private static OrganizationCalls callsOf(JsonObject labels, long count) {
+        String type = labels.getString("kinotic_participant_type", "");
+        boolean inApplication = !labels.getString("kinotic_application_id", "").isEmpty();
+        OrganizationCalls ret;
+        if (ParticipantConstants.PARTICIPANT_TYPE_DELEGATE.equals(type)) {
+            ret = new OrganizationCalls(0, 0, count, 0);
+        } else if (ParticipantConstants.PARTICIPANT_TYPE_USER.equals(type)) {
+            ret = inApplication ? new OrganizationCalls(0, count, 0, 0) : new OrganizationCalls(count, 0, 0, 0);
+        } else {
+            ret = OrganizationCalls.NONE;
+        }
+        return ret;
+    }
+
+    // evaluates the expression at the single instant now: a range query whose start and end are the same instant
+    // answers one sample per series
+    private Future<JsonArray> queryAt(String query, Date now) {
+        return mimirClient.queryRange(TelemetryTenant.SYSTEM, query, now.getTime(), now.getTime(), 60)
+                          .map(body -> body.toJsonObject().getJsonObject("data").getJsonArray("result"));
+    }
+
+    // increase() extrapolates, so a count comes back fractional and is rounded to the nearest call
+    private static long valueOf(JsonObject series) {
+        JsonArray values = series.getJsonArray("values");
+        return Math.round(Double.parseDouble(values.getJsonArray(values.size() - 1).getString(1)));
     }
 
 }
