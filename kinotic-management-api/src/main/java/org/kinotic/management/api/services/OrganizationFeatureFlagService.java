@@ -19,7 +19,7 @@ import java.util.Map;
  */
 @Publish
 @McpTool
-public interface OwnedFeatureFlagService {
+public interface OrganizationFeatureFlagService {
 
     /** The organization's flags, of every scope and on or off, a page at a time. */
     Future<Page<FeatureFlag>> findAll(Pageable pageable);

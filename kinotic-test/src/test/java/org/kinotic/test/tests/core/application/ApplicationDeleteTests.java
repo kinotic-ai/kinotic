@@ -74,7 +74,7 @@ import org.kinotic.management.api.services.JobMonitoringService;
 import org.kinotic.management.api.services.MigrationService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
-import org.kinotic.management.api.services.OwnedFeatureFlagService;
+import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.management.api.services.TenantService;
 import org.kinotic.management.api.services.security.MachineService;
 import org.kinotic.management.api.services.security.MemberService;
@@ -152,7 +152,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     private PasswordConfigurationService passwordConfigurations;
 
     @Autowired
-    private OwnedFeatureFlagService featureFlags;
+    private OrganizationFeatureFlagService featureFlags;
 
     @Autowired
     private EntityDefinitionService entityDefinitionService;

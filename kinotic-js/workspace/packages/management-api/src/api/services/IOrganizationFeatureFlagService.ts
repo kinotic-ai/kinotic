@@ -11,7 +11,7 @@ import type { FeatureFlag } from '@/api/model/FeatureFlag'
  * which decide for every organization that sets none of its own. Every operation acts for the organization of the
  * authenticated participant and reaches no other organization's flags.
  */
-export interface IOwnedFeatureFlagService {
+export interface IOrganizationFeatureFlagService {
 
     /** The organization's flags, of every scope and on or off, a page at a time. */
     findAll(pageable: Pageable): Promise<IterablePage<FeatureFlag>>
@@ -41,12 +41,12 @@ export interface IOwnedFeatureFlagService {
 
 }
 
-export class OwnedFeatureFlagService implements IOwnedFeatureFlagService {
+export class OrganizationFeatureFlagService implements IOrganizationFeatureFlagService {
 
     private readonly serviceProxy: IServiceProxy
 
     constructor(kinotic: IKinotic) {
-        this.serviceProxy = kinotic.serviceProxy(`${MANAGEMENT_API_ZONE}~org.kinotic.management.api.services.OwnedFeatureFlagService`)
+        this.serviceProxy = kinotic.serviceProxy(`${MANAGEMENT_API_ZONE}~org.kinotic.management.api.services.OrganizationFeatureFlagService`)
     }
 
     public async findAll(pageable: Pageable): Promise<IterablePage<FeatureFlag>> {

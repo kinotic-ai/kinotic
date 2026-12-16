@@ -11,14 +11,14 @@ import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.utils.DomainUtil;
-import org.kinotic.management.api.services.OwnedFeatureFlagService;
+import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
-public class DefaultOwnedFeatureFlagService implements OwnedFeatureFlagService {
+public class DefaultOrganizationFeatureFlagService implements OrganizationFeatureFlagService {
 
     private final FeatureFlagService featureFlagService;
     private final SecurityContext securityContext;
