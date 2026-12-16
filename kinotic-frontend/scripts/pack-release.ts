@@ -33,6 +33,21 @@ if (installResult.status !== 0) {
 
 type Pkg = { dir: string, name: string, version: string }
 
+// A stable version publishes under `latest` and a -beta.N prerelease under `beta`, so `latest` always
+// points at a stable version. Any other prerelease has no dist-tag, and the release stops before packing.
+function distTagOf(pkg: Pkg): string {
+    let ret: string
+    if (/^\d+\.\d+\.\d+$/.test(pkg.version)) {
+        ret = 'latest'
+    } else if (/^\d+\.\d+\.\d+-beta\.\d+$/.test(pkg.version)) {
+        ret = 'beta'
+    } else {
+        console.error(`${pkg.name}@${pkg.version} is neither a stable version nor a -beta.N prerelease, so it has no dist-tag`)
+        process.exit(1)
+    }
+    return ret
+}
+
 const packages: Pkg[] = readdirSync(packagesDir)
     .sort()
     .map(dir => {
@@ -48,13 +63,13 @@ const packages: Pkg[] = readdirSync(packagesDir)
 // Decide what to release before building anything, so the skip notice prints once up front
 // instead of scattered between each package's build and pack output.
 console.log(`\nChecking ${packages.length} packages...`)
-const toPublish: Pkg[] = []
+const toPublish: (Pkg & { tag: string })[] = []
 const skipped: Pkg[] = []
 for (const pkg of packages) {
     if (await isAlreadyPublished(pkg.name, pkg.version)) {
         skipped.push(pkg)
     } else {
-        toPublish.push(pkg)
+        toPublish.push({ ...pkg, tag: distTagOf(pkg) })
     }
 }
 
@@ -83,8 +98,7 @@ for (const pkg of toPublish) {
         process.exit(1)
     }
     const file = (JSON.parse(result.stdout) as { filename: string }).filename.split('/').pop()!
-    // a -beta prerelease publishes under the beta dist-tag, so `latest` always points at a stable version
-    releases.push({ name: pkg.name, version: pkg.version, tag: pkg.version.includes('-beta.') ? 'beta' : 'latest', file })
+    releases.push({ name: pkg.name, version: pkg.version, tag: pkg.tag, file })
 }
 
 writeFileSync(resolve(releaseDir, 'release.json'), JSON.stringify(releases, null, 2))

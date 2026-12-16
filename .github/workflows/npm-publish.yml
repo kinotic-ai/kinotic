@@ -103,11 +103,18 @@ jobs:
             echo "$name@$version is already on the registry"
             echo '[]' > .npm-release/release.json
           else
+            # a stable version publishes under `latest` and a -beta.N prerelease under `beta`, so `latest`
+            # always points at a stable version; any other prerelease has no dist-tag and is refused
+            if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              tag=latest
+            elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+              tag=beta
+            else
+              echo "::error::$name@$version is neither a stable version nor a -beta.N prerelease, so it has no dist-tag"
+              exit 1
+            fi
             pnpm pack --pack-destination .npm-release
             file=$(cd .npm-release && ls -- *.tgz)
-            # a -beta prerelease publishes under the beta dist-tag, so `latest` always points at a stable version
-            tag=latest
-            if [[ "$version" == *-beta.* ]]; then tag=beta; fi
             jq -n --arg name "$name" --arg version "$version" --arg tag "$tag" --arg file "$file" \
                '[{ name: $name, version: $version, tag: $tag, file: $file }]' > .npm-release/release.json
           fi
@@ -192,6 +199,8 @@ jobs:
         with:
           name: npm-release
           path: ${{ steps.release.outputs.dir }}/.npm-release/
+          # the release directory's name starts with a dot, which the action otherwise leaves out
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
@@ -240,8 +249,17 @@ jobs:
                 echo "::error::$name is not a @kinotic-ai package"
                 exit 1
               fi
-              if [ "$tag" != beta ] && [ "$tag" != latest ]; then
-                echo "::error::$name@$version has the unexpected dist-tag $tag"
+              # latest only for a stable version and beta only for a -beta.N prerelease
+              if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                expected=latest
+              elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+                expected=beta
+              else
+                echo "::error::$name@$version is neither a stable version nor a -beta.N prerelease"
+                exit 1
+              fi
+              if [ "$tag" != "$expected" ]; then
+                echo "::error::$name@$version is tagged $tag; it publishes only under $expected"
                 exit 1
               fi
               manifest=$(tar -xzOf "$file" package/package.json)
