@@ -88,6 +88,7 @@ config: |
           - kinotic.organization.id
           - kinotic.participant.type
           - kinotic.participant.scope
+          - kinotic.delegate.type
         enable_target_info: true
       local_blocks:
         filter_server_spans: false

@@ -9,8 +9,9 @@ import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.utils.DomainUtil;
 
 /**
- * The telemetry attributes of Kinotic OS's participants: the layer of the participant's scope, and the organization
- * and the application of that scope, each when the scope has one. A system participant has neither.
+ * The telemetry attributes of Kinotic OS's participants: the layer of the participant's scope, the organization and
+ * the application of that scope, each when the scope has one, and a delegate's {@code DelegateType}. A system
+ * participant has neither scope id.
  */
 public class ScopedParticipantTelemetryAttributes implements ParticipantTelemetryAttributes {
 
@@ -26,6 +27,11 @@ public class ScopedParticipantTelemetryAttributes implements ParticipantTelemetr
             if (scope.applicationId() != null) {
                 ret.put(DomainUtil.APPLICATION_ID_ATTRIBUTE, scope.applicationId());
             }
+        }
+        String delegateType = participant.getMetadata() != null
+                ? participant.getMetadata().get(DomainUtil.DELEGATE_TYPE_METADATA_KEY) : null;
+        if (delegateType != null) {
+            ret.put(DomainUtil.DELEGATE_TYPE_ATTRIBUTE, delegateType);
         }
         return ret.build();
     }

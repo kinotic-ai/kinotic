@@ -18,6 +18,7 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -46,9 +47,17 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 }
             }""";
 
-    // keeps the latest sign-in when two sign-ins' updates apply out of order
+    // keeps the latest sign-in when two sign-ins' updates apply out of order; a stored date is epoch millis or ISO text,
+    // since a full save of the identity writes it as ISO text
     private static final String RECORD_SIGN_IN_SCRIPT = """
-            if (ctx._source.lastSignedIn != null && ctx._source.lastSignedIn >= params.lastSignedIn) {
+            def stored = ctx._source.lastSignedIn;
+            long storedMillis = -1L;
+            if (stored instanceof Number) {
+                storedMillis = ((Number) stored).longValue();
+            } else if (stored != null) {
+                storedMillis = ZonedDateTime.parse(stored.toString()).toInstant().toEpochMilli();
+            }
+            if (storedMillis >= params.lastSignedInMillis) {
                 ctx.op = 'noop';
             } else {
                 ctx._source.lastSignedIn = params.lastSignedIn;
@@ -94,7 +103,9 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
      */
     public Future<Void> recordSignIn(String id) {
         Validate.notBlank(id, "id cannot be blank");
-        return crudServiceTemplate.scriptedUpdate(indexName, id, RECORD_SIGN_IN_SCRIPT, Map.of("lastSignedIn", System.currentTimeMillis()), null)
+        Instant now = Instant.now();
+        return crudServiceTemplate.scriptedUpdate(indexName, id, RECORD_SIGN_IN_SCRIPT,
+                                                  Map.of("lastSignedIn", now.toString(), "lastSignedInMillis", now.toEpochMilli()), null)
                                   .mapEmpty();
     }
 

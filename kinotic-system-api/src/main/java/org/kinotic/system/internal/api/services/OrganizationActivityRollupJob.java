@@ -10,6 +10,7 @@ import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
+import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
@@ -59,7 +60,7 @@ public class OrganizationActivityRollupJob {
     private static final int PAGE_SIZE = 20;
     // the service calls each participant of an organization made, from the span metrics Tempo derives from the
     // servers' invocation spans; %s is the window
-    private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_participant_type, kinotic_participant_scope) "
+    private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_participant_type, kinotic_participant_scope, kinotic_delegate_type) "
             + "(increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", kinotic_organization_id!=\"\"}[%s]))";
     private static final String ASSISTANT_TURNS_QUERY = "sum by (kinotic_organization_id) "
             + "(increase(traces_spanmetrics_calls_total{span_name=~\"invoke_agent .*\", kinotic_organization_id!=\"\"}[%s]))";
@@ -122,7 +123,8 @@ public class OrganizationActivityRollupJob {
                                                                                                week.getOrDefault(organization.getId(), OrganizationCalls.NONE),
                                                                                                month.getOrDefault(organization.getId(), OrganizationCalls.NONE)))
                                                        .toList();
-        return Future.all(saved).mapEmpty();
+        // join, so a failed page waits for its other organizations' saves before the run's lock is released
+        return Future.join(saved).mapEmpty();
     }
 
     private Future<OrganizationActivity> rollUpOrganization(Organization organization,
@@ -239,13 +241,14 @@ public class OrganizationActivityRollupJob {
         });
     }
 
-    // a participant's type and scope layer tell an organization's members, the users of its applications and its
-    // connected LLM assistants apart; a microservice's calls are none of them
+    // a participant's type, scope layer and delegate type tell an organization's members, the users of its applications
+    // and its connected LLM assistants apart; a microservice's or the CLI's calls are none of them
     private static OrganizationCalls callsOf(JsonObject labels, long count) {
         String type = labels.getString("kinotic_participant_type", "");
         boolean inApplication = "application".equals(labels.getString("kinotic_participant_scope"));
         OrganizationCalls ret;
-        if (ParticipantConstants.PARTICIPANT_TYPE_DELEGATE.equals(type)) {
+        if (ParticipantConstants.PARTICIPANT_TYPE_DELEGATE.equals(type)
+                && DelegateType.MCP_CLIENT.name().equals(labels.getString("kinotic_delegate_type"))) {
             ret = new OrganizationCalls(0, 0, count, 0);
         } else if (ParticipantConstants.PARTICIPANT_TYPE_USER.equals(type)) {
             ret = inApplication ? new OrganizationCalls(0, count, 0, 0) : new OrganizationCalls(count, 0, 0, 0);

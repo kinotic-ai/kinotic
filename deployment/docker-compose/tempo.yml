@@ -71,6 +71,7 @@ metrics_generator:
         - kinotic.organization.id
         - kinotic.participant.type
         - kinotic.participant.scope
+        - kinotic.delegate.type
       # Adds the job/instance labels, so span metrics join against the OTLP metrics Mimir
       # stores (where service.name becomes job) instead of living in a separate label space.
       enable_target_info: true

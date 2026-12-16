@@ -101,11 +101,16 @@ public class DomainUtil {
      */
     public static final AttributeKey<String> PARTICIPANT_SCOPE_ATTRIBUTE = AttributeKey.stringKey("kinotic.participant.scope");
 
+    /** The span attribute naming the {@code DelegateType} of a traced operation's delegate caller, such as {@code MCP_CLIENT}. */
+    public static final AttributeKey<String> DELEGATE_TYPE_ATTRIBUTE = AttributeKey.stringKey("kinotic.delegate.type");
+
     // no organization carries the platform's name: an id beginning with it would put that name on a customer's
     // hosts, <org>--<app> under the apps-api domain and *.<org> under the sites domain
     private static final String RESERVED_ID_PREFIX = "kinotic";
     /** The participant metadata key of the name a participant is shown by. */
     public static final String DISPLAY_NAME_METADATA_KEY = "displayName";
+    /** The participant metadata key of a delegate's {@code DelegateType}. */
+    public static final String DELEGATE_TYPE_METADATA_KEY = "delegateType";
     private static final String ENTITY_DOCUMENT_ID_SEPARATOR = ":";
     // the labels the platform itself holds under its domains, which an organization's subdomain must never shadow;
     // the path segments the organization login's own routes claim under /api/auth/org/login/, which an
@@ -547,6 +552,7 @@ public class DomainUtil {
             }
             case DelegatingParticipantIdentity delegate -> {
                 metadata.put("onBehalfOf", delegate.getOwnerId());
+                metadata.put(DELEGATE_TYPE_METADATA_KEY, delegate.getDelegateType().name());
                 metadata.put(DISPLAY_NAME_METADATA_KEY,
                              delegate.getDisplayName() != null ? delegate.getDisplayName() : delegate.getId());
             }

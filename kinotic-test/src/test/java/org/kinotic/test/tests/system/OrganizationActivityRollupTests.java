@@ -226,6 +226,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     }
 
     private void runRollup() throws Exception {
+        // the rollup searches these indices, so the fixture's writes must be visible to it
+        await(organizations.syncIndex());
+        await(runAs(administrator, () -> applicationService.syncIndex()));
         awaitScheduledRun();
         JobRun run = await(systemJobs.startSystemJob(ROLLUP));
         started.add(run.getId());
