@@ -19,6 +19,7 @@ import tools.jackson.databind.util.TokenBuffer;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -77,6 +78,11 @@ public class DefaultRpcTestService implements RpcTestService{
     @Override
     public Flux<byte[]> getByteArrayFlux() {
         return Flux.fromArray(RpcTestService.BINARY_CHUNKS);
+    }
+
+    @Override
+    public CompletableFuture<String> getFutureThrowingError() {
+        throw new InternalError("Everything erred Sucka!");
     }
 
     @Override

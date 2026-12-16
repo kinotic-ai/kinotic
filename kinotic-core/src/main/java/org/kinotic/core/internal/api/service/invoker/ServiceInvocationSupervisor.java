@@ -353,7 +353,7 @@ public class ServiceInvocationSupervisor {
                 }
 
 
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 log.debug("Exception occurred processing service request\n{}", EventUtil.toString(incomingEvent, true), e);
                 handleException(incomingEvent.metadata(), e);
             }
@@ -416,7 +416,8 @@ public class ServiceInvocationSupervisor {
                     try {
                         // Invoke the method and then handle the result
                         result = handlerMethod.invoke(arguments);
-                    } catch (Exception e) {
+                    } catch (Throwable e) {
+                        // Throwable, so an Error thrown by the service method also reaches the caller as an error reply
                         error = true;
                         failSpan(span, e);
                         handleException(incomingEvent.metadata(), e);
@@ -428,7 +429,7 @@ public class ServiceInvocationSupervisor {
                         processMethodInvocationResult(incomingEvent, handlerMethod, result, span);
                     }
 
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     failSpan(span, e);
                     throw e;
                 }

@@ -45,6 +45,8 @@ public interface RpcTestServiceProxy {
 
     Flux<byte[]> getByteArrayFlux();
 
+    CompletableFuture<String> getFutureThrowingError();
+
     Flux<String> getInfiniteFlux();
 
     Flux<Integer> getLimitedFlux();

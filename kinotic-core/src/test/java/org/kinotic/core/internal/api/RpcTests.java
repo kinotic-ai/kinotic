@@ -798,6 +798,15 @@ public class RpcTests {
     }
 
     @Test
+    public void testFutureThrowingErrorFailsTheCall(){
+        CompletableFuture<String> future = rpcTestServiceProxy.getFutureThrowingError();
+
+        ExecutionException failure = Assertions.assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
+        Assertions.assertInstanceOf(InternalError.class, failure.getCause());
+        Assertions.assertEquals("Everything erred Sucka!", failure.getCause().getMessage());
+    }
+
+    @Test
     public void testUnknownFailure(){
         Mono<String> mono = rpcTestServiceProxy.getUnknownFailure();
 
