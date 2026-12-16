@@ -25,6 +25,15 @@ public interface OrganizationActivityService {
     Future<Page<OrganizationActivity>> findAll(Pageable pageable);
 
     /**
+     * Searches the latest activity of every organization.
+     *
+     * @param searchText the text to match the activity against, such as an organization's name or country
+     * @param pageable   the page settings to use
+     * @return a page of matching {@link OrganizationActivity}s
+     */
+    Future<Page<OrganizationActivity>> search(String searchText, Pageable pageable);
+
+    /**
      * Returns how many organizations reached each step from signing up to using Kinotic, where
      * their founders signed up from, and whether the activity is being recorded.
      *

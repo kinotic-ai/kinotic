@@ -17,6 +17,13 @@ export interface IOrganizationActivityService {
     findAll(pageable: Pageable): Promise<Page<OrganizationActivity>>
 
     /**
+     * Searches the latest activity of every organization.
+     * @param searchText the text to match the activity against, such as an organization's name or country
+     * @param pageable the page settings to use
+     */
+    search(searchText: string, pageable: Pageable): Promise<Page<OrganizationActivity>>
+
+    /**
      * Returns how many organizations reached each step from signing up to using Kinotic, where their
      * founders signed up from, and whether the activity is being recorded.
      */
@@ -34,6 +41,10 @@ export class OrganizationActivityService implements IOrganizationActivityService
 
     public findAll(pageable: Pageable): Promise<Page<OrganizationActivity>> {
         return this.serviceProxy.invoke('findAll', [pageable])
+    }
+
+    public search(searchText: string, pageable: Pageable): Promise<Page<OrganizationActivity>> {
+        return this.serviceProxy.invoke('search', [searchText, pageable])
     }
 
     public findSummary(): Promise<OrganizationActivitySummary> {

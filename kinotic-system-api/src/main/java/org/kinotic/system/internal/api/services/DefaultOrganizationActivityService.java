@@ -41,6 +41,11 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     }
 
     @Override
+    public Future<Page<OrganizationActivity>> search(String searchText, Pageable pageable) {
+        return activityRepository.search(searchText, pageable);
+    }
+
+    @Override
     public Future<OrganizationActivitySummary> findSummary() {
         Future<Boolean> enabled = featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
         Future<List<OrganizationActivity>> activities = readAll(0, new ArrayList<>());
