@@ -1,7 +1,12 @@
 <template>
   <div class="flex flex-col">
     <PageHeader title="Customer insights"
-                description="How far each organization has come with Kinotic and how active it is, from the daily activity rollup." />
+                description="How far the organizations that signed up in the period have come with Kinotic and how active they are, from the daily activity rollup.">
+      <template #actions>
+        <Select checkmark v-model="period" :options="PERIODS" optionLabel="label"
+                class="w-60" aria-label="Signed up in" />
+      </template>
+    </PageHeader>
 
     <Message v-if="summary && !summary.enabled" severity="info" class="mb-4" :closable="false">
       Customer insights are recorded only while the system's <code>kinotic.cloud</code> feature flag is on.
@@ -90,9 +95,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, type Component } from 'vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import { Activity, BrainCircuit, Building2, CloudUpload, Globe, LayoutGrid, MonitorSmartphone, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
@@ -144,6 +150,22 @@ const DEVICE_LABELS: Record<DeviceType, string> = {
   [DeviceType.UNKNOWN]: 'No user agent'
 }
 
+// each period selects the organizations that signed up in its last days; null selects every organization
+interface Period {
+  label: string
+  days: number | null
+}
+
+const PERIODS: Period[] = [
+  { label: 'Signed up in 7 days', days: 7 },
+  { label: 'Signed up in 30 days', days: 30 },
+  { label: 'Signed up in 90 days', days: 90 },
+  { label: 'Signed up in 12 months', days: 365 },
+  { label: 'Signed up any time', days: null }
+]
+
+const DAY_MS = 86_400_000
+
 // the newest organizations first
 const DEFAULT_SORT = [new Order('created', Direction.DESC)]
 
@@ -160,13 +182,20 @@ const headers: CrudHeader[] = [
 const router = useRouter()
 const summary = ref<OrganizationActivitySummary | null>(null)
 const error = ref<string | null>(null)
+const period = ref<Period>(PERIODS[PERIODS.length - 1]!)
 
-const { tableSearch, dataSource } = useCrudTablePage(load)
+function signedUpSince(): string | null {
+  const days = period.value.days
+  return days === null ? null : new Date(Date.now() - days * DAY_MS).toISOString()
+}
+
+const { tableSearch, dataSource, refreshTable } = useCrudTablePage(load)
 
 async function load(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
+  const since = signedUpSince()
   const page = searchText
-      ? await Kinotic.organizationActivities.search(searchText, pageable)
-      : await Kinotic.organizationActivities.findAll(pageable)
+      ? await Kinotic.organizationActivities.search(searchText, since, pageable)
+      : await Kinotic.organizationActivities.findAll(since, pageable)
   const rows: Page<DescriptiveIdentifiable> = { content: page.content ?? [], totalElements: page.totalElements, cursor: undefined }
   return new FunctionalIterablePage(pageable, rows, (next: Pageable) => load(next, searchText))
 }
@@ -213,11 +242,20 @@ function place(activity: OrganizationActivity): string {
   return activity.deviceType ? `${where} · ${DEVICE_LABELS[activity.deviceType]}` : where
 }
 
-onMounted(async () => {
+async function loadSummary() {
+  summary.value = null
+  error.value = null
   try {
-    summary.value = await Kinotic.organizationActivities.findSummary()
+    summary.value = await Kinotic.organizationActivities.findSummary(signedUpSince())
   } catch (e) {
     error.value = errorMessage(e, 'Failed to load the customer insights')
   }
+}
+
+watch(period, () => {
+  void loadSummary()
+  refreshTable()
 })
+
+onMounted(loadSummary)
 </script>
