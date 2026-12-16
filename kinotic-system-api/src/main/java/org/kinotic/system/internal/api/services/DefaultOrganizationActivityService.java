@@ -36,32 +36,32 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     private final OrganizationActivityRepository activityRepository;
 
     @Override
-    public Future<Page<OrganizationActivity>> findAll(Pageable pageable) {
-        return activityRepository.findAll(pageable);
+    public Future<Page<OrganizationActivity>> findAll(Date signedUpSince, Pageable pageable) {
+        return activityRepository.search(null, signedUpSince, pageable);
     }
 
     @Override
-    public Future<Page<OrganizationActivity>> search(String searchText, Pageable pageable) {
-        return activityRepository.search(searchText, pageable);
+    public Future<Page<OrganizationActivity>> search(String searchText, Date signedUpSince, Pageable pageable) {
+        return activityRepository.search(searchText, signedUpSince, pageable);
     }
 
     @Override
-    public Future<OrganizationActivitySummary> findSummary() {
+    public Future<OrganizationActivitySummary> findSummary(Date signedUpSince) {
         Future<Boolean> enabled = featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
-        Future<List<OrganizationActivity>> activities = readAll(0, new ArrayList<>());
+        Future<List<OrganizationActivity>> activities = readAll(signedUpSince, 0, new ArrayList<>());
         return Future.all(enabled, activities)
                      .map(v -> summarize(activities.result()).setEnabled(enabled.result()));
     }
 
-    private Future<List<OrganizationActivity>> readAll(int pageNumber, List<OrganizationActivity> collected) {
-        return activityRepository.findAll(Pageable.create(pageNumber, SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id"))))
+    private Future<List<OrganizationActivity>> readAll(Date signedUpSince, int pageNumber, List<OrganizationActivity> collected) {
+        return activityRepository.search(null, signedUpSince, Pageable.create(pageNumber, SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id"))))
                                  .compose(page -> {
                                      collected.addAll(page.getContent());
                                      Future<List<OrganizationActivity>> ret;
                                      if (page.getContent().size() < SUMMARY_PAGE_SIZE) {
                                          ret = Future.succeededFuture(collected);
                                      } else {
-                                         ret = readAll(pageNumber + 1, collected);
+                                         ret = readAll(signedUpSince, pageNumber + 1, collected);
                                      }
                                      return ret;
                                  });

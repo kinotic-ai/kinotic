@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
@@ -29,7 +30,10 @@ import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -116,7 +120,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertNull(activity.getLlmFirstConnected());
         assertNotNull(activity.getRolledUp());
 
-        OrganizationActivitySummary summary = await(organizationActivities.findSummary());
+        OrganizationActivitySummary summary = await(organizationActivities.findSummary(null));
         assertTrue(summary.isEnabled());
         assertTrue(summary.getWithApplicationCount() >= 1);
         assertNotNull(summary.getRolledUp());
@@ -127,7 +131,28 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         runRollup();
 
         assertNull(await(activityRepository.findById(organization.getId())), "no activity is recorded while the flag is off");
-        assertFalse(await(organizationActivities.findSummary()).isEnabled());
+        assertFalse(await(organizationActivities.findSummary(null)).isEnabled());
+    }
+
+    @Test
+    public void theActivityIsFilteredByWhenTheOrganizationSignedUp() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+
+        runRollup();
+
+        Date beforeSignUp = Date.from(organization.getCreated().toInstant().minus(Duration.ofMinutes(1)));
+        Date afterSignUp = Date.from(Instant.now().plus(Duration.ofDays(1)));
+        Pageable pageable = Pageable.create(0, 100, null);
+
+        assertTrue(await(organizationActivities.findAll(beforeSignUp, pageable)).getContent().stream()
+                                                                                 .anyMatch(a -> a.getId().equals(organization.getId())),
+                   "a period that starts before the sign-up includes the organization");
+        assertTrue(await(organizationActivities.findAll(afterSignUp, pageable)).getContent().isEmpty(),
+                   "a period that starts after every sign-up includes no organization");
+        assertTrue(await(organizationActivities.search(organization.getName(), beforeSignUp, pageable)).getContent().stream()
+                                                                                                         .anyMatch(a -> a.getId().equals(organization.getId())));
+        assertEquals(0, await(organizationActivities.findSummary(afterSignUp)).getOrganizationCount());
+        assertTrue(await(organizationActivities.findSummary(beforeSignUp)).getOrganizationCount() >= 1);
     }
 
     private void runRollup() throws Exception {
