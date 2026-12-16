@@ -44,7 +44,7 @@ public interface JobMonitoringService {
      * @return a future that will complete with the page of runs, or fail if the filter names an
      *         organization or application other than the participant's own
      */
-    @McpTool(readOnlyHint = true)
+    @McpTool
     @ScopeOptional
     Future<Page<JobRun>> findJobRuns(JobRunFilter filter, Pageable pageable);
 
@@ -55,6 +55,7 @@ public interface JobMonitoringService {
      * @return a future that will complete with the run, or fail if the run does not exist
      *         or belongs to another organization
      */
+    // the name reads "run" as a verb, which would serve this read as a mutation
     @McpTool(readOnlyHint = true)
     @ScopeOptional
     Future<JobRun> findJobRun(String jobRunId);
@@ -69,7 +70,7 @@ public interface JobMonitoringService {
      * @return a future that will complete with the page of records, or fail if the run does
      *         not exist or belongs to another organization
      */
-    @McpTool(readOnlyHint = true)
+    @McpTool
     @ScopeOptional
     Future<Page<TaskRecord>> findTasks(String jobRunId, Pageable pageable);
 

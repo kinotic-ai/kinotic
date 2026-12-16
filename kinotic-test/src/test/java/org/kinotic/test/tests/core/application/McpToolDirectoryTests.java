@@ -96,7 +96,7 @@ public class McpToolDirectoryTests extends KinoticTestBase {
         // the tools that diagnose a failed deployment are served as safe to call unattended
         for (String readOnly : List.of(FIND_JOB_RUN, FIND_WORKLOAD_LOG)) {
             McpToolDefinition tool = tools.stream().filter(t -> t.getName().equals(readOnly)).findFirst().orElseThrow();
-            Assertions.assertTrue(tool.getAnnotations().isReadOnlyHint(), readOnly);
+            Assertions.assertTrue(tool.getAnnotations().isReadOnlyHint(), tool.getTitle() + " " + tool.getAnnotations());
         }
     }
 
