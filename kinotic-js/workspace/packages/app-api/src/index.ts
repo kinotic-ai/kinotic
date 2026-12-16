@@ -1,5 +1,6 @@
 export * from '@/api/ApplicationLogin'
 export * from '@/api/ApplicationLoginOptions'
+export * from '@/api/DeployedApplication'
 export * from '@/api/Zones'
 
 export * from '@/api/model/EntitiesPathConfig'
