@@ -109,6 +109,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                                                                                           ParticipantConstants.PARTICIPANT_TYPE_USER),
                                                                                    List.of("ADMIN"));
         await(runAs(administrator, () -> applicationService.createApplicationIfNotExist("Activity " + suffix(), "Is counted", TenantManagement.TENANT_ADMINISTRATORS)));
+        // the rollup searches the applications, so the fixture's application must be visible to it
+        await(runAs(administrator, () -> applicationService.syncIndex()));
     }
 
     @AfterEach
@@ -226,9 +228,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     }
 
     private void runRollup() throws Exception {
-        // the rollup searches these indices, so the fixture's writes must be visible to it
+        // the rollup searches the organizations, so the fixture's writes must be visible to it
         await(organizations.syncIndex());
-        await(runAs(administrator, () -> applicationService.syncIndex()));
         awaitScheduledRun();
         JobRun run = await(systemJobs.startSystemJob(ROLLUP));
         started.add(run.getId());
