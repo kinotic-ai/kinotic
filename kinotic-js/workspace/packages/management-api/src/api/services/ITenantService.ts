@@ -37,8 +37,9 @@ export interface ITenantService {
     findForApplicationByPrefix(applicationId: string, prefix: string, pageable: Pageable): Promise<IterablePage<Tenant>>
 
     /**
-     * Deletes the application's tenant of the id, with its email and password sign-in. A tenant created again under
-     * the same id starts with no password sign-in of its own. No-op when the application has no tenant of the id.
+     * Deletes the application's tenant of the id, with its email and password sign-in and its feature flags. A tenant
+     * created again under the same id starts with no password sign-in and no feature flags of its own. No-op when the
+     * application has no tenant of the id.
      */
     deleteById(applicationId: string, tenantId: string): Promise<void>
 
