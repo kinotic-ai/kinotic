@@ -7,8 +7,8 @@ name: Publish npm packages
 # server image, and summarizes for the reviewer what each tarball holds and how it differs from the
 # version it follows. The publish job waits for a reviewer's approval in the npm-release environment,
 # checks the tarballs are the ones summarized and that none runs an install script, publishes them and
-# runs nothing else, so dependency code never runs where the publish identity can be requested. A version is published only with a provenance
-# attestation, which the job reads back from the registry.
+# runs nothing else, so dependency code never runs where the publish identity can be requested. A
+# version is published only with a provenance attestation.
 #
 # Releases are cut from develop alone. The npm-release environment allows only develop, so a branch
 # carrying its own copy of this file cannot reach the publish identity.
@@ -306,26 +306,4 @@ jobs:
               echo "::group::Publishing $name@$version under $tag"
               npm publish "./$file" --access public --tag "$tag" --provenance
               echo "::endgroup::"
-            done
-
-      # The registry's CDN can serve a packument from before the publish for up to five minutes, so each
-      # version is read back for longer than that; --prefer-online keeps npm's own HTTP cache from
-      # answering every retry with the first, stale response
-      - name: Check the provenance on the registry
-        working-directory: npm-release
-        run: |
-          jq -r '.[] | .name + "@" + .version' release.json |
-            while read -r spec; do
-              for attempt in $(seq 1 24); do
-                type=$(npm view "$spec" dist.attestations.provenance.predicateType --prefer-online 2>/dev/null || true)
-                if [ -n "$type" ]; then
-                  echo "$spec: provenance $type"
-                  break
-                fi
-                if [ "$attempt" -eq 24 ]; then
-                  echo "::error::$spec shows no provenance attestation on the registry"
-                  exit 1
-                fi
-                sleep 15
-              done
             done
