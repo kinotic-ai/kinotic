@@ -23,12 +23,39 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_activity (
     deviceType KEYWORD,
     applicationCount LONG,
     projectCount LONG,
+    entityDefinitionCount LONG,
     memberCount LONG,
+    activeMembersLast7Days LONG,
     applicationUserCount LONG,
+    activeApplicationUsersLast7Days LONG,
+    activeApplicationUsersLast30Days LONG,
+    conversationsLast7Days LONG,
+    conversationsLast30Days LONG,
     llmConnectionCount LONG,
     llmFirstConnected DATE,
     lastSignedIn DATE,
     deploysLast7Days LONG,
     deploysLast30Days LONG,
+    active BOOLEAN,
+    firstApplicationCreated DATE,
+    firstDeployed DATE,
+    firstApplicationUserCreated DATE,
     rolledUp DATE
+);
+
+-- Each organization's activity on each day the rollup ran (OrganizationActivitySnapshot), keyed by
+-- <organizationId>:<yyyy-MM-dd>, so the system's customer insights can follow activity over time.
+CREATE TABLE IF NOT EXISTS kinotic_organization_activity_snapshot (
+    id KEYWORD,
+    organizationId KEYWORD,
+    day DATE,
+    active BOOLEAN,
+    applicationCount LONG,
+    memberCount LONG,
+    applicationUserCount LONG,
+    activeMembersLast7Days LONG,
+    activeApplicationUsersLast7Days LONG,
+    llmConnectionCount LONG,
+    deploysLast7Days LONG,
+    conversationsLast7Days LONG
 );

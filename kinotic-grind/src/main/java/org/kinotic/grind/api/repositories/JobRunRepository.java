@@ -241,6 +241,23 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
     }
 
     /**
+     * Returns the earliest run made for the organization whose job name starts with {@code namePrefix}, or
+     * {@code null} when there is none.
+     *
+     * @param namePrefix     the start of the job names to look for
+     * @param organizationId the organization the runs were made for
+     * @return a future that will complete with the earliest such run, or {@code null}
+     */
+    public Future<JobRun> findEarliestRun(String namePrefix, String organizationId) {
+        Validate.notBlank(namePrefix, "namePrefix cannot be blank");
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return findAll(Pageable.create(0, 1, Sort.by(Order.asc("started"))),
+                       b -> b.query(composeFilter(Query.of(q -> q.prefix(p -> p.field("name").value(namePrefix))),
+                                                  termFilter("organizationId", organizationId))))
+                .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
+    }
+
+    /**
      * Counts the runs made for the organization whose job name starts with {@code namePrefix} and that
      * started at or after {@code from} and before {@code to}.
      *

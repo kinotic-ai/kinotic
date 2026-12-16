@@ -9,6 +9,7 @@ import org.kinotic.core.api.security.ConnectionRevocationService;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
+import org.kinotic.domain.api.model.security.identity.ParticipantIdentityType;
 import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.LoginScope;
 import org.kinotic.domain.api.model.security.identity.DelegatingParticipantIdentity;
@@ -463,12 +464,19 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         Future<Long> mcpClients = identityRepository.countDelegatesOfOrganization(organizationId, DelegateType.MCP_CLIENT);
         Future<DelegatingParticipantIdentity> firstMcpClient = identityRepository.findFirstDelegateOfOrganization(organizationId, DelegateType.MCP_CLIENT);
         Future<OrganizationParticipantIdentity> latestSignIn = identityRepository.findLatestSignedInOrganizationUser(organizationId);
-        return Future.all(members, applicationUsers, mcpClients, firstMcpClient, latestSignIn)
+        Future<ApplicationParticipantIdentity> firstApplicationUser = identityRepository.findFirstApplicationUserOfOrganization(organizationId);
+        return Future.all(members, applicationUsers, mcpClients, firstMcpClient, latestSignIn, firstApplicationUser)
                      .map(v -> new OrganizationIdentitySummary(members.result(),
                                                                applicationUsers.result(),
                                                                mcpClients.result(),
                                                                firstMcpClient.result() != null ? firstMcpClient.result().getCreated() : null,
-                                                               latestSignIn.result() != null ? latestSignIn.result().getLastSignedIn() : null));
+                                                               latestSignIn.result() != null ? latestSignIn.result().getLastSignedIn() : null,
+                                                               firstApplicationUser.result() != null ? firstApplicationUser.result().getCreated() : null));
+    }
+
+    @Override
+    public Future<Long> countUsersSignedInSince(String organizationId, ParticipantIdentityType type, Date since) {
+        return identityRepository.countUsersSignedInSince(organizationId, type, since);
     }
 
     @Override

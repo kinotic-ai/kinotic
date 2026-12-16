@@ -1,7 +1,9 @@
 import { SYSTEM_API_ZONE } from '@kinotic-ai/management-api'
 import type { IKinotic, IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
 import type { OrganizationActivity } from '@/api/model/OrganizationActivity'
+import type { OrganizationActivitySnapshot } from '@/api/model/OrganizationActivitySnapshot'
 import type { OrganizationActivitySummary } from '@/api/model/OrganizationActivitySummary'
+import type { OrganizationActivityTrendPoint } from '@/api/model/OrganizationActivityTrendPoint'
 
 /**
  * How far each organization has come with Kinotic and how active it is, from the daily
@@ -33,6 +35,21 @@ export interface IOrganizationActivityService {
      */
     findSummary(signedUpSince: string | null): Promise<OrganizationActivitySummary>
 
+    /**
+     * Returns the organization's activity on each day the rollup recorded it at or after the given time, the
+     * earliest day first.
+     * @param organizationId the organization whose activity to return
+     * @param since the earliest day to include, as an ISO-8601 instant
+     */
+    findHistory(organizationId: string, since: string): Promise<OrganizationActivitySnapshot[]>
+
+    /**
+     * Returns, for each day the rollup ran at or after the given time, how many organizations it recorded and
+     * how many of them were active, the earliest day first.
+     * @param since the earliest day to include, as an ISO-8601 instant
+     */
+    findActiveTrend(since: string): Promise<OrganizationActivityTrendPoint[]>
+
 }
 
 export class OrganizationActivityService implements IOrganizationActivityService {
@@ -53,6 +70,14 @@ export class OrganizationActivityService implements IOrganizationActivityService
 
     public findSummary(signedUpSince: string | null): Promise<OrganizationActivitySummary> {
         return this.serviceProxy.invoke('findSummary', [signedUpSince])
+    }
+
+    public findHistory(organizationId: string, since: string): Promise<OrganizationActivitySnapshot[]> {
+        return this.serviceProxy.invoke('findHistory', [organizationId, since])
+    }
+
+    public findActiveTrend(since: string): Promise<OrganizationActivityTrendPoint[]> {
+        return this.serviceProxy.invoke('findActiveTrend', [since])
     }
 
 }
