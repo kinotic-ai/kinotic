@@ -14,6 +14,11 @@ import java.util.Set;
  * The questions a store answers from the relationships it holds and the model it runs: whether a subject holds a
  * permission, on what, and through which grants. Every operation names its store the way the store's record is
  * named, {@link AuthzStoreService#SYSTEM} for the system's and an application's id for its own.
+ * <p>
+ * A check names the roles its user holds, which each server lists and keeps for five minutes. A role granted to a
+ * user is held by the user's next check on every server the grant's announcement reached, and within five minutes
+ * on any other, whichever {@link Consistency} the check asks for. A role revoked is refused by the engine whatever
+ * a server keeps.
  */
 public interface AccessCheckService {
 
@@ -45,7 +50,7 @@ public interface AccessCheckService {
      *
      * @param store        the store, named as its record is
      * @param relationship the user, relation and object to check
-     * @param consistency  how current the answer must be
+     * @param consistency  whether the answer may come from the engine's caches
      * @return true when the relation is held
      */
     default Future<Boolean> check(String store, RelationshipTuple relationship, Consistency consistency) {
@@ -58,7 +63,7 @@ public interface AccessCheckService {
      *
      * @param store        the store, named as its record is
      * @param relationship the user, relation and object to check
-     * @param consistency  how current the answer must be
+     * @param consistency  whether the answer may come from the engine's caches
      * @param context      tuples held for this check only
      * @return true when the relation is held; false when the store's newest model has no such relation or type
      */
@@ -90,7 +95,7 @@ public interface AccessCheckService {
      * @param user        who holds the relation
      * @param relation    the relation held
      * @param type        the type of object to list
-     * @param consistency how current the answer must be
+     * @param consistency whether the answer may come from the engine's caches
      * @return the objects, in {@code type:id} form; none when the store's newest model has no such relation or type
      */
     Future<List<String>> listObjects(String store, String user, String relation, String type, Consistency consistency);

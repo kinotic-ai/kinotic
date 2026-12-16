@@ -976,6 +976,20 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
             return new DefaultAccessCheckService(fga, node).check(AuthzStoreService.SYSTEM, editing, Consistency.MINIMIZE_LATENCY);
         }));
 
+        // a node that has resolved the store and keeps no roles for the user, asked about it by checks made together
+        DefaultAuthzStoreService resolved = new DefaultAuthzStoreService(fga, authzProperties, vertx, storeRecords);
+        await(resolved.modelId(AuthzStoreService.SYSTEM));
+        for (int together : List.of(1, 8, 32)) {
+            row(measure("checks made together of a user whose roles are not kept, all " + together + " answered", 1, 30, () -> {
+                DefaultAccessCheckService node = new DefaultAccessCheckService(fga, resolved);
+                List<Future<Boolean>> checks = new ArrayList<>();
+                for (int i = 0; i < together; i++) {
+                    checks.add(node.check(AuthzStoreService.SYSTEM, editing, Consistency.MINIMIZE_LATENCY));
+                }
+                return Future.all(checks);
+            }));
+        }
+
         String store = "bench-grown-" + suffix();
         AuthzStoreService stores = new DefaultAuthzStoreService(fga, authzProperties, vertx, storeRecords);
         await(stores.ensureStore(store));
