@@ -3,6 +3,11 @@
               :description="activity ? place : undefined" @close="emit('close')">
     <div v-if="activity" class="flex flex-col gap-5">
       <section>
+        <h3 class="mb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Founder</h3>
+        <FactList :facts="founder" />
+      </section>
+
+      <section>
         <h3 class="mb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Milestones</h3>
         <FactList :facts="milestones" />
       </section>
@@ -36,7 +41,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import VChart from 'vue-echarts'
-import { Activity, BrainCircuit, Building2, CloudUpload, Database, LayoutGrid, MessagesSquare, UserCheck, UserPlus, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, CloudUpload, Database, LayoutGrid, Mail, MessagesSquare, UserCheck, UserPlus, UserRound, Users } from '@lucide/vue'
 import '@/util/echarts'
 
 import { Kinotic } from '@kinotic-ai/core'
@@ -89,6 +94,14 @@ function milestone(date: string | null): string | null {
   const days = Math.max(0, Math.round((new Date(date).getTime() - new Date(activity.created).getTime()) / DAY_MS))
   return `${DatetimeUtil.formatLocaleDate(date)} · ${days === 0 ? 'same day' : `day ${days}`}`
 }
+
+const founder = computed(() => {
+  const activity = props.activity
+  return activity ? [
+    { label: 'Name', icon: UserRound, value: activity.founderName ?? 'Not recorded' },
+    { label: 'Email', icon: Mail, value: activity.founderEmail ?? 'Not recorded' }
+  ] : []
+})
 
 const milestones = computed(() => {
   const activity = props.activity

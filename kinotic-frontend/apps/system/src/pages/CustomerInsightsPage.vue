@@ -55,7 +55,7 @@
           <InitialsTile :name="item.organizationName || item.id" :index="index" />
           <span class="min-w-0">
             <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0">{{ item.organizationName }}</span>
-            <span class="block truncate text-xs text-muted-color">{{ place(item) }}</span>
+            <span class="block truncate text-xs text-muted-color">{{ item.founderEmail ?? place(item) }}</span>
           </span>
         </span>
       </template>
