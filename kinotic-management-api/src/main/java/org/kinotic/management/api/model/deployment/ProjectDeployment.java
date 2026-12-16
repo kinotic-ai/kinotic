@@ -98,13 +98,6 @@ public class ProjectDeployment implements Reconcilable<DeploymentState>, Applica
     private String failureMessage;
 
     /**
-     * Why the sync or SBOM workload of the most recent deployment run failed, as the workload
-     * reported it, or {@code null} when neither has reported a failure. A failed run's
-     * {@link #failureMessage} carries the reason its own workload reported.
-     */
-    private WorkloadFailure workloadFailure;
-
-    /**
      * What the deployment should be, the commit its last qualifying push asked for, beside what it is,
      * the phase it is in and the commit it serves, with what the platform keeps on every watched
      * record.

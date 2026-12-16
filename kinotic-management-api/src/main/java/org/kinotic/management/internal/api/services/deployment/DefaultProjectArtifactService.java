@@ -14,9 +14,9 @@ import org.kinotic.management.api.model.deployment.ProjectArtifacts;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.deployment.UiArtifact;
-import org.kinotic.management.api.model.deployment.WorkloadFailure;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.deployment.ProjectArtifactService;
 import org.kinotic.management.api.services.vulnerability.VulnerabilityScanner;
 import org.springframework.stereotype.Component;
@@ -68,6 +68,7 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
     private final Vertx vertx;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
+    private final WorkloadRepository workloadRepository;
     private final VulnerabilityScanner vulnerabilityScanner;
     private final SecurityContext securityContext;
 
@@ -125,16 +126,14 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
         Validate.isTrue(reason.length() <= MAX_FAILURE_REASON_LENGTH,
                         "reason must be at most %d characters", MAX_FAILURE_REASON_LENGTH);
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
-        String organizationId = participant.getOrganizationId();
         return loadOwned(projectId, participant)
                 .compose(deployment -> {
-                    // only the current run's workloads report, so a reason is never read as another run's
+                    // the deployment names the workloads it runs, so a participant reports only on its own project's
                     Validate.isTrue(workloadId.equals(deployment.getSyncWorkloadId())
                                             || workloadId.equals(deployment.getSbomWorkloadId()),
                                     "Workload %s is not a sync or SBOM workload of the most recent deployment of project %s",
                                     workloadId, projectId);
-                    return projectDeploymentRepository.recordWorkloadFailure(projectId, organizationId,
-                                                                             new WorkloadFailure(workloadId, reason));
+                    return workloadRepository.recordFailureReason(workloadId, reason);
                 });
     }
 

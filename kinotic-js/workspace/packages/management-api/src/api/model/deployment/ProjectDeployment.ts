@@ -2,7 +2,6 @@ import type { Reconcilable } from '@/api/model/reconcile/Reconcilable'
 import { ReconcileState } from '@/api/model/reconcile/ReconcileState'
 import type { ProjectArtifacts } from '@/api/model/deployment/ProjectArtifacts'
 import type { DeploymentState } from '@/api/model/deployment/DeploymentState'
-import type { WorkloadFailure } from '@/api/model/deployment/WorkloadFailure'
 
 /**
  * Records where a Project's code is deployed: the node holding the checkout, the sync workload
@@ -82,13 +81,6 @@ export class ProjectDeployment implements Reconcilable<DeploymentState> {
      * Why the last deployment failed, or null when it did not.
      */
     public failureMessage: string | null = null
-
-    /**
-     * Why the sync or SBOM workload of the most recent deployment run failed, as the workload
-     * reported it, or null when neither has reported a failure. A failed run's failureMessage
-     * carries the reason its own workload reported.
-     */
-    public workloadFailure: WorkloadFailure | null = null
 
     /**
      * What the deployment should be, the commit its last qualifying push asked for, beside what it

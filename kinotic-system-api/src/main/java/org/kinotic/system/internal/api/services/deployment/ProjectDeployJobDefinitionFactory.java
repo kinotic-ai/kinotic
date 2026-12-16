@@ -20,13 +20,13 @@ import org.kinotic.management.api.model.deployment.ProjectArtifacts;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.deployment.SbomGeneration;
 import org.kinotic.management.api.model.deployment.UiDeployment;
-import org.kinotic.management.api.model.deployment.WorkloadFailure;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadLog;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
@@ -86,6 +86,7 @@ public class ProjectDeployJobDefinitionFactory {
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
+    private final WorkloadRepository workloadRepository;
     private final UiSitePublisher uiSitePublisher;
     private final ProjectDeployIdentityService projectDeployIdentityService;
     private final ProjectWorkloadFactory projectWorkloadFactory;
@@ -265,7 +266,7 @@ public class ProjectDeployJobDefinitionFactory {
                 .compose(token -> projectDeployIdentityService.issueSyncCredentials(project)
                         .map(credentials -> projectWorkloadFactory.sync(project, target, token, credentials, commitSha)))
                 .compose(workloadOrchestrationService::deployWorkload)
-                .compose(finished -> requireSucceeded(project, finished, "Sync"))
+                .compose(finished -> requireSucceeded(finished, "Sync"))
                 .toCompletionStage().toCompletableFuture();
     }
 
@@ -275,20 +276,18 @@ public class ProjectDeployJobDefinitionFactory {
      * reported one. The node has removed the VM either way; the workload's record and logs stay as
      * the run's outcome.
      */
-    private Future<String> requireSucceeded(Project project, Workload finished, String role) {
+    private Future<String> requireSucceeded(Workload finished, String role) {
         Future<String> ret;
         if (finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode())) {
             ret = Future.succeededFuture(finished.getId());
         } else {
             String ended = role + " workload " + finished.getId() + " ended " + finished.getStatus()
                     + " with exit code " + finished.getExitCode();
-            ret = projectDeploymentRepository.findById(project.getId(), project.getOrganizationId())
-                    .compose(deployment -> {
-                        WorkloadFailure reported = deployment != null ? deployment.getWorkloadFailure() : null;
-                        // a report names its workload, so one an earlier run left is never read as this run's
-                        String message = reported != null && finished.getId().equals(reported.workloadId())
-                                ? ended + ": " + reported.reason()
-                                : ended;
+            // the node's reply carries the run's outcome alone, so the reason the workload reported is read from its record
+            ret = workloadRepository.findById(finished.getId())
+                    .compose(recorded -> {
+                        String reason = recorded != null ? recorded.getFailureReason() : null;
+                        String message = reason != null ? ended + ": " + reason : ended;
                         return Future.failedFuture(new IllegalStateException(message));
                     });
         }
@@ -452,7 +451,7 @@ public class ProjectDeployJobDefinitionFactory {
                         published = sequentially(artifacts.uis(), ui -> uiSitePublisher.deploymentFor(project, ui, unmatched.remove(ui.name())))
                                 .compose(rows -> (serving
                                                 ? uiSitePublisher.upload(project, target, rows, commitSha)
-                                                                 .compose(finished -> requireSucceeded(project, finished, "UI publish"))
+                                                                 .compose(finished -> requireSucceeded(finished, "UI publish"))
                                                                  .mapEmpty()
                                                 : Future.<Void>succeededFuture())
                                         .compose(v -> sequentially(rows, row -> uiDeploymentRepository.updateDesired(row.getId(), new DeploymentState(DeploymentStatusType.READY, commitSha), null, source))))
@@ -488,7 +487,7 @@ public class ProjectDeployJobDefinitionFactory {
                         ret = projectDeployIdentityService.issueSyncCredentials(project)
                                 .map(credentials -> projectWorkloadFactory.sbom(project, target, credentials))
                                 .compose(workloadOrchestrationService::deployWorkload)
-                                .compose(finished -> requireSucceeded(project, finished, "SBOM"))
+                                .compose(finished -> requireSucceeded(finished, "SBOM"))
                                 .compose(workloadId -> sbomGenerated(project))
                                 .map(recorded -> {
                                     if (!recorded) {

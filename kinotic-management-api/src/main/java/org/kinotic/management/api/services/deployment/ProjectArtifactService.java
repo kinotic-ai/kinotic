@@ -47,9 +47,10 @@ public interface ProjectArtifactService {
     Future<Void> recordSbom(String projectId, String dependencyHash, ProjectDependencies dependencies);
 
     /**
-     * Records why one of the workloads of the project's most recent deployment run failed, replacing
-     * an earlier report. When that workload's run ends unsuccessfully, the deployment fails with the
-     * reason, which {@link ProjectDeployment#getFailureMessage()} then carries.
+     * Records why one of the workloads of the project's most recent deployment run failed, as its
+     * {@code failureReason}, replacing an earlier report. When that workload's run ends unsuccessfully,
+     * the deployment fails with the reason, which {@link ProjectDeployment#getFailureMessage()} then
+     * carries.
      *
      * @param projectId  the project whose deployment ran the workload
      * @param workloadId the sync or SBOM workload of the project's most recent deployment run

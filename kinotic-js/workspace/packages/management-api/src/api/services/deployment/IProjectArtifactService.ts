@@ -39,9 +39,9 @@ export interface IProjectArtifactService {
     recordSbom(projectId: string, dependencyHash: string, dependencies: ProjectDependencies): Promise<void>
 
     /**
-     * Records why one of the workloads of the project's most recent deployment run failed, replacing
-     * an earlier report. When that workload's run ends unsuccessfully, the deployment fails with the
-     * reason, which the deployment's failureMessage then carries.
+     * Records why one of the workloads of the project's most recent deployment run failed, as its
+     * failureReason, replacing an earlier report. When that workload's run ends unsuccessfully, the
+     * deployment fails with the reason, which the deployment's failureMessage then carries.
      * @param projectId the project whose deployment ran the workload
      * @param workloadId the sync or SBOM workload of the project's most recent deployment run
      * @param reason what failed, at most 4,000 characters
