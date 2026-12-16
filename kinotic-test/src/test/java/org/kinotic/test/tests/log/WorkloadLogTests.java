@@ -71,9 +71,10 @@ public class WorkloadLogTests extends KinoticTestBase {
 
     @Test
     public void readsTheRunsLinesOldestFirstAsATerminalShowsThem() throws Exception {
-        push("stderr", base + 2, 0, "\u001b[31merror\u001b[39m src/Order.ts(3,1): TS2322");
+        // the line endings a Docker json-file line is stored with when Alloy ships it untrimmed
+        push("stderr", base + 2, 0, "\u001b[31merror\u001b[39m src/Order.ts(3,1): TS2322\r\n");
         push("stdout", base + 1, 0, "Installing 10%\rInstalling 100%");
-        push("stdout", base + 3, 0, "done");
+        push("stdout", base + 3, 0, "done\n");
 
         WorkloadLogPage page = awaitLines(3);
 
