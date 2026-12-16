@@ -150,8 +150,9 @@ public class ProjectWorkloadFactory {
     }
 
     /**
-     * Configures which server the workload reaches and who it connects as. Requires the
-     * workload's {@code organizationId} to already be set.
+     * Configures which server the workload reaches, who it connects as, and the organization and
+     * application it belongs to. Requires the workload's {@code organizationId} and
+     * {@code applicationId} to already be set.
      */
     private static void putKinoticConnection(Workload workload,
                                              ServerAddressProperties server,
@@ -160,6 +161,7 @@ public class ProjectWorkloadFactory {
         workload.getEnvironment().put("KINOTIC_SERVER_PORT", String.valueOf(server.getPort()));
         workload.getEnvironment().put("KINOTIC_SERVER_USE_SSL", String.valueOf(server.isUseSsl()));
         workload.getEnvironment().put("KINOTIC_ORGANIZATION_ID", workload.getOrganizationId());
+        workload.getEnvironment().put("KINOTIC_APPLICATION_ID", workload.getApplicationId());
         workload.getEnvironment().put("KINOTIC_CLIENT_ID", credentials.machine().getId());
         // a workload's environment is persisted verbatim and readable by anyone who can read
         // the workload back, so the secret travels as a secret, which the node injects into

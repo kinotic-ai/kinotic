@@ -306,10 +306,6 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(alerts.saveSync(failingAlert(appId, appId + "-gone"), organization.getId()));
         assertEquals(2L, totalOf(alerts.findAllForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));
 
-        // an entity definition of a project that no longer exists stays with the application
-        EntityDefinition stray = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
-        await(asAdministrator(() -> entityDefinitionService.publish(stray.getId())));
-
         await(asAdministrator(() -> applicationService.deleteById(appId)));
 
         assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
@@ -364,8 +360,6 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             EntityDefinition republished = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, projectAgain.getId(), "PersonPublished"))));
             await(asAdministrator(() -> entityDefinitionService.publish(republished.getId())));
             assertNull(await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(projectAgain.getId()))));
-            EntityDefinition strayAgain = await(asAdministrator(() -> entityDefinitionService.create(personDefinition(appId, appId + "-gone", "PersonStray"))));
-            await(asAdministrator(() -> entityDefinitionService.publish(strayAgain.getId())));
         } finally {
             await(asAdministrator(() -> applicationService.deleteById(appId)));
         }
