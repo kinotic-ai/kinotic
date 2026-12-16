@@ -521,6 +521,37 @@ class OpenFgaIntegrationTest {
     }
 
     @Test
+    void aRoleGrantedToATenantOrAGroupIsHeldByTheNextCheckOfEachUserItStandsFor() throws Exception {
+        String store = "acme.crm-stands-for";
+        await(storeService.ensureStore(store));
+        await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
+        String tenant = "tenant:north-stands-for";
+        String group = "group:staff-stands-for";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-stands-for", "application", tenant),
+                                                        new RelationshipTuple("user:bob-stands-for", "member", tenant),
+                                                        new RelationshipTuple("user:gail-stands-for", "member", group))));
+        RelationshipTuple bobReads = new RelationshipTuple("user:bob-stands-for", "entity_definition_can_read", tenant);
+        RelationshipTuple carolReads = new RelationshipTuple("user:carol-stands-for", "entity_definition_can_read", tenant);
+        RelationshipTuple gailEdits = new RelationshipTuple("user:gail-stands-for", "entity_definition_can_edit", tenant);
+        // each user's roles are listed for its first check, none held, and kept for the ones after it
+        for (RelationshipTuple refused : List.of(bobReads, carolReads, gailEdits)) {
+            assertFalse(await(accessChecks.check(store, refused, Consistency.HIGHER_CONSISTENCY)));
+        }
+
+        await(relationshipService.bind(store, "entity_definition.viewer", tenant + "#member", tenant));
+        assertTrue(await(accessChecks.check(store, bobReads, Consistency.MINIMIZE_LATENCY)));
+        assertFalse(await(accessChecks.check(store, carolReads, Consistency.MINIMIZE_LATENCY)));
+
+        // a user who joins the tenant holds what the tenant was granted
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:carol-stands-for", "member", tenant))));
+        assertTrue(await(accessChecks.check(store, carolReads, Consistency.MINIMIZE_LATENCY)));
+
+        await(relationshipService.bind(store, "entity_definition.editor", group + "#member", tenant));
+        assertTrue(await(accessChecks.check(store, gailEdits, Consistency.MINIMIZE_LATENCY)));
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
     void checksMadeTogetherForAUserListItsRolesOnce() throws Exception {
         Assumptions.assumeTrue(openfga != null, "the engine's metrics are read from the container this test starts");
         await(rolePermissions.ensureModelWithRoles(SYSTEM, generator.systemModel(List.of(projectService()))));
