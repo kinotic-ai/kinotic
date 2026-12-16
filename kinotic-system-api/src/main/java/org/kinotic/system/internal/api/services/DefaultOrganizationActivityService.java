@@ -2,6 +2,7 @@ package org.kinotic.system.internal.api.services;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -12,17 +13,22 @@ import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
+import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 @Component
 @RequiredArgsConstructor
@@ -30,10 +36,9 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
 
     private static final int SUMMARY_PAGE_SIZE = 500;
 
-    private static final Duration ACTIVE_WINDOW = Duration.ofDays(7);
-
     private final FeatureFlagService featureFlagService;
     private final OrganizationActivityRepository activityRepository;
+    private final OrganizationActivitySnapshotRepository snapshotRepository;
 
     @Override
     public Future<Page<OrganizationActivity>> findAll(Date signedUpSince, Pageable pageable) {
@@ -54,6 +59,38 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
                      .map(v -> summarize(activities.result()).setEnabled(enabled.result()));
     }
 
+    @Override
+    public Future<List<OrganizationActivitySnapshot>> findHistory(String organizationId, Date since) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(since, "since cannot be null");
+        return CursorPaging.readAll(pageable -> snapshotRepository.findSince(organizationId, since, pageable),
+                                    SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")))
+                           .map(snapshots -> snapshots.stream()
+                                                      .sorted(Comparator.comparing(OrganizationActivitySnapshot::getDay))
+                                                      .toList());
+    }
+
+    @Override
+    public Future<List<OrganizationActivityTrendPoint>> findActiveTrend(Date since) {
+        Validate.notNull(since, "since cannot be null");
+        return CursorPaging.readAll(pageable -> snapshotRepository.findSince(null, since, pageable),
+                                    SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")))
+                           .map(DefaultOrganizationActivityService::trendOf);
+    }
+
+    private static List<OrganizationActivityTrendPoint> trendOf(List<OrganizationActivitySnapshot> snapshots) {
+        Map<Date, OrganizationActivityTrendPoint> byDay = new TreeMap<>();
+        for (OrganizationActivitySnapshot snapshot : snapshots) {
+            OrganizationActivityTrendPoint point = byDay.computeIfAbsent(snapshot.getDay(),
+                                                                         day -> new OrganizationActivityTrendPoint().setDay(day));
+            point.setOrganizationCount(point.getOrganizationCount() + 1);
+            if (snapshot.isActive()) {
+                point.setActiveCount(point.getActiveCount() + 1);
+            }
+        }
+        return new ArrayList<>(byDay.values());
+    }
+
     private static OrganizationActivitySummary summarize(List<OrganizationActivity> activities) {
         long llmConnected = 0;
         long withApplication = 0;
@@ -68,7 +105,7 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
             if (activity.getApplicationCount() > 0) {
                 withApplication++;
             }
-            if (isActive(activity)) {
+            if (activity.isActive()) {
                 activeLast7Days++;
             }
             if (activity.getCountry() != null) {
@@ -88,19 +125,6 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
                                                 .setCountByCountry(countByCountry)
                                                 .setCountByDeviceType(countByDeviceType)
                                                 .setRolledUp(rolledUp);
-    }
-
-    // active means a user signed in, or a project deploy started, in the 7 days before the rollup
-    private static boolean isActive(OrganizationActivity activity) {
-        boolean ret;
-        if (activity.getDeploysLast7Days() > 0) {
-            ret = true;
-        } else if (activity.getLastSignedIn() != null && activity.getRolledUp() != null) {
-            ret = !activity.getLastSignedIn().toInstant().isBefore(activity.getRolledUp().toInstant().minus(ACTIVE_WINDOW));
-        } else {
-            ret = false;
-        }
-        return ret;
     }
 
 }

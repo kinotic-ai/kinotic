@@ -15,11 +15,13 @@ import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity
 import org.kinotic.domain.api.model.security.identity.MachineProvisionResult;
 import org.kinotic.domain.api.model.security.identity.OidcBinding;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
+import org.kinotic.domain.api.model.security.identity.ParticipantIdentityType;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.SystemParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
 
+import java.util.Date;
 import java.util.List;
 
 public interface ParticipantIdentityService extends IdentifiableCrudService<ParticipantIdentity, String> {
@@ -141,6 +143,13 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
 
     /** Counts the identities of organization {@code organizationId} and finds when its users last signed in. */
     Future<OrganizationIdentitySummary> summarizeOrganization(String organizationId);
+
+    /**
+     * Counts the users of type {@code type} of organization {@code organizationId} who signed in at or after
+     * {@code since}: its members for {@link ParticipantIdentityType#ORGANIZATION_USER}, the users of its
+     * applications for {@link ParticipantIdentityType#APPLICATION_USER}.
+     */
+    Future<Long> countUsersSignedInSince(String organizationId, ParticipantIdentityType type, Date since);
 
     /** The system users. */
     Future<Page<SystemParticipantIdentity>> findSystemUsers(Pageable pageable);

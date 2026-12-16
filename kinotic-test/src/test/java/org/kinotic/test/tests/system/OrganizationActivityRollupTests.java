@@ -22,10 +22,12 @@ import org.kinotic.grind.api.repositories.TaskRecordRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.api.services.SystemJobService;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,6 +78,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     private OrganizationActivityRepository activityRepository;
 
     @Autowired
+    private OrganizationActivitySnapshotRepository snapshotRepository;
+
+    @Autowired
     private TaskRecordRepository taskRecords;
 
     private final List<String> started = new ArrayList<>();
@@ -97,6 +102,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     public void turnKinoticCloudOffAndRemoveTheActivity() throws Exception {
         await(asSystem(() -> organizationFeatureFlags.deleteById(FeatureFlag.idOf(DomainUtil.SYSTEM_ID, null, null, FeatureFlag.KINOTIC_CLOUD))));
         await(activityRepository.deleteByIdSync(organization.getId()));
+        for (OrganizationActivitySnapshot snapshot : await(organizationActivities.findHistory(organization.getId(), new Date(0)))) {
+            await(snapshotRepository.deleteByIdSync(snapshot.getId()));
+        }
         for (String id : started) {
             for (TaskRecord record : await(jobRuns.findTasks(id))) {
                 await(taskRecords.deleteByIdSync(record.getId()));
@@ -119,6 +127,14 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(0, activity.getLlmConnectionCount());
         assertNull(activity.getLlmFirstConnected());
         assertNotNull(activity.getRolledUp());
+        assertNotNull(activity.getFirstApplicationCreated(), "the rollup that first counts an application dates it");
+        assertFalse(activity.isActive(), "nobody signed in, chatted or deployed");
+
+        List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
+        assertEquals(1, history.size(), "the rollup records one snapshot of the day");
+        assertEquals(1, history.getFirst().getApplicationCount());
+        assertTrue(await(organizationActivities.findActiveTrend(new Date(0))).stream()
+                                                                             .anyMatch(point -> point.getOrganizationCount() >= 1));
 
         OrganizationActivitySummary summary = await(organizationActivities.findSummary(null));
         assertTrue(summary.isEnabled());
@@ -131,6 +147,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         runRollup();
 
         assertNull(await(activityRepository.findById(organization.getId())), "no activity is recorded while the flag is off");
+        assertTrue(await(organizationActivities.findHistory(organization.getId(), new Date(0))).isEmpty());
         assertFalse(await(organizationActivities.findSummary(null)).isEnabled());
     }
 
@@ -161,6 +178,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         started.add(run.getId());
         assertEquals(ExecutionStatus.COMPLETED, awaitFinished(run.getId()).getStatus());
         await(activityRepository.syncIndex());
+        await(snapshotRepository.syncIndex());
     }
 
     // the job manager starts the rollup when this context starts, and a run started while that one executes is refused

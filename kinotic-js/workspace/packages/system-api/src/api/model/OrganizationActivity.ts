@@ -31,11 +31,29 @@ export interface OrganizationActivity extends Identifiable<string> {
     /** The number of the organization's projects. */
     projectCount: number
 
+    /** The number of entity definitions the organization's projects model. */
+    entityDefinitionCount: number
+
     /** The number of users of the organization. */
     memberCount: number
 
+    /** The number of users of the organization who signed in in the 7 days before the rollup. */
+    activeMembersLast7Days: number
+
     /** The number of users of all the organization's applications. */
     applicationUserCount: number
+
+    /** The number of users of the organization's applications who signed in in the 7 days before the rollup. */
+    activeApplicationUsersLast7Days: number
+
+    /** The number of users of the organization's applications who signed in in the 30 days before the rollup. */
+    activeApplicationUsersLast30Days: number
+
+    /** The number of assistant conversations in the organization's applications updated in the 7 days before the rollup. */
+    conversationsLast7Days: number
+
+    /** The number of assistant conversations in the organization's applications updated in the 30 days before the rollup. */
+    conversationsLast30Days: number
 
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     llmConnectionCount: number
@@ -51,6 +69,21 @@ export interface OrganizationActivity extends Identifiable<string> {
 
     /** The number of the organization's project deploys started in the 30 days before the rollup. */
     deploysLast30Days: number
+
+    /**
+     * Whether, in the 7 days before the rollup, a member or an application user signed in, an assistant
+     * conversation was updated or a project deploy started.
+     */
+    active: boolean
+
+    /** When the rollups first counted an application of the organization, or null when none has. */
+    firstApplicationCreated: string | null
+
+    /** When the organization's first project deploy started, or null when none has. */
+    firstDeployed: string | null
+
+    /** When the first user of one of the organization's applications was created, or null when there is none. */
+    firstApplicationUserCreated: string | null
 
     /** When the rollup that wrote this ran. */
     rolledUp: string

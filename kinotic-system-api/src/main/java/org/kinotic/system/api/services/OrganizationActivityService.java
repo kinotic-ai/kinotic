@@ -5,9 +5,12 @@ import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
+import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
 
 import java.util.Date;
+import java.util.List;
 
 /**
  * How far each organization has come with Kinotic and how active it is, from the daily
@@ -46,5 +49,24 @@ public interface OrganizationActivityService {
      * @return the summary of the latest activity of those organizations
      */
     Future<OrganizationActivitySummary> findSummary(Date signedUpSince);
+
+    /**
+     * Returns the organization's activity on each day the rollup recorded it at or after the given time, the
+     * earliest day first.
+     *
+     * @param organizationId the organization whose activity to return
+     * @param since          the earliest day to include
+     * @return the organization's {@link OrganizationActivitySnapshot}s
+     */
+    Future<List<OrganizationActivitySnapshot>> findHistory(String organizationId, Date since);
+
+    /**
+     * Returns, for each day the rollup ran at or after the given time, how many organizations it recorded and
+     * how many of them were active, the earliest day first.
+     *
+     * @param since the earliest day to include
+     * @return one {@link OrganizationActivityTrendPoint} per day
+     */
+    Future<List<OrganizationActivityTrendPoint>> findActiveTrend(Date since);
 
 }
