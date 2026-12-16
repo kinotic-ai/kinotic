@@ -7,6 +7,8 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 
+import java.util.Date;
+
 /**
  * How far each organization has come with Kinotic and how active it is, from the daily
  * {@code organization-activity-rollup} system job, which records it while the system's
@@ -17,28 +19,32 @@ import org.kinotic.system.api.model.OrganizationActivitySummary;
 public interface OrganizationActivityService {
 
     /**
-     * Returns the latest activity of every organization.
+     * Returns the latest activity of the organizations that signed up at or after the given time.
      *
-     * @param pageable the page settings to use
+     * @param signedUpSince the earliest sign-up to include, or null to include every organization
+     * @param pageable      the page settings to use
      * @return a page of {@link OrganizationActivity}s
      */
-    Future<Page<OrganizationActivity>> findAll(Pageable pageable);
+    Future<Page<OrganizationActivity>> findAll(Date signedUpSince, Pageable pageable);
 
     /**
-     * Searches the latest activity of every organization.
+     * Searches the latest activity of the organizations that signed up at or after the given time.
      *
-     * @param searchText the text to match the activity against, such as an organization's name or country
-     * @param pageable   the page settings to use
+     * @param searchText    the text to match the activity against, such as an organization's name or country
+     * @param signedUpSince the earliest sign-up to include, or null to include every organization
+     * @param pageable      the page settings to use
      * @return a page of matching {@link OrganizationActivity}s
      */
-    Future<Page<OrganizationActivity>> search(String searchText, Pageable pageable);
+    Future<Page<OrganizationActivity>> search(String searchText, Date signedUpSince, Pageable pageable);
 
     /**
-     * Returns how many organizations reached each step from signing up to using Kinotic, where
-     * their founders signed up from, and whether the activity is being recorded.
+     * Returns, for the organizations that signed up at or after the given time, how many reached each
+     * step from signing up to using Kinotic and where their founders signed up from, and whether the
+     * activity is being recorded. The steps count each organization's activity as of the latest rollup.
      *
-     * @return the summary of the latest activity of every organization
+     * @param signedUpSince the earliest sign-up to include, or null to include every organization
+     * @return the summary of the latest activity of those organizations
      */
-    Future<OrganizationActivitySummary> findSummary();
+    Future<OrganizationActivitySummary> findSummary(Date signedUpSince);
 
 }

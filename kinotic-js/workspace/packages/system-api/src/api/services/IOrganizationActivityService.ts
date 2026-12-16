@@ -11,23 +11,27 @@ import type { OrganizationActivitySummary } from '@/api/model/OrganizationActivi
 export interface IOrganizationActivityService {
 
     /**
-     * Returns the latest activity of every organization.
+     * Returns the latest activity of the organizations that signed up at or after the given time.
+     * @param signedUpSince the earliest sign-up to include as an ISO-8601 instant, or null to include every organization
      * @param pageable the page settings to use
      */
-    findAll(pageable: Pageable): Promise<Page<OrganizationActivity>>
+    findAll(signedUpSince: string | null, pageable: Pageable): Promise<Page<OrganizationActivity>>
 
     /**
-     * Searches the latest activity of every organization.
+     * Searches the latest activity of the organizations that signed up at or after the given time.
      * @param searchText the text to match the activity against, such as an organization's name or country
+     * @param signedUpSince the earliest sign-up to include as an ISO-8601 instant, or null to include every organization
      * @param pageable the page settings to use
      */
-    search(searchText: string, pageable: Pageable): Promise<Page<OrganizationActivity>>
+    search(searchText: string, signedUpSince: string | null, pageable: Pageable): Promise<Page<OrganizationActivity>>
 
     /**
-     * Returns how many organizations reached each step from signing up to using Kinotic, where their
-     * founders signed up from, and whether the activity is being recorded.
+     * Returns, for the organizations that signed up at or after the given time, how many reached each
+     * step from signing up to using Kinotic and where their founders signed up from, and whether the
+     * activity is being recorded. The steps count each organization's activity as of the latest rollup.
+     * @param signedUpSince the earliest sign-up to include as an ISO-8601 instant, or null to include every organization
      */
-    findSummary(): Promise<OrganizationActivitySummary>
+    findSummary(signedUpSince: string | null): Promise<OrganizationActivitySummary>
 
 }
 
@@ -39,16 +43,16 @@ export class OrganizationActivityService implements IOrganizationActivityService
         this.serviceProxy = kinotic.serviceProxy(`${SYSTEM_API_ZONE}~org.kinotic.system.api.services.OrganizationActivityService`)
     }
 
-    public findAll(pageable: Pageable): Promise<Page<OrganizationActivity>> {
-        return this.serviceProxy.invoke('findAll', [pageable])
+    public findAll(signedUpSince: string | null, pageable: Pageable): Promise<Page<OrganizationActivity>> {
+        return this.serviceProxy.invoke('findAll', [signedUpSince, pageable])
     }
 
-    public search(searchText: string, pageable: Pageable): Promise<Page<OrganizationActivity>> {
-        return this.serviceProxy.invoke('search', [searchText, pageable])
+    public search(searchText: string, signedUpSince: string | null, pageable: Pageable): Promise<Page<OrganizationActivity>> {
+        return this.serviceProxy.invoke('search', [searchText, signedUpSince, pageable])
     }
 
-    public findSummary(): Promise<OrganizationActivitySummary> {
-        return this.serviceProxy.invoke('findSummary', [])
+    public findSummary(signedUpSince: string | null): Promise<OrganizationActivitySummary> {
+        return this.serviceProxy.invoke('findSummary', [signedUpSince])
     }
 
 }
