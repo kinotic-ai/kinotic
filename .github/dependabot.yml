@@ -1,5 +1,7 @@
 # Keeps the workflow actions current, including the ones pinned to commit SHAs, whose trailing
-# version comment Dependabot rewrites along with the SHA.
+# version comment Dependabot rewrites along with the SHA. An action release is proposed only once it
+# is 14 days old, so a compromised release has time to be caught and pulled first; dependabot-merge.yml
+# leaves every pull request that touches .github/ to the owner.
 #
 # Every JavaScript project gets security updates only: open-pull-requests-limit 0 turns off version
 # updates, which security updates are not subject to. Each project has its own entry and group, so a
@@ -14,6 +16,8 @@ updates:
       - /.github/actions/load-staged-images
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
     groups:
       github-actions:
         patterns:

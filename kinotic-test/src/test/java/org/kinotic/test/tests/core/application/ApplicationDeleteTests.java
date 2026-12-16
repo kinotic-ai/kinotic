@@ -13,6 +13,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.InviteEmailTemplate;
@@ -83,6 +84,7 @@ import org.kinotic.management.api.services.JobMonitoringService;
 import org.kinotic.management.api.services.MigrationService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.management.api.services.TenantService;
 import org.kinotic.management.api.services.security.ApplicationAccessService;
 import org.kinotic.management.api.services.security.MachineService;
@@ -100,6 +102,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -111,8 +114,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
  * its groups, the default group among them;
  * the view, conversation and preference the User Specific Experience kept for a user;
- * its sign-in providers and its tenant with theirs; its named queries; its entity definitions with their data, one
- * left by a project that no longer exists among them; the record of the migrations applied to its project; the
+ * its sign-in providers and feature flags, and its tenant with theirs; its named queries; its entity definitions with
+ * their data, one left by a project that no longer exists among them; the record of the migrations applied to its project; the
  * service directory entry of a service it registered; the record of a workload that ran for it and has ended; and a
  * job run made for it earlier, leaving the run of the delete as its only one. An
  * application created again under the same name starts with none of them. An application being deleted takes
@@ -166,6 +169,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private PasswordConfigurationService passwordConfigurations;
+
+    @Autowired
+    private OrganizationFeatureFlagService featureFlags;
 
     @Autowired
     private EntityDefinitionService entityDefinitionService;
@@ -250,6 +256,18 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                                                                                                       .setTenantId(tenant.getId())), null)));
         PasswordConfiguration applicationPassword = await(asAdministrator(() -> passwordConfigurations.save(password(appId, null))));
         PasswordConfiguration tenantPassword = await(asAdministrator(() -> passwordConfigurations.save(password(appId, tenant.getId()))));
+        FeatureFlag applicationFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                                    .setApplicationId(appId)
+                                                                                                    .setEnabled(true))));
+        FeatureFlag tenantFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                               .setApplicationId(appId)
+                                                                                               .setTenantId(tenant.getId())
+                                                                                               .setEnabled(false))));
+        // a flag of another application of the organization stays
+        String keptAppId = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Kept " + suffix(), "Keeps its flags", TenantManagement.TENANT_ADMINISTRATORS))).getId();
+        FeatureFlag keptFlag = await(asAdministrator(() -> featureFlags.save(new FeatureFlag().setName("checkout.newFlow")
+                                                                                             .setApplicationId(keptAppId)
+                                                                                             .setEnabled(true))));
         await(asAdministrator(() -> inviteEmailTemplates.save(new InviteEmailTemplate().setApplicationId(appId)
                                                                                        .setSubject("Join {{applicationName}}")
                                                                                        .setHtmlBody("<a href=\"{{acceptUrl}}\">Join</a>")
@@ -338,6 +356,11 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertNull(await(oidcConfigurations.findOwnedById(tenantProvider.getId(), organization.getId())));
         assertNull(await(passwordConfigurations.findById(applicationPassword.getId(), organization.getId())));
         assertNull(await(passwordConfigurations.findById(tenantPassword.getId(), organization.getId())));
+        List<String> flagsLeft = await(asAdministrator(() -> featureFlags.findAll(Pageable.ofSize(10)))).getContent()
+                                                                                                    .stream().map(FeatureFlag::getId).toList();
+        assertFalse(flagsLeft.contains(applicationFlag.getId()), flagsLeft.toString());
+        assertFalse(flagsLeft.contains(tenantFlag.getId()), flagsLeft.toString());
+        assertTrue(flagsLeft.contains(keptFlag.getId()), flagsLeft.toString());
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForApplication(appId))));

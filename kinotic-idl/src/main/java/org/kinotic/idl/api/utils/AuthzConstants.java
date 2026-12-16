@@ -109,6 +109,7 @@ public final class AuthzConstants {
     public static final String CAN_MANAGE_ALERTS = "can_manage_alerts";
     public static final String CAN_MANAGE_CLUSTER = "can_manage_cluster";
     public static final String CAN_MANAGE_DEPLOYMENTS = "can_manage_deployments";
+    public static final String CAN_MANAGE_FEATURE_FLAGS = "can_manage_feature_flags";
     public static final String CAN_MANAGE_INTEGRATIONS = "can_manage_integrations";
     public static final String CAN_MANAGE_MACHINES = "can_manage_machines";
     public static final String CAN_MANAGE_MEMBERS = "can_manage_members";
@@ -119,6 +120,7 @@ public final class AuthzConstants {
     public static final String CAN_READ_ALERTS = "can_read_alerts";
     public static final String CAN_READ_CLUSTER = "can_read_cluster";
     public static final String CAN_READ_DEPLOYMENTS = "can_read_deployments";
+    public static final String CAN_READ_FEATURE_FLAGS = "can_read_feature_flags";
     public static final String CAN_READ_INTEGRATIONS = "can_read_integrations";
     public static final String CAN_READ_JOBS = "can_read_jobs";
     public static final String CAN_READ_MACHINES = "can_read_machines";

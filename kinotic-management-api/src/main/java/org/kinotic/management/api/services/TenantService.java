@@ -74,8 +74,9 @@ public interface TenantService {
     Future<Page<Tenant>> findForApplicationByPrefix(String applicationId, String prefix, Pageable pageable);
 
     /**
-     * Deletes a tenant of the application, with its email and password sign-in. A tenant created again under the same
-     * id starts with no password sign-in of its own. No-op when the application has no tenant of that id.
+     * Deletes a tenant of the application, with its email and password sign-in and its feature flags. A tenant created
+     * again under the same id starts with no password sign-in and no feature flags of its own. No-op when the
+     * application has no tenant of that id.
      *
      * @param applicationId the application the tenant belongs to, one of the caller's organization's
      * @param tenantId      the tenant's id

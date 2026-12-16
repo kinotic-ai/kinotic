@@ -4,7 +4,8 @@ import { Application,
          SYSTEM_API_ZONE,
          type ApplicationParticipantIdentity,
          type OrganizationParticipantIdentity,
-         type PendingInviteSummary } from '@kinotic-ai/management-api'
+         type PendingInviteSummary,
+         type UiDeployment } from '@kinotic-ai/management-api'
 import type { IKinotic, IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
 
 /**
@@ -26,6 +27,12 @@ export interface ISystemOrganizationService {
     findApplications(organizationId: string, pageable: Pageable): Promise<Page<Application>>
 
     findProjects(organizationId: string, pageable: Pageable): Promise<Page<Project>>
+
+    /** The UI deployments of all the projects of one of the organization's applications, ordered by UI name. */
+    findApplicationUiDeployments(organizationId: string, applicationId: string): Promise<UiDeployment[]>
+
+    /** The UI deployments of one of the organization's projects, ordered by UI name. */
+    findProjectUiDeployments(organizationId: string, projectId: string): Promise<UiDeployment[]>
 
     findMembers(organizationId: string, pageable: Pageable): Promise<Page<OrganizationParticipantIdentity>>
 
@@ -69,6 +76,14 @@ export class SystemOrganizationService implements ISystemOrganizationService {
 
     public findProjects(organizationId: string, pageable: Pageable): Promise<Page<Project>> {
         return this.serviceProxy.invoke('findProjects', [organizationId, pageable])
+    }
+
+    public findApplicationUiDeployments(organizationId: string, applicationId: string): Promise<UiDeployment[]> {
+        return this.serviceProxy.invoke('findApplicationUiDeployments', [organizationId, applicationId])
+    }
+
+    public findProjectUiDeployments(organizationId: string, projectId: string): Promise<UiDeployment[]> {
+        return this.serviceProxy.invoke('findProjectUiDeployments', [organizationId, projectId])
     }
 
     public findMembers(organizationId: string, pageable: Pageable): Promise<Page<OrganizationParticipantIdentity>> {

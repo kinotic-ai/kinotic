@@ -12,6 +12,7 @@ import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.management.api.services.TenantService;
@@ -27,6 +28,7 @@ public class DefaultTenantService implements TenantService {
     private final ApplicationRepository applications;
     private final ApplicationStoreProvisioner provisioner;
     private final PasswordConfigurationService passwordConfigurationService;
+    private final FeatureFlagService featureFlagService;
     private final SecurityContext securityContext;
 
     @Override
@@ -86,6 +88,7 @@ public class DefaultTenantService implements TenantService {
         return tenantRepository.findById(applicationId, tenantId, organizationId)
                                .compose(tenant -> tenant == null ? Future.succeededFuture() : provisioner.removeTenant(tenant))
                                .compose(v -> passwordConfigurationService.deleteById(PasswordConfiguration.idOf(organizationId, applicationId, tenantId), organizationId))
+                               .compose(v -> featureFlagService.deleteAllForTenant(organizationId, applicationId, tenantId))
                                .compose(v -> tenantRepository.deleteById(applicationId, tenantId, organizationId));
     }
 

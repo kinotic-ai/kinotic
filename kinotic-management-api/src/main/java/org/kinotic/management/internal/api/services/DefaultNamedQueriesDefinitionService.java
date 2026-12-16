@@ -83,7 +83,7 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> saveSync(NamedQueriesDefinition definition) {
-        return requireNotDeleting(definition)
+        return requireScope(definition)
                 .compose(v -> requireStoredNotDeleting(definition.getId()))
                 .compose(v -> super.saveSync(definition))
                 .compose(this::evictModified);
@@ -103,7 +103,21 @@ public class DefaultNamedQueriesDefinitionService extends AbstractProjectScopedS
 
     @Override
     public Future<NamedQueriesDefinition> createSync(NamedQueriesDefinition definition) {
-        return requireNotDeleting(definition).compose(v -> super.createSync(definition)).compose(this::evictModified);
+        return requireScope(definition).compose(v -> super.createSync(definition)).compose(this::evictModified);
+    }
+
+    // A definition names an application of the caller's organization and, when it names a project, one of that
+    // application's projects
+    private Future<Void> requireScope(NamedQueriesDefinition definition) {
+        String organizationId = requireOrganizationId();
+        // composed so that a blank id fails the returned future instead of throwing
+        return Future.succeededFuture()
+                     .compose(v -> applications.requireById(definition.getApplicationId(), organizationId))
+                           .compose(application -> definition.getProjectId() == null
+                                   ? Future.succeededFuture()
+                                   : projects.requireOfApplication(definition.getProjectId(),
+                                                                   definition.getApplicationId(),
+                                                                   organizationId));
     }
 
     // Neither an application nor a project being deleted takes named queries; the application's mark is what

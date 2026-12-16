@@ -41,7 +41,7 @@ micro VMs sharing a host mount, and inotify events do not cross the VM boundary.
 | `KINOTIC_PROJECT_ID` | the project the checkout belongs to, named in the artifact report | required with credentials |
 | `KINOTIC_SYNC_REQUIRE_AUTHZ` | `true` when the server that started the workload checks requests: the sync then runs with `--requireAuthz` and stops at a published service that declares no authorization | — |
 | `KINOTIC_UI_SERVER_URL` | the address a browser reaches the project's application on, handed to every UI build as `KINOTIC_HOST`, `KINOTIC_PORT` and `KINOTIC_USE_SSL` under each of the prefixes `VITE_` and `PUBLIC_` | — |
-| `KINOTIC_SERVER_HOST/PORT/USE_SSL`, `KINOTIC_CLIENT_ID`, `KINOTIC_CLIENT_SECRET`, `KINOTIC_ORGANIZATION_ID` | machine identity and management server the CLI and the artifact report connect with; both are skipped when no credentials are present | — |
+| `KINOTIC_SERVER_HOST/PORT/USE_SSL`, `KINOTIC_CLIENT_ID`, `KINOTIC_CLIENT_SECRET` | machine identity and management server the CLI and the artifact report connect with; both are skipped when no credentials are present | — |
 | `KINOTIC_CLI_BIN` | overrides the kinotic CLI entry script (development/tests) | resolved from the image install |
 
 Entity sync runs `kinotic sync --publish` over the checkout, with `--requireAuthz` when
@@ -135,7 +135,7 @@ connects.
 |---|---|---|
 | `KINOTIC_PROJECT_ID` | the project the checkout belongs to | required |
 | `KINOTIC_WORKSPACE_DIR` | the checkout | `/workspace` |
-| `KINOTIC_SERVER_HOST/PORT/USE_SSL`, `KINOTIC_CLIENT_ID`, `KINOTIC_CLIENT_SECRET`, `KINOTIC_ORGANIZATION_ID` | the management server and the sync machine identity the SBOM is recorded as | required |
+| `KINOTIC_SERVER_HOST/PORT/USE_SSL`, `KINOTIC_CLIENT_ID`, `KINOTIC_CLIENT_SECRET` | the management server and the sync machine identity the SBOM is recorded as | required |
 
 `supervise.ts` — long-lived:
 
@@ -144,6 +144,7 @@ connects.
 | `KINOTIC_APP_DIR` | the read-only checkout mount | `/app` |
 | `KINOTIC_APP_ENTRY` | entry file relative to the checkout | `packages/microservices/main/src/main.ts` |
 | `KINOTIC_RELOAD_POLL_MS` | sentinel poll interval | `1000` |
+| `KINOTIC_ORGANIZATION_ID`, `KINOTIC_APPLICATION_ID` | the application the microservice belongs to, passed through to it and read with `deployedApplication()` from `@kinotic-ai/app-api` | set by the deployment |
 
 A microservice process that dies is respawned with a backoff doubling from 1s to 30s; a
 sentinel change restarts it immediately.

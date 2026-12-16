@@ -53,8 +53,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies a request is authorized as the gateway and the MCP endpoint authorize it, against the contracts the
  * directory holds and the system store: Sally, an editor of project A, edits A and is refused on B, with the
  * positional body a STOMP request carries and the named one a tool call carries; a CLI delegate of hers acts as
- * her within the CLI's ceiling; a member with no grant is refused the organization's members and its alert
- * inbox and its viewer is not; a check naming an application the member's scope lacks is made on the organization;
+ * her within the CLI's ceiling; a member with no grant is refused the organization's members, its alert
+ * inbox and its feature flags and its viewer is not, who reads the flags and is refused saving one; a check naming an application the member's scope lacks is made on the organization;
  * a function with no check passes on its zone; and the organization a migration seeds is administered by its
  * creator.
  */
@@ -66,6 +66,7 @@ public class RequestAuthorizationTests extends KinoticTestBase {
     private static final String MEMBER_SERVICE = "management-api~org.kinotic.management.api.services.security.MemberService";
     private static final String PERMISSION_SERVICE = "management-api~org.kinotic.management.api.services.security.PermissionService";
     private static final String ALERT_SERVICE = "management-api~org.kinotic.management.api.services.AlertService";
+    private static final String FEATURE_FLAG_SERVICE = "management-api~org.kinotic.management.api.services.OrganizationFeatureFlagService";
     // the organization V2__kinotic_test_users seeds, and the user it names as the creator
     private static final String SEEDED_ORGANIZATION_ID = TEST_ORG_ID;
     private static final String SEEDED_CREATOR_ID = "00000000-0000-0000-0000-000000000002";
@@ -198,6 +199,9 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         // every type of alert: no types, then the page
         List<Object> inbox = List.of(List.of(), Map.of("pageNumber", 0, "pageSize", 10));
         assertRefused(ALERT_SERVICE, "findAll", caller, inbox, "organization_can_read_alerts");
+        // the organization's own scope: a name, then no application and no tenant
+        List<Object> organizationFlag = Arrays.asList("checkout.newFlow", null, null);
+        assertRefused(FEATURE_FLAG_SERVICE, "isEnabled", caller, organizationFlag, "organization_can_read_feature_flags");
 
         // a listing of the caller's own access is admitted by the zone alone
         authorize(PERMISSION_SERVICE, "listAccessible", caller, List.of(ProjectService.RESOURCE_TYPE, AuthzConstants.CAN_READ));
@@ -210,6 +214,11 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         authorize(ALERT_SERVICE, "findAll", caller, inbox);
         authorize(ALERT_SERVICE, "countUnacknowledged", caller, List.of(List.of()));
         assertRefused(ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"), "organization_can_manage_alerts");
+        // the feature flags are read with the organization, and one is saved or deleted by who manages them
+        authorize(FEATURE_FLAG_SERVICE, "isEnabled", caller, organizationFlag);
+        authorize(FEATURE_FLAG_SERVICE, "findAll", caller, List.of(Map.of("pageNumber", 0, "pageSize", 10)));
+        assertRefused(FEATURE_FLAG_SERVICE, "save", caller, List.of(Map.of("name", "checkout.newFlow")), "organization_can_manage_feature_flags");
+        assertRefused(FEATURE_FLAG_SERVICE, "deleteById", caller, List.of("a-flag"), "organization_can_manage_feature_flags");
 
         // re-syncing the projects' index names no application, so the check is made on the organization, which
         // the organization's viewer holds no project permission on; an editor of projects granted on the

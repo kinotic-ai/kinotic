@@ -11,7 +11,7 @@
 
 ## Versioning: peer dependencies between workspace packages
 
-A workspace package that another workspace package augments at runtime (`core`, which `management-api` and `system-api` extend; `management-api`, which `system-api` extends) is declared as a **peerDependency** with `workspace:^`, plus a `workspace:*` devDependency for local builds. `bun publish` rewrites both from the versions `bun install` recorded in `bun.lock`: the peer becomes `^<current version of that package>`, the devDependency its exact version. So the floor a published consumer resolves against always names the version the package was built against, with nothing to edit by hand.
+A workspace package that another workspace package augments at runtime (`core`, which `management-api` and `system-api` extend; `management-api`, which `system-api` extends) is declared as a **peerDependency** with `workspace:^`, plus a `workspace:*` devDependency for local builds. `bun pm pack`, which packs each package for release, rewrites both from the versions `bun install` recorded in `bun.lock`: the peer becomes `^<current version of that package>`, the devDependency its exact version. So the floor a published consumer resolves against always names the version the package was built against, with nothing to edit by hand.
 
 What still moves by hand is the dependent's own `version`: a package is published only when its version is not on the registry yet, so when a package starts using a new API of one it augments, bump its `version` in the same change, or the publish that carries the new floor never happens.
 
