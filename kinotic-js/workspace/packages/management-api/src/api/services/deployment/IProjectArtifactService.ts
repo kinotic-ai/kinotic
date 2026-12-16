@@ -4,10 +4,10 @@ import type { ProjectArtifacts } from '@/api/model/deployment/ProjectArtifacts'
 import type { ProjectDependencies } from '@/api/model/deployment/ProjectDependencies'
 
 /**
- * Records the artifacts a project's deployment workloads find on the project's ProjectDeployment,
- * and the SBOM they generate as its ProjectDependencies. Every call is authorized by the caller's
- * organization alone, so any participant of the project's organization can report on the
- * project's behalf.
+ * Records what a project's deployment workloads report on the project's ProjectDeployment: the
+ * artifacts they find, why one of them failed, and the SBOM they generate as its
+ * ProjectDependencies. Every call is authorized by the caller's organization alone, so any
+ * participant of the project's organization can report on the project's behalf.
  */
 export interface IProjectArtifactService {
 
@@ -38,6 +38,17 @@ export interface IProjectArtifactService {
      */
     recordSbom(projectId: string, dependencyHash: string, dependencies: ProjectDependencies): Promise<void>
 
+    /**
+     * Records why one of the workloads of the project's most recent deployment run failed, as its
+     * failureReason, replacing an earlier report. When that workload's run ends unsuccessfully, the
+     * deployment fails with the reason, which the deployment's failureMessage then carries.
+     * @param projectId the project whose deployment ran the workload
+     * @param workloadId the sync or SBOM workload of the project's most recent deployment run
+     * @param reason what failed, at most 4,000 characters
+     * @return Promise resolving once the deployment record holds the report
+     */
+    recordWorkloadFailure(projectId: string, workloadId: string, reason: string): Promise<void>
+
 }
 
 export class ProjectArtifactService implements IProjectArtifactService {
@@ -54,6 +65,10 @@ export class ProjectArtifactService implements IProjectArtifactService {
 
     public recordSbom(projectId: string, dependencyHash: string, dependencies: ProjectDependencies): Promise<void> {
         return this.serviceProxy.invoke('recordSbom', [projectId, dependencyHash, dependencies])
+    }
+
+    public recordWorkloadFailure(projectId: string, workloadId: string, reason: string): Promise<void> {
+        return this.serviceProxy.invoke('recordWorkloadFailure', [projectId, workloadId, reason])
     }
 
 }
