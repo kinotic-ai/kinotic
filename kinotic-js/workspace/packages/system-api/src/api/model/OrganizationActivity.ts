@@ -16,6 +16,12 @@ export interface OrganizationActivity extends Identifiable<string> {
     /** When the organization was created. */
     created: string
 
+    /** The email of the user who founded the organization, or null when that is not known. */
+    founderEmail: string | null
+
+    /** The display name of the user who founded the organization, or null when that is not known. */
+    founderName: string | null
+
     /** The country its founder signed up from, or null when that is not known. */
     country: string | null
 

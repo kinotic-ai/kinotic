@@ -9,7 +9,9 @@ import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
+import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentityType;
+import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
@@ -109,6 +111,9 @@ public class OrganizationActivityRollupJob {
         Date monthAgo = Date.from(now.toInstant().minus(Duration.ofDays(30)));
         Future<OrganizationActivity> previous = activityRepository.findById(organizationId);
         Future<OrganizationSignUp> signUp = signUpRepository.findById(organizationId);
+        Future<ParticipantIdentity> founder = signUp.compose(record -> record != null
+                ? participantIdentityService.findById(record.getFounderId())
+                : Future.succeededFuture());
         Future<Long> applications = applicationRepository.countNotDeleting(organizationId);
         Future<Long> projects = projectRepository.count(organizationId);
         Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
@@ -121,7 +126,7 @@ public class OrganizationActivityRollupJob {
         Future<Long> deploysWeek = countDeploys(organizationId, weekAgo, now);
         Future<Long> deploysMonth = countDeploys(organizationId, monthAgo, now);
         Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
-        return Future.all(List.of(previous, signUp, applications, projects, entityDefinitions, identities, activeMembers,
+        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, activeMembers,
                                   activeApplicationUsersWeek, activeApplicationUsersMonth, conversationsWeek, conversationsMonth,
                                   deploysWeek, deploysMonth, firstDeploy))
                      .compose(v -> {
@@ -163,6 +168,10 @@ public class OrganizationActivityRollupJob {
                              activity.setCountry(signUp.result().getCountry())
                                      .setRegion(signUp.result().getRegion())
                                      .setDeviceType(signUp.result().getDeviceType());
+                         }
+                         if (founder.result() instanceof UserParticipantIdentity user) {
+                             activity.setFounderEmail(user.getEmail())
+                                     .setFounderName(user.getDisplayName());
                          }
                          return activityRepository.save(activity)
                                                   .compose(saved -> snapshotRepository.save(snapshotOf(saved)).map(saved));

@@ -6,13 +6,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
+import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
 import org.kinotic.domain.api.services.OrganizationService;
+import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
@@ -83,6 +88,12 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     @Autowired
     private TaskRecordRepository taskRecords;
 
+    @Autowired
+    private OrganizationSignUpRepository signUps;
+
+    @Autowired
+    private ParticipantIdentityService identities;
+
     private final List<String> started = new ArrayList<>();
 
     private Organization organization;
@@ -140,6 +151,34 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertTrue(summary.isEnabled());
         assertTrue(summary.getWithApplicationCount() >= 1);
         assertNotNull(summary.getRolledUp());
+    }
+
+    @Test
+    public void theFoundersSignUpIsCopiedOntoTheActivity() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        OrganizationParticipantIdentity founder = new OrganizationParticipantIdentity();
+        founder.setOrganizationId(organization.getId());
+        founder.setEmail("founder-" + suffix() + "@example.com");
+        founder.setDisplayName("Activity Founder");
+        founder = await(identities.createUser(founder, null));
+        await(signUps.saveSync(new OrganizationSignUp().setId(organization.getId())
+                                                       .setFounderId(founder.getId())
+                                                       .setCreated(new Date())
+                                                       .setCountry("US")
+                                                       .setRegion("CO")
+                                                       .setDeviceType(DeviceType.MOBILE)));
+        try {
+            runRollup();
+
+            OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+            assertEquals(founder.getEmail(), activity.getFounderEmail());
+            assertEquals("Activity Founder", activity.getFounderName());
+            assertEquals("US", activity.getCountry());
+            assertEquals(DeviceType.MOBILE, activity.getDeviceType());
+        } finally {
+            await(signUps.deleteByIdSync(organization.getId()));
+            await(identities.deleteById(founder.getId()));
+        }
     }
 
     @Test
