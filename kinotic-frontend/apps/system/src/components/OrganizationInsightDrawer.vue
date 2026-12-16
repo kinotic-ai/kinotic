@@ -100,7 +100,9 @@ const founder = computed(() => {
   return activity ? [
     { label: 'Name', icon: UserRound, value: activity.founderName ?? 'Not recorded' },
     { label: 'Email', icon: Mail, value: activity.founderEmail ?? 'Not recorded' },
-    { label: 'Ad', icon: Megaphone, value: adOf(activity) }
+    { label: 'Ad', icon: Megaphone, value: adOf(activity) },
+    { label: 'Meta campaign / ad', icon: Megaphone,
+      value: [activity.metaAdClick?.campaignId, activity.metaAdClick?.adId].filter(id => id).join(' / ') || 'Not recorded' }
   ] : []
 })
 

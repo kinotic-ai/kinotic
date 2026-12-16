@@ -260,10 +260,18 @@ function percentOf(count: number, funnel: ActivityFunnel): string {
   return `${percent}%`
 }
 
-// an ad is named by its utm_content within utm_source / utm_campaign; sign-ups without tags came from no ad
+// an ad is named by its utm_content within utm_source / utm_campaign, or by Meta's ids when its link had no tags;
+// sign-ups with neither came from no ad
 function adLabel(ad: CampaignFunnel): string {
   const parts = [ad.source, ad.campaign, ad.content].filter(part => part)
-  return parts.length > 0 ? parts.join(' / ') : 'No campaign'
+  const metaIds = [ad.metaCampaignId && `Meta campaign ${ad.metaCampaignId}`, ad.metaAdId && `ad ${ad.metaAdId}`].filter(part => part)
+  let ret = 'No campaign'
+  if (parts.length > 0) {
+    ret = parts.join(' / ')
+  } else if (metaIds.length > 0) {
+    ret = metaIds.join(' / ')
+  }
+  return ret
 }
 
 // the organizations whose sign-up was not recorded are counted as unknown
