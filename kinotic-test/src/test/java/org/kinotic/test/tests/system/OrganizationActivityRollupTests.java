@@ -8,6 +8,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.MetaAdClick;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.TenantManagement;
@@ -174,7 +175,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                                                        .setDeviceType(DeviceType.MOBILE)
                                                        .setUtmTags(new UtmTags().setSource("meta")
                                                                                 .setCampaign("launch-" + suffix())
-                                                                                .setContent("video-a"))));
+                                                                                .setContent("video-a"))
+                                                       .setMetaAdClick(new MetaAdClick().setCampaignId("120200000000001")
+                                                                                        .setAdId("120200000000003"))));
         try {
             runRollup();
 
@@ -190,6 +193,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                                                                                       .findFirst()
                                                                                       .orElseThrow();
             assertEquals("meta", campaign.getSource());
+            assertEquals("120200000000003", campaign.getMetaAdId());
+            assertEquals("120200000000001", activity.getMetaAdClick().getCampaignId());
             assertEquals(1, campaign.getFunnel().getOrganizationCount());
         } finally {
             await(signUps.deleteByIdSync(organization.getId()));

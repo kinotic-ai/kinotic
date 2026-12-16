@@ -1,5 +1,6 @@
 import type { Identifiable } from '@kinotic-ai/core'
 import type { DeviceType } from '@/api/model/DeviceType'
+import type { MetaAdClick } from '@/api/model/MetaAdClick'
 import type { UtmTags } from '@/api/model/UtmTags'
 
 /**
@@ -34,6 +35,9 @@ export interface OrganizationActivity extends Identifiable<string> {
 
     /** The UTM tags of the ad link that first brought its founder to the website, or null when none was recorded. */
     utmTags: UtmTags | null
+
+    /** Meta's click and ad ids of the link that brought its founder to the website, or null when none was recorded. */
+    metaAdClick: MetaAdClick | null
 
     /** The number of the organization's applications. */
     applicationCount: number

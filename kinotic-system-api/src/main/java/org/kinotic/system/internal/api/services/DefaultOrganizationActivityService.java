@@ -9,6 +9,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.MetaAdClick;
 import org.kinotic.domain.api.model.UtmTags;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
@@ -103,15 +104,13 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         Map<DeviceType, Long> countByDeviceType = new EnumMap<>(DeviceType.class);
         for (OrganizationActivity activity : activities) {
             count(funnel, activity);
-            UtmTags tags = activity.getUtmTags();
-            if (tags != null) {
-                // Arrays.asList keeps the null tags a List.of would refuse, and a list compares by its elements
-                CampaignFunnel ad = byCampaign.computeIfAbsent(Arrays.asList(tags.getSource(), tags.getCampaign(), tags.getContent()),
-                                                               key -> new CampaignFunnel().setSource(tags.getSource())
-                                                                                          .setCampaign(tags.getCampaign())
-                                                                                          .setContent(tags.getContent())
-                                                                                          .setFunnel(new ActivityFunnel()));
-                count(ad.getFunnel(), activity);
+            if (activity.getUtmTags() != null || activity.getMetaAdClick() != null) {
+                CampaignFunnel ad = adOf(activity);
+                // Arrays.asList keeps the null values a List.of would refuse, and a list compares by its elements
+                CampaignFunnel counted = byCampaign.computeIfAbsent(Arrays.asList(ad.getSource(), ad.getCampaign(), ad.getContent(),
+                                                                                  ad.getMetaCampaignId(), ad.getMetaAdId()),
+                                                                    key -> ad);
+                count(counted.getFunnel(), activity);
             }
             if (activity.getCountry() != null) {
                 countByCountry.merge(activity.getCountry(), 1L, Long::sum);
@@ -130,6 +129,18 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
                                                 .setCountByCountry(countByCountry)
                                                 .setCountByDeviceType(countByDeviceType)
                                                 .setRolledUp(rolledUp);
+    }
+
+    // an empty funnel of the ad that brought the activity's founder
+    private static CampaignFunnel adOf(OrganizationActivity activity) {
+        UtmTags tags = activity.getUtmTags();
+        MetaAdClick ids = activity.getMetaAdClick();
+        return new CampaignFunnel().setSource(tags != null ? tags.getSource() : null)
+                                   .setCampaign(tags != null ? tags.getCampaign() : null)
+                                   .setContent(tags != null ? tags.getContent() : null)
+                                   .setMetaCampaignId(ids != null ? ids.getCampaignId() : null)
+                                   .setMetaAdId(ids != null ? ids.getAdId() : null)
+                                   .setFunnel(new ActivityFunnel());
     }
 
     private static void count(ActivityFunnel funnel, OrganizationActivity activity) {

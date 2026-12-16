@@ -5,12 +5,13 @@
  * website's pixel sets on the parent domain, the visitor's Marketing choice from the website's cookie banner, whether
  * the visitor used the website footer's "Do Not Sell or Share My Personal Information" link, whether the browser sends
  * Global Privacy Control, the visitor's country, region and IP address from the website's /api/geo, and the UTM tags
- * of the link that first brought the visitor to the website. Never a name, email address or phone number.
+ * and Meta click and ad ids of the link that first brought the visitor to the website. Never a name, email address or phone number.
  */
 
 // Written by the Kinotic website's cookie banner (website/app/utils/consent.ts) on the parent domain.
 const CONSENT_COOKIE = 'kinotic-consent'
-// Written by the Kinotic website on the parent domain from the first landing URL that carried utm_* parameters.
+// Written by the Kinotic website on the parent domain from the first landing URL that carried utm_*, fbclid or fb_*_id
+// parameters, whatever the visitor's cookie choices.
 const UTM_COOKIE = 'kinotic-utm'
 const GEO_URL = 'https://kinotic.ai/api/geo'
 const GEO_TIMEOUT_MS = 3000
@@ -26,6 +27,7 @@ export interface AdAttribution {
   region: string | null
   clientIp: string | null
   utm: UtmTags | null
+  metaAd: MetaAdClick | null
 }
 
 /** The UTM tags of the link that first brought the visitor to the website. */
@@ -35,6 +37,14 @@ export interface UtmTags {
   campaign: string | null
   content: string | null
   term: string | null
+}
+
+/** Meta's ids of the click and the ad of the link that first brought the visitor to the website. */
+export interface MetaAdClick {
+  clickId: string | null
+  campaignId: string | null
+  adSetId: string | null
+  adId: string | null
 }
 
 function readCookie(name: string): string | null {
@@ -64,29 +74,31 @@ function readConsent(): { marketing: boolean, sharingOptOut: boolean } {
   return ret
 }
 
-// The tags from the UTM cookie; null without a readable cookie or when it carries no tag.
-function readUtmTags(): UtmTags | null {
-  let ret: UtmTags | null = null
+// The landing tags from the UTM cookie; an empty object without a readable cookie.
+function readLandingTags(): Record<string, unknown> {
+  let ret: Record<string, unknown> = {}
   const raw = readCookie(UTM_COOKIE)
   if (raw) {
     try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>
-      const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : null)
-      const tags: UtmTags = {
-        source: str(parsed.utm_source),
-        medium: str(parsed.utm_medium),
-        campaign: str(parsed.utm_campaign),
-        content: str(parsed.utm_content),
-        term: str(parsed.utm_term),
-      }
-      if (Object.values(tags).some(tag => tag !== null)) {
-        ret = tags
+      const parsed: unknown = JSON.parse(raw)
+      if (parsed !== null && typeof parsed === 'object') {
+        ret = parsed as Record<string, unknown>
       }
     } catch {
       // an unreadable value names no campaign
     }
   }
   return ret
+}
+
+// the values picked from the landing tags; null when none of them is set
+function pick<T extends object>(values: T): T | null {
+  return Object.values(values).some(value => value !== null) ? values : null
+}
+
+function tag(tags: Record<string, unknown>, key: string): string | null {
+  const value = tags[key]
+  return typeof value === 'string' && value.length > 0 ? value : null
 }
 
 interface Geo {
@@ -117,6 +129,7 @@ async function lookUpGeo(): Promise<Geo> {
 export async function collectAdAttribution(): Promise<AdAttribution> {
   // read before the location lookup, so the choice is the one at sign-up time
   const consent = readConsent()
+  const landing = readLandingTags()
   const geo = await lookUpGeo()
   return {
     fbc: readCookie('_fbc'),
@@ -124,6 +137,18 @@ export async function collectAdAttribution(): Promise<AdAttribution> {
     ...consent,
     globalPrivacyControl: (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true,
     ...geo,
-    utm: readUtmTags(),
+    utm: pick<UtmTags>({
+      source: tag(landing, 'utm_source'),
+      medium: tag(landing, 'utm_medium'),
+      campaign: tag(landing, 'utm_campaign'),
+      content: tag(landing, 'utm_content'),
+      term: tag(landing, 'utm_term'),
+    }),
+    metaAd: pick<MetaAdClick>({
+      clickId: tag(landing, 'fbclid'),
+      campaignId: tag(landing, 'fb_campaign_id'),
+      adSetId: tag(landing, 'fb_adset_id'),
+      adId: tag(landing, 'fb_ad_id'),
+    }),
   }
 }

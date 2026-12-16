@@ -6,6 +6,7 @@ import lombok.Setter;
 import lombok.experimental.Accessors;
 import org.kinotic.core.api.crud.Identifiable;
 import org.kinotic.domain.api.model.DeviceType;
+import org.kinotic.domain.api.model.MetaAdClick;
 import org.kinotic.domain.api.model.UtmTags;
 
 import java.util.Date;
@@ -46,6 +47,9 @@ public class OrganizationActivity implements Identifiable<String> {
 
     /** The UTM tags of the ad link that brought its founder to the website, or {@code null} when there were none. */
     private UtmTags utmTags;
+
+    /** Meta's click and ad ids of the link that brought its founder to the website, or {@code null} when it had none. */
+    private MetaAdClick metaAdClick;
 
     /** The number of the organization's applications. */
     private long applicationCount;

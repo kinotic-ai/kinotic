@@ -180,7 +180,8 @@ public class OrganizationActivityRollupJob {
                              activity.setCountry(signUp.result().getCountry())
                                      .setRegion(signUp.result().getRegion())
                                      .setDeviceType(signUp.result().getDeviceType())
-                                     .setUtmTags(signUp.result().getUtmTags());
+                                     .setUtmTags(signUp.result().getUtmTags())
+                                     .setMetaAdClick(signUp.result().getMetaAdClick());
                          }
                          if (founder.result() instanceof UserParticipantIdentity user) {
                              activity.setFounderEmail(user.getEmail())
