@@ -79,6 +79,19 @@ jobs:
         with:
           package_json_file: ${{ steps.release.outputs.dir }}/package.json
 
+      # core's tests start kinoticai/kinotic-server-test through testcontainers. The image is never on a
+      # registry, so the release builds it from the commit it packs.
+      - name: Set up JDK
+        if: inputs.packages == 'kinotic-js'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: '25'
+
+      - name: Build the test server image
+        if: inputs.packages == 'kinotic-js'
+        run: ./gradlew --no-daemon :kinotic-server-test:bootBuildImage
+
       - name: Pack kinotic-js
         if: inputs.packages == 'kinotic-js'
         working-directory: kinotic-js/workspace
