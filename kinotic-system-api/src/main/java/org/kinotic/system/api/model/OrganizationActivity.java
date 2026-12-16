@@ -28,6 +28,12 @@ public class OrganizationActivity implements Identifiable<String> {
     /** When the organization was created. */
     private Date created;
 
+    /** The email of the user who founded the organization, or {@code null} when that is not known. */
+    private String founderEmail;
+
+    /** The display name of the user who founded the organization, or {@code null} when that is not known. */
+    private String founderName;
+
     /** The country its founder signed up from, or {@code null} when that is not known. */
     private String country;
 

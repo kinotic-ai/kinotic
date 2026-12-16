@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_activity (
     id KEYWORD,
     organizationName KEYWORD,
     created DATE,
+    founderEmail KEYWORD,
+    founderName KEYWORD,
     country KEYWORD,
     region KEYWORD,
     deviceType KEYWORD,
