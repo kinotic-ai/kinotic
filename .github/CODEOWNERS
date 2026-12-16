@@ -1,0 +1,10 @@
+# What the npm release trusts: the workflows and actions, the Dependabot policy that updates them, the
+# scripts that pack each release, and the install policies (minimum release age, allowed builds) every
+# release installs under. A pull request changing any of them needs the owner's review, enforced by the
+# ruleset on develop that requires review from code owners.
+/.github/                                   @NavidMitchell
+/kinotic-js/workspace/scripts/              @NavidMitchell
+/kinotic-js/workspace/bunfig.toml           @NavidMitchell
+/kinotic-frontend/scripts/                  @NavidMitchell
+/kinotic-frontend/pnpm-workspace.yaml       @NavidMitchell
+/kinotic-js/kinotic-cli/pnpm-workspace.yaml @NavidMitchell
