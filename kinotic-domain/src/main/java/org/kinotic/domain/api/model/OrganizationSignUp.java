@@ -21,9 +21,6 @@ public class OrganizationSignUp implements Identifiable<String> {
     /** The organization's id. */
     private String id;
 
-    /** The id of the founder's identity, the organization's first user. */
-    private String founderId;
-
     /** When the sign-up created the organization. */
     private Date created;
 

@@ -9,8 +9,8 @@ import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.utils.DomainUtil;
 
 /**
- * The telemetry attributes of Kinotic OS's participants: the organization and the application of the participant's
- * scope, each when the scope has one. A system participant has neither.
+ * The telemetry attributes of Kinotic OS's participants: the layer of the participant's scope, and the organization
+ * and the application of that scope, each when the scope has one. A system participant has neither.
  */
 public class ScopedParticipantTelemetryAttributes implements ParticipantTelemetryAttributes {
 
@@ -19,6 +19,7 @@ public class ScopedParticipantTelemetryAttributes implements ParticipantTelemetr
         AttributesBuilder ret = Attributes.builder();
         if (participant instanceof ScopedParticipant scopedParticipant) {
             ParticipantScope scope = scopedParticipant.getScope();
+            ret.put(DomainUtil.PARTICIPANT_SCOPE_ATTRIBUTE, layerOf(scope));
             if (scope.organizationId() != null) {
                 ret.put(DomainUtil.ORGANIZATION_ID_ATTRIBUTE, scope.organizationId());
             }
@@ -27,5 +28,17 @@ public class ScopedParticipantTelemetryAttributes implements ParticipantTelemetr
             }
         }
         return ret.build();
+    }
+
+    private static String layerOf(ParticipantScope scope) {
+        String ret;
+        if (scope.applicationId() != null) {
+            ret = "application";
+        } else if (scope.organizationId() != null) {
+            ret = "organization";
+        } else {
+            ret = "system";
+        }
+        return ret;
     }
 }

@@ -2,7 +2,6 @@
 -- recorded while the system's kinotic.cloud feature flag is on, for the system's customer insights.
 CREATE TABLE IF NOT EXISTS kinotic_organization_sign_up (
     id KEYWORD,
-    founderId KEYWORD,
     created DATE,
     country KEYWORD,
     region KEYWORD,

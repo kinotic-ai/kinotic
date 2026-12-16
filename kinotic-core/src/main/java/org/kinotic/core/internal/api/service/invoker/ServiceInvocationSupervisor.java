@@ -510,7 +510,8 @@ public class ServiceInvocationSupervisor {
                                 .setAttribute(TelemetryUtil.RPC_METHOD, methodName);
         Participant participant = incomingEvent.sender();
         if (participant != null) {
-            String type = participant.getMetadata().get(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY);
+            Map<String, String> metadata = participant.getMetadata();
+            String type = metadata != null ? metadata.get(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY) : null;
             if (type != null) {
                 ret.setAttribute(TelemetryUtil.PARTICIPANT_TYPE, type);
             }

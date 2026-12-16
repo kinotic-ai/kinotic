@@ -42,7 +42,6 @@ public class OrganizationSignUpRecorder {
         try {
             AdAttribution attribution = AdAttribution.fromRequestBody(body);
             OrganizationSignUp signUp = new OrganizationSignUp().setId(founder.getOrganizationId())
-                                                                .setFounderId(founder.getId())
                                                                 .setCreated(new Date())
                                                                 .setCountry(attribution.country())
                                                                 .setRegion(attribution.region())

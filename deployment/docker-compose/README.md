@@ -248,7 +248,7 @@ nothing. The rules that matter:
 - **Tempo's metrics-generator** writes its own series to Mimir — `traces_spanmetrics_calls_total`
   and `traces_spanmetrics_latency_bucket`, labelled `service`, `span_name`, `span_kind`,
   `status_code`, `peer_service` on HTTP client spans to a named backend, and `kinotic_organization_id`,
-  `kinotic_application_id` and `kinotic_participant_type` on the servers' service invocations. These only exist
+  `kinotic_participant_type` and `kinotic_participant_scope` on the servers' service invocations. These only exist
   because `tempo.yml` enables the processors under `overrides`; the `metrics_generator.processor`
   block alone does nothing.
 - **Loki** promotes `service.name` to the `service_name` index label and keeps `trace_id` /

@@ -155,15 +155,15 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     }
 
     @Test
-    public void theFoundersSignUpIsCopiedOntoTheActivity() throws Exception {
+    public void theFounderAndTheirSignUpAreCopiedOntoTheActivity() throws Exception {
         await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
         OrganizationParticipantIdentity founder = new OrganizationParticipantIdentity();
         founder.setOrganizationId(organization.getId());
         founder.setEmail("founder-" + suffix() + "@example.com");
         founder.setDisplayName("Activity Founder");
         founder = await(identities.createUser(founder, null));
+        organization = await(organizations.save(organization.setCreatedBy(founder.getId())));
         await(signUps.saveSync(new OrganizationSignUp().setId(organization.getId())
-                                                       .setFounderId(founder.getId())
                                                        .setCreated(new Date())
                                                        .setCountry("US")
                                                        .setRegion("CO")

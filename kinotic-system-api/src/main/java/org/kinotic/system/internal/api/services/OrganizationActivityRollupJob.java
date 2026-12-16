@@ -59,7 +59,7 @@ public class OrganizationActivityRollupJob {
     private static final int PAGE_SIZE = 20;
     // the service calls each participant of an organization made, from the span metrics Tempo derives from the
     // servers' invocation spans; %s is the window
-    private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_application_id, kinotic_participant_type) "
+    private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_participant_type, kinotic_participant_scope) "
             + "(increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", kinotic_organization_id!=\"\"}[%s]))";
     private static final String ASSISTANT_TURNS_QUERY = "sum by (kinotic_organization_id) "
             + "(increase(traces_spanmetrics_calls_total{span_name=~\"invoke_agent .*\", kinotic_organization_id!=\"\"}[%s]))";
@@ -132,9 +132,9 @@ public class OrganizationActivityRollupJob {
         String organizationId = organization.getId();
         Future<OrganizationActivity> previous = activityRepository.findById(organizationId);
         Future<OrganizationSignUp> signUp = signUpRepository.findById(organizationId);
-        Future<ParticipantIdentity> founder = signUp.compose(record -> record != null
-                ? participantIdentityService.findById(record.getFounderId())
-                : Future.succeededFuture());
+        Future<ParticipantIdentity> founder = organization.getCreatedBy() != null
+                ? participantIdentityService.findById(organization.getCreatedBy())
+                : Future.succeededFuture();
         Future<Long> applications = applicationRepository.countNotDeleting(organizationId);
         Future<Long> projects = projectRepository.count(organizationId);
         Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
@@ -238,11 +238,11 @@ public class OrganizationActivityRollupJob {
         });
     }
 
-    // a participant's type and whether its calls name an application tell an organization's members, the users of
-    // its applications and its connected LLM assistants apart; a microservice's calls are none of them
+    // a participant's type and scope layer tell an organization's members, the users of its applications and its
+    // connected LLM assistants apart; a microservice's calls are none of them
     private static OrganizationCalls callsOf(JsonObject labels, long count) {
         String type = labels.getString("kinotic_participant_type", "");
-        boolean inApplication = !labels.getString("kinotic_application_id", "").isEmpty();
+        boolean inApplication = "application".equals(labels.getString("kinotic_participant_scope"));
         OrganizationCalls ret;
         if (ParticipantConstants.PARTICIPANT_TYPE_DELEGATE.equals(type)) {
             ret = new OrganizationCalls(0, 0, count, 0);
