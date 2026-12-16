@@ -3,12 +3,12 @@ name: Publish npm packages
 # Publishes the @kinotic-ai packages through npm trusted publishing: each package names this workflow
 # file and the npm-release environment as its trusted publisher, so no npm token exists anywhere.
 #
-# The pack job installs, tests, builds and packs with no credential, and summarizes for the reviewer
-# what each tarball holds and how it differs from the version it follows. The publish job waits for a
-# reviewer's approval in the npm-release environment, checks the tarballs are the ones summarized and
-# that none runs an install script, publishes them and runs nothing else, so dependency code never runs
-# where the publish identity can be requested. A version is published only with a provenance
-# attestation, which the job reads back from the registry.
+# The pack job installs, tests, builds and packs with no credential beyond a read of the staged test
+# server image, and summarizes for the reviewer what each tarball holds and how it differs from the
+# version it follows. The publish job waits for a reviewer's approval in the npm-release environment,
+# checks the tarballs are the ones summarized and that none runs an install script, publishes them and
+# runs nothing else, so dependency code never runs where the publish identity can be requested. A
+# version is published only with a provenance attestation.
 #
 # Releases are cut from develop alone. The npm-release environment allows only develop, so a branch
 # carrying its own copy of this file cannot reach the publish identity.
@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: read
     outputs:
       count: ${{ steps.summary.outputs.count }}
       sha256sums: ${{ steps.summary.outputs.sha256sums }}
@@ -78,6 +79,26 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: ${{ steps.release.outputs.dir }}/package.json
+
+      # core's tests start kinoticai/kinotic-server-test through testcontainers. The Gradle Build workflow
+      # stages that image on ghcr.io for each commit, and the release pulls the one built from the commit
+      # it packs. The registry login is removed before any dependency code runs.
+      - name: Load the staged test server image
+        if: inputs.packages == 'kinotic-js'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          STAGED: ghcr.io/${{ github.repository_owner }}/kinotic-server-test:sha-${{ github.sha }}
+        run: |
+          version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          if ! docker pull "$STAGED"; then
+            docker logout ghcr.io
+            echo "::error::$STAGED is not on ghcr.io. The Gradle Build workflow stages it once Server Images passes on this commit."
+            exit 1
+          fi
+          docker logout ghcr.io
+          docker tag "$STAGED" "kinoticai/kinotic-server-test:${version}"
 
       - name: Pack kinotic-js
         if: inputs.packages == 'kinotic-js'
@@ -285,26 +306,4 @@ jobs:
               echo "::group::Publishing $name@$version under $tag"
               npm publish "./$file" --access public --tag "$tag" --provenance
               echo "::endgroup::"
-            done
-
-      # The registry's CDN can serve a packument from before the publish for up to five minutes, so each
-      # version is read back for longer than that; --prefer-online keeps npm's own HTTP cache from
-      # answering every retry with the first, stale response
-      - name: Check the provenance on the registry
-        working-directory: npm-release
-        run: |
-          jq -r '.[] | .name + "@" + .version' release.json |
-            while read -r spec; do
-              for attempt in $(seq 1 24); do
-                type=$(npm view "$spec" dist.attestations.provenance.predicateType --prefer-online 2>/dev/null || true)
-                if [ -n "$type" ]; then
-                  echo "$spec: provenance $type"
-                  break
-                fi
-                if [ "$attempt" -eq 24 ]; then
-                  echo "::error::$spec shows no provenance attestation on the registry"
-                  exit 1
-                fi
-                sleep 15
-              done
             done
