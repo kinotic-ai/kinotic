@@ -198,8 +198,8 @@ importers:
         specifier: ^5.0.0-beta.6
         version: 5.0.0-beta.6
       '@kinotic-ai/kinotic-cli':
-        specifier: ^5.2.0-beta.58
-        version: 5.2.0-beta.58(@types/node@26.6.12)(magicast@0.5.4)(supports-color@8.1.1)(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
+        specifier: ^5.2.0-beta.59
+        version: 5.2.0-beta.59(@types/node@26.6.12)(magicast@0.5.4)(supports-color@8.1.1)(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.0
         version: 1.32.0(supports-color@8.1.1)(zod@4.6.7)
@@ -645,15 +645,10 @@ packages:
   '@kinotic-ai/idl@5.0.0-beta.6':
     resolution: {integrity: sha512-GemJ94ptLbrZ642NEqqd7sWVkSyH1ybTGU2WKeiVhvHYDwARt3DKLA/MOcxls6QsafFRisJUl0irGgHC9huQpA==}
 
-  '@kinotic-ai/kinotic-cli@5.2.0-beta.58':
-    resolution: {integrity: sha512-PJCcPVAa8NIZ53wiuXrFuGVWHoR9W5deK6V6qYtQbp/fzw6L1QR0jiMt2cozT+a16p/dQRQOhZHjMTMPGfR71Q==}
+  '@kinotic-ai/kinotic-cli@5.2.0-beta.59':
+    resolution: {integrity: sha512-Tf/rjYplo/OK9ViSzwlfwHv/TVt0c0nvkdVU9w8AaqlYKz2ToqCTVkkKIClhd4569HrAZPXdsurwb0h7L/iDPA==}
     engines: {node: '>=26.0.0'}
     hasBin: true
-
-  '@kinotic-ai/management-api@5.0.0-beta.92':
-    resolution: {integrity: sha512-6EUVjLKgw3ZQRoBq3mvWxmubDGKrd0Xo/rPOrJH80Ua3kI+9n5D6hLtzSK/IpY9tz9dvQ9sSyzTlyM87L8PIyA==}
-    peerDependencies:
-      '@kinotic-ai/core': ^5.0.0-beta.32
 
   '@kinotic-ai/management-api@5.0.0-beta.93':
     resolution: {integrity: sha512-+m0BME/JZFUHAwLTGfu6X+J3Z4F5/Gz2Yt1o07hBP797FeNPwAjgh2ZGa7CoUhdoAN/WNmqNvJUZwGRYRxYahA==}
@@ -2701,13 +2696,13 @@ snapshots:
 
   '@kinotic-ai/idl@5.0.0-beta.6': {}
 
-  '@kinotic-ai/kinotic-cli@5.2.0-beta.58(@types/node@26.6.12)(magicast@0.5.4)(supports-color@8.1.1)(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
+  '@kinotic-ai/kinotic-cli@5.2.0-beta.59(@types/node@26.6.12)(magicast@0.5.4)(supports-color@8.1.1)(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
     dependencies:
       '@inquirer/prompts': 8.5.2(@types/node@26.6.12)
       '@kinotic-ai/app-api': 5.0.0-beta.10(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))
       '@kinotic-ai/core': 5.0.0-beta.32(supports-color@8.1.1)
       '@kinotic-ai/idl': 5.0.0-beta.6
-      '@kinotic-ai/management-api': 5.0.0-beta.92(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
+      '@kinotic-ai/management-api': 5.0.0-beta.93(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/persistence': 5.0.0-beta.23(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/spawn': 5.0.0-beta.2
       '@oclif/core': 5.1.12
@@ -2726,16 +2721,6 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
-      - vite
-
-  '@kinotic-ai/management-api@5.0.0-beta.92(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
-    dependencies:
-      '@kinotic-ai/core': 5.0.0-beta.32(supports-color@8.1.1)
-      '@kinotic-ai/idl': 5.0.0-beta.6
-      '@kinotic-ai/persistence': 5.0.0-beta.23(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
-      rxjs: 7.8.2
-    transitivePeerDependencies:
-      - typescript
       - vite
 
   '@kinotic-ai/management-api@5.0.0-beta.93(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)(vite@7.3.7(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
