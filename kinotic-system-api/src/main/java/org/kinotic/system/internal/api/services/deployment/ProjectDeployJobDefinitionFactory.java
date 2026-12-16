@@ -26,6 +26,7 @@ import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
@@ -88,6 +89,7 @@ public class ProjectDeployJobDefinitionFactory {
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
+    private final WorkloadRepository workloadRepository;
     private final UiSitePublisher uiSitePublisher;
     private final ProjectDeployIdentityService projectDeployIdentityService;
     private final ProjectWorkloadFactory projectWorkloadFactory;
@@ -272,17 +274,30 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * Passes a foreground workload's run only when it exited cleanly. The node has removed the
-     * VM either way; the workload's record and logs stay as the run's outcome.
+     * Passes a foreground workload's run only when it exited cleanly, and otherwise fails naming the
+     * workload and how it ended, followed by the reason the workload reported for itself when it
+     * reported one. The node has removed the VM either way; the workload's record and logs stay as
+     * the run's outcome.
      */
-    private static Future<String> requireSucceeded(Workload finished, String role) {
+    private Future<String> requireSucceeded(Workload finished, String role) {
         Future<String> ret;
         if (finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode())) {
             ret = Future.succeededFuture(finished.getId());
         } else {
-            ret = Future.failedFuture(new IllegalStateException(
-                    role + " workload " + finished.getId() + " ended " + finished.getStatus()
-                            + " with exit code " + finished.getExitCode()));
+            String ended = role + " workload " + finished.getId() + " ended " + finished.getStatus()
+                    + " with exit code " + finished.getExitCode();
+            // the node's reply carries the run's outcome alone, so the reason the workload reported is read from its record
+            ret = workloadRepository.findById(finished.getId())
+                    // the run's outcome is reported whether or not its reason can be read
+                    .recover(error -> {
+                        log.warn("Could not read the failure reason of workload {}", finished.getId(), error);
+                        return Future.succeededFuture();
+                    })
+                    .compose(recorded -> {
+                        String reason = recorded != null ? recorded.getFailureReason() : null;
+                        String message = reason != null ? ended + ": " + reason : ended;
+                        return Future.failedFuture(new IllegalStateException(message));
+                    });
         }
         return ret;
     }

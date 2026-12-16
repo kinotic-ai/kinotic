@@ -25,6 +25,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -214,7 +215,7 @@ class LokiClientIntegrationTest {
         awaitQueryContains("org-a", workloadId, "after-" + run);
 
         String history = lokiClient.queryRange("org-a", "{workload_id=\"" + workloadId + "\"}",
-                                               boundaryMs - 60_000, boundaryMs, 100)
+                                               Instant.ofEpochMilli(boundaryMs - 60_000), Instant.ofEpochMilli(boundaryMs), 100)
                                    .toCompletionStage().toCompletableFuture()
                                    .get(10, TimeUnit.SECONDS)
                                    .toString();
@@ -298,7 +299,7 @@ class LokiClientIntegrationTest {
     private static String queryRange(String tenant, String workloadId) throws Exception {
         long now = System.currentTimeMillis();
         return lokiClient.queryRange(tenant, "{workload_id=\"" + workloadId + "\"}",
-                                     now - 300_000, now + 60_000, 100)
+                                     Instant.ofEpochMilli(now - 300_000), Instant.ofEpochMilli(now + 60_000), 100)
                          .toCompletionStage().toCompletableFuture()
                          .get(10, TimeUnit.SECONDS)
                          .toString();

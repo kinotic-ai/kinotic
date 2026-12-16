@@ -139,7 +139,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertNull(activity.getLlmFirstConnected());
         assertNotNull(activity.getRolledUp());
         assertNotNull(activity.getFirstApplicationCreated(), "the rollup that first counts an application dates it");
-        assertFalse(activity.isActive(), "nobody signed in, chatted or deployed");
+        assertFalse(activity.isActive(), "nobody in the organization made a call");
+        assertEquals(0, activity.getMemberCallsLast7Days());
 
         List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
         assertEquals(1, history.size(), "the rollup records one snapshot of the day");

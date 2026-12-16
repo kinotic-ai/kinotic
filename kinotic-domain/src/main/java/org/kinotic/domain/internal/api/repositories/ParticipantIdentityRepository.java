@@ -222,20 +222,6 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 .map(OrganizationParticipantIdentity.class::cast);
     }
 
-    /**
-     * The number of users of type {@code type} of organization {@code organizationId} who signed in at or after
-     * {@code since}.
-     */
-    public Future<Long> countUsersSignedInSince(String organizationId, ParticipantIdentityType type, Date since) {
-        Validate.notBlank(organizationId, "organizationId cannot be blank");
-        Validate.notNull(type, "type cannot be null");
-        Validate.notNull(since, "since cannot be null");
-        String from = since.toInstant().toString();
-        return count(b -> b.query(composeFilter(termFilter("type", type.name()),
-                                                termFilter("organizationId", organizationId),
-                                                Query.of(q -> q.range(r -> r.date(d -> d.field("lastSignedIn").gte(from)))))));
-    }
-
     /** The first user of any application of organization {@code organizationId}, or {@code null} when it has none. */
     public Future<ApplicationParticipantIdentity> findFirstApplicationUserOfOrganization(String organizationId) {
         Validate.notBlank(organizationId, "organizationId cannot be blank");

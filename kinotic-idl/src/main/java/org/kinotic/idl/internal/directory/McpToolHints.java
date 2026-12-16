@@ -45,14 +45,39 @@ record McpToolHints(boolean readOnly, boolean destructive, boolean idempotent, b
                                                              "register", "retry", "run", "send", "start",
                                                              "stop", "submit", "trigger", "upload");
 
-    static McpToolHints of(McpTool annotation) {
+    /**
+     * The hints served for a function: those of the nearest declaration that sets any hint, the method's
+     * {@link McpTool} before its {@link McpToolInfo}, all four as that declaration writes them; when neither
+     * sets one, those the function's name implies.
+     *
+     * @param methodMcpTool the function's own {@link McpTool}, or null
+     * @param mcpToolInfo   the function's {@link McpToolInfo}, or null
+     * @param functionName  the function name to read when no declaration sets a hint
+     * @return the hints to serve
+     */
+    static McpToolHints forFunction(McpTool methodMcpTool, McpToolInfo mcpToolInfo, String functionName) {
+        McpToolHints method = methodMcpTool != null ? of(methodMcpTool) : NONE;
+        McpToolHints info = mcpToolInfo != null ? of(mcpToolInfo) : NONE;
+        // an annotation reads every hint it leaves out as false, so one that sets none to true states none
+        McpToolHints ret;
+        if (!method.equals(NONE)) {
+            ret = method;
+        } else if (!info.equals(NONE)) {
+            ret = info;
+        } else {
+            ret = forFunctionName(functionName);
+        }
+        return ret;
+    }
+
+    private static McpToolHints of(McpTool annotation) {
         return new McpToolHints(annotation.readOnlyHint(),
                                 annotation.destructiveHint(),
                                 annotation.idempotentHint(),
                                 annotation.openWorldHint());
     }
 
-    static McpToolHints of(McpToolInfo annotation) {
+    private static McpToolHints of(McpToolInfo annotation) {
         return new McpToolHints(annotation.readOnlyHint(),
                                 annotation.destructiveHint(),
                                 annotation.idempotentHint(),

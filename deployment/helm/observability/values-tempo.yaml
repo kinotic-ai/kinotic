@@ -82,6 +82,11 @@ config: |
           # The backend a client span called, as the servers' peer-service mapping names it, so a
           # query can select or leave out the Elasticsearch, Loki, Tempo and Mimir calls
           - peer.service
+          # The organization and application of the participant a Kinotic server's span was made for, so the
+          # system's customer insights can count each organization's calls
+          - kinotic.organization.id
+          - kinotic.application.id
+          - kinotic.participant.type
         enable_target_info: true
       local_blocks:
         filter_server_spans: false

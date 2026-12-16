@@ -2,7 +2,9 @@
 # Elasticsearch's refresh interval to 50ms. Every Refresh.WaitFor write blocks until the next scheduled refresh,
 # 1s by default, which dominates the suites' run time. A lowest-priority catch-all index template covers every
 # index created afterwards, and the settings update covers any index created before it; an index a platform
-# template matches keeps the default interval. Never include this in a deployment's compose file.
+# template matches keeps the default interval. It also raises the node's shard limit from 1000 to 3000, because
+# the suites create an index per test application on one shared node. Never include this in a deployment's
+# compose file.
 services:
   kinotic-elasticsearch-test-settings:
     # The Elasticsearch image, for its curl, without the node's ports, volume or memory reservation
@@ -29,4 +31,7 @@ services:
         && curl --silent --show-error --fail-with-body -X PUT -H 'Content-Type: application/json'
         'http://kinotic-elasticsearch:9200/*/_settings?expand_wildcards=open&allow_no_indices=true'
         -d '{"index":{"refresh_interval":"50ms"}}'
+        && curl --silent --show-error --fail-with-body -X PUT -H 'Content-Type: application/json'
+        http://kinotic-elasticsearch:9200/_cluster/settings
+        -d '{"persistent":{"cluster.max_shards_per_node":3000}}'
     restart: "no"

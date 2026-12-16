@@ -22,6 +22,7 @@ public class KinoticTestComposeBoostrap {
 
     private static final int ELASTICSEARCH_PORT = 9200;
     private static final int LOKI_PORT = 3100;
+    private static final int MIMIR_PORT = 9009;
 
     private static volatile boolean containersReady = false;
     private static final Object containerLock = new Object();
@@ -83,11 +84,20 @@ public class KinoticTestComposeBoostrap {
 
             boolean lokiReady = ContainerHealthChecker.waitForContainerHealth(
                 "loki",
-                () -> ContainerHealthChecker.isLokiReady("127.0.0.1", LOKI_PORT),
+                () -> ContainerHealthChecker.isGrafanaBackendReady("127.0.0.1", LOKI_PORT),
                 90, 2000
             );
             if (!lokiReady) {
                 throw new RuntimeException("loki failed to become ready");
+            }
+
+            boolean mimirReady = ContainerHealthChecker.waitForContainerHealth(
+                "mimir",
+                () -> ContainerHealthChecker.isGrafanaBackendReady("127.0.0.1", MIMIR_PORT),
+                90, 2000
+            );
+            if (!mimirReady) {
+                throw new RuntimeException("mimir failed to become ready");
             }
 
             synchronized (containerLock) {
