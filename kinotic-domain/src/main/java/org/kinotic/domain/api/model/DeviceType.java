@@ -3,7 +3,7 @@ package org.kinotic.domain.api.model;
 import java.util.Locale;
 
 /**
- * The kind of device a browser request came from, as its {@code User-Agent} header tells it.
+ * The type of device a browser request came from, as its {@code User-Agent} header tells it.
  */
 public enum DeviceType {
 

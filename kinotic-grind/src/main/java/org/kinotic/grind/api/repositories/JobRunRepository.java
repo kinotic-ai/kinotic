@@ -241,6 +241,24 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
     }
 
     /**
+     * Counts the runs made for the organization whose job name starts with {@code namePrefix} and that
+     * started at or after {@code since}.
+     *
+     * @param namePrefix     the start of the job names to count
+     * @param organizationId the organization the runs were made for
+     * @param since          the earliest start to count
+     * @return a future that will complete with the number of runs
+     */
+    public Future<Long> countStartedSince(String namePrefix, String organizationId, Date since) {
+        Validate.notBlank(namePrefix, "namePrefix cannot be blank");
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(since, "since cannot be null");
+        return count(b -> b.query(composeFilter(Query.of(q -> q.prefix(p -> p.field("name").value(namePrefix))),
+                                                termFilter("organizationId", organizationId),
+                                                startedSinceFilter(since))));
+    }
+
+    /**
      * Returns the page of runs the given filter matches.
      *
      * @param filter   which runs to return

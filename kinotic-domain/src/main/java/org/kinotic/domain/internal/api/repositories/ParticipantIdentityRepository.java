@@ -1,10 +1,12 @@
 package org.kinotic.domain.internal.api.repositories;
 
+import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.DelegatingParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
@@ -165,6 +167,58 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
         Validate.notBlank(organizationId, "organizationId cannot be blank");
         return searchUsers(searchText, ParticipantIdentityType.ORGANIZATION_USER, termFilter("organizationId", organizationId), pageable)
                 .map(page -> page.map(OrganizationParticipantIdentity.class::cast));
+    }
+
+    /** The number of users of organization {@code organizationId}. */
+    public Future<Long> countOrganizationUsers(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return count(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.ORGANIZATION_USER.name()),
+                                                termFilter("organizationId", organizationId))));
+    }
+
+    /** The number of users of all the applications of organization {@code organizationId}. */
+    public Future<Long> countApplicationUsersOfOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return count(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.APPLICATION_USER.name()),
+                                                termFilter("organizationId", organizationId))));
+    }
+
+    /** The number of delegates of type {@code delegateType} authorized in organization {@code organizationId}. */
+    public Future<Long> countDelegatesOfOrganization(String organizationId, DelegateType delegateType) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(delegateType, "delegateType cannot be null");
+        return count(b -> b.query(delegatesOfOrganization(organizationId, delegateType)));
+    }
+
+    /**
+     * The first delegate of type {@code delegateType} authorized in organization {@code organizationId}, or
+     * {@code null} when there is none.
+     */
+    public Future<DelegatingParticipantIdentity> findFirstDelegateOfOrganization(String organizationId, DelegateType delegateType) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(delegateType, "delegateType cannot be null");
+        return findFirst(b -> b.query(delegatesOfOrganization(organizationId, delegateType))
+                               .sort(s -> s.field(f -> f.field("created").order(SortOrder.Asc))))
+                .map(DelegatingParticipantIdentity.class::cast);
+    }
+
+    /**
+     * The user of organization {@code organizationId} who signed in most recently, or {@code null} when none of
+     * its users has signed in.
+     */
+    public Future<OrganizationParticipantIdentity> findLatestSignedInOrganizationUser(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return findFirst(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.ORGANIZATION_USER.name()),
+                                                    termFilter("organizationId", organizationId),
+                                                    existsFilter("lastSignedIn")))
+                               .sort(s -> s.field(f -> f.field("lastSignedIn").order(SortOrder.Desc))))
+                .map(OrganizationParticipantIdentity.class::cast);
+    }
+
+    private Query delegatesOfOrganization(String organizationId, DelegateType delegateType) {
+        return composeFilter(termFilter("type", ParticipantIdentityType.DELEGATE.name()),
+                             termFilter("delegateType", delegateType.name()),
+                             termFilter("organizationId", organizationId));
     }
 
     private Future<Page<ParticipantIdentity>> findUsers(ParticipantIdentityType type, Query scope, Pageable pageable) {

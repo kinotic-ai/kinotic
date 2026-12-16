@@ -1,0 +1,166 @@
+package org.kinotic.test.tests.system;
+
+import io.vertx.core.Future;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.Organization;
+import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.services.OrganizationService;
+import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.grind.api.model.ExecutionStatus;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.TaskRecord;
+import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.grind.api.repositories.TaskRecordRepository;
+import org.kinotic.management.api.services.ApplicationService;
+import org.kinotic.management.api.services.OrganizationFeatureFlagService;
+import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.system.api.model.OrganizationActivitySummary;
+import org.kinotic.system.api.services.OrganizationActivityService;
+import org.kinotic.system.api.services.SystemJobService;
+import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.test.support.kinotic.KinoticTestBase;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The daily {@code organization-activity-rollup} system job as the system console's Customer Insights page reads it:
+ * every organization's activity is recorded while the system's {@code kinotic.cloud} flag is on, and nothing is
+ * recorded while it is off.
+ */
+@SpringBootTest
+public class OrganizationActivityRollupTests extends KinoticTestBase {
+
+    private static final String ROLLUP = "organization-activity-rollup";
+
+    @Autowired
+    private SystemJobService systemJobs;
+
+    @Autowired
+    private JobRunRepository jobRuns;
+
+    @Autowired
+    private OrganizationService organizations;
+
+    @Autowired
+    private ApplicationService applicationService;
+
+    @Autowired
+    private OrganizationFeatureFlagService organizationFeatureFlags;
+
+    @Autowired
+    private OrganizationActivityService organizationActivities;
+
+    @Autowired
+    private OrganizationActivityRepository activityRepository;
+
+    @Autowired
+    private TaskRecordRepository taskRecords;
+
+    private final List<String> started = new ArrayList<>();
+
+    private Organization organization;
+
+    @BeforeEach
+    public void createOrganizationWithAnApplication() throws Exception {
+        organization = await(organizations.create(new Organization().setName("Activity " + suffix())
+                                                                    .setDescription("Organization of one activity rollup test")));
+        OrganizationParticipant administrator = new DefaultOrganizationParticipant("activity-admin-" + suffix(), organization.getId(),
+                                                                                   Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
+                                                                                          ParticipantConstants.PARTICIPANT_TYPE_USER),
+                                                                                   List.of("ADMIN"));
+        await(runAs(administrator, () -> applicationService.createApplicationIfNotExist("Activity " + suffix(), "Is counted", TenantManagement.TENANT_ADMINISTRATORS)));
+    }
+
+    @AfterEach
+    public void turnKinoticCloudOffAndRemoveTheActivity() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.deleteById(FeatureFlag.idOf(DomainUtil.SYSTEM_ID, null, null, FeatureFlag.KINOTIC_CLOUD))));
+        await(activityRepository.deleteByIdSync(organization.getId()));
+        for (String id : started) {
+            for (TaskRecord record : await(jobRuns.findTasks(id))) {
+                await(taskRecords.deleteByIdSync(record.getId()));
+            }
+            await(jobRuns.deleteByIdSync(id));
+        }
+        started.clear();
+    }
+
+    @Test
+    public void everyOrganizationsActivityIsRecordedWhileKinoticCloudIsOn() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+
+        runRollup();
+
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        assertNotNull(activity, "the organization's activity is recorded");
+        assertEquals(organization.getName(), activity.getOrganizationName());
+        assertEquals(1, activity.getApplicationCount());
+        assertEquals(0, activity.getLlmConnectionCount());
+        assertNull(activity.getLlmFirstConnected());
+        assertNotNull(activity.getRolledUp());
+
+        OrganizationActivitySummary summary = await(organizationActivities.findSummary());
+        assertTrue(summary.isEnabled());
+        assertTrue(summary.getWithApplicationCount() >= 1);
+        assertNotNull(summary.getRolledUp());
+    }
+
+    @Test
+    public void nothingIsRecordedWhileKinoticCloudIsOff() throws Exception {
+        runRollup();
+
+        assertNull(await(activityRepository.findById(organization.getId())), "no activity is recorded while the flag is off");
+        assertFalse(await(organizationActivities.findSummary()).isEnabled());
+    }
+
+    private void runRollup() throws Exception {
+        awaitScheduledRun();
+        JobRun run = await(systemJobs.startSystemJob(ROLLUP));
+        started.add(run.getId());
+        assertEquals(ExecutionStatus.COMPLETED, awaitFinished(run.getId()).getStatus());
+        await(activityRepository.syncIndex());
+    }
+
+    // the job manager starts the rollup when this context starts, and a run started while that one executes is refused
+    private void awaitScheduledRun() throws Exception {
+        long deadline = System.currentTimeMillis() + 30_000;
+        JobRun latest = await(jobRuns.findLatestRun(ROLLUP, null));
+        while ((latest == null || latest.getStatus() == ExecutionStatus.RUNNING) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(250);
+            latest = await(jobRuns.findLatestRun(ROLLUP, null));
+        }
+        assertTrue(latest != null && latest.getStatus() != ExecutionStatus.RUNNING, "the manager's first run of the rollup did not end in time");
+    }
+
+    private JobRun awaitFinished(String jobRunId) throws Exception {
+        long deadline = System.currentTimeMillis() + 30_000;
+        JobRun ret = await(jobRuns.findRun(jobRunId));
+        while (ret.getStatus() == ExecutionStatus.RUNNING && System.currentTimeMillis() < deadline) {
+            Thread.sleep(200);
+            ret = await(jobRuns.findRun(jobRunId));
+        }
+        return ret;
+    }
+
+    private <T> Future<T> asSystem(Supplier<Future<T>> call) {
+        return runAs(new DefaultSystemParticipant("activity-system-" + suffix(), Map.of(), List.of()), call);
+    }
+
+}
