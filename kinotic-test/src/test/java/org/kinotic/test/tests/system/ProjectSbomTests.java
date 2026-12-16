@@ -260,6 +260,7 @@ public class ProjectSbomTests extends KinoticTestBase {
     public void theFailureTheSyncWorkloadReportsIsKeptOnTheWorkload() throws Exception {
         String projectId = deployedProject("failure-recorded");
         String syncWorkloadId = workload();
+        await(projectDeployments.recordSyncMachine(projectId, TEST_ORG_ID, SYNC_MACHINE_ID));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, syncWorkloadId, null, null)));
 
         await(runAs(syncMachine(), () -> projectArtifactService.recordWorkloadFailure(projectId, syncWorkloadId,
@@ -273,6 +274,7 @@ public class ProjectSbomTests extends KinoticTestBase {
     public void aFailureOfAWorkloadTheDeploymentDidNotRunIsRefused() throws Exception {
         String projectId = deployedProject("failure-other-workload");
         String otherWorkloadId = workload();
+        await(projectDeployments.recordSyncMachine(projectId, TEST_ORG_ID, SYNC_MACHINE_ID));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, workload(), null, null)));
 
         Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
@@ -280,6 +282,20 @@ public class ProjectSbomTests extends KinoticTestBase {
 
         assertTrue(failure.getMessage().contains("is not a sync or SBOM workload"), failure.getMessage());
         assertNull(await(workloads.findById(otherWorkloadId)).getFailureReason());
+    }
+
+    @Test
+    public void aFailureReportedByAnotherProjectsMachineIsRefused() throws Exception {
+        String projectId = deployedProject("failure-other-machine");
+        String syncWorkloadId = workload();
+        await(projectDeployments.recordSyncMachine(projectId, TEST_ORG_ID, "another-projects-sync-machine"));
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, syncWorkloadId, null, null)));
+
+        Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
+                () -> projectArtifactService.recordWorkloadFailure(projectId, syncWorkloadId, "failed"))));
+
+        assertTrue(failure.getMessage().contains("is not the sync machine of project"), failure.getMessage());
+        assertNull(await(workloads.findById(syncWorkloadId)).getFailureReason());
     }
 
     private String deployedProject(String projectId) throws Exception {

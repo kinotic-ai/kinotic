@@ -41,11 +41,12 @@ export interface IProjectArtifactService {
     /**
      * Records why one of the workloads of the project's most recent deployment run failed, as its
      * failureReason, replacing an earlier report. When that workload's run ends unsuccessfully, the
-     * deployment fails with the reason, which the deployment's failureMessage then carries.
+     * deployment fails with the reason, which the deployment's failureMessage then carries. Only the
+     * project's sync machine may report, and the call fails for any other caller.
      * @param projectId the project whose deployment ran the workload
      * @param workloadId the sync or SBOM workload of the project's most recent deployment run
      * @param reason what failed, at most 4,000 characters
-     * @return Promise resolving once the deployment record holds the report
+     * @return Promise resolving once the workload's record holds the report
      */
     recordWorkloadFailure(projectId: string, workloadId: string, reason: string): Promise<void>
 

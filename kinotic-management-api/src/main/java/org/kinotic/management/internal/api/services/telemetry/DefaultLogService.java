@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
@@ -171,7 +172,8 @@ public class DefaultLogService implements LogService {
     // The line as a terminal shows it: escapes and invisible controls removed, and only what the last
     // carriage return redraws, as a progress bar leaves it
     private static String plainText(String line) {
-        String text = INVISIBLE_CONTROLS.matcher(ANSI_ESCAPE.matcher(line).replaceAll("")).replaceAll("");
+        // a Docker line Alloy shipped untrimmed is stored with its line ending, which no terminal shows as text
+        String text = StringUtils.chomp(INVISIBLE_CONTROLS.matcher(ANSI_ESCAPE.matcher(line).replaceAll("")).replaceAll(""));
         String[] redraws = text.split("\r");
         String ret = "";
         for (int i = redraws.length - 1; i >= 0 && ret.isEmpty(); i--) {

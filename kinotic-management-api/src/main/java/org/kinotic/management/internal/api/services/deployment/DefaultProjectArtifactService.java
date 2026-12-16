@@ -128,7 +128,10 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
         return loadOwned(projectId, participant)
                 .compose(deployment -> {
-                    // the deployment names the workloads it runs, so a participant reports only on its own project's
+                    // a participant carries an organization and no project, so the deployment's own sync machine is
+                    // what ties the caller to this project
+                    Validate.isTrue(participant.getId().equals(deployment.getSyncMachineIdentityId()),
+                                    "Participant %s is not the sync machine of project %s", participant.getId(), projectId);
                     Validate.isTrue(workloadId.equals(deployment.getSyncWorkloadId())
                                             || workloadId.equals(deployment.getSbomWorkloadId()),
                                     "Workload %s is not a sync or SBOM workload of the most recent deployment of project %s",
