@@ -311,9 +311,12 @@ function indented(lines: string[]): string {
   return lines.map(line => `   ${line}`).join('\n')
 }
 
+function mostRecent(list: Project[]): Project | null {
+  return [...list].sort((a, b) => new Date(b.updated ?? 0).getTime() - new Date(a.updated ?? 0).getTime())[0] ?? null
+}
+
 /** The project updated most recently, which the page names and links to. */
-const latestProject = computed(() => [...projects.value]
-    .sort((a, b) => new Date(b.updated ?? 0).getTime() - new Date(a.updated ?? 0).getTime())[0] ?? null)
+const latestProject = computed(() => mostRecent(projects.value))
 
 function projectPath(project: Project): string {
   return `/application/${encodeURIComponent(project.applicationId)}/project/${encodeURIComponent(project.id ?? '')}`
@@ -423,27 +426,24 @@ async function loadRepositoryHost(): Promise<void> {
   repoHost.value = await repositoryHost()
 }
 
-async function loadProjects(): Promise<void> {
-  const page = await Kinotic.projects.findAll(Pageable.create(0, PROJECT_SAMPLE_SIZE))
-  projects.value = page.content ?? []
-}
-
 async function loadMcpClient(): Promise<void> {
   const page = await Kinotic.delegates.findMyDelegates(Pageable.create(0, DELEGATE_SAMPLE_SIZE))
   mcpClient.value = (page.content ?? []).find(delegate => delegate.enabled && delegate.delegateType === DelegateType.MCP_CLIENT) ?? null
 }
 
-async function loadDeployment(): Promise<void> {
-  const projectId = latestProject.value?.id
-  if (!projectId) return
-  const deployment = await Kinotic.projects.findDeployment(projectId)
+/** Reads the projects and where the latest one's deployment stands, and shows the two together. */
+async function loadProjects(): Promise<void> {
+  const found = (await Kinotic.projects.findAll(Pageable.create(0, PROJECT_SAMPLE_SIZE))).content ?? []
+  const projectId = mostRecent(found)?.id
+  const deployment = projectId ? await Kinotic.projects.findDeployment(projectId) : null
+  // set only once both are read, so the phase shown is always that of the project shown
+  projects.value = found
   deploymentPhase.value = deployment?.state.observed?.phase ?? null
 }
 
 /** Reads the state the steps are checked off from. */
 async function loadProgress(): Promise<void> {
   await Promise.all([loadProjects(), loadMcpClient()])
-  await loadDeployment()
 }
 
 // A deployment exists from the project's first push on
