@@ -1,6 +1,7 @@
 package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Context;
@@ -247,11 +248,15 @@ public class UseTurn {
 
     private void countTokens(String type, long tokens) {
         if (tokens > 0) {
-            telemetry.tokens().add(tokens, Attributes.builder()
-                                                     .put("kinotic.organization.id", participant.getScope().organizationId())
+            ParticipantScope scope = participant.getScope();
+            AttributesBuilder attributes = Attributes.builder()
+                                                     .put("kinotic.organization.id", scope.organizationId())
                                                      .put("gen_ai.response.model", model)
-                                                     .put("gen_ai.token.type", type)
-                                                     .build());
+                                                     .put("gen_ai.token.type", type);
+            if (scope.applicationId() != null) {
+                attributes.put("kinotic.application.id", scope.applicationId());
+            }
+            telemetry.tokens().add(tokens, attributes.build());
         }
     }
 }
