@@ -5,14 +5,6 @@ on:
     branches:
       - develop
       - main
-  # Runs the parts of the pipeline the change needs, as the changes job decides, against the merge
-  # result before a change lands.
-  # Staging to ghcr.io needs packages: write, which GitHub withholds from pull requests opened from
-  # forks, so those runs fail at staging; push the branch to this repository to build it.
-  pull_request:
-    branches:
-      - develop
-      - main
   # Nightly full run. This is what refreshes the 5.0.0-SNAPSHOT jars on Sonatype: the publish job
   # below is deliberately off the per-push path because its ~3.5 min of uploads gates nothing else.
   schedule:
@@ -73,10 +65,7 @@ jobs:
             done
           }
 
-          # A pull request is checked out as its merge commit, whose first parent is the base branch
-          if [ "$EVENT" = pull_request ]; then
-            classify < <(git diff --name-only HEAD^1 HEAD)
-          elif [ "$EVENT" = push ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
+          if [ "$EVENT" = push ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
             classify < <(git diff --name-only "$BEFORE" HEAD)
           else
             server=true
@@ -657,8 +646,8 @@ jobs:
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.GPG_KEY_NEW }}
           JRELEASER_GPG_PASSPHRASE: ${{ secrets.GPG_KEY_PASS_NEW }}
 
-  # Promotes the staged images and is the single required check for branch protection. Both live
-  # here so the promotion is the last thing the pipeline does and can gate on every suite at once.
+  # Promotes the staged images. It lives here so the promotion is the last thing the pipeline does
+  # and can gate on every suite at once.
   # A change that skips the server pipeline builds no images, so it promotes none.
   results:
     name: Build Result
