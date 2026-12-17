@@ -9,7 +9,7 @@ import org.kinotic.domain.api.model.ApplicationScoped;
 import java.util.Date;
 
 /**
- * Something a user of an application asked the Kinotic assistant of the User Specific Experience to remember,
+ * Something a user asked Kin, the assistant of the User Specific Experience, to remember,
  * such as how they like their data shown. The assistant follows the user's preferences in every turn. A
  * preference belongs to the user who stated it, and only that user reads or removes it.
  */

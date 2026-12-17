@@ -20,6 +20,11 @@ export enum UseEventType {
      */
     VIEW = 'VIEW',
     /**
+     * A page for the user to look at beside the conversation, such as the application the assistant just
+     * deployed; the event's text is the page's address.
+     */
+    PREVIEW = 'PREVIEW',
+    /**
      * The turn failed; the event's text says why.
      */
     ERROR = 'ERROR'

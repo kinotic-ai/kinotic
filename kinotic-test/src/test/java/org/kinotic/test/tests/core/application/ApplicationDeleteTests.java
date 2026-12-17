@@ -49,6 +49,8 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.model.events.JobRunEvent;
+import org.kinotic.grind.api.model.events.TasksDiscoveredEvent;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -83,6 +85,7 @@ import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -106,7 +109,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * service directory entry of a service it registered; the record of a workload that ran for it and has ended; and a
  * job run made for it earlier, leaving the run of the delete as its only one. An
  * application created again under the same name starts with none of them. An application being deleted takes
- * nothing new, holds no place against the organization's limit of applications, and is still deleted. Deleting a
+ * nothing new, holds no place against the organization's limit of applications, and is still deleted. Starting
+ * the delete answers with the recorded run, which goes on to delete the application. Deleting a
  * project on its own runs a job that deletes its named queries, its entity definitions with their data, the
  * record of its migrations, its service directory entry and its earlier job run, and leaves its application with
  * what is kept for its other project; a project being deleted takes no writes and no migrations
@@ -460,6 +464,31 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(asAdministrator(() -> applicationService.deleteById(appId)));
         assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
+    }
+
+    @Test
+    public void startingADeleteAnswersWithItsRunAndTheRunDeletesTheApplication() throws Exception {
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Started " + suffix(), "Deleted by a started job", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+        await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
+
+        JobRun run = await(asAdministrator(() -> applicationService.startDelete(appId)));
+
+        assertEquals("application-delete", run.getName());
+        assertEquals(appId, run.getApplicationId());
+
+        // a watch attaches to the run while it executes, replays its events from the start and ends with it; the
+        // task records are read from the replay because a search sees them only once the index refreshes
+        List<JobRunEvent> events = jobService.watchRun(run.getId()).collectList().block(Duration.ofMinutes(2));
+        assertFalse(events.isEmpty(), "the run ended before the watch attached");
+        TasksDiscoveredEvent discovered = assertInstanceOf(TasksDiscoveredEvent.class, events.getFirst());
+        List<String> tasks = discovered.tasks().stream().map(TaskRecord::getDescription).toList();
+        assertTrue(tasks.contains("Close the application"), tasks.toString());
+        assertEquals(ExecutionStatus.COMPLETED, await(asAdministrator(() -> jobMonitoring.findJobRun(run.getId()))).getStatus());
+        assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
+        assertEquals(0L, totalOf(projectRepository.findAllForApplication(appId, organization.getId(), Pageable.ofSize(1))));
+
+        assertNull(await(asAdministrator(() -> applicationService.startDelete(appId))));
     }
 
     @Test

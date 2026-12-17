@@ -25,8 +25,7 @@ servers:
       turnstile:
         siteKey: ""
       # kinotic.managementServer.metaConversions.*: reports each new organization to Meta's Conversions API
-      # as a Lead event, and its first deployment after an AI coding tool is connected as a
-      # CompleteRegistration; nothing is sent unless enabled, with the dataset id and the access token,
+      # as a Lead event, and its first deployment as a CompleteRegistration; nothing is sent unless enabled, with the dataset id and the access token,
       # which is mounted with metaConversions set below
       metaConversions:
         enabled: false
@@ -127,6 +126,15 @@ kinotic:
     # kinotic.domain.portalBaseUrl: the portal (no trailing slash), where the management server's
     # browser flows return and where the emailed verification and invite links open
     portalBaseUrl: "http://localhost:9090"
+    # kinotic.domain.use.* — the User Specific Experience
+    use:
+      # The most messages one member of an organization may send Kin in its portal on one
+      # UTC day. Empty sets no limit, which suits an installation whose own LLM account
+      # pays for its users.
+      memberDailyMessageLimit:
+      # The most messages the users of all of one organization's applications may send Kin
+      # together on one UTC day. Empty sets no limit.
+      applicationDailyMessageLimit:
     # kinotic.domain.email.* — outbound mail via Azure Communication Services
     email:
       # When false, no email is sent and every link a person must open (sign-up verification,

@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@kinotic-ai/core": "^5.0.0-beta.32",
-    "@kinotic-ai/kinotic-cli": "5.2.0-beta.59",
-    "@kinotic-ai/management-api": "5.0.0-beta.93",
+    "@kinotic-ai/kinotic-cli": "5.2.0-beta.61",
+    "@kinotic-ai/management-api": "5.0.0-beta.95",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/sdk-node": "^0.301.2"
   },
