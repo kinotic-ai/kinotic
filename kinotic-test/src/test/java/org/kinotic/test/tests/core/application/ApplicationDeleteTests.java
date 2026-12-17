@@ -49,6 +49,8 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.model.events.JobRunEvent;
+import org.kinotic.grind.api.model.events.TasksDiscoveredEvent;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -474,12 +476,14 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
         assertEquals("application-delete", run.getName());
         assertEquals(appId, run.getApplicationId());
-        List<String> tasks = await(asAdministrator(() -> jobMonitoring.findTasks(run.getId(), Pageable.ofSize(100))))
-                .getContent().stream().map(TaskRecord::getDescription).toList();
-        assertTrue(tasks.contains("Close the application"), tasks.toString());
 
-        // a watch attaches to the run while it executes and ends with it
-        jobService.watchRun(run.getId()).blockLast(Duration.ofMinutes(2));
+        // a watch attaches to the run while it executes, replays its events from the start and ends with it; the
+        // task records are read from the replay because a search sees them only once the index refreshes
+        List<JobRunEvent> events = jobService.watchRun(run.getId()).collectList().block(Duration.ofMinutes(2));
+        assertFalse(events.isEmpty(), "the run ended before the watch attached");
+        TasksDiscoveredEvent discovered = assertInstanceOf(TasksDiscoveredEvent.class, events.getFirst());
+        List<String> tasks = discovered.tasks().stream().map(TaskRecord::getDescription).toList();
+        assertTrue(tasks.contains("Close the application"), tasks.toString());
         assertEquals(ExecutionStatus.COMPLETED, await(asAdministrator(() -> jobMonitoring.findJobRun(run.getId()))).getStatus());
         assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
         assertEquals(0L, totalOf(projectRepository.findAllForApplication(appId, organization.getId(), Pageable.ofSize(1))));
