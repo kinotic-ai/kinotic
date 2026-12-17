@@ -1,4 +1,4 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;

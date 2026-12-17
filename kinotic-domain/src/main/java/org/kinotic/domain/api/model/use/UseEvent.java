@@ -1,4 +1,4 @@
-package org.kinotic.app.api.model.use;
+package org.kinotic.domain.api.model.use;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -6,7 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * One event of a chat turn with the Kinotic assistant.
+ * One event of a chat turn with Kin.
  */
 @Getter
 @Setter

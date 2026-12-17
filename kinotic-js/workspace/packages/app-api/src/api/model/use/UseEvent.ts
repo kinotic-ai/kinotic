@@ -3,7 +3,7 @@ import type { UseEventType } from '@/api/model/use/UseEventType'
 import type { UseViewInfo } from '@/api/model/use/UseViewInfo'
 
 /**
- * One event of a chat turn with the Kinotic assistant.
+ * One event of a chat turn with Kin.
  */
 export interface UseEvent {
 

@@ -1,4 +1,4 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
@@ -6,17 +6,17 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.domain.api.model.ApplicationKey;
-import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
+import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * What the users of an application asked the assistant to remember, each kept to the user who stated it: every
- * call names the user, and reads or changes that user's preferences in the application they are signed in to.
+ * What users asked the assistant to remember, each kept to the user who stated it: every call names the user, and
+ * reads or changes that user's preferences in the scope they are signed in to, an application's or an organization's.
  */
 @Component
 @RequiredArgsConstructor
@@ -30,9 +30,8 @@ public class UsePreferenceService {
     /**
      * @return the user's preferences, the oldest first
      */
-    public Future<List<UsePreference>> findPreferences(ApplicationParticipant participant) {
-        return preferenceRepository.findAllForOwner(new ApplicationKey(participant.getOrganizationId(), participant.getApplicationId()),
-                                                    participant.getId(), Pageable.ofSize(MAX_PREFERENCES))
+    public Future<List<UsePreference>> findPreferences(ScopedParticipant participant) {
+        return preferenceRepository.findAllForOwner(participant.getScope(), participant.getId(), Pageable.ofSize(MAX_PREFERENCES))
                                    .map(page -> page.getContent());
     }
 
@@ -42,31 +41,31 @@ public class UsePreferenceService {
      * @param text the preference, at most 500 characters
      * @return the stored preference; fails when the user already has 50
      */
-    public Future<UsePreference> savePreference(ApplicationParticipant participant, String text) {
+    public Future<UsePreference> savePreference(ScopedParticipant participant, String text) {
         Validate.notBlank(text, "text is required");
         Validate.isTrue(text.length() <= MAX_TEXT_LENGTH, "A preference holds at most %d characters", MAX_TEXT_LENGTH);
         return findPreferences(participant).compose(existing -> {
             Validate.validState(existing.size() < MAX_PREFERENCES,
                                 "%d preferences are remembered already; remove one first", MAX_PREFERENCES);
             UsePreference preference = new UsePreference().setId(UUID.randomUUID().toString())
-                                                                        .setOrganizationId(participant.getOrganizationId())
-                                                                        .setApplicationId(participant.getApplicationId())
+                                                                        .setOrganizationId(participant.getScope().organizationId())
+                                                                        .setApplicationId(participant.getScope().applicationId())
                                                                         .setOwnerId(participant.getId())
                                                                         .setText(text.strip())
                                                                         .setCreated(new Date());
             // refreshed before returning, since the next turn and the chat's list read the preferences right after
-            return preferenceRepository.createSync(preference, participant.getOrganizationId());
+            return preferenceRepository.createSync(preference, preference.getOrganizationId());
         });
     }
 
     /**
-     * Forgets a preference of the user; fails unless the user stated it in the application they are signed in to.
+     * Forgets a preference of the user; fails unless the user stated it in the scope they are signed in to.
      */
-    public Future<Void> deletePreference(ApplicationParticipant participant, String preferenceId) {
+    public Future<Void> deletePreference(ScopedParticipant participant, String preferenceId) {
         Validate.notBlank(preferenceId, "preferenceId is required");
-        return preferenceRepository.findById(preferenceId, participant.getOrganizationId()).compose(preference -> {
+        return preferenceRepository.findById(preferenceId, participant.getScope().organizationId()).compose(preference -> {
             if (preference == null
-                    || !participant.getApplicationId().equals(preference.getApplicationId())
+                    || !Objects.equals(participant.getScope().applicationId(), preference.getApplicationId())
                     || !participant.getId().equals(preference.getOwnerId())) {
                 throw new UseUnavailableException("That preference does not exist");
             }
