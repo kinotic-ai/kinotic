@@ -79,9 +79,6 @@ describe('Kinotic JS', () => {
         expect(await machineConnect(appServer(), 'no-such-machine', MACHINE_CLIENT_SECRET)).toBe('rejected')
         // a USER id with its correct password — ids without '@' resolve only to machines
         expect(await machineConnect(managementServer(), ORG_USER_ID, 'kinotic')).toBe('rejected')
-        // valid credentials but scope headers that contradict the machine's own scope
-        expect(await machineConnect(appServer(), MACHINE_CLIENT_ID, MACHINE_CLIENT_SECRET, E2E_ORGANIZATION_ID, 'e2e-datastream')).toBe('rejected')
-        expect(await machineConnect(appServer(), MACHINE_CLIENT_ID, MACHINE_CLIENT_SECRET, 'some-other-org')).toBe('rejected')
         // the OAuth surface does not speak client_credentials — machines connect, not mint
         const grant = await postForm(`${restBase()}/api/auth/oauth/token`,
                                      {grant_type: 'client_credentials',
@@ -89,18 +86,14 @@ describe('Kinotic JS', () => {
         expect(grant.status).toBe(400)
         expect((await grant.json()).error).toBe('unsupported_grant_type')
         // every connect pays the client's connection jitter delay before its only attempt,
-        // so five rejections need more than the default 5s test timeout
+        // so three rejections need more than the default 5s test timeout
     }, 60000)
 
     it('gives an organization-scope machine the organization\'s authority', async () => {
         // A project's deployment workloads synchronize entity definitions and publish the
         // project's services into its application's zone, both of which the organization does
-        // on its own behalf — so their machines carry no applicationId, and declaring one on
-        // the connection contradicts the scope the identity holds.
+        // on its own behalf, so their machines carry no applicationId.
         expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET)).toBe('connected')
-        expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET, E2E_ORGANIZATION_ID)).toBe('connected')
-        expect(await machineConnect(managementServer(), ORG_MACHINE_ID, MACHINE_CLIENT_SECRET,
-                                    E2E_ORGANIZATION_ID, 'e2e-mcp')).toBe('rejected')
     }, 60000)
 
     it('manages the machine lifecycle through MachineService', async () => {

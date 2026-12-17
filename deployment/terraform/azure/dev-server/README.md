@@ -6,17 +6,24 @@ root uses, and adds what a server peers depend on needs: a key vault for the ser
 storage, a storage account for Elasticsearch snapshots, the portal and the system console on
 the sites Worker at hostnames of the platform zone, and a hostname for each server's API.
 
+Each of the server's stacks has a workspace: `default` is production, the `dev` environment the
+table below names, and `stage` is stage (`../../proxmox/README.md`, "Stage"). The workspace selects
+the environment, whose settings are in `main.tf`: stage's names are `kinotic-stage-…`, its
+hostnames carry a `stage-` prefix, its sites domain is `stage.kinotic.io`, and it runs neither the
+license key server nor Summit 42, whose rows below are production's alone. The zone's settings
+and Total TLS are production's, and serve stage's hosts too.
+
 | Resource | Name | Purpose |
 |---|---|---|
 | Resource group | `rg-kinotic-dev` | Holds everything below but the service principal |
 | Sites storage account | `stkinoticdevsites` | Every site's files under `sites/<hostname>/`, private; the Worker reads with the SAS this root mints (`modules/sites`) |
 | Cloudflare sites Worker and routes | `kinotic-dev-sites` | Serves every published UI at `<app>--<ui>.<org>.kinotic.io` from the account, with the zone's settings and Total TLS (`modules/cloudflare-sites`) |
-| Cloudflare records and Worker routes | `portal.kinotic.ai`, `console.kinotic.ai`, and `dev-summit42.kinotic.ai` when `summit42_enabled` | The portal, the system console and Summit 42's UI, served by the Worker from `sites/<hostname>/` in the sites account, on the platform zone and never the customers' (`modules/cloudflare-sites`, as the cluster's portal and console) |
+| Cloudflare records and Worker routes | `portal.kinotic.ai`, `console.kinotic.ai`, and `dev-summit42.kinotic.ai` in production | The portal, the system console and Summit 42's UI, served by the Worker from `sites/<hostname>/` in the sites account, on the platform zone and never the customers' (`modules/cloudflare-sites`, as the cluster's portal and console) |
 | Cloudflare records | `apps-api.kinotic.io`, `*.apps-api.kinotic.io` | The app server and every application's API host `<organizationId>--<applicationId>.apps-api.kinotic.io`, proxied to the router's public address |
 | Cloudflare Turnstile site | `kinotic-dev portal` | The challenge the portal's find-my-organizations form presents at `portal.kinotic.ai`; the management server takes its site key from the proxmox root and its secret key from `secrets.yml` (`turnstile_secret_key`) |
 | Key vault | `kv-kinotic-dev` | The servers' secret storage (`kinotic.domain.secretStorage.backend: AZURE`) |
 | Storage account + container | `stkinoticdevsnapshots` / `elasticsearch-snapshots` | The nightly Elasticsearch snapshot repository, and the migration vehicle |
-| Cloudflare records | `api.kinotic.ai`, `system-api.kinotic.ai`, and `dev-summit42-api.kinotic.ai` when `summit42_enabled` | The router's public address, unproxied, for the management server, the system server and the Summit 42 server; `kinotic-dyndns.timer` on the host keeps them current with the DNS token |
+| Cloudflare records | `api.kinotic.ai`, `system-api.kinotic.ai`, and `dev-summit42-api.kinotic.ai` in production | The router's public address, unproxied, for the management server, the system server and the Summit 42 server; `kinotic-dyndns.timer` on the host keeps them current with the DNS token |
 | Service principal | `kinotic-dev-server` | The identity the servers run as: Storage Blob Data Contributor on the sites account, Contributor on the email service, Key Vault Secrets Officer on `kv-kinotic-dev` |
 | Service principal | `kinotic-dev-license-server` | The identity the license key server runs as: Key Vault Crypto User on `kinotic-license-signing` in `kv-kinotic-platform` alone, which signs license keys, and Contributor on the email service (`license-server.tf`) |
 | App registration | `Kinotic, Inc` (`azuread_application.license_console`) | Staff sign-in to the license key server's console, single-tenant, returning to `https://licenses-console.kinotic.ai/api/auth/staff/callback` |
@@ -53,8 +60,9 @@ whenever `kinotic-frontend` changes:
 ../deploy-ui.sh dev-server dev-server     # pnpm build --mode dev-server for apps/portal and apps/system, then upload
 ```
 
-The proxmox root reads this root's state file directly (`../azure/dev-server/terraform.tfstate`),
-so both are applied from the same checkout. Two outputs feed the servers:
+The proxmox root reads this root's state files directly (`terraform.tfstate`, and stage's
+`terraform.tfstate.d/stage/terraform.tfstate`), so both are applied from the same checkout. Stage's
+plans and outputs take `TF_WORKSPACE=stage`. Two outputs feed the servers:
 
 ```bash
 terraform output dev_server_env         # merged into every server's environment by the proxmox root
@@ -84,7 +92,8 @@ terraform output -raw system_sign_in_client_secret
 ```
 
 The console then shows the provider's callback URL. Its last segment is the provider's id, which goes in
-`system_sign_in_provider_id` (`local.auto.tfvars`) for the next apply to list that URL on the registration.
+`system_sign_in_provider_ids` (`local.auto.tfvars`) under the environment's name, `dev` or `stage`, for the
+next apply of that workspace to list that URL on its registration.
 
 `terraform destroy` removes the resource group with everything in it, the records in both
 zones, the service principal, and its role assignments. The snapshot account goes with the group, so

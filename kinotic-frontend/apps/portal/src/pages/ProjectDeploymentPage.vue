@@ -57,7 +57,12 @@
 
         <DashboardSection :icon="Globe" :tint="TINTS.purple" class="order-3" title="UIs" :count="uis.length"
                           description="Each is served from a site of its own. Remove takes the site down until the next deployment republishes it.">
-          <UiDeploymentsTable v-if="uis.length" :deployments="uis" @remove="confirmRemoveUi" />
+          <UiDeploymentsTable v-if="uis.length" :deployments="uis">
+            <template #actions="{ deployment }">
+              <Button label="Remove" icon="pi pi-trash" size="small" severity="danger" text
+                      @click="confirmRemoveUi(deployment)" />
+            </template>
+          </UiDeploymentsTable>
           <EmptyChartCharacter v-else class="py-6" title="No UI has been published yet" />
         </DashboardSection>
 
@@ -137,6 +142,7 @@
 
 <script setup lang="ts">
 import { computed, markRaw, onUnmounted, ref } from 'vue'
+import Button from 'primevue/button'
 import Column from 'primevue/column'
 import ConfirmDialog from 'primevue/confirmdialog'
 import DataTable from 'primevue/datatable'
@@ -146,7 +152,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { Activity, ArrowDown, Clock, GitCommitHorizontal, Globe, KeyRound, LaptopMinimalCheck, Server } from '@lucide/vue'
 import { DatetimeUtil, HeartbeatIcon, PageHeader, shortSha, showErrorToast, EmptyChartCharacter, HEARTBEAT_TINTS } from '@kinotic-ai/frontend-common'
-import { JobRunProgress, ProjectDeployResultNames, WatchEventsTimeline, WorkloadLogsDialog, deploymentStatusSeverity,
+import { JobRunProgress, ProjectDeployResultNames, UiDeploymentsTable, WatchEventsTimeline, WorkloadLogsDialog, deploymentStatusSeverity,
          observedPhaseSeverity, deploymentHeartbeat } from '@kinotic-ai/frontend-common/management'
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { DeploymentStatusType,
@@ -158,7 +164,6 @@ import { DeploymentStatusType,
          WatchedType } from '@kinotic-ai/management-api'
 import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
 import MicroserviceDeploymentsTable from '@/components/MicroserviceDeploymentsTable.vue'
-import UiDeploymentsTable from '@/components/UiDeploymentsTable.vue'
 import { DashboardSection, StatCard, TINTS } from '@kinotic-ai/frontend-common'
 
 /** One row — a machine the deployment provisioned, labelled by the workload it authenticates. */
@@ -171,8 +176,9 @@ interface MachineRow extends MachineParticipantIdentity {
  * rendered live by JobRunProgress with the build log and the artifacts on their rows, the
  * microservices it has ensured with their log, restart and removal, the UIs it has published
  * with their sites, retry and removal, and the machine identities its workloads connect as.
- * Polls the deployment record so a new push swaps in its job run while the page is open, and
- * the UIs while a site is still provisioning.
+ * Polls the deployment record so a new push swaps in its job run while the page is open, the
+ * microservices while a restart or a removal is in progress, and the UIs while a site is still
+ * provisioning.
  */
 const props = defineProps<{
   applicationId: string
@@ -251,9 +257,12 @@ async function loadDeployment(): Promise<void> {
     deployment.value = await Kinotic.projects.findDeployment(props.projectId)
     error.value = null
     // a deployment ensures the microservices, publishes the UIs and provisions the machines it
-    // needs, so the listings only change with a run, or with an action taken here; a site
-    // keeps being checked after the run, so those are watched until they are reconciled
-    if (deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId) {
+    // needs, so the listings change with a run, or with an action taken here. A restart or a
+    // removal is answered by the microservice's worker after the call returns, and a removal
+    // deletes its machine too, so everything is re-read until the microservices are reconciled;
+    // a site keeps being checked after the run, so the UIs are watched the same way
+    const runChanged = deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId
+    if (runChanged || microservices.value.some(microservice => !microservice.state.reconciled)) {
       await loadDetails()
     } else if (uis.value.some(ui => !ui.state.reconciled)) {
       await loadUis()

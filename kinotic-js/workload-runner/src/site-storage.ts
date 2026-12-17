@@ -87,11 +87,18 @@ export async function deleteBlob(site: SiteTarget, name: string): Promise<void> 
 }
 
 /**
+ * The folder of a site's directory that holds what Kinotic stores beside the published UI, such as the views
+ * its users had built. A publish writes and deletes nothing in it.
+ */
+export const RESERVED_DIR = '_kinotic/'
+
+/**
  * Deletes every file of the site that a publish of another commit wrote, then the directories
- * that are empty for it. Files of the given commit stay.
+ * that are empty for it. Files of the given commit stay, and so does everything under {@link RESERVED_DIR}.
  */
 export async function deleteFilesOfOtherCommits(site: SiteTarget, commitSha: string): Promise<number> {
-    const blobs = await listBlobs(site)
+    const reserved = `${site.directory}/${RESERVED_DIR}`
+    const blobs = (await listBlobs(site)).filter(blob => !blob.name.startsWith(reserved))
     const stale = blobs.filter(blob => !blob.isDirectory && blob.commit !== commitSha)
     for (const blob of stale) {
         await deleteBlob(site, blob.name)

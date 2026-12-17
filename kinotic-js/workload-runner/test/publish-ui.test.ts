@@ -39,6 +39,9 @@ describe.skipIf(!azurite)('publish-ui entrypoint (against Azurite)', () => {
         // a file an earlier publish left behind, stamped with its commit
         const stale = await putBlob('admin.apps.kinotic.test/assets/old.js', '// stale', { 'x-ms-meta-commit': 'b'.repeat(40) })
         expect(stale.status).toBe(201)
+        // a view built for a user of the application, which no commit published
+        const view = await putBlob('admin.apps.kinotic.test/_kinotic/views/user/view/1/view.js', '// view')
+        expect(view.status).toBe(201)
 
         const result = spawnSync('bun', [PUBLISH], {
             env: { ...process.env, KINOTIC_UI_UPLOAD_URLS: uploadUrls, KINOTIC_UI_COMMIT: sha, KINOTIC_WORKSPACE_DIR: workspaceDir },
@@ -70,6 +73,22 @@ describe.skipIf(!azurite)('publish-ui entrypoint (against Azurite)', () => {
         expect(index.headers.get('x-ms-meta-commit')).toBe(sha)
 
         expect((await readBlob('admin.apps.kinotic.test/assets/old.js')).status).toBe(404)
+        expect((await readBlob('admin.apps.kinotic.test/_kinotic/views/user/view/1/view.js')).status).toBe(200)
+    }, 60_000)
+
+    it('fails before uploading anything when a UI ships files in the folder a site keeps for Kinotic', async () => {
+        mkdirSync(join(workspaceDir, 'packages', 'ui', 'admin', 'dist', '_kinotic'), { recursive: true })
+        writeFileSync(join(workspaceDir, 'packages', 'ui', 'admin', 'dist', '_kinotic', 'file.js'), '// taken')
+
+        const result = spawnSync('bun', [PUBLISH], {
+            env: { ...process.env, KINOTIC_UI_UPLOAD_URLS: JSON.stringify({ admin: siteUrl('reserved.apps.kinotic.test') }),
+                   KINOTIC_UI_COMMIT: 'd'.repeat(40), KINOTIC_WORKSPACE_DIR: workspaceDir },
+            encoding: 'utf-8',
+        })
+
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain('_kinotic/')
+        expect((await readBlob('reserved.apps.kinotic.test/index.html')).status).toBe(404)
     }, 60_000)
 
     it('fails when a UI was not built', async () => {

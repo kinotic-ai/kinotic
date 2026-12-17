@@ -8,3 +8,5 @@
 # Local values: the API token, this host's disks and addresses
 *.auto.tfvars
 
+# What redeploy.sh last deployed to each stack
+*.auto.tfvars.json

@@ -45,12 +45,18 @@ public class AzuriteSiteStorageService implements SiteStorageService {
     }
 
     @Override
+    public Future<String> issueFolderUploadUrl(String hostname, String folder, Duration ttl) {
+        Validate.notBlank(folder, "folder cannot be blank");
+        return issue(hostname + "/" + folder, ttl, new BlobContainerSasPermission().setCreatePermission(true).setWritePermission(true));
+    }
+
+    @Override
     public Future<String> issueRemovalUrl(String hostname, Duration ttl) {
         return issue(hostname, ttl, new BlobContainerSasPermission().setListPermission(true).setDeletePermission(true));
     }
 
-    private Future<String> issue(String hostname, Duration ttl, BlobContainerSasPermission permission) {
-        Validate.notBlank(hostname, "hostname cannot be blank");
+    private Future<String> issue(String directory, Duration ttl, BlobContainerSasPermission permission) {
+        Validate.notBlank(directory, "directory cannot be blank");
         Validate.notNull(ttl, "ttl is required");
         UiDeploymentProperties properties = kinoticProperties.getSystemApi().getUiDeployment();
         // signing is local, so the client never connects
@@ -60,7 +66,7 @@ public class AzuriteSiteStorageService implements SiteStorageService {
                                                        .buildClient()
                                                        .generateSas(new BlobServiceSasSignatureValues(OffsetDateTime.now(ZoneOffset.UTC).plus(ttl),
                                                                                                       permission));
-        return Future.succeededFuture(properties.resolveSiteDirectoryUrl(hostname) + "?" + token);
+        return Future.succeededFuture(properties.resolveSiteDirectoryUrl(directory) + "?" + token);
     }
 
 }

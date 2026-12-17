@@ -188,6 +188,26 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
                                        .sort(so -> so.field(f -> f.field("updated").order(SortOrder.Asc))));
     }
 
+    /**
+     * The workloads made by the given record whose run has ended.
+     */
+    public Future<Page<Workload>> findEndedFor(WatchedParent parent, Pageable pageable) {
+        Validate.notNull(parent, "parent cannot be null");
+        return findAll(pageable, b -> b.query(composeFilter(termFilter("state.parent", parent.value()),
+                                                            statusIn(WorkloadStatus::isComplete))));
+    }
+
+    /**
+     * The workloads run for the given application whose run has ended.
+     */
+    public Future<Page<Workload>> findEndedForApplication(String applicationId, String organizationId, Pageable pageable) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return findAll(pageable, b -> b.query(composeFilter(termFilter("organizationId", organizationId),
+                                                            termFilter("applicationId", applicationId),
+                                                            statusIn(WorkloadStatus::isComplete))));
+    }
+
     private static Query statusIn(Predicate<WorkloadStatus> which) {
         List<FieldValue> statuses = Stream.of(WorkloadStatus.values())
                                           .filter(which)
@@ -222,6 +242,19 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      */
     public Future<Boolean> endRunSync(String workloadId, WorkloadStatus status, Integer exitCode, String source) {
         return runScript(workloadId, END_RUN, status, exitCode, source);
+    }
+
+    /**
+     * Records why the workload's run failed, replacing an earlier report, leaving every other field as
+     * it is.
+     * @param workloadId the workload that failed
+     * @param reason     why, as the workload reported it
+     */
+    public Future<Void> recordFailureReason(String workloadId, String reason) {
+        Validate.notBlank(workloadId, "workloadId cannot be blank");
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("failureReason", reason);
+        return crudServiceTemplate.partialUpdateSync(indexName, workloadId, fields, false);
     }
 
     // The order of a run and its terminal statuses go in as parameters, so the scripts and

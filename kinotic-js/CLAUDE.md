@@ -23,7 +23,7 @@ Its versions start at `5.0.0-beta.3`: `5.0.0-beta.1` and `5.0.0-beta.2` on the r
 package of the same name with other contents, which peer-depends on `management-api`, and the
 registry's `latest` tag still names `5.0.0-beta.1`.
 
-Inside `workspace/`, `bun publish` writes each `workspace:` dependency as the version
+Inside `workspace/`, `bun pm pack` writes each `workspace:` dependency as the version
 `bun.lock` records (see `workspace/CLAUDE.md`), and a package is published only when its own
 `version` is not on the registry yet. So bumping one package means bumping the `version` of
 **every published package downstream of it**, in the same change. An unbumped dependent
@@ -33,7 +33,7 @@ easy to miss.
 
 ### The consumers that pin them
 
-Update every pin to the new versions in the same change as the bump:
+Update every pin to the new versions in the change that follows the publish (see below):
 
 | Consumer | Where the pins live | Lockfile |
 |---|---|---|
@@ -59,16 +59,33 @@ last day is refused.
 
 ### Publishing and lockfiles
 
-1. Publish in the order of the graph, so each package's dependencies exist when it is
-   installed: `idl`, `core`, `app-api`, `persistence`, `management-api`, `system-api`,
-   `vm-manager`, then `kinotic-cli`.
-2. Refresh each lockfile in the table only after its packages are on the registry: CI and
-   the workload runner's image install with frozen lockfiles, so a pin the lockfile does
-   not resolve fails the build. Merge the change after the lockfiles are refreshed, since
-   a push to `develop` that touches `workload-runner/` rebuilds its image. Each pnpm
-   consumer pins pnpm with `packageManager` in its `package.json`; `pnpm` run by hand
-   switches to that version and the Gradle builds read it, so refresh with plain
-   `pnpm install` in the consumer's directory and CI's frozen install reads what it wrote.
+Packages are published only by the **Publish npm packages** workflow
+(`.github/workflows/npm-publish.yml`), run on `develop` with one of `kinotic-js` (every `workspace/`
+package, packed by `bun run pack:release`), `frontend-common` or `kinotic-cli`; its `npm-release`
+environment refuses any other branch. It skips each version already on the registry and summarizes
+what it packed: each tarball's SHA-256, and the files and dependencies added or removed since the
+version its dist-tag names. Its publish job waits for approval in the environment, checks the
+tarballs are the ones summarized and that none runs an install script, then publishes them through
+npm trusted publishing, which needs no token, and refuses to publish without a provenance
+attestation.
+
+So a bump lands in steps, each a pull request merged into `develop` before the next:
+
+1. **The bump.** Bump the `version` of every changed package and of every published package
+   downstream of it, and change nothing that pins them, since no lockfile can resolve the new
+   versions yet. Once merged, run the workflow with `kinotic-js`, which publishes the
+   workspace's packages in one go, in the order of the graph: `idl`, `core`, `app-api`,
+   `persistence`, `management-api`, `system-api`, `vm-manager`.
+2. **The consumers.** Update the pins in the table and refresh each lockfile, now that its
+   packages are on the registry: CI and the workload runner's image install with frozen
+   lockfiles, so a pin the lockfile does not resolve fails the build, and a push to `develop`
+   that touches `workload-runner/` rebuilds its image. Bump `kinotic-cli`'s own `version` here
+   too. Once merged, run the workflow with `kinotic-cli`, and with `frontend-common` when it
+   changed. A consumer that pins `kinotic-cli` (the e2e tests, the workload runner) then takes the
+   new CLI in a pull request of its own. Each pnpm consumer pins pnpm with `packageManager` in its
+   `package.json`; `pnpm` run by hand switches to that version and the Gradle builds read it, so
+   refresh with plain `pnpm install` in the consumer's directory and CI's frozen install reads what
+   it wrote.
 3. Check, from `kinotic-js/`, that each lockfile holds one version of every `@kinotic-ai` package:
 
    ```bash

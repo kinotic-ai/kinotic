@@ -105,7 +105,7 @@ describe.skipIf(!canRun)('a project deployed to a node answers calls to its serv
             KINOTIC_SERVER_USE_SSL: 'false',
             KINOTIC_CLIENT_ID: RUNTIME_CLIENT_ID,
             KINOTIC_ORGANIZATION_ID: ORGANIZATION_ID,
-            KINOTIC_PROJECT_APPLICATION_ID: APPLICATION_ID,
+            KINOTIC_APPLICATION_ID: APPLICATION_ID,
         }
         // The guest receives this exactly as it receives the environment above, but the
         // workload record keeps only the key: environment is persisted verbatim, and a

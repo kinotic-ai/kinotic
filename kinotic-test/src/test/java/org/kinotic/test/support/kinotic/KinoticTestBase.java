@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
- * Test base for tests that need the Kinotic stack (Elasticsearch + kinotic-migration)
+ * Test base for tests that need the Kinotic stack (Elasticsearch + kinotic-migration + Loki)
  * via Docker Compose (compose.kinotic-test.yml).
  * Uses Testcontainers Docker Compose support.
  */

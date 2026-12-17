@@ -5,7 +5,7 @@
     </span>
     <div class="min-w-0 flex-1">
       <p :class="['text-sm font-semibold', tone.title]">{{ title }}</p>
-      <p :class="['mt-0.5 break-words text-[0.8125rem]', tone.text]">{{ betaLimit ?? message }}</p>
+      <p :class="['mt-0.5 whitespace-pre-line break-words text-[0.8125rem]', tone.text]">{{ betaLimit ?? message }}</p>
     </div>
     <div v-if="$slots.action" :class="['flex shrink-0 items-center self-center whitespace-nowrap text-sm font-medium', tone.title]">
       <slot name="action" />

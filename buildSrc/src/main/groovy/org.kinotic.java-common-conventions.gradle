@@ -83,6 +83,7 @@ configurations {
 dependencyManagement {
     imports {
         mavenBom "io.opentelemetry.instrumentation:opentelemetry-instrumentation-bom:${otelInstrumentationBomVersion}"
+        mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
         mavenBom("org.springframework.boot:spring-boot-dependencies:${springBootVersion}") {
             // Raised above the Boot-managed versions to clear known vulnerabilities; Vert.x also requires Netty 4.2.17
             bomProperty 'httpclient5.version', httpclient5Version
@@ -151,6 +152,9 @@ dependencyManagement {
         dependency "org.apache.ignite:ignite-spring:${igniteVersion}"
 
         dependency "org.apache.maven:maven-artifact:${mavenArtifactVersion}"
+
+        dependency "org.graalvm.polyglot:js-community:${graalvmPolyglotVersion}"
+        dependency "org.graalvm.polyglot:polyglot:${graalvmPolyglotVersion}"
 
         dependency "org.kinotic:vertx-jackson3-codec:${vertxJackson3CodecVersion}"
         dependency "org.kinotic:vertx-stomp-lite:${vertxStompLiteVersion}"

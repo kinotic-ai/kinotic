@@ -124,6 +124,12 @@ async function onProjectSubmit(): Promise<void> {
 
 const projectToDelete = ref<Project | null>(null)
 
+// A failed delete leaves the project marked as being deleted, so its row reloads to show it
+function onDeleteDialogClose(): void {
+  projectToDelete.value = null
+  refreshTable()
+}
+
 function onProjectDeleted(deleted: Project): void {
   projectToDelete.value = null
   if (deleted.id) {
@@ -194,6 +200,8 @@ async function retryRepoInit(project: Project): Promise<void> {
         <span class="flex min-w-0 items-center gap-2.5">
           <InitialsTile :name="item.name || item.id" :index="index" />
           <span class="truncate" v-tooltip.top="item.name">{{ item.name }}</span>
+          <Tag v-if="item.deleting" value="Deleting" severity="warn" class="shrink-0"
+               v-tooltip.top="'Being deleted: it takes no changes. If the delete failed, its run under Jobs shows why; delete it again to finish.'" />
         </span>
       </template>
       <template #item.id="{ item }">
@@ -240,7 +248,7 @@ async function retryRepoInit(project: Project): Promise<void> {
     <DeleteProjectDialog
       :project="projectToDelete"
       @deleted="onProjectDeleted"
-      @close="projectToDelete = null"
+      @close="onDeleteDialogClose"
     />
 
     <NewProjectSidebar

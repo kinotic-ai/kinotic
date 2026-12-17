@@ -17,7 +17,17 @@ import java.util.List;
 
 /**
  * CRUD service for {@link Project} entities, with application-scoped queries
- * inherited from {@link ApplicationScopedCrudService}.
+ * inherited from {@link ApplicationScopedCrudService}. A project is created only in an application of
+ * the caller's organization that exists and is not being deleted.
+ * <p>
+ * Deleting a project runs a job owned by the project's application, listed among its organization's job
+ * runs, that deletes everything kept for the project: its deployment, removed in the background with the
+ * records and logs of its workloads; its named queries; its entity definitions with the data stored under
+ * them; the history of the migrations applied to it; its service directory entries; and its earlier job
+ * runs that have ended, which leaves the run of the delete as its record. The project's repository is
+ * kept. The delete completes when the job does and
+ * fails with the job's failure, which leaves the project with whatever the job had not yet deleted;
+ * deleting it again continues. A delete made while the job runs for the project is refused.
  */
 @Publish
 @McpTool
@@ -34,18 +44,25 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
     Future<Project> createProjectIfNotExist(Project project);
 
     /**
-     * Where projects' repositories are hosted: GitHub, which an organization links by installing the system's GitHub
-     * App before it creates a project, or the Gitea server a demonstration server runs, which needs no linking. Also
-     * gives the base URL of a repository's web page.
+     * Where the repository of a project the caller's organization creates next is hosted: GitHub once the
+     * organization has linked it by installing the system's GitHub App, otherwise the system's Gitea server, which
+     * needs no linking. Where the system runs no Gitea server it is always GitHub, which the organization must link
+     * before it creates a project. Also gives the base URL of a repository's web page.
      */
     Future<RepositoryHost> getRepositoryHost();
+
+    /**
+     * Every host the system keeps projects' repositories on, each with the base URL of a repository's web page: the
+     * host of a project is the one whose type is the project's {@code repoHost}.
+     */
+    Future<List<RepositoryHost>> findRepositoryHosts();
 
     /**
      * Looks up projects in the current participant's organization whose backing GitHub repo
      * has the given {@code owner/repo} full name. Returns the empty list when no project in
      * that organization is backed by the repo.
      */
-    @McpTool(title = "Find by GitHub Repo", readOnlyHint = true)
+    @McpTool(title = "Find by GitHub Repo")
     Future<List<Project>> findByRepoFullName(String repoFullName);
 
     /**
@@ -102,9 +119,23 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
      *
      * @param projectId id of the project to retry
      * @return a {@link Future} emitting the updated project
-     * @throws IllegalStateException when the project is not awaiting an initialization retry
+     * @throws IllegalStateException when the project is not awaiting an initialization retry, or is being deleted
      */
     @McpTool(openWorldHint = true)
     Future<Project> retryRepoInitialization(String projectId);
+
+    /**
+     * Moves a project's repository from the system's Gitea to the GitHub account the organization linked, so its
+     * code can be worked on from anywhere GitHub is reached. A repository of the same name is created in that account
+     * and receives every branch and tag with their history; the project then deploys from it on each push to its
+     * default branch, and its repository on Gitea is deleted.
+     *
+     * @param projectId id of a project whose repository is on Gitea
+     * @return a {@link Future} emitting the project, hosted on GitHub
+     * @throws IllegalStateException when the project's repository is not on Gitea, the organization has not linked
+     *                               GitHub, or the project is being deleted
+     */
+    @McpTool(destructiveHint = true, openWorldHint = true)
+    Future<Project> moveRepositoryToGitHub(String projectId);
 
 }

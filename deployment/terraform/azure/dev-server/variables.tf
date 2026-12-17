@@ -1,9 +1,3 @@
-variable "environment" {
-  description = "Names everything this root creates and the <environment>.<cloudflare zone> sites domain; must differ from every developer's dev/ environment"
-  type        = string
-  default     = "dev"
-}
-
 variable "project" {
   description = "Project name"
   type        = string
@@ -17,25 +11,25 @@ variable "location" {
 }
 
 variable "api_label" {
-  description = "The management server's label in the platform zone: api for api.kinotic.ai, the API of the portal, the CLI and MCP hosts, and the GitHub App's webhook"
+  description = "The management server's label in the platform zone, after the environment's prefix (stage-): api for api.kinotic.ai, the API of the portal, the CLI and MCP hosts, and the GitHub App's webhook"
   type        = string
   default     = "api"
 }
 
 variable "system_api_label" {
-  description = "The system server's label in the platform zone: system-api for system-api.kinotic.ai, the system console's API"
+  description = "The system server's label in the platform zone, after the environment's prefix: system-api for system-api.kinotic.ai, the system console's API"
   type        = string
   default     = "system-api"
 }
 
 variable "portal_label" {
-  description = "The portal's label in the platform zone, served by the sites Worker from the sites account: portal for portal.kinotic.ai"
+  description = "The portal's label in the platform zone, after the environment's prefix, served by the sites Worker from the sites account: portal for portal.kinotic.ai"
   type        = string
   default     = "portal"
 }
 
 variable "console_label" {
-  description = "The system console's label in the platform zone, served the same way: console for console.kinotic.ai"
+  description = "The system console's label in the platform zone, after the environment's prefix, served the same way: console for console.kinotic.ai"
   type        = string
   default     = "console"
 }
@@ -46,19 +40,13 @@ variable "trusted_ui_hostnames" {
   default     = []
 }
 
-variable "summit42_enabled" {
-  description = "Whether the development server runs Summit 42: its UI on the sites Worker at dev-summit42 in the platform zone, admitted by the management server's CORS pattern, and its server at dev-summit42-api, the proxmox root's summit-42 container"
-  type        = bool
-  default     = false
-}
-
 variable "public_ip" {
   description = "The public IPv4 address the router forwards 443 from, as the first value of every server's record; kinotic-dyndns.timer on the host keeps the records current afterwards"
   type        = string
 }
 
 variable "cloudflare_zone_name" {
-  description = "The Cloudflare zone the sites domain <environment>.<zone> is under"
+  description = "The Cloudflare zone every environment's sites domain is in: the zone itself for production, stage.<zone> for stage"
   type        = string
   default     = "kinotic.io"
 }
@@ -85,8 +73,8 @@ variable "cloudflare_dns_api_token" {
   sensitive   = true
 }
 
-variable "system_sign_in_provider_id" {
-  description = "The id the system console gave its Entra sign-in provider, the last segment of the callback URL it shows; empty until the provider is added there"
-  type        = string
-  default     = ""
+variable "system_sign_in_provider_ids" {
+  description = "By environment, the id each system console gave its Entra sign-in provider, the last segment of the callback URL it shows; an environment is absent until the provider is added there"
+  type        = map(string)
+  default     = {}
 }

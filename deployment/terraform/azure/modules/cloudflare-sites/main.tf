@@ -25,9 +25,12 @@ terraform {
 locals {
   sites_domain    = var.sites_subdomain == "" ? var.zone_name : "${var.sites_subdomain}.${var.zone_name}"
   apps_api_domain = "${var.apps_api_label}.${local.sites_domain}"
+  # The environment whose sites domain is the zone itself owns the zone: its settings and its Total
+  # TLS, which also serve every environment under a subdomain of it
+  zone_owner = var.sites_subdomain == ""
   # Only the zone itself is covered by the universal certificate; a sites domain within it serves no
   # organization landing host, since <org>.<subdomain>.<zone> is two labels under the zone
-  organization_hosts_served = var.sites_subdomain == ""
+  organization_hosts_served = local.zone_owner
 }
 
 # ── Zone settings ─────────────────────────────────────────────────────────────
@@ -35,18 +38,24 @@ locals {
 # apps-api names; the sites are served by the Worker and need no origin.
 
 resource "cloudflare_zone_setting" "ssl" {
+  count = local.zone_owner ? 1 : 0
+
   zone_id    = var.zone_id
   setting_id = "ssl"
   value      = "strict"
 }
 
 resource "cloudflare_zone_setting" "always_use_https" {
+  count = local.zone_owner ? 1 : 0
+
   zone_id    = var.zone_id
   setting_id = "always_use_https"
   value      = "on"
 }
 
 resource "cloudflare_zone_setting" "min_tls_version" {
+  count = local.zone_owner ? 1 : 0
+
   zone_id    = var.zone_id
   setting_id = "min_tls_version"
   value      = "1.2"
@@ -56,9 +65,31 @@ resource "cloudflare_zone_setting" "min_tls_version" {
 # universal certificate does not cover: each organization's *.<org> record, and the apps-api
 # names below the zone's first label
 resource "cloudflare_total_tls" "sites" {
+  count = local.zone_owner ? 1 : 0
+
   zone_id               = var.zone_id
   enabled               = true
   certificate_authority = "google"
+}
+
+moved {
+  from = cloudflare_zone_setting.ssl
+  to   = cloudflare_zone_setting.ssl[0]
+}
+
+moved {
+  from = cloudflare_zone_setting.always_use_https
+  to   = cloudflare_zone_setting.always_use_https[0]
+}
+
+moved {
+  from = cloudflare_zone_setting.min_tls_version
+  to   = cloudflare_zone_setting.min_tls_version[0]
+}
+
+moved {
+  from = cloudflare_total_tls.sites
+  to   = cloudflare_total_tls.sites[0]
 }
 
 # ── Application API hosts ─────────────────────────────────────────────────────

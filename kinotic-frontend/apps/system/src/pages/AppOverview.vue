@@ -59,6 +59,14 @@
           </div>
         </DashboardSection>
       </div>
+
+      <DashboardSection :icon="Globe" :tint="TINTS.blue" title="UIs" :count="uis.length"
+                        description="The sites its projects publish, each served from a site of its own.">
+        <EmptyChartCharacter v-if="uis.length === 0 && !loading" class="py-6" title="No UI has been published yet"
+                             hint="A UI a project contains is published with that project's next deployment." />
+        <UiDeploymentCards v-else class="p-5" :deployments="uis"
+                           :project-path="projectId => projectPath(organizationId, applicationId, projectId)" />
+      </DashboardSection>
     </div>
   </div>
 </template>
@@ -68,14 +76,14 @@ import { computed, markRaw, ref, watch, type Component } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
-import { Boxes, Building2, CalendarClock, ChevronRight, Hash, LaptopMinimalCheck, LayoutGrid, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
+import { Boxes, Building2, CalendarClock, ChevronRight, Globe, Hash, LaptopMinimalCheck, LayoutGrid, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { ExecutionStatus, RepositoryConnectionStatus, TenantManagement, WorkloadStatus,
-         type Application, type JobRun, type Project, type Workload } from '@kinotic-ai/management-api'
+         type Application, type JobRun, type Project, type UiDeployment, type Workload } from '@kinotic-ai/management-api'
 import { DashboardSection, DatetimeUtil, FactList, InitialsTile, PageHeader, ProjectsIcon, StatCard, TINTS, errorMessage,
          EmptyChartCharacter } from '@kinotic-ai/frontend-common'
-import { executionStatusSeverity, scanJobRuns } from '@kinotic-ai/frontend-common/management'
+import { UiDeploymentCards, executionStatusSeverity, scanJobRuns } from '@kinotic-ai/frontend-common/management'
 
 import { deployRunsByProject } from '@/util/runs'
 import { applicationPath, organizationPath, projectPath } from '@/util/scope'
@@ -83,8 +91,8 @@ import { scanWorkloads } from '@/util/workloads'
 
 /**
  * The landing page of one application, built from what a system user may read: the
- * application record and its projects, its users, its workloads and its runs. Each tile leads
- * to the page with the detail.
+ * application record and its projects, its users, its workloads, its runs and the UIs its
+ * projects publish. Each tile leads to the page with the detail.
  */
 const props = defineProps<{
   organizationId: string
@@ -112,6 +120,7 @@ const projects = ref<Project[]>([])
 const runsByProject = ref<Map<string, JobRun[]>>(new Map())
 const runs = ref<JobRun[]>([])
 const workloads = ref<Workload[]>([])
+const uis = ref<UiDeployment[]>([])
 const userCount = ref<number | null>(null)
 const inviteCount = ref<number | null>(null)
 const loading = ref(false)
@@ -211,13 +220,14 @@ async function load() {
   const appId = props.applicationId
   const firstPage = Pageable.create(0, 1)
   try {
-    const [apps, orgProjects, users, invites, workloadList, runList] = await Promise.all([
+    const [apps, orgProjects, users, invites, workloadList, runList, uiList] = await Promise.all([
       Kinotic.systemOrganizations.findApplications(orgId, Pageable.create(0, PAGE_SIZE)),
       Kinotic.systemOrganizations.findProjects(orgId, Pageable.create(0, PAGE_SIZE)),
       Kinotic.systemOrganizations.findApplicationUsers(orgId, appId, firstPage),
       Kinotic.systemOrganizations.findPendingInvites(orgId, appId, firstPage),
       scanWorkloads({ organizationId: orgId, applicationId: appId }),
-      scanJobRuns({ organizationId: orgId, applicationId: appId })
+      scanJobRuns({ organizationId: orgId, applicationId: appId }),
+      Kinotic.systemOrganizations.findApplicationUiDeployments(orgId, appId)
     ])
     application.value = (apps.content ?? []).find(app => app.id === appId) ?? null
     projects.value = (orgProjects.content ?? []).filter(project => project.applicationId === appId)
@@ -225,6 +235,7 @@ async function load() {
     inviteCount.value = invites.totalElements ?? 0
     workloads.value = workloadList
     runs.value = runList
+    uis.value = uiList
     runsByProject.value = deployRunsByProject(runList)
     if (!application.value) {
       error.value = `${appId} is not an application of ${orgId}`

@@ -3,7 +3,8 @@
 # at the names Kinotic connects to for keys: licenses.kinotic.ai for customers and the clusters
 # renewing their keys, licenses-console.kinotic.ai for staff. It runs as a principal of its own, so
 # the Kinotic servers' principal never holds the right to sign license keys, and staff sign in
-# through a single-tenant registration that only this tenant's accounts can use.
+# through a single-tenant registration that only this tenant's accounts can use. Production alone
+# runs it.
 
 locals {
   licenses_hostname         = "licenses.${local.global.dns_zone_name}"
@@ -11,41 +12,55 @@ locals {
 }
 
 data "azurerm_key_vault_key" "license_signing" {
+  count = local.settings.license_server ? 1 : 0
+
   name         = "kinotic-license-signing"
   key_vault_id = local.global.platform_key_vault_id
 }
 
 resource "azuread_application" "license_server" {
-  display_name = "${var.project}-${var.environment}-license-server"
+  count = local.settings.license_server ? 1 : 0
+
+  display_name = "${var.project}-${local.environment}-license-server"
 }
 
 resource "azuread_service_principal" "license_server" {
-  client_id = azuread_application.license_server.client_id
+  count = local.settings.license_server ? 1 : 0
+
+  client_id = azuread_application.license_server[0].client_id
 }
 
 resource "azuread_application_password" "license_server" {
-  application_id = azuread_application.license_server.id
-  display_name   = "${var.project}-${var.environment}-license-server"
+  count = local.settings.license_server ? 1 : 0
+
+  application_id = azuread_application.license_server[0].id
+  display_name   = "${var.project}-${local.environment}-license-server"
 }
 
 # Sign and get on the signing key alone: the private key never leaves the vault
 resource "azurerm_role_assignment" "license_server_signing" {
-  scope                = data.azurerm_key_vault_key.license_signing.resource_versionless_id
+  count = local.settings.license_server ? 1 : 0
+
+  scope                = data.azurerm_key_vault_key.license_signing[0].resource_versionless_id
   role_definition_name = "Key Vault Crypto User"
-  principal_id         = azuread_service_principal.license_server.object_id
+  principal_id         = azuread_service_principal.license_server[0].object_id
   # a principal created moments ago may not have replicated to the RBAC lookup yet
   skip_service_principal_aad_check = true
 }
 
 resource "azurerm_role_assignment" "license_server_email" {
+  count = local.settings.license_server ? 1 : 0
+
   scope                            = local.global.email_communication_service_id
   role_definition_name             = "Contributor"
-  principal_id                     = azuread_service_principal.license_server.object_id
+  principal_id                     = azuread_service_principal.license_server[0].object_id
   skip_service_principal_aad_check = true
 }
 
 # Staff sign in to the console with their Minds Ignited account
 resource "azuread_application" "license_console" {
+  count = local.settings.license_server ? 1 : 0
+
   # what Microsoft's sign-in page names as the application being signed in to
   display_name     = "Kinotic, Inc"
   sign_in_audience = "AzureADMyOrg"
@@ -88,41 +103,85 @@ resource "azuread_application" "license_console" {
 }
 
 resource "azuread_service_principal" "license_console" {
-  client_id = azuread_application.license_console.client_id
+  count = local.settings.license_server ? 1 : 0
+
+  client_id = azuread_application.license_console[0].client_id
 }
 
 resource "azuread_application_password" "license_console" {
-  application_id = azuread_application.license_console.id
+  count = local.settings.license_server ? 1 : 0
+
+  application_id = azuread_application.license_console[0].id
   display_name   = "${var.project}-license-console"
+}
+
+moved {
+  from = azuread_application.license_server
+  to   = azuread_application.license_server[0]
+}
+
+moved {
+  from = azuread_service_principal.license_server
+  to   = azuread_service_principal.license_server[0]
+}
+
+moved {
+  from = azuread_application_password.license_server
+  to   = azuread_application_password.license_server[0]
+}
+
+moved {
+  from = azurerm_role_assignment.license_server_signing
+  to   = azurerm_role_assignment.license_server_signing[0]
+}
+
+moved {
+  from = azurerm_role_assignment.license_server_email
+  to   = azurerm_role_assignment.license_server_email[0]
+}
+
+moved {
+  from = azuread_application.license_console
+  to   = azuread_application.license_console[0]
+}
+
+moved {
+  from = azuread_service_principal.license_console
+  to   = azuread_service_principal.license_console[0]
+}
+
+moved {
+  from = azuread_application_password.license_console
+  to   = azuread_application_password.license_console[0]
 }
 
 # The proxmox root sets this as the license server's environment, with the database's address.
 # Nothing here is secret.
 output "license_server_env" {
-  description = "The non-secret half of the license key server's environment"
-  value = {
+  description = "The non-secret half of the license key server's environment, or null where it does not run"
+  value = local.settings.license_server ? {
     KINOTIC_LICENSES_PUBLICBASEURL                = "https://${local.licenses_hostname}"
     KINOTIC_LICENSES_STAFFBASEURL                 = "https://${local.licenses_console_hostname}"
-    KINOTIC_LICENSES_SIGNINGKEYID                 = data.azurerm_key_vault_key.license_signing.id
+    KINOTIC_LICENSES_SIGNINGKEYID                 = data.azurerm_key_vault_key.license_signing[0].id
     KINOTIC_LICENSES_EMAIL_ENDPOINT               = local.global.email_service_endpoint
     KINOTIC_LICENSES_EMAIL_SENDERADDRESS          = "DoNotReply@${local.global.email_sender_domain}"
     KINOTIC_LICENSES_STAFFOIDC_ISSUER             = "https://login.microsoftonline.com/${module.environment.tenant_id}/v2.0"
-    KINOTIC_LICENSES_STAFFOIDC_CLIENTID           = azuread_application.license_console.client_id
+    KINOTIC_LICENSES_STAFFOIDC_CLIENTID           = azuread_application.license_console[0].client_id
     KINOTIC_LICENSES_STAFFOIDC_ALLOWEDEMAILDOMAIN = "kinotic.ai"
     KINOTIC_CORS_ALLOWEDORIGINPATTERN             = "https://(${replace(local.licenses_hostname, ".", "\\.")}|${replace(local.licenses_console_hostname, ".", "\\.")})"
-    AZURE_CLIENT_ID                               = azuread_application.license_server.client_id
+    AZURE_CLIENT_ID                               = azuread_application.license_server[0].client_id
     AZURE_TENANT_ID                               = module.environment.tenant_id
-  }
+  } : null
 }
 
 output "license_server_hostnames" {
-  description = "The license key server's public and staff hostnames, which the edge terminates TLS for"
-  value       = [local.licenses_hostname, local.licenses_console_hostname]
+  description = "The license key server's public and staff hostnames, which the edge terminates TLS for; empty where it does not run"
+  value       = local.settings.license_server ? [local.licenses_hostname, local.licenses_console_hostname] : []
 }
 
 # The operator places this on the host as license-key-server.env, with the database password
 output "license_server_secrets_env" {
-  description = "The Azure half of the license key server's secrets, as env-file lines"
-  value       = "AZURE_CLIENT_SECRET=${azuread_application_password.license_server.value}\nKINOTIC_LICENSES_STAFFOIDC_CLIENTSECRET=${azuread_application_password.license_console.value}\n"
+  description = "The Azure half of the license key server's secrets, as env-file lines, or null where it does not run"
+  value       = local.settings.license_server ? "AZURE_CLIENT_SECRET=${azuread_application_password.license_server[0].value}\nKINOTIC_LICENSES_STAFFOIDC_CLIENTSECRET=${azuread_application_password.license_console[0].value}\n" : null
   sensitive   = true
 }

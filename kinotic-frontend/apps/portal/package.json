@@ -32,7 +32,7 @@
     "primeicons": "^7.0.0",
     "primevue": "^4.5.5",
     "tailwindcss-primeui": "^0.6.1",
-    "vue": "^3.5.41",
+    "vue": "^3.5.42",
     "vue-router": "^5.2.0"
   },
   "devDependencies": {
@@ -41,7 +41,7 @@
     "@types/dagre": "^0.7.54",
     "@types/debug": "^4.1.13",
     "@types/js-cookie": "^3.0.6",
-    "@types/node": "^25.9.5",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "catalog:",
     "@vue/tsconfig": "^0.9.1",
     "autoprefixer": "^10.5.4",
@@ -51,7 +51,6 @@
     "typescript": "catalog:",
     "unplugin-vue-components": "^28.8.0",
     "vite": "catalog:",
-    "vite-svg-loader": "^5.1.1",
     "vue-tsc": "catalog:"
   }
 }
