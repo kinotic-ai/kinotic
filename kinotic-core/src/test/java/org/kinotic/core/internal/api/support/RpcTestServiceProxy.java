@@ -47,6 +47,8 @@ public interface RpcTestServiceProxy {
 
     CompletableFuture<String> getFutureThrowingError();
 
+    CompletableFuture<String> getFutureWithValueThatErrsWhenSerialized();
+
     Flux<String> getInfiniteFlux();
 
     Flux<Integer> getLimitedFlux();

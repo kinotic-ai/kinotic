@@ -86,6 +86,11 @@ public class DefaultRpcTestService implements RpcTestService{
     }
 
     @Override
+    public CompletableFuture<UnserializableValue> getFutureWithValueThatErrsWhenSerialized() {
+        return CompletableFuture.completedFuture(new UnserializableValue(new InternalError("The reply erred Sucka!")));
+    }
+
+    @Override
     public Flux<String> getInfiniteFlux() {
         return Flux.create(sink -> {
             AtomicLong count = new AtomicLong(0);

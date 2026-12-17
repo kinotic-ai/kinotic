@@ -4,6 +4,11 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServer;
 import io.vertx.core.http.UpgradeRejectedException;
+import io.vertx.core.http.WebSocketConnectOptions;
+import io.vertx.ext.stomp.lite.client.StompClient;
+import io.vertx.ext.stomp.lite.client.StompClientConnection;
+import io.vertx.ext.stomp.lite.client.StompClientOptions;
+import io.vertx.ext.stomp.lite.client.StompErrorException;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +33,7 @@ import org.kinotic.client_test.gateway.TestGatewaySecurityService;
 import org.kinotic.client_test.gateway.TestSecurityServiceMode;
 import org.kinotic.core.api.RpcServiceProxyHandle;
 import org.kinotic.core.api.event.EventConstants;
+import org.kinotic.core.api.event.SessionKeepAliveMode;
 import org.kinotic.core.api.exceptions.AuthenticationException;
 import org.kinotic.core.api.exceptions.RpcInvocationException;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
@@ -231,6 +237,28 @@ public class KinoticConnectionTests {
                   .ignoreExceptions()
                   .until(() -> "Hello again".equals(service.greet("again").get(5, TimeUnit.SECONDS)));
         Assertions.assertEquals(ConnectionState.CONNECTED, connection.state());
+    }
+
+    @Test
+    public void testSendToAMalformedDestinationEndsTheConnectionWithAnError() throws Exception {
+        // a raw STOMP connection, since the client's own proxies only send destinations that parse
+        StompClient stompClient = StompClient.create(vertx, new StompClientOptions());
+        try {
+            WebSocketConnectOptions webSocketOptions = new WebSocketConnectOptions()
+                    .setAbsoluteURI("ws://localhost:" + port + EventConstants.STOMP_WEBSOCKET_PATH)
+                    .putHeader("clientId", "java-client")
+                    .putHeader("clientSecret", TestGatewayApplication.CLIENT_SECRET);
+            StompClientConnection stompConnection = await(stompClient.connect(webSocketOptions,
+                                                                                 Map.of(EventConstants.SESSION_KEEP_ALIVE_HEADER, SessionKeepAliveMode.NONE.name())));
+            CompletableFuture<Throwable> closed = new CompletableFuture<>();
+            stompConnection.closeHandler(closed::complete);
+
+            stompConnection.send("srv://not a destination", Map.of(), null);
+
+            Assertions.assertInstanceOf(StompErrorException.class, closed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            await(stompClient.close());
+        }
     }
 
     @Test

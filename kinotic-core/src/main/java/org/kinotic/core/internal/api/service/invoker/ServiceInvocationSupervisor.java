@@ -457,7 +457,15 @@ public class ServiceInvocationSupervisor {
                 Publisher<?> publisher = reactiveAdapter.toPublisher(result);
                 // the reply is produced after this call returns, so the invocation stays in flight until then
                 enterInFlight();
-                publisher.subscribe(new SingleValueSubscriber(incomingMetadata, handlerMethod, incomingEvent, span));
+                SingleValueSubscriber subscriber = new SingleValueSubscriber(incomingMetadata, handlerMethod, incomingEvent, span);
+                try {
+                    publisher.subscribe(subscriber);
+                } catch (Throwable e) {
+                    // Reactor rethrows a fatal Error from subscribe before any terminal signal, so the invocation
+                    // leaves the in-flight count here, and processEvent sends the error reply
+                    subscriber.finish();
+                    throw e;
+                }
 
             }else{
 
@@ -581,7 +589,7 @@ public class ServiceInvocationSupervisor {
         private void reply(Object value) {
             try {
                 convertAndSend(incomingMetadata, handlerMethod, value);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 handleException(incomingMetadata, e);
                 failSpan(span, e);
                 finish();
@@ -744,9 +752,9 @@ public class ServiceInvocationSupervisor {
                     resume();
                     break;
                 default:
-                    // the error reply that answers the control event is terminal for the requester, so the source ends with it
-                    cancelSourceAndHeld();
-                    throw new IllegalArgumentException("Unknown control header value " + control);
+                    // a control event carries no reply-to, so the stream's caller gets the error on the stream itself
+                    fail(new IllegalArgumentException("Unknown control header value " + control));
+                    break;
             }
         }
 
@@ -855,8 +863,13 @@ public class ServiceInvocationSupervisor {
                     heldValues.clear();
                 }
                 sent = heldValues.size();
-                while(!heldValues.isEmpty()){
-                    send(heldValues.poll());
+                try {
+                    while(!heldValues.isEmpty()){
+                        send(heldValues.poll());
+                    }
+                } catch (Throwable e) {
+                    // fails the stream as hookOnNext does: the resume control event has no reply-to for the error
+                    fail(e);
                 }
                 suspended = false;
                 releaseTerminal = terminalHeld;

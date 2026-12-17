@@ -67,6 +67,11 @@ public interface RpcTestService {
      */
     CompletableFuture<String> getFutureThrowingError();
 
+    /**
+     * Completes with a value whose serialization throws an {@link Error}.
+     */
+    CompletableFuture<UnserializableValue> getFutureWithValueThatErrsWhenSerialized();
+
     Flux<String> getInfiniteFlux();
 
     /**

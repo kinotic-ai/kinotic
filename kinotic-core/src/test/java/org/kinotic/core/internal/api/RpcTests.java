@@ -15,18 +15,22 @@ import org.kinotic.core.internal.api.service.rpc.RpcReturnValueHandlerFactory;
 import org.kinotic.core.internal.api.service.rpc.RpcRequest;
 import org.kinotic.core.internal.api.service.rpc.RpcReturnValueHandler;
 import org.kinotic.core.api.Kinotic;
+import org.kinotic.core.api.RpcServiceProxyFactory;
+import org.kinotic.core.api.RpcServiceProxyHandle;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.Event;
 import org.kinotic.core.api.event.EventBusService;
 import org.kinotic.core.api.event.EventConstants;
 import org.kinotic.core.api.event.EventConsumer;
 import org.kinotic.core.api.event.Metadata;
+import org.kinotic.core.api.event.RpcTransport;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.exceptions.RpcInvocationException;
 import org.kinotic.core.api.exceptions.RpcMissingMethodException;
 import org.kinotic.core.api.exceptions.RpcMissingServiceException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.SecurityContext;
+import org.kinotic.core.api.service.RequestLivenessWatcher;
 import org.kinotic.core.internal.api.support.*;
 import org.kinotic.core.internal.utils.EventUtil;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +83,10 @@ public class RpcTests {
     private SecurityContext securityContext;
     @Autowired
     private RpcReturnValueHandlerFactory rpcReturnValueHandlerFactory;
+    @Autowired
+    private RpcServiceProxyFactory rpcServiceProxyFactory;
+    @Autowired
+    private RequestLivenessWatcher requestLivenessWatcher;
 
     private static final String PARTICIPANT_ID = "test-participant";
 
@@ -804,6 +812,46 @@ public class RpcTests {
         ExecutionException failure = Assertions.assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
         Assertions.assertInstanceOf(InternalError.class, failure.getCause());
         Assertions.assertEquals("Everything erred Sucka!", failure.getCause().getMessage());
+    }
+
+    @Test
+    public void testTransportThatThrowsOnSendFailsTheCallsFuture() throws Exception {
+        IllegalStateException refusal = new IllegalStateException("The transport refused the send");
+        RpcTransport refusingTransport = new RpcTransport() {
+            @Override
+            public Future<String> sendWithAck(Event<byte[]> event) {
+                throw refusal;
+            }
+
+            @Override
+            public void publish(Event<byte[]> event) {
+                eventBusService.publish(event);
+            }
+
+            @Override
+            public EventConsumer listen(CRI cri) {
+                return eventBusService.listen(cri);
+            }
+        };
+        RpcServiceProxyHandle<RpcTestServiceProxy> handle = rpcServiceProxyFactory.over(refusingTransport, requestLivenessWatcher, "refusing-transport")
+                                                                                  .serviceProxy(RpcTestServiceProxy.class);
+        try {
+            CompletableFuture<String> future = handle.getService().getString();
+
+            ExecutionException failure = Assertions.assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
+            Assertions.assertSame(refusal, failure.getCause());
+        } finally {
+            handle.release();
+        }
+    }
+
+    @Test
+    public void testFutureWithValueThatErrsWhenSerializedFailsTheCall(){
+        CompletableFuture<String> future = rpcTestServiceProxy.getFutureWithValueThatErrsWhenSerialized();
+
+        ExecutionException failure = Assertions.assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
+        Assertions.assertInstanceOf(InternalError.class, failure.getCause());
+        Assertions.assertEquals("The reply erred Sucka!", failure.getCause().getMessage());
     }
 
     @Test
