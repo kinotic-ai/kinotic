@@ -18,7 +18,7 @@
                          class="rounded-xl border border-dashed border-surface-300 py-14 dark:border-surface-700"
                          title="No commits yet" hint="The repository's files appear here with its first commit." />
 
-    <div v-else-if="project && currentRef" :class="frameClass">
+    <div v-else-if="project && currentRef" :class="fullScreen ? FULL_SCREEN_FRAME_CLASS : frameClass">
       <!-- The ref, where in the repository the page is, and how much the repository holds -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-900/60">
         <Select :model-value="currentRef" :options="refGroups" option-group-label="label" option-group-children="refs"
@@ -59,6 +59,11 @@
           <span class="flex items-center gap-1.5"><Tag :size="13" :stroke-width="2" aria-hidden="true" />
             <strong class="font-semibold text-surface-800 dark:text-surface-100">{{ tagCount }}</strong> {{ tagCount === 1 ? 'tag' : 'tags' }}</span>
         </div>
+
+        <button type="button" class="icon-button" v-tooltip.bottom="fullScreen ? 'Exit full screen (Esc)' : 'Full screen'"
+                :aria-label="fullScreen ? 'Exit full screen' : 'Full screen'" :aria-pressed="fullScreen" @click="fullScreen = !fullScreen">
+          <component :is="fullScreen ? Minimize2 : Maximize2" :size="15" :stroke-width="2" aria-hidden="true" />
+        </button>
       </div>
 
       <div class="grid min-h-0 flex-1 md:grid-cols-[16.5rem_minmax(0,1fr)]">
@@ -210,7 +215,7 @@
 </template>
 
 <script setup lang="ts">
-import { type Component, computed, ref, watch } from 'vue'
+import { type Component, computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
@@ -219,7 +224,8 @@ import SelectButton from 'primevue/selectbutton'
 import Tree from 'primevue/tree'
 import type { TreeNode } from 'primevue/treenode'
 import { BookOpen, Box, Check, Code2, Copy, File, FileBraces, FileCode, FileCog, FileImage, FileLock, FileTerminal,
-         FileText, Folder, FolderOpen, FolderUp, GitBranch, GitCommitHorizontal, History, Link, Tag, X } from '@lucide/vue'
+         FileText, Folder, FolderOpen, FolderUp, GitBranch, GitCommitHorizontal, History, Link,
+         Maximize2, Minimize2, Tag, X } from '@lucide/vue'
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { type Project, RepoHostType, type RepositoryCommit, type RepositoryEntry, RepositoryEntryType, type RepositoryFile,
          type RepositoryRef, RepositoryRefType } from '@kinotic-ai/management-api'
@@ -250,6 +256,9 @@ const TREE_TOKENS = {
 
 const frameClass = 'flex h-[calc(100vh-13rem)] min-h-[30rem] flex-col overflow-hidden rounded-xl border border-surface-200 '
                    + 'bg-surface-0 shadow-sm dark:border-surface-700 dark:bg-surface-900'
+
+// Covers the whole window, above the portal's own header and sidebar and below PrimeVue's overlays (z-index 1000 and up)
+const FULL_SCREEN_FRAME_CLASS = 'fixed inset-0 z-[999] flex flex-col overflow-hidden bg-surface-0 dark:bg-surface-900'
 
 // File icons by extension, and by whole name for the few files known by name alone
 const FILE_ICONS: Record<string, Component> = {
@@ -308,6 +317,8 @@ const totalCommits = ref(0)
 const loadingCommits = ref(false)
 // Counts the lists of commits the page has started, so a page of commits that arrives for an earlier list is dropped
 let commitList = 0
+
+const fullScreen = ref(false)
 
 const copied = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -755,6 +766,28 @@ watch([currentRef, location], () => {
 })
 
 watch(view, reloadCommits)
+
+// Esc leaves full screen, unless an overlay such as the ref picker's panel is open and takes the key itself.
+// It is heard in the capture phase because a focused PrimeVue Select stops the key's propagation.
+function exitFullScreen(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && fullScreen.value && !document.querySelector('.p-select-overlay')) {
+    fullScreen.value = false
+  }
+}
+
+watch(fullScreen, on => {
+  document.body.style.overflow = on ? 'hidden' : ''
+  if (on) {
+    window.addEventListener('keydown', exitFullScreen, true)
+  } else {
+    window.removeEventListener('keydown', exitFullScreen, true)
+  }
+})
+
+onBeforeUnmount(() => {
+  document.body.style.overflow = ''
+  window.removeEventListener('keydown', exitFullScreen, true)
+})
 </script>
 
 <style scoped>
