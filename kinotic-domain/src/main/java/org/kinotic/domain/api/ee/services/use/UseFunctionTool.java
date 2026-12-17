@@ -1,4 +1,4 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;

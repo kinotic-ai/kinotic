@@ -1,4 +1,4 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
@@ -9,10 +9,12 @@ import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import lombok.Getter;
 import lombok.Setter;
-import org.kinotic.app.api.model.use.UseApproval;
-import org.kinotic.app.api.model.use.UseEvent;
-import org.kinotic.app.api.model.use.UseViewInfo;
-import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
+import org.kinotic.domain.api.model.use.UseApproval;
+import org.kinotic.domain.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseViewInfo;
+import org.apache.commons.lang3.Validate;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
@@ -24,12 +26,12 @@ import java.util.concurrent.TimeoutException;
 /**
  * One chat turn, as the assistant's tools see it: the signed-in user it acts for, where the tools report what they
  * are doing, the approvals the turn waits on, and the trace of the turn. The turn's span and each tool call's span
- * follow the OpenTelemetry GenAI semantic conventions, and carry the organization, application, tenant and
- * participant the turn acts for.
+ * follow the OpenTelemetry GenAI semantic conventions, and carry the organization and participant the turn acts
+ * for, with the application and tenant of an application's user.
  */
 public class UseTurn {
 
-    private static final String AGENT_NAME = "Kinotic";
+    private static final String AGENT_NAME = "Kin";
     private static final Duration APPROVAL_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
 
@@ -37,7 +39,7 @@ public class UseTurn {
      * The participant of the chat call, whom every tool call is made as.
      */
     @Getter
-    private final ApplicationParticipant participant;
+    private final ScopedParticipant participant;
 
     /**
      * The events of the turn's stream from its start, replayed to each subscriber.
@@ -60,22 +62,34 @@ public class UseTurn {
      * @param tracer         traces the turn and its tool calls
      * @param vertx          times the turn's approvals and tool calls out
      */
-    public UseTurn(ApplicationParticipant participant, String conversationId, Tracer tracer, Vertx vertx) {
+    public UseTurn(ScopedParticipant participant, String conversationId, Tracer tracer, Vertx vertx) {
         this.participant = participant;
         this.tracer = tracer;
         this.vertx = vertx;
         // named and attributed by the OpenTelemetry GenAI semantic conventions for an agent invocation
+        ParticipantScope scope = participant.getScope();
         this.span = tracer.spanBuilder("invoke_agent " + AGENT_NAME)
                           .setAttribute("gen_ai.operation.name", "invoke_agent")
                           .setAttribute("gen_ai.agent.name", AGENT_NAME)
                           .setAttribute("gen_ai.conversation.id", conversationId)
-                          .setAttribute("kinotic.organization.id", participant.getOrganizationId())
-                          .setAttribute("kinotic.application.id", participant.getApplicationId())
+                          .setAttribute("kinotic.organization.id", scope.organizationId())
                           .setAttribute("kinotic.participant.id", participant.getId())
                           .startSpan();
-        if (participant.getTenantId() != null) {
-            span.setAttribute("kinotic.tenant.id", participant.getTenantId());
+        if (scope.applicationId() != null) {
+            span.setAttribute("kinotic.application.id", scope.applicationId());
         }
+        if (scope.tenantId() != null) {
+            span.setAttribute("kinotic.tenant.id", scope.tenantId());
+        }
+    }
+
+    /**
+     * @param type the scope a tool needs its user to act in
+     * @return the participant of the chat call; fails when the turn's user acts in another scope
+     */
+    public <P extends ScopedParticipant> P requireParticipant(Class<P> type) {
+        Validate.validState(type.isInstance(participant), "This tool is for a %s", type.getSimpleName());
+        return type.cast(participant);
     }
 
     /**

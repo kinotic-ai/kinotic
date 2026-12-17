@@ -21,6 +21,7 @@ import { OwnedPasswordConfigurationService, type IOwnedPasswordConfigurationServ
 import { GitHubAppInstallationService, type IGitHubAppInstallationService } from '@/api/services/IGitHubAppInstallationService'
 import { JobMonitoringService, type IJobMonitoringService } from '@/api/services/IJobMonitoringService'
 import { AlertService, type IAlertService } from '@/api/services/IAlertService'
+import { type IOrganizationUseService, OrganizationUseService } from '@/api/services/IOrganizationUseService'
 
 export interface IManagementApiExtension {
     applications: IApplicationService
@@ -45,6 +46,7 @@ export interface IManagementApiExtension {
     machines: IMachineService
     githubAppInstallations: IGitHubAppInstallationService
     alerts: IAlertService
+    organizationUse: IOrganizationUseService
 }
 
 export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
@@ -72,6 +74,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             machines: new MachineService(kinotic),
             githubAppInstallations: new GitHubAppInstallationService(kinotic),
             alerts: new AlertService(kinotic),
+            organizationUse: new OrganizationUseService(kinotic),
         }
     }
 }

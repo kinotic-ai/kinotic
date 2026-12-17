@@ -1,4 +1,4 @@
-package org.kinotic.app.api.model.use;
+package org.kinotic.domain.api.model.use;
 
 import org.kinotic.domain.api.model.use.UseViewStatusType;
 

@@ -1,18 +1,19 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.OpenTelemetry;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.kinotic.app.api.model.use.UseApproval;
-import org.kinotic.app.api.model.use.UseEvent;
-import org.kinotic.app.api.model.use.UseEventType;
+import org.kinotic.domain.api.model.use.UseApproval;
+import org.kinotic.domain.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.core.api.directory.McpToolAnnotations;
 import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.domain.api.model.McpCallToolResult;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -147,9 +148,9 @@ class UseServiceToolTest {
         when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
                 .thenReturn(Future.succeededFuture(definition(annotations).setCri("srv://app.acme.orders~OrderService/deleteOrder")));
         return new UseServiceTool(definition,
-                                         (participant, toolInput) -> serviceDirectory.findMcpToolByName(definition.getName(),
-                                                                                          participant.getOrganizationId(),
-                                                                                          participant.getApplicationId()),
+                                         (turn, toolInput) -> serviceDirectory.findMcpToolByName(definition.getName(),
+                                                                                   turn.getParticipant().getScope().organizationId(),
+                                                                                   turn.getParticipant().getScope().applicationId()),
                                          toolDispatcher, jsonMapper);
     }
 
@@ -172,8 +173,7 @@ class UseServiceToolTest {
 
     private static ApplicationParticipant participant() {
         ApplicationParticipant ret = mock(ApplicationParticipant.class);
-        when(ret.getOrganizationId()).thenReturn(ORGANIZATION);
-        when(ret.getApplicationId()).thenReturn(APPLICATION);
+        when(ret.getScope()).thenReturn(new ParticipantScope(ORGANIZATION, APPLICATION, null));
         return ret;
     }
 }

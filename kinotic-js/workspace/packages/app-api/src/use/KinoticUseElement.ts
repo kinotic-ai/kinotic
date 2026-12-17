@@ -8,6 +8,7 @@ import type { UseMessage } from '@/api/model/use/UseMessage'
 import { UseMessageRole } from '@/api/model/use/UseMessageRole'
 import type { UseViewInfo } from '@/api/model/use/UseViewInfo'
 import { UseViewStatusType } from '@/api/model/use/UseViewStatusType'
+import type { IUseConversationService } from '@/api/services/IUseConversationService'
 import { type IUseService, UseService } from '@/api/services/IUseService'
 import { formatReply } from '@/use/formatReply'
 import { KINOTIC_GRADIENTS, kinoticIntro, kinoticMark } from '@/use/KinoticMark'
@@ -74,16 +75,16 @@ function iconButton(path: string, label: string, onClick: () => void): HTMLButto
 }
 
 /**
- * The kinotic-use element: an "Ask Kinotic" button where the tag is placed, which opens the
- * Kinotic assistant's chat in a drawer that slides out over the page. The drawer opens on the right, or on
- * the left with side="left". The element talks to the application's User Specific Experience through the
- * Kinotic connection the page has already made, as the signed-in user, and shows the views the assistant
- * builds for the user inside the chat.
+ * The kinotic-use element: a "Kin" button where the tag is placed, which opens the chat with Kin, the
+ * assistant of the User Specific Experience, in a drawer that slides out over the page. The drawer opens on
+ * the right, or on the left with side="left". The element talks to the application's User Specific
+ * Experience through the Kinotic connection the page has already made, as the signed-in user, and shows the
+ * views Kin builds for the user inside the chat.
  */
 export class KinoticUseElement extends HTMLElement {
 
     private readonly root: ShadowRoot
-    private readonly service: IUseService = new UseService(Kinotic)
+    private chatService: IUseConversationService = new UseService(Kinotic)
     private readonly drawer: HTMLElement
     private readonly menu: HTMLElement
     private readonly menuToggle: HTMLElement
@@ -109,11 +110,11 @@ export class KinoticUseElement extends HTMLElement {
         super()
         this.root = this.attachShadow({ mode: 'open' })
         this.root.innerHTML = `<style>${USE_STYLES}</style>
-<button class="open" type="button" aria-haspopup="dialog">${kinoticMark(22, false)}Ask Kinotic</button>
-<section class="drawer" role="dialog" aria-label="Kinotic assistant" aria-hidden="true">${KINOTIC_GRADIENTS}
+<button class="open" type="button" aria-haspopup="dialog">${kinoticMark(22, false)}Kin</button>
+<section class="drawer" role="dialog" aria-label="Kin" aria-hidden="true">${KINOTIC_GRADIENTS}
   <header>
     <button class="icon menu-toggle" type="button" aria-label="Chats, views and preferences" title="Chats, views and preferences" aria-expanded="false">${icon(ICON_MENU)}</button>
-    <h2>${kinoticMark(20, true)}Kinotic</h2>
+    <h2>${kinoticMark(20, true)}Kin</h2>
     <button class="icon new-chat" type="button" aria-label="New chat" title="New chat">${icon(ICON_NEW_CHAT, 15)}</button>
     <button class="icon expand" type="button" aria-label="Expand" title="Expand" aria-pressed="false">${icon(ICON_EXPAND, 15)}</button>
     <button class="icon close" type="button" aria-label="Close" title="Close">${icon(ICON_CLOSE, 14)}</button>
@@ -121,9 +122,9 @@ export class KinoticUseElement extends HTMLElement {
   <nav class="menu" aria-label="Chats, views and preferences" hidden></nav>
   <div class="messages" role="log" aria-live="polite"></div>
   <div class="composer">
-    <form><textarea rows="1" placeholder="Ask Kinotic" aria-label="Message Kinotic"></textarea>
+    <form><textarea rows="1" placeholder="Ask Kin" aria-label="Message Kin"></textarea>
       <button class="send" type="submit" aria-label="Send" disabled>${icon(ICON_SEND)}</button></form>
-    <p class="note">Kinotic can make mistakes. Review changes it applies.</p>
+    <p class="note">Kin can make mistakes. Review changes it applies.</p>
   </div>
 </section>`
         this.drawer = this.root.querySelector('.drawer')!
@@ -164,6 +165,29 @@ export class KinoticUseElement extends HTMLElement {
                 }
             }
         })
+    }
+
+    /**
+     * The service the chat talks to: the application's User Specific Experience, unless the page sets the
+     * service of another scope. The chat lists and shows views when the service keeps them.
+     */
+    public get service(): IUseConversationService {
+        return this.chatService
+    }
+
+    public set service(service: IUseConversationService) {
+        this.chatService = service
+        // takes down what the earlier service showed, and has its loads that return later ignored
+        this.showMenu(false)
+        this.showConversation(null)
+        this.loaded = false
+        if (this.drawer.classList.contains('shown')) {
+            this.open()
+        }
+    }
+
+    private get views(): IUseService | null {
+        return 'findViews' in this.chatService ? this.chatService as IUseService : null
     }
 
     disconnectedCallback(): void {
@@ -253,7 +277,7 @@ export class KinoticUseElement extends HTMLElement {
 
     // puts the view in the place the conversation kept for it, or leaves the place out when the view is gone
     private async showSavedView(viewId: string, slot: HTMLElement): Promise<void> {
-        const view = await this.service.findView(viewId).catch(() => null)
+        const view = await this.views?.findView(viewId).catch(() => null)
         // a conversation selected since has taken the place out of the chat
         if (view && slot.isConnected) {
             this.showView(view, slot)
@@ -277,7 +301,8 @@ export class KinoticUseElement extends HTMLElement {
     private showNewChat(): void {
         const empty = element('div', 'empty')
         empty.innerHTML = `${kinoticIntro()}<h3>What can I help you with?</h3>`
-                          + `<p>Kinotic can read your data, make changes for you and build views that are yours alone.</p>`
+                          + `<p>${this.views ? 'Kin can read your data, make changes for you and build views that are yours alone.'
+                                              : 'Kin can look things up for you and make changes you approve.'}</p>`
         // a click plays the entrance again, which a new copy of its markup starts
         empty.addEventListener('click', event => {
             const intro = (event.target as Element).closest('.intro')
@@ -321,7 +346,13 @@ export class KinoticUseElement extends HTMLElement {
         this.setBusy(true)
         try {
             if (!this.conversation) {
-                this.conversation = await this.service.createConversation()
+                const service = this.service
+                const created = await service.createConversation()
+                // a conversation the service replaced meanwhile started is left out of the chat of the new one
+                if (service !== this.service) {
+                    return
+                }
+                this.conversation = created
             }
             this.follow(this.service.chat(this.conversation.id, message), true, () => void this.sendMessage(message))
         } catch (error) {
@@ -424,7 +455,7 @@ export class KinoticUseElement extends HTMLElement {
                 }
             } catch (error) {
                 result.className = 'result'
-                result.textContent = 'Kinotic is no longer waiting on this decision.'
+                result.textContent = 'Kin is no longer waiting on this decision.'
             }
             actions.replaceWith(result)
         }
@@ -447,7 +478,7 @@ export class KinoticUseElement extends HTMLElement {
                 undo.disabled = true
                 const status = element('div', 'status', 'Putting the earlier version back.')
                 card.replaceChild(status, card.lastElementChild!)
-                this.service.restoreViewVersion(view.id, view.version - 1)
+                this.views!.restoreViewVersion(view.id, view.version - 1)
                     .then(restored => {
                         const place = element('div', 'slot')
                         card.replaceWith(place)
@@ -494,7 +525,7 @@ export class KinoticUseElement extends HTMLElement {
         }
         const ret = iconButton(ICON_PIN, 'Keep this view', () => {
             const pinned = ret.getAttribute('aria-pressed') !== 'true'
-            void this.service.pinView(view.id, pinned).then(() => show(pinned))
+            void this.views!.pinView(view.id, pinned).then(() => show(pinned))
         })
         show(view.pinned)
         return ret
@@ -510,7 +541,7 @@ export class KinoticUseElement extends HTMLElement {
     private showError(error: unknown, retry?: () => void): void {
         const card = element('div', 'card error')
         card.setAttribute('role', 'alert')
-        card.append(element('div', 'title', "Kinotic couldn't finish that"), element('div', 'body', this.describe(error)))
+        card.append(element('div', 'title', "Kin couldn't finish that"), element('div', 'body', this.describe(error)))
         if (retry) {
             const actions = element('div', 'actions')
             actions.append(button('outlined', 'Retry', () => {
@@ -537,20 +568,27 @@ export class KinoticUseElement extends HTMLElement {
     }
 
     private async loadMenu(): Promise<void> {
+        const service = this.service
         try {
-            const [conversations, views, preferences] = await Promise.all([this.service.findConversations(Pageable.create(0, 20)),
-                                                                           this.service.findViews(Pageable.create(0, 20)),
-                                                                           this.service.findPreferences()])
+            const [conversations, views, preferences] = await Promise.all([service.findConversations(Pageable.create(0, 20)),
+                                                                           this.views?.findViews(Pageable.create(0, 20)),
+                                                                           service.findPreferences()])
+            // what a service replaced meanwhile listed stays out of the menu of the new one
+            if (service !== this.service) {
+                return
+            }
             this.menu.append(element('h3', '', 'Chats'))
             for (const conversation of conversations.content ?? []) {
                 this.menu.append(this.chatRow(conversation))
             }
-            this.menu.append(element('h3', '', 'Views'))
-            for (const view of views.content ?? []) {
-                this.menu.append(this.viewRow(view))
-            }
-            if ((views.content ?? []).length === 0) {
-                this.menu.append(element('div', 'none', 'Ask Kinotic to build a view, and it shows up here.'))
+            if (views) {
+                this.menu.append(element('h3', '', 'Views'))
+                for (const view of views.content ?? []) {
+                    this.menu.append(this.viewRow(view))
+                }
+                if ((views.content ?? []).length === 0) {
+                    this.menu.append(element('div', 'none', 'Ask Kin to build a view, and it shows up here.'))
+                }
             }
             this.menu.append(element('h3', '', 'Preferences'))
             for (const preference of preferences) {
@@ -561,7 +599,7 @@ export class KinoticUseElement extends HTMLElement {
                 this.menu.append(row)
             }
             if (preferences.length === 0) {
-                this.menu.append(element('div', 'none', 'Ask Kinotic to remember how you like things, and it shows up here.'))
+                this.menu.append(element('div', 'none', 'Ask Kin to remember how you like things, and it shows up here.'))
             }
         } catch (error) {
             this.menu.append(element('div', 'none', this.describe(error)))
@@ -606,7 +644,7 @@ export class KinoticUseElement extends HTMLElement {
                        this.showView(view)
                    }),
                    this.pinButton(view),
-                   iconButton(ICON_DELETE, 'Delete this view', () => void this.service.deleteView(view.id).then(() => row.remove())))
+                   iconButton(ICON_DELETE, 'Delete this view', () => void this.views!.deleteView(view.id).then(() => row.remove())))
         return row
     }
 
@@ -616,7 +654,7 @@ export class KinoticUseElement extends HTMLElement {
         this.working?.remove()
         this.working = null
         if (busy) {
-            this.working = element('div', 'progress', 'Kinotic is working')
+            this.working = element('div', 'progress', 'Kin is working')
             this.working.insertAdjacentHTML('afterbegin', kinoticMark(15, true))
             this.messages.append(this.working)
             this.messages.scrollTop = this.messages.scrollHeight

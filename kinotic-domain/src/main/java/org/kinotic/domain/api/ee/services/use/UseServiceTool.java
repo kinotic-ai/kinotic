@@ -1,13 +1,12 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
-import org.kinotic.app.api.model.use.UseApproval;
+import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.domain.api.model.McpCallToolResult;
-import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.json.JsonMapper;
@@ -19,9 +18,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 
 /**
- * One function of a service the application's users may call, offered to the assistant as a tool. A call is made
+ * One function of a service the turn's user may call, offered to the assistant as a tool. A call is made
  * as the user of the {@link UseTurn} it belongs to, to the function {@code callable} resolves for that
- * user and the call's arguments; a function not hinted read-only is called only once that user approves it.
+ * turn and the call's arguments; a function not hinted read-only is called only once that user approves it.
  */
 @RequiredArgsConstructor
 public class UseServiceTool implements UseTool {
@@ -31,7 +30,7 @@ public class UseServiceTool implements UseTool {
     private static final String DECLINED = "The user declined this action. Do not try it again unless they ask.";
 
     private final McpToolDefinition tool;
-    private final BiFunction<ApplicationParticipant, String, Future<McpToolDefinition>> callable;
+    private final BiFunction<UseTurn, String, Future<McpToolDefinition>> callable;
     private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
 
@@ -49,7 +48,7 @@ public class UseServiceTool implements UseTool {
         Span span = turn.startToolSpan(tool.getName());
         // the function is resolved before the approval is decided, so the hints that decide it are those of the
         // function that is then called, whatever the listed tool said of an earlier registration
-        return callable.apply(turn.getParticipant(), toolInput)
+        return callable.apply(turn, toolInput)
                        .compose(resolved -> {
                            Future<String> ret;
                            if (resolved == null) {

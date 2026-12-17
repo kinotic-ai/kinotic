@@ -1,4 +1,4 @@
-package org.kinotic.app.internal.api.ee.services;
+package org.kinotic.domain.api.ee.services.use;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +21,7 @@ import java.util.Date;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Builds the {@link ChatClient} the Kinotic assistant answers through, from the system's LLM configuration named
+ * Builds the {@link ChatClient} Kin answers through, from the system's LLM configuration named
  * {@value #LLM_CONFIGURATION_NAME}, which a system user adds on the system console's LLM configurations page.
  */
 @Component
@@ -60,7 +60,7 @@ public class UseChatClientFactory {
     public Future<ChatClient> chatClient() {
         return configurationRepository.findByName(LLM_CONFIGURATION_NAME).compose(configuration -> {
             if (configuration == null) {
-                throw new UseUnavailableException("Kinotic is not set up yet: no LLM configuration is named '"
+                throw new UseUnavailableException("Kin is not set up yet: no LLM configuration is named '"
                                                          + LLM_CONFIGURATION_NAME + "'");
             }
             Future<ChatClient> ret;
@@ -70,7 +70,7 @@ public class UseChatClientFactory {
             } else {
                 ret = apiKeyRepository.findById(configuration.getId()).map(apiKey -> {
                     if (apiKey == null) {
-                        throw new UseUnavailableException("Kinotic is not set up yet: the LLM configuration '"
+                        throw new UseUnavailableException("Kin is not set up yet: the LLM configuration '"
                                                                  + LLM_CONFIGURATION_NAME + "' holds no API key");
                     }
                     ChatClient client = ChatClient.builder(chatModel(configuration, apiKey)).build();
