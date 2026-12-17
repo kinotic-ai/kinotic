@@ -669,13 +669,6 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     }
 
     @Override
-    public Future<Boolean> hasDelegate(String organizationId, DelegateType type) {
-        Validate.notBlank(organizationId, "organizationId cannot be blank");
-        Validate.notNull(type, "type cannot be null");
-        return identityRepository.countDelegates(organizationId, type).map(count -> count > 0);
-    }
-
-    @Override
     public Future<MachineProvisionResult> createMachine(MachineParticipantIdentity machine) {
         Validate.notNull(machine, "machine is required");
         Validate.notNull(machine.getMachineType(), "machine.machineType is required");

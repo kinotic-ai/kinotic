@@ -7,8 +7,7 @@ import lombok.experimental.Accessors;
 /**
  * Meta's Conversions API, through which the management server tells Meta that a new organization signed up and that
  * it went on to build, bound under {@code kinotic.managementServer.metaConversions.*}: a {@code Lead} event per
- * organization, and a {@code CompleteRegistration} at the organization's first deployment once an AI coding tool is
- * connected, so the ads that brought the founder can be measured. Off unless turned on with a dataset and an access
+ * organization, and a {@code CompleteRegistration} at the organization's first deployment, so the ads that brought the founder can be measured. Off unless turned on with a dataset and an access
  * token; the rules for which sign-ups are reported are in {@code MetaConversionPolicy}.
  */
 @Getter

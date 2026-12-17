@@ -14,9 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.annotations.KinoticConsumer;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
-import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
-import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
 import org.kinotic.managementserver.api.config.ManagementServerProperties;
 import org.kinotic.managementserver.api.config.MetaConversionsProperties;
@@ -30,10 +28,10 @@ import java.util.Date;
  * Tells Meta's Conversions API how a new organization's founder came to build on Kinotic, when
  * {@code kinotic.managementServer.metaConversions.*} turns it on and {@link MetaConversionPolicy} allows it for the
  * visitor who signed up: a {@code Lead} event when the organization is created, and a {@code CompleteRegistration}
- * event at the organization's first push to one of its projects' repositories made once one of its users has
- * connected an AI coding tool over MCP, the push that starts the deployment of what that tool built. Both events
- * carry the time, a portal page, the IP address and user agent of the browser that signed up, and Meta's {@code _fbc}
- * and {@code _fbp} cookies when that browser had them; never a name, email address or phone number.
+ * event at the organization's first push to one of its projects' repositories, the push that starts its first
+ * deployment. Both events carry the time, a portal page, the IP address and user agent of the browser that signed up,
+ * and Meta's {@code _fbc} and {@code _fbp} cookies when that browser had them; never a name, email address or phone
+ * number.
  * <p>
  * Reporting never holds up or fails a sign-up or a deployment: it is sent without waiting for an answer, and a
  * failure is only logged.
@@ -53,7 +51,6 @@ public class MetaConversionsReporter {
     private final ManagementServerProperties properties;
     private final KinoticDomainProperties domainProperties;
     private final MetaSignUpAttributionRepository attributionRepository;
-    private final ParticipantIdentityService participantIdentityService;
     private final Vertx vertx;
     private WebClient webClient;
 
@@ -112,7 +109,7 @@ public class MetaConversionsReporter {
         }
     }
 
-    // A push starts the deployment of the commit pushed; the first one made once a coding tool is connected is reported
+    // A push starts the deployment of the commit pushed; the organization's first one is reported
     @KinoticConsumer
     void onPush(ProjectPushEvent event) {
         if (webClient == null) {
@@ -129,17 +126,14 @@ public class MetaConversionsReporter {
 
     private Future<Void> reportFirstDeployment(MetaSignUpAttribution signUp) {
         long eventTimeSeconds = System.currentTimeMillis() / 1000;
-        return participantIdentityService.hasDelegate(signUp.getId(), DelegateType.MCP_CLIENT)
-                .compose(connected -> connected
-                        // the sign-up is spent by exactly one of the nodes that received the push, which reports it
-                        ? attributionRepository.consume(signUp.getId())
-                        : Future.succeededFuture(false))
-                .map(spent -> {
-                    if (spent) {
-                        send(buildPayload(FIRST_DEPLOYMENT_EVENT_NAME, FIRST_DEPLOYMENT_PAGE, signUp, eventTimeSeconds));
-                    }
-                    return null;
-                });
+        // the sign-up is spent by exactly one of the nodes that received the push, which reports it
+        return attributionRepository.consume(signUp.getId())
+                                    .map(spent -> {
+                                        if (spent) {
+                                            send(buildPayload(FIRST_DEPLOYMENT_EVENT_NAME, FIRST_DEPLOYMENT_PAGE, signUp, eventTimeSeconds));
+                                        }
+                                        return null;
+                                    });
     }
 
     // The Conversions API request body for one event about the organization signUp names
