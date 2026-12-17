@@ -28,7 +28,6 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.ConnectableFlux;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.SignalType;
 import reactor.util.retry.Retry;
 
 import java.time.Duration;
@@ -214,14 +213,19 @@ public class UseConversationService {
         String key = conversationKey(participant.getScope().organizationId(), conversationId);
         Flux<UseEvent> ret;
         if (heldConversations.add(key)) {
+            AtomicBoolean turnStarted = new AtomicBoolean();
             ret = Mono.fromCompletionStage(() -> requireOwned(participant, conversationId).toCompletionStage())
-                      // a lookup that failed or was cancelled starts no turn to release the conversation
+                      // a lookup that failed or was cancelled starts no turn to release the conversation; a chat
+                      // cancelled once its turn started leaves the release to the turn
                       .doFinally(signal -> {
-                          if (signal != SignalType.ON_COMPLETE) {
+                          if (!turnStarted.get()) {
                               heldConversations.remove(key);
                           }
                       })
-                      .flatMapMany(conversation -> startTurn(participant, conversation, message, assistant))
+                      .flatMapMany(conversation -> {
+                          turnStarted.set(true);
+                          return startTurn(participant, conversation, message, assistant);
+                      })
                       .onErrorResume(e -> failure(conversationId, e));
         } else {
             ret = Flux.just(UseEvent.error(TURN_RUNNING));
