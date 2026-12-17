@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, User, Users, Waypoints } from '@lucide/vue'
+import { Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, User, Users } from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -149,12 +149,6 @@ const routes: RouteRecordRaw[] = [
             },
             // The system's runtime sits in the System section rather than one of its own
             ...runtimeRoutes('', '', (label, icon, order) => consoleItem(label, icon, order, 'System'), 'console', 40, true),
-            {
-                name: 'service-directory',
-                path: 'service-directory',
-                component: () => import('./pages/ServiceDirectoryPage.vue'),
-                meta: { sidebar: consoleItem('Service directory', Waypoints, 63, 'System') }
-            },
             {
                 name: 'change-log',
                 path: 'change-log',
