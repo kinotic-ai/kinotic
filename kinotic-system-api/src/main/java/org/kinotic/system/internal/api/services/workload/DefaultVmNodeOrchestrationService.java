@@ -69,6 +69,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
 
     private final KinoticSystemApiProperties orchestratorProperties;
     private final VmNodeRepository vmNodeRepository;
+    private final PlacementAlertRecorder placementAlertRecorder;
     private final WorkloadRepository workloadRepository;
     // the issuers build workloads through the orchestration, which places them through this service
     private final ObjectProvider<WorkloadSecretIssuer> secretIssuers;
@@ -93,6 +94,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 // the registration is the node's own word that it is up, ahead of its first heartbeat
                 .compose(node -> vmNodeRepository.reportObserved(nodeId, ONLINE, node.getState().getGeneration(), "registration"))
                 .compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "registration"))
+                // looked at once the node is taking workloads, which the room it reported waits on
+                .onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
                 .compose(v -> vmNodeRepository.findById(nodeId));
     }
 
@@ -172,6 +175,10 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                             // the heartbeat ends whatever silence or undelivered call the condition was inferred from
                             written = written.compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "heartbeat")
                                                                        .mapEmpty());
+                        }
+                        if (reportChanged || marked) {
+                            // the node may be taking workloads again, with room a refused one waits on
+                            written = written.onSuccess(v -> placementAlertRecorder.roomChanged(nodeId));
                         }
                         ret = written.compose(v -> reportChanged || marked
                                 ? vmNodeRepository.findById(nodeId)
@@ -283,7 +290,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         if (report.getStatus().isComplete()) {
             ret = workloadRepository.endRunSync(workload.getId(), run, "node " + nodeId)
                                  .compose(ended -> ended
-                                         ? vmNodeRepository.releaseSync(nodeId, workload)
+                                         ? vmNodeRepository.releaseSync(nodeId, workload).onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
                                          : Future.succeededFuture());
         } else {
             ret = workloadRepository.updateRunSync(workload.getId(), run, "node " + nodeId)
@@ -436,6 +443,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                     return workloadRepository.endRunSync(workload.getId(), WorkloadRun.failed(WorkloadStatus.FAILED, lost),
                                                          "deregistration of node " + nodeId).mapEmpty();
                 })
+                .compose(v -> placementAlertRecorder.clearForRemovedNode(nodeId))
                 .compose(v -> vmNodeRepository.deleteByIdSync(nodeId))
                 .map(Requeue.NONE);
     }

@@ -127,7 +127,7 @@ public class Workload implements Watched {
     private Integer exitCode;
 
     /**
-     * Why the run failed, or null for a run that has not failed.
+     * How the run failed, as its node or the server recorded it, or null for a run that has not failed.
      */
     private WorkloadFailure failure;
 
@@ -141,6 +141,12 @@ public class Workload implements Watched {
      * null otherwise.
      */
     private Date restartAt;
+
+    /**
+     * Why the workload's run failed, as the workload reported it before it exited, or null when it
+     * reported none.
+     */
+    private String failureReason;
 
     /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such

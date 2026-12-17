@@ -64,6 +64,8 @@ public class ProjectWorkloadFactory {
         workload.getEnvironment().put("GIT_CLONE_URL", cloneUrl);
         workload.getEnvironment().put("GIT_REF", commitSha);
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
+        // names the workload in the failure it reports
+        workload.getEnvironment().put("KINOTIC_WORKLOAD_ID", workload.getId());
         // The UIs are built against the address a browser reaches their application on, which the
         // address the workload itself dials is not
         workload.getEnvironment().put("KINOTIC_UI_SERVER_URL",
@@ -99,6 +101,8 @@ public class ProjectWorkloadFactory {
         workload.setDiskSizeMb(ProjectWorkloadSizes.RUNTIME_DISK_SIZE_MB);
         workload.setEntrypoint(List.of("bun", "src/generate-sbom.ts"));
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
+        // names the workload in the failure it reports
+        workload.getEnvironment().put("KINOTIC_WORKLOAD_ID", workload.getId());
         putKinoticConnection(workload, deployment.getManagementServer());
         workload.getVolumeMounts().add(new VolumeMount().setHostPath(target.hostDir())
                                                         .setGuestPath("/workspace")
@@ -167,14 +171,15 @@ public class ProjectWorkloadFactory {
     }
 
     /**
-     * Configures which server the workload reaches. Requires the workload's {@code organizationId} to
-     * already be set.
+     * Configures which server the workload reaches and the organization and application it belongs to.
+     * Requires the workload's {@code organizationId} and {@code applicationId} to already be set.
      */
     private static void putKinoticConnection(Workload workload, ServerAddressProperties server) {
         workload.getEnvironment().put("KINOTIC_SERVER_HOST", server.getHost());
         workload.getEnvironment().put("KINOTIC_SERVER_PORT", String.valueOf(server.getPort()));
         workload.getEnvironment().put("KINOTIC_SERVER_USE_SSL", String.valueOf(server.isUseSsl()));
         workload.getEnvironment().put("KINOTIC_ORGANIZATION_ID", workload.getOrganizationId());
+        workload.getEnvironment().put("KINOTIC_APPLICATION_ID", workload.getApplicationId());
     }
 
     // distinct: a workload's host may be the server's, as a demonstration server's Gitea shares its host alias

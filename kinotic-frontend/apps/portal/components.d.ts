@@ -36,16 +36,17 @@ declare module 'vue' {
     MicroserviceDeploymentsTable: typeof import('./src/components/MicroserviceDeploymentsTable.vue')['default']
     NewProjectSidebar: typeof import('./src/components/NewProjectSidebar.vue')['default']
     ObjectNode: typeof import('./src/components/nodes/ObjectNode.vue')['default']
+    OnboardingIntro: typeof import('./src/components/OnboardingIntro.vue')['default']
     ProjectList: typeof import('./src/components/ProjectList.vue')['default']
     PropertyType: typeof import('./src/components/entity-definitions/flow-components/PropertyType.vue')['default']
     RadioButton: typeof import('primevue/radiobutton')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SetPasswordFields: typeof import('./src/components/SetPasswordFields.vue')['default']
+    SignUpModalShell: typeof import('./src/components/SignUpModalShell.vue')['default']
     Tag: typeof import('primevue/tag')['default']
     TemplateCodeEditor: typeof import('./src/components/TemplateCodeEditor.vue')['default']
     Textarea: typeof import('primevue/textarea')['default']
-    UiDeploymentsTable: typeof import('./src/components/UiDeploymentsTable.vue')['default']
     UnionNode: typeof import('./src/components/nodes/UnionNode.vue')['default']
   }
   export interface GlobalDirectives {

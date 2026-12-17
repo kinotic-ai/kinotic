@@ -109,7 +109,7 @@ describe.skipIf(!canRun)('a project deployed to a node answers calls to its serv
             // in the environment, which is persisted verbatim on the record
             KINOTIC_CLIENT_SECRET: RUNTIME_CLIENT_SECRET,
             KINOTIC_ORGANIZATION_ID: ORGANIZATION_ID,
-            KINOTIC_PROJECT_APPLICATION_ID: APPLICATION_ID,
+            KINOTIC_APPLICATION_ID: APPLICATION_ID,
         }
         // The workload may reach the server and nothing else
         workload.network.allowedHosts = [ALLOWED_SERVER_HOST]

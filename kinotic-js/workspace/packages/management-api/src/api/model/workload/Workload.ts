@@ -117,7 +117,7 @@ export class Workload implements Watched {
     public exitCode: number | null = null
 
     /**
-     * Why the run failed, or null for a run that has not failed.
+     * How the run failed, as its node or the server recorded it, or null for a run that has not failed.
      */
     public failure: WorkloadFailure | null = null
 
@@ -130,6 +130,12 @@ export class Workload implements Watched {
      * When the node starts the VM again, while the workload is RESTARTING; null otherwise.
      */
     public restartAt: string | null = null
+
+    /**
+     * Why the workload's run failed, as the workload reported it before it exited, or null when
+     * it reported none.
+     */
+    public failureReason: string | null = null
 
     /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such

@@ -3,6 +3,7 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import java.util.function.Supplier;
 import org.kinotic.domain.api.model.Reconcilable;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.model.WatchedParent;
@@ -27,6 +28,7 @@ import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
@@ -35,6 +37,7 @@ import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Store;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
+import org.kinotic.system.internal.api.services.workload.PlacementAlertRecorder;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.system.api.model.deployment.MicroserviceDeployments;
@@ -90,11 +93,13 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
+    private final WorkloadRepository workloadRepository;
     private final UiSitePublisher uiSitePublisher;
     private final ProjectDeployIdentityService projectDeployIdentityService;
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final KinoticSystemApiProperties properties;
     private final KinoticManagementApiProperties managementApiProperties;
+    private final PlacementAlertRecorder placementAlertRecorder;
 
     @Override
     public Set<WorkloadType> issuedTypes() {
@@ -248,8 +253,15 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
                         Future<DeployTarget> resolved;
 
                         if (node == null) {
-                            resolved = Future.failedFuture(new IllegalStateException(
-                                    "No available node with sufficient resources to deploy project " + projectId));
+                            IllegalStateException refused = new IllegalStateException(
+                                    "No available node with sufficient resources to deploy project " + projectId);
+                            PlacementRequest request = new PlacementRequest().setCpus(ProjectWorkloadSizes.SYNC_CPUS)
+                                                                             .setMemoryMb(ProjectWorkloadSizes.SYNC_MEMORY_MB)
+                                                                             .setDiskMb(ProjectWorkloadSizes.SYNC_DISK_SIZE_MB);
+                            resolved = placementAlertRecorder.refused(null, request, refused.getMessage())
+                                                             .onFailure(error -> log.warn("Could not raise the placement alert for project {}",
+                                                                                          projectId, error))
+                                                             .transform(_ -> Future.failedFuture(refused));
                         } else if (node.getWorkloadDataDir() == null) {
                             resolved = Future.failedFuture(new IllegalStateException(
                                     "Node " + node.getId() + " does not advertise a workload data directory"));
@@ -292,17 +304,30 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
     }
 
     /**
-     * Passes a foreground workload's run only when it exited cleanly. The node has removed the
-     * VM either way; the workload's record and logs stay as the run's outcome.
+     * Passes a foreground workload's run only when it exited cleanly, and otherwise fails naming the
+     * workload and how it ended, followed by the reason the workload reported for itself when it
+     * reported one. The node has removed the VM either way; the workload's record and logs stay as
+     * the run's outcome.
      */
-    private static Future<String> requireSucceeded(Workload finished, String role) {
+    private Future<String> requireSucceeded(Workload finished, String role) {
         Future<String> ret;
         if (finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode())) {
             ret = Future.succeededFuture(finished.getId());
         } else {
-            ret = Future.failedFuture(new IllegalStateException(
-                    role + " workload " + finished.getId() + " ended " + finished.getStatus()
-                            + " with exit code " + finished.getExitCode()));
+            String ended = role + " workload " + finished.getId() + " ended " + finished.getStatus()
+                    + " with exit code " + finished.getExitCode();
+            // the node's reply carries the run's outcome alone, so the reason the workload reported is read from its record
+            ret = workloadRepository.findById(finished.getId())
+                    // the run's outcome is reported whether or not its reason can be read
+                    .recover(error -> {
+                        log.warn("Could not read the failure reason of workload {}", finished.getId(), error);
+                        return Future.succeededFuture();
+                    })
+                    .compose(recorded -> {
+                        String reason = recorded != null ? recorded.getFailureReason() : null;
+                        String message = reason != null ? ended + ": " + reason : ended;
+                        return Future.failedFuture(new IllegalStateException(message));
+                    });
         }
         return ret;
     }

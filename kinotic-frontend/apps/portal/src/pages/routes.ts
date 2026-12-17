@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
-import { type RouteLocationNormalized, type RouteMeta, type RouteRecordRaw } from 'vue-router'
-import { ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
-import { apiUrl, ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
+import { type RouteMeta, type RouteRecordRaw } from 'vue-router'
+import { Bell, ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
+import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
 import { USER_STATE } from '@/states/IUserState'
@@ -43,29 +43,14 @@ function organizationPage(path: string, sidebar: SidebarItemMeta, children: Rout
   }
 }
 
-// Sends the browser to the sign-up page the management server offers: the email and password form where it offers
-// one, as a demonstration server does, and the providers' otherwise. A server that cannot be asked leaves the page as asked for.
-async function toOfferedSignUp(to: RouteLocationNormalized): Promise<true | string> {
-  let offered: string | null = null
-  try {
-    const res = await fetch(apiUrl('/api/auth/org/signup/methods'), { credentials: 'same-origin' })
-    if (res.ok) {
-      offered = (await res.json()).password === true ? '/signup/email' : '/signup'
-    }
-  } catch {
-    // unreachable: the requested page stays
-  }
-  return offered === null || offered === to.path ? true : offered
-}
-
 const pageRoutes: RouteRecordRaw[] = [
-  organizationPage('/quickstart', organizationItem('Quickstart', Zap, 5, 'Getting started'), [
-    {
-      name: 'quickstart',
-      path: '',
-      component: () => import('@/pages/QuickstartPage.vue')
-    }
-  ]),
+  {
+    // full screen, so it has no layout record; its sidebar item is how a member gets back to it
+    name: 'onboarding',
+    path: '/onboarding',
+    component: () => import('@/pages/OnboardingPage.vue'),
+    meta: { sidebar: organizationItem('Onboarding', Zap, 5, 'Getting started') } as RouteMeta
+  },
 
   organizationPage('/applications', organizationItem('Applications', LayoutGrid, 10, 'Organization'), [
     {
@@ -86,6 +71,14 @@ const pageRoutes: RouteRecordRaw[] = [
       path: ':jobRunId',
       component: () => import('@/pages/JobRunPage.vue'),
       props: true
+    }
+  ]),
+
+  organizationPage('/alerts', organizationItem('Alerts', Bell, 22, 'Organization'), [
+    {
+      name: 'alerts',
+      path: '',
+      component: () => import('@/pages/AlertsPage.vue')
     }
   ]),
 
@@ -195,6 +188,13 @@ const pageRoutes: RouteRecordRaw[] = [
         props: true
       },
       {
+        name: 'application-alerts',
+        path: 'alerts',
+        meta: { sidebar: applicationItem('Alerts', Bell, 43) } as RouteMeta,
+        component: () => import('@/pages/AlertsPage.vue'),
+        props: true
+      },
+      {
         name: 'application-vulnerabilities',
         path: 'vulnerabilities',
         meta: { sidebar: applicationItem('Vulnerabilities', ShieldAlert, 45) } as RouteMeta,
@@ -291,14 +291,7 @@ const pageRoutes: RouteRecordRaw[] = [
   },
   {
     path: '/signup',
-    component: () => import('@/pages/signup/ProviderSignup.vue'),
-    beforeEnter: toOfferedSignUp,
-    meta: { authenticationRequired: false } as RouteMeta
-  },
-  {
-    path: '/signup/email',
     component: () => import('@/pages/signup/Signup.vue'),
-    beforeEnter: toOfferedSignUp,
     meta: { authenticationRequired: false } as RouteMeta
   },
   {

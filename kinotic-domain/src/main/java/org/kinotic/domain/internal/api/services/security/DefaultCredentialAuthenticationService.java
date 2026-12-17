@@ -34,8 +34,7 @@ import java.util.function.BiPredicate;
  *       containing {@code @} is a user email: with an {@code applicationId} header, an application user's,
  *       checked in that application; with an {@code organizationId} header alone, a user of that organization;
  *       with neither, a system user's. Any other {@code clientId} is a {@link MachineParticipantIdentity} id, whose scope comes from
- *       the identity itself and must agree with the scope headers when they are supplied. Both verify the
- *       bcrypt secret hash.</li>
+ *       the identity itself, whatever the scope headers name. Both verify the bcrypt secret hash.</li>
  *   <li><b>Kinotic JWT</b> — {@code Authorization: Bearer <jwt>} header. The JWT was minted by
  *       {@link KinoticJwtIssuer} through one of the OAuth grants. We validate the JWT signature and that its
  *       {@code aud} names the surface the caller serves, then resolve
@@ -114,7 +113,7 @@ public class DefaultCredentialAuthenticationService implements CredentialAuthent
             if (clientId != null && clientId.indexOf('@') >= 0) {
                 ret = authenticateEmailPassword(organizationId, applicationId, clientId, clientSecret);
             } else {
-                ret = authenticateMachine(organizationId, applicationId, clientId, clientSecret);
+                ret = authenticateMachine(clientId, clientSecret);
             }
         } else {
             // MCP hosts probe POST /mcp with no credentials to collect the RFC 9728 challenge, so
@@ -168,31 +167,17 @@ public class DefaultCredentialAuthenticationService implements CredentialAuthent
     }
 
     /**
-     * Authenticates a machine by its identity id and provisioned secret. The machine's scope
-     * comes from the identity itself; the scope headers, when supplied, must agree with it —
-     * a client configured for the wrong organization or application is rejected. Every
-     * rejection is the same generic error; a failure of the stores behind the checks is not a rejection and
+     * Authenticates a machine by its identity id and provisioned secret. The machine acts in the scope of the
+     * identity itself. Every rejection is the same generic error; a failure of the stores behind the checks is not a rejection and
      * fails the authentication as itself.
      */
-    private Future<AuthenticatedIdentity> authenticateMachine(String organizationId,
-                                                      String applicationId,
-                                                      String clientId,
-                                                      String clientSecret) {
+    private Future<AuthenticatedIdentity> authenticateMachine(String clientId, String clientSecret) {
         if (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isBlank()) {
             return Future.failedFuture(new AuthenticationException(
                     "clientId and clientSecret headers are required for credential authentication"));
         }
         return identityService.verifyMachineCredentials(clientId, clientSecret)
-                              .compose(machine -> {
-                                  Future<AuthenticatedIdentity> ret;
-                                  if ((organizationId != null && !organizationId.equals(machine.getOrganizationId()))
-                                          || (applicationId != null && !applicationId.equals(machine.getApplicationId()))) {
-                                      ret = Future.failedFuture(new AuthenticationException("Invalid credentials"));
-                                  } else {
-                                      ret = Future.succeededFuture(new AuthenticatedIdentity(machine, DomainUtil.createParticipant(machine)));
-                                  }
-                                  return ret;
-                              });
+                              .map(machine -> new AuthenticatedIdentity(machine, DomainUtil.createParticipant(machine)));
     }
 
     /**

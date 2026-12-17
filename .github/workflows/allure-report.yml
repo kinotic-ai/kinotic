@@ -46,7 +46,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
 
       # One artifact per job in the build (allure-results-build, -kinotic-test, -e2e, ...);
       # merge-multiple flattens them back into the single directory allure generate expects.
@@ -92,6 +92,7 @@ jobs:
       #   3. persist the newest RETAINED_RUNS entries for the next run.
       # Each run is an immutable folder under test-results/<run_number>/.
       - name: Generate Allure report
+        id: generate
         run: |
           if [ ! -d allure-results ] || [ -z "$(ls -A allure-results 2>/dev/null)" ]; then
             echo "No allure-results found; skipping report generation."
@@ -114,14 +115,17 @@ jobs:
           # --history-limit caps what generate reads back, but Allure only appends to history.jsonl
           # and never truncates it; drop the entries past the limit that nothing will read again.
           tail -n "${RETAINED_RUNS}" history.jsonl > allure-history/test-results/history.jsonl
+          echo "generated=true" >> "$GITHUB_OUTPUT"
 
       # Stable noindex entry point: /test-results/ redirects to the newest run, linkable without
-      # exposing report pages to search engines.
+      # exposing report pages to search engines. A build that ran no tests (a website-only change, a
+      # cancelled run) produces no report, so the redirect seeded from gh-pages keeps pointing at the
+      # newest report that exists.
       - name: Write latest-report redirect
+        if: ${{ steps.generate.outputs.generated == 'true' }}
         run: |
           # Relative redirect to the newest run, independent of the host and path the reports are
-          # served at; mkdir guarantees a target even if generate produced nothing.
-          mkdir -p allure-history/test-results
+          # served at.
           cat > allure-history/test-results/index.html <<EOF
           <!doctype html>
           <html lang="en">
@@ -169,6 +173,7 @@ jobs:
       # actions/deploy-pages enforces, and the Pages deployment started failing.
       - name: Prune stale reports
         run: |
+          mkdir -p allure-history/test-results
           cd allure-history/test-results
           ls -1 | grep -xE '[0-9]+' | sort -rn | tail -n "+$((RETAINED_RUNS + 1))" | while read -r stale; do
             rm -rf "$stale"
@@ -183,6 +188,7 @@ jobs:
           keep_files: false
 
       - name: Add status to Commit
+        if: ${{ steps.generate.outputs.generated == 'true' }}
         uses: guibranco/github-status-action-v2@v1.2.4
         with:
           authToken: ${{ secrets.GITHUB_TOKEN }}

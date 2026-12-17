@@ -73,7 +73,7 @@ public class DefaultSignUpService implements SignUpService {
                         ret = emailService.sendVerificationEmail(existing.getEmail(), existing.getVerificationToken(), emailTemplate);
                     } else {
                         ret = Future.failedFuture(new IllegalArgumentException(
-                                "A sign-up is already pending for this email. Check your inbox for the verification link."));
+                                "You already started signing up with this email. Check your inbox for our link."));
                     }
                     return ret;
                 });

@@ -17,6 +17,8 @@ import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.persistence.idl.decorators.*;
 import org.kinotic.management.api.services.EntityDefinitionService;
+import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.model.Project;
 import org.kinotic.persistence.internal.cache.DefaultCaffeineCacheFactory;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.core.io.ResourceLoader;
@@ -56,12 +58,14 @@ public class TestDataService {
 
     private final ApplicationService applicationService;
     private final EntityDefinitionService entityDefinitionService;
+    private final ProjectService projectService;
     private final Vertx vertx;
 
     private final AsyncLoadingCache<String, List<Person>> peopleCache;
 
     public TestDataService(ApplicationService applicationService,
                            EntityDefinitionService entityDefinitionService,
+                           ProjectService projectService,
                            ResourceLoader resourceLoader,
                            ObjectMapper objectMapper,
                            DefaultCaffeineCacheFactory cacheFactory,
@@ -69,6 +73,7 @@ public class TestDataService {
 
         this.applicationService = applicationService;
         this.entityDefinitionService = entityDefinitionService;
+        this.projectService = projectService;
         this.vertx = vertx;
 
         peopleCache = cacheFactory.<String, List<Person>>newBuilder()
@@ -91,6 +96,19 @@ public class TestDataService {
         ret.addDecorator(new EntityDecorator().setMultiTenancyType(multiTenancyType));
 
         return ret;
+    }
+
+    /**
+     * Creates the sample application and its project {@link #SAMPLE_PROJECT_ID} if they do not exist, which every
+     * sample {@link EntityDefinition} is created under. Must run as a participant of {@link #SAMPLE_ORG_ID}.
+     */
+    public Future<Project> createSampleProjectIfNotExist() {
+        Project project = new Project();
+        project.setOrganizationId(SAMPLE_ORG_ID);
+        project.setApplicationId(SAMPLE_APP_ID);
+        project.setName("Default");
+        return applicationService.createApplicationIfNotExist(SAMPLE_APP_ID, "Sample application", null)
+                                 .compose(application -> projectService.createProjectIfNotExist(project));
     }
 
     /**
@@ -129,7 +147,7 @@ public class TestDataService {
 
         structure.setSchema(carType);
 
-        return applicationService.createApplicationIfNotExist(SAMPLE_APP_ID, "Sample application", null)
+        return createSampleProjectIfNotExist()
                                .compose(v -> entityDefinitionService.create(structure)
                                                                     .compose(saved -> entityDefinitionService.publish(saved.getId())
                                                                                                              .map(saved)));
@@ -216,7 +234,7 @@ public class TestDataService {
 
         structure.setSchema(personType);
 
-        return applicationService.createApplicationIfNotExist(SAMPLE_APP_ID, "Sample application", null)
+        return createSampleProjectIfNotExist()
                                .compose(v -> entityDefinitionService.create(structure)
                                                                     .compose(saved -> entityDefinitionService.publish(saved.getId())
                                                                                                              .map(saved)));
@@ -238,7 +256,7 @@ public class TestDataService {
         definition.setProjectId(SAMPLE_PROJECT_ID);
         definition.setDescription("Defines a " + name);
         definition.setSchema(schema);
-        return applicationService.createApplicationIfNotExist(SAMPLE_APP_ID, "Sample application", null)
+        return createSampleProjectIfNotExist()
                                  .compose(v -> entityDefinitionService.create(definition))
                                  .compose(saved -> entityDefinitionService.publish(saved.getId()).map(saved));
     }

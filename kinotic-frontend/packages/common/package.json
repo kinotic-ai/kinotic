@@ -52,7 +52,7 @@
     "@primeuix/themes": "^2.0.3",
     "echarts": "catalog:",
     "primevue": "^4.5.5",
-    "vue": "^3.5.41",
+    "vue": "^3.5.42",
     "vue-echarts": "catalog:",
     "vue-router": "^5.2.0"
   },

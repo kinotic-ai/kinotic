@@ -17,6 +17,7 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
@@ -38,6 +39,7 @@ import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepoHostType;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
@@ -68,6 +70,7 @@ public class DeleteJobRunner {
 
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
+    private final AlertRepository alertRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
@@ -76,6 +79,7 @@ public class DeleteJobRunner {
     private final OidcConfigurationService oidcConfigurationService;
     private final PasswordConfigurationService passwordConfigurationService;
     private final TenantRepository tenantRepository;
+    private final FeatureFlagService featureFlagService;
     private final UseViewRepository useViewRepository;
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
@@ -144,7 +148,7 @@ public class DeleteJobRunner {
                 // one name for every application: the run's owner names the application, and the latest run of each
                 // name outlives the retention of job runs
                 .name("application-delete")
-                .version("1")
+                .version("2")
                 .exclusive()
                 // the projects are marked with the application, so no write is taken for one whose own job, further
                 // down the run, has yet to mark it
@@ -168,6 +172,8 @@ public class DeleteJobRunner {
                 .task(task("Delete sign-in providers", "key-round", participant,
                            () -> oidcConfigurationService.deleteAllForApplication(organizationId, applicationId)
                                                          .compose(v -> passwordConfigurationService.deleteAllForApplication(organizationId, applicationId))))
+                .task(task("Delete feature flags", "toggle-right", participant,
+                           () -> featureFlagService.deleteAllForApplication(organizationId, applicationId)))
                 .task(task("Delete tenants", "building-2", participant,
                            () -> tenantRepository.deleteAllForApplication(applicationId, organizationId)))
                 .task(task("Delete named queries", "file-search", participant,
@@ -185,6 +191,8 @@ public class DeleteJobRunner {
                                                                   .compose(v -> deleteEntityDefinitions(definitions)))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForApplication(applicationId, organizationId)))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForApplication(applicationId, organizationId)))
                 .task(task("Delete workload records and logs", "scroll-text", participant,
                            () -> workloadRemovalService.deleteEndedForApplication(applicationId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
@@ -214,6 +222,8 @@ public class DeleteJobRunner {
                                                              this::deleteEntityDefinitions))))
                 .task(task("Delete service directory entries", "book-open", participant,
                            () -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, organizationId)))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForProject(projectId, organizationId)))
                 .task(task("Delete earlier job runs", "history", participant,
                            () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId).setProjectId(projectId))));
         if (project.getRepoHost() == RepoHostType.GITEA) {

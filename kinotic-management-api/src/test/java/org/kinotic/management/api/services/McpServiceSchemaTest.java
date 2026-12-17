@@ -6,12 +6,12 @@ import org.kinotic.idl.api.directory.ServiceDeclaration;
 import org.kinotic.idl.api.directory.ResolvableTypeConverter;
 import org.kinotic.management.api.services.deployment.MicroserviceDeploymentService;
 import org.kinotic.management.api.services.deployment.UiDeploymentService;
-import org.kinotic.management.api.services.vulnerability.VulnerabilityAlertService;
+import org.kinotic.management.api.services.AlertService;
 import org.kinotic.management.internal.api.services.DefaultApplicationService;
 import org.kinotic.management.internal.api.services.DefaultProjectService;
 import org.kinotic.management.internal.api.services.deployment.DefaultMicroserviceDeploymentService;
 import org.kinotic.management.internal.api.services.deployment.DefaultUiDeploymentService;
-import org.kinotic.management.internal.api.services.vulnerability.DefaultVulnerabilityAlertService;
+import org.kinotic.management.internal.api.services.DefaultAlertService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.NamespaceDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -65,7 +65,7 @@ public class McpServiceSchemaTest {
                                                            new ServiceDeclaration(ApplicationService.class, DefaultApplicationService.class),
                                                            new ServiceDeclaration(MicroserviceDeploymentService.class, DefaultMicroserviceDeploymentService.class),
                                                            new ServiceDeclaration(UiDeploymentService.class, DefaultUiDeploymentService.class),
-                                                           new ServiceDeclaration(VulnerabilityAlertService.class, DefaultVulnerabilityAlertService.class)));
+                                                           new ServiceDeclaration(AlertService.class, DefaultAlertService.class)));
 
         Assertions.assertEquals(5, namespaceDefinition.getServices().size());
     }
@@ -172,9 +172,9 @@ public class McpServiceSchemaTest {
     }
 
     @Test
-    public void everyVulnerabilityAlertFunctionIsATool() {
+    public void everyAlertFunctionIsATool() {
         NamespaceDefinition namespaceDefinition =
-                schemaFactory().createForServices(List.of(new ServiceDeclaration(VulnerabilityAlertService.class, DefaultVulnerabilityAlertService.class)));
+                schemaFactory().createForServices(List.of(new ServiceDeclaration(AlertService.class, DefaultAlertService.class)));
 
         ServiceDefinition service = namespaceDefinition.getServices()
                                                        .stream()
@@ -182,7 +182,7 @@ public class McpServiceSchemaTest {
                                                        .orElseThrow();
 
         // the ones that read are hinted by their names
-        for (String reader : List.of("findAllForProjectMostSevereFirst", "findAll", "findAllForApplication", "findAllForProject",
+        for (String reader : List.of("findVulnerabilitiesMostSevereFirst", "findAll", "findAllForApplication", "findAllForProject",
                                      "countUnacknowledged", "countUnacknowledgedForApplication", "countUnacknowledgedForProject")) {
             Assertions.assertTrue(mcpTool(service, reader).isReadOnlyHint(), reader);
         }

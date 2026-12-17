@@ -66,6 +66,8 @@ describe('Kinotic JS', () => {
         context.applicationIdUsed = APP_ID
         context.projectIdUsed = generateRandomString(5)
         context.entityDefinition = await createPersonEntityDefinitionIfNotExist(TEST_ORG_ID, context.applicationIdUsed, context.projectIdUsed, true)
+        // the project created for that name, which a named query must name
+        context.projectIdUsed = context.entityDefinition.projectId
         expect(context.entityDefinition).toBeDefined()
         // The repositories act through the ORGANIZATION user of initKinoticClient: an APPLICATION user is
         // confined to its own tenant, and this test saves and selects several

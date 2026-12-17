@@ -18,13 +18,13 @@ const categories = [
   {
     key: 'analytics',
     label: 'Analytics',
-    description: 'Google Analytics and Microsoft Clarity cookies that measure visits and record anonymized sessions.',
+    description: 'Google Analytics cookies that measure visits, plus Microsoft Clarity, which records anonymized sessions, and HubSpot, which records the pages you visit. Clarity and HubSpot load only when this is on.',
     model: analytics,
   },
   {
     key: 'marketing',
     label: 'Marketing',
-    description: 'Advertising cookies, and use of visit data by Google and Microsoft for ad measurement and personalization.',
+    description: 'Advertising cookies, the Meta Pixel without Limited Data Use (in California and Pennsylvania it loads only when this is on), and use of visit data by Google and Microsoft for ad measurement and personalization.',
     model: marketing,
   },
 ]
@@ -40,11 +40,16 @@ const save = (choice: ConsentChoice) => emit('save', choice)
     aria-label="Cookie consent"
   >
     <p class="consent__text font-k-body text-[14px] leading-[150%]">
-      We use Microsoft Clarity and Google Analytics to understand how visitors
-      use our site, and Google and Microsoft may use this data for advertising.
-      By default we collect only anonymous, cookieless data. Accept all, reject
-      all, or choose by category.
-      <a href="/privacy" class="consent__link underline">
+      We use Microsoft Clarity, Google Analytics and HubSpot to understand how
+      visitors use our site, and Google and Microsoft may use this data for advertising.
+      We also use the Meta Pixel to see whether our ads lead to visits and
+      sign-ups. In the US outside California and Pennsylvania, it runs in
+      Meta's Limited Data Use mode until you turn on Marketing. In California
+      and Pennsylvania, it loads only if you turn on Marketing. Until you turn
+      on Analytics, Microsoft Clarity and HubSpot do not load, and Google Analytics
+      collects only anonymous, cookieless data. Accept all, reject all, or
+      choose by category.
+      <a href="/privacy-policy" class="consent__link underline">
         Learn more
       </a>.
     </p>
