@@ -122,6 +122,7 @@ class DefaultGitHubAppInstallationServiceTest {
                 .thenReturn(Future.succeededFuture("user-token"));
         when(apiClient.getAuthenticatedLogin("user-token")).thenReturn(Future.succeededFuture("personal"));
         when(apiClient.isOrganizationOwner("user-token", "acme")).thenReturn(Future.succeededFuture(true));
+        when(apiClient.getAppOwnerLogin()).thenReturn(Future.succeededFuture("app-owner"));
 
         service = new DefaultGitHubAppInstallationService(repository,
                                                           securityContext,
@@ -207,6 +208,19 @@ class DefaultGitHubAppInstallationServiceTest {
         when(apiClient.listUserInstallations("user-token"))
                 .thenReturn(Future.succeededFuture(List.of(
                         new InstallationDetails(INSTALLATION_ID, 777L, "someone-else", "User"))));
+        String state = stage(CALLER_ORG, null);
+
+        assertFailsWith(AuthorizationException.class,
+                        service.completeInstall(INSTALLATION_ID, state, "good-code"));
+        verify(repository, never()).saveSync(any(), anyString());
+    }
+
+    @Test
+    void rejectsAnInstallationOnTheAccountThatOwnsTheApp() {
+        when(apiClient.listUserInstallations("user-token"))
+                .thenReturn(Future.succeededFuture(List.of(
+                        new InstallationDetails(INSTALLATION_ID, 777L, "App-Owner", "Organization"))));
+        when(apiClient.isOrganizationOwner("user-token", "App-Owner")).thenReturn(Future.succeededFuture(true));
         String state = stage(CALLER_ORG, null);
 
         assertFailsWith(AuthorizationException.class,

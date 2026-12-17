@@ -204,27 +204,51 @@ public class GiteaClient {
                 .compose(response -> expect(response, "commit to " + fullName, 201));
     }
 
-    /** Gives the repository a push webhook delivering to {@code url}, signed with {@code secret}, when it has none. */
+    /**
+     * Gives the repository a push webhook delivering to {@code url}, signed with {@code secret}. A webhook delivering
+     * to the same address under another query is replaced by it.
+     */
     public Future<Void> ensurePushWebhook(String fullName, String url, String secret) {
         return send(HttpMethod.GET, "/repos/" + fullName + "/hooks", null).compose(found -> {
+            JsonObject hook = found.statusCode() == 200
+                    ? found.bodyAsJsonArray().stream()
+                           .map(JsonObject.class::cast)
+                           .filter(candidate -> withoutQuery(url).equals(withoutQuery(hookUrl(candidate))))
+                           .findFirst()
+                           .orElse(null)
+                    : null;
             Future<Void> ret;
-            boolean exists = found.statusCode() == 200
-                    && found.bodyAsJsonArray().stream()
-                            .map(JsonObject.class::cast)
-                            .anyMatch(hook -> url.equals(hook.getJsonObject("config", new JsonObject()).getString("url")));
-            if (exists) {
+            if (hook == null) {
+                ret = addPushWebhook(fullName, url, secret);
+            } else if (url.equals(hookUrl(hook))) {
                 ret = Future.succeededFuture();
             } else {
-                JsonObject body = new JsonObject()
-                        .put("type", "gitea")
-                        .put("active", true)
-                        .put("events", new JsonArray().add("push"))
-                        .put("config", new JsonObject().put("url", url).put("content_type", "json").put("secret", secret));
-                ret = send(HttpMethod.POST, "/repos/" + fullName + "/hooks", body)
-                        .compose(response -> expect(response, "add the webhook of " + fullName, 201));
+                // Replaced, not edited: Gitea's hook edit keeps the old secret
+                ret = send(HttpMethod.DELETE, "/repos/" + fullName + "/hooks/" + hook.getLong("id"), null)
+                        .compose(response -> expect(response, "remove the old webhook of " + fullName, 204, 404))
+                        .compose(v -> addPushWebhook(fullName, url, secret));
             }
             return ret;
         });
+    }
+
+    private Future<Void> addPushWebhook(String fullName, String url, String secret) {
+        JsonObject body = new JsonObject()
+                .put("type", "gitea")
+                .put("active", true)
+                .put("events", new JsonArray().add("push"))
+                .put("config", new JsonObject().put("url", url).put("content_type", "json").put("secret", secret));
+        return send(HttpMethod.POST, "/repos/" + fullName + "/hooks", body)
+                .compose(response -> expect(response, "add the webhook of " + fullName, 201));
+    }
+
+    private static String hookUrl(JsonObject hook) {
+        return hook.getJsonObject("config", new JsonObject()).getString("url", "");
+    }
+
+    private static String withoutQuery(String url) {
+        int query = url.indexOf('?');
+        return query >= 0 ? url.substring(0, query) : url;
     }
 
     /**

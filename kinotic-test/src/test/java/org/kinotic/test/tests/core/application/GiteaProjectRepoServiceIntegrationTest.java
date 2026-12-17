@@ -234,6 +234,20 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertFalse(hasRoom);
     }
 
+    @Test
+    void aPushWebhookWhoseUrlChangedIsReplacedNotDuplicated() throws Exception {
+        Project project = projectWithRepository("org-" + suffix());
+        String address = "http://kinotic-server-management:58503/api/github/webhook";
+        await(giteaClient.ensurePushWebhook(project.getRepoFullName(), address, "secret"));
+        await(giteaClient.ensurePushWebhook(project.getRepoFullName(), address + "?key=new", "secret"));
+        await(giteaClient.ensurePushWebhook(project.getRepoFullName(), address + "?key=new", "secret"));
+
+        JsonArray hooks = new JsonArray(adminBody("/api/v1/repos/" + project.getRepoFullName() + "/hooks"));
+        assertEquals(1, hooks.size());
+        assertEquals(address + "?key=new", hooks.getJsonObject(0).getJsonObject("config").getString("url"));
+        assertEquals(new JsonArray().add("push"), hooks.getJsonObject(0).getJsonArray("events"));
+    }
+
     /** A project of a new organization whose repository holds one commit. */
     private static Project projectWithRepository(String organizationId) throws Exception {
         Project ret = emptyRepository(organizationId);

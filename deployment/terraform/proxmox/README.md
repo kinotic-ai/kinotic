@@ -318,7 +318,8 @@ uploaded them.
 
 ## After the first apply
 
-1. **The GitHub App's webhook** → `https://api.kinotic.ai/api/github/webhook`.
+1. **The GitHub App's webhook** → `https://api.kinotic.ai/api/github/webhook?key=<webhook key>`, the key
+   derived from the App's webhook secret ([GitHub App](https://kinotic.ai/platform/configuration#github-app)).
 
 2. **The nodes.** Each is Ubuntu 22.04 on its own machine with the kit from
    `deployment/vm-node` (its README: the two XFS `prjquota` partitions, then `setup-node.sh`,
@@ -453,7 +454,7 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
    dev-node-3 = { vm_id = 141, ip = "192.168.1.35/24", cores = 2, memory_mb = 4096 }
    ```
 
-3. **A GitHub App of its own**, whose webhook is `https://stage-api.kinotic.ai/api/github/webhook`,
+3. **A GitHub App of its own**, whose webhook is `https://stage-api.kinotic.ai/api/github/webhook?key=<webhook key>`,
    installed on a test organization; a GitHub App has one webhook, so stage cannot share
    production's.
 

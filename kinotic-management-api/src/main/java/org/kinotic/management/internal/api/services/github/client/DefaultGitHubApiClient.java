@@ -333,6 +333,15 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     }
 
     @Override
+    public Future<String> getAppOwnerLogin() {
+        return request(HttpMethod.GET, "/app", jwtFactory.getAppJwt())
+                .send()
+                .compose(resp -> resp.statusCode() == 200
+                        ? Future.succeededFuture(resp.bodyAsJsonObject().getJsonObject("owner").getString("login"))
+                        : Future.failedFuture(httpError("getAppOwnerLogin", resp)));
+    }
+
+    @Override
     public Future<String> getAuthenticatedLogin(String userAccessToken) {
         return request(HttpMethod.GET, "/user", userAccessToken)
                 .send()
@@ -378,7 +387,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
 
     /**
      * Builds a request to the GitHub REST API carrying the standard Accept, API-version
-     * and bearer headers. {@code bearer} is an App JWT for the install-token endpoints,
+     * and bearer headers. {@code bearer} is an App JWT for the App and install-token endpoints,
      * an installation token for repo operations, and a user access token for the
      * user-installations lookup.
      */

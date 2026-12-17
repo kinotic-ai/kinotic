@@ -124,6 +124,11 @@ public interface GitHubApiClient {
     Future<List<InstallationDetails>> listUserInstallations(String userAccessToken);
 
     /**
+     * The login of the GitHub account that owns this App.
+     */
+    Future<String> getAppOwnerLogin();
+
+    /**
      * The login of the user behind {@code userAccessToken}.
      */
     Future<String> getAuthenticatedLogin(String userAccessToken);

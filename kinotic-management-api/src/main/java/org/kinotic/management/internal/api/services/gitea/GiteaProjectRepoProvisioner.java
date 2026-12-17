@@ -84,13 +84,19 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
         String fullName = project.getRepoFullName();
         return giteaClient.isRepositoryEmpty(fullName)
                           .compose(empty -> empty ? commitTemplate(project) : Future.<Void>succeededFuture())
-                          .compose(v -> giteaClient.ensurePushWebhook(fullName, giteaProperties.getWebhookBaseUrl() + GitHubWebhookProcessor.WEBHOOK_PATH,
-                                                                      GitHubWebhookProcessor.giteaWebhookSecret(properties.getManagementApi().getGithub().getWebhookSecret())))
+                          .compose(v -> ensurePushWebhook(fullName))
                           .map(v -> {
                               project.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
                               log.info("Initialized {} with rendered baseline for project {}", fullName, project.getId());
                               return project;
                           });
+    }
+
+    private Future<Void> ensurePushWebhook(String fullName) {
+        String webhookSecret = properties.getManagementApi().getGithub().getWebhookSecret();
+        String webhookUrl = giteaProperties.getWebhookBaseUrl() + GitHubWebhookProcessor.WEBHOOK_PATH
+                + "?" + GitHubWebhookProcessor.WEBHOOK_KEY_PARAM + "=" + GitHubWebhookProcessor.webhookUrlKey(webhookSecret);
+        return giteaClient.ensurePushWebhook(fullName, webhookUrl, GitHubWebhookProcessor.giteaWebhookSecret(webhookSecret));
     }
 
     private Future<Void> commitTemplate(Project project) {
