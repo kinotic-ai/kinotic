@@ -13,7 +13,7 @@ import org.kinotic.core.api.directory.ServiceDirectoryEntry;
  * Published in the system zone, which only SYSTEM participants and the system's own cluster members may address.
  */
 @Publish
-public interface ServiceDirectoryBrowser {
+public interface ServiceDirectoryBrowserService {
 
     /**
      * Returns every entry in the service directory, a page at a time, whatever scope the service belongs to. Each
