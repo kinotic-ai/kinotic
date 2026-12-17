@@ -41,9 +41,9 @@ public abstract class AbstractUseService<P extends ScopedParticipant> {
     protected abstract Future<Void> requireOffered(P caller);
 
     /**
-     * @return the model, the prompt and the tools a turn of the caller is answered with
+     * @return the model, the prompt and the tools a turn of the caller's conversation is answered with
      */
-    protected abstract Future<UseAssistant> assistantFor(P caller);
+    protected abstract Future<UseAssistant> assistantFor(P caller, UseConversation conversation);
 
     public Future<UseConversation> createConversation() {
         P caller = caller();
@@ -70,7 +70,7 @@ public abstract class AbstractUseService<P extends ScopedParticipant> {
         P caller = caller();
         return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
                    .thenMany(Flux.defer(() -> conversationService.chat(caller, conversationId, message,
-                                                                       () -> assistantFor(caller))))
+                                                                       conversation -> assistantFor(caller, conversation))))
                    .onErrorResume(e -> UseConversationService.failure(conversationId, e));
     }
 

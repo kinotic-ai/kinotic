@@ -1,5 +1,8 @@
 package org.kinotic.test.tests.core.application;
 
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import org.kinotic.management.api.services.ApplicationService;
+import org.kinotic.domain.api.model.Application;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.crud.Pageable;
@@ -46,8 +49,20 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     // a message the served model answers by reading one of Kinotic's skills
     private static final String HOW_TO = "How do I add an entity to my project?";
 
+    // a message the served model answers by listing the files of a project the organization does not have
+    private static final String SHOW_CODE = "What files does my project hold?";
+
+    // a message the served model answers by handing a change to the model that builds
+    private static final String CHANGE_CODE = "Turn the title blue";
+
+    // the LLM configuration of the model that builds
+    private static final String BUILD_LLM_CONFIGURATION_NAME = "user-specific-experience-build";
+
     @Autowired
     private OrganizationUseService useService;
+
+    @Autowired
+    private ApplicationService applicationService;
 
     @BeforeEach
     public void serveCount() {
@@ -56,6 +71,8 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                                                "countUnacknowledged"),
                        "{\\\"types\\\":[]}");
         modelCallsTool(HOW_TO, "readSkill", "{\\\"skill\\\":\\\"entities-and-persistence\\\"}");
+        modelCallsTool(SHOW_CODE, "listProjectFiles", "{\\\"projectId\\\":\\\"no-such-project\\\"}");
+        modelCallsTool(CHANGE_CODE, "build", "{\\\"instructions\\\":\\\"Make the title of project p1 blue\\\"}");
     }
 
     @Test
@@ -111,6 +128,55 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         // the prompt lists the skill, and the tool answered with the skill's main file, which names its other files
         assertTrue(toolAnswerCompletion().contains("- entities-and-persistence: "), toolAnswerCompletion());
         assertTrue(toolAnswerCompletion().contains("The skill's other files:"), toolAnswerCompletion());
+    }
+
+    @Test
+    public void aMemberHasOneConversationAboutAnApplication() throws Exception {
+        OrganizationParticipant member = member();
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+
+        UseConversation started = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+        UseConversation found = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+
+        assertEquals(applicationId, started.getApplicationId());
+        assertEquals(started.getId(), found.getId());
+        assertNotEquals(started.getId(),
+                        await(runAs(member(), () -> useService.createApplicationConversationIfNotExist(applicationId))).getId());
+        assertThrows(ExecutionException.class,
+                     () -> await(runAs(member, () -> useService.createApplicationConversationIfNotExist("no-such-application"))));
+    }
+
+    @Test
+    public void kinReadsTheFilesOfTheOrganizationsProjectsAlone() throws Exception {
+        OrganizationParticipant member = member();
+        UseConversation conversation = await(runAs(member, useService::createConversation));
+
+        List<UseEvent> events = turn(member, () -> useService.chat(conversation.getId(), SHOW_CODE));
+
+        assertTrue(events.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(events));
+        assertNotNull(toolAnswerCompletion());
+        assertTrue(toolAnswerCompletion().contains("The organization has no project no-such-project"), toolAnswerCompletion());
+    }
+
+    @Test
+    public void aChangeIsHandedToTheModelThatBuildsWhenThereIsOne() throws Exception {
+        configureModel(BUILD_LLM_CONFIGURATION_NAME);
+        try {
+            OrganizationParticipant member = member();
+            UseConversation conversation = await(runAs(member, useService::createConversation));
+
+            List<UseEvent> events = turn(member, () -> useService.chat(conversation.getId(), CHANGE_CODE));
+
+            assertTrue(events.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(events));
+            assertNotNull(toolAnswerCompletion());
+            // the model that builds was asked with the instructions alone, and its answer is the tool's
+            assertTrue(toolAnswerCompletion().contains(REPLY), toolAnswerCompletion());
+            assertFalse(toolAnswerCompletion().contains("The call failed: "), toolAnswerCompletion());
+        } finally {
+            removeModel(BUILD_LLM_CONFIGURATION_NAME);
+        }
     }
 
     @Test

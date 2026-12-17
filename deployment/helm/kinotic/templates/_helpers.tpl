@@ -100,6 +100,11 @@ KINOTIC_DOMAIN_USE_MEMBERDAILYMESSAGELIMIT: "{{ . }}"
 {{- with $root.Values.kinotic.domain.use.applicationDailyMessageLimit }}
 KINOTIC_DOMAIN_USE_APPLICATIONDAILYMESSAGELIMIT: "{{ . }}"
 {{- end }}
+{{- range $name, $value := $root.Values.kinotic.domain.use.build }}
+{{- if not (kindIs "invalid" $value) }}
+KINOTIC_DOMAIN_USE_BUILD_{{ upper $name }}: "{{ $value }}"
+{{- end }}
+{{- end }}
 {{- with $server.managementServer }}
 {{- with .turnstile }}
 KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY: "{{ .siteKey }}"

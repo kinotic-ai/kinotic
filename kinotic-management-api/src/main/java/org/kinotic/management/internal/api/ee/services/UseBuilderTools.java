@@ -1,0 +1,297 @@
+package org.kinotic.management.internal.api.ee.services;
+
+import io.vertx.core.Future;
+import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import org.apache.commons.lang3.Validate;
+import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
+import org.kinotic.domain.api.ee.services.use.UseTool;
+import org.kinotic.domain.api.ee.services.use.UseTurn;
+import org.kinotic.domain.api.model.ReconcileState;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.RepoHostType;
+import org.kinotic.management.api.model.deployment.DeploymentState;
+import org.kinotic.management.api.model.deployment.DeploymentStatusType;
+import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.model.deployment.UiDeployment;
+import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.internal.api.services.ProjectRepoFiles;
+import org.kinotic.management.internal.api.services.RepoFile;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+/**
+ * The tools Kin builds an organization's applications with: reading and committing the files of a project's
+ * repository, on whichever host it is, and waiting for the deployment a commit starts. Each call names a project
+ * of the organization of the member the turn is answered for, and reaches that organization's projects alone.
+ */
+@Component
+public class UseBuilderTools {
+
+    private static final Duration CALL_TIMEOUT = Duration.ofMinutes(2);
+    private static final Duration DEPLOYMENT_TIMEOUT = Duration.ofMinutes(15);
+    private static final Duration DEPLOYMENT_POLL_INTERVAL = Duration.ofSeconds(5);
+    // the most files one call reads, and the most characters of them it answers with
+    private static final int MAX_FILES_READ = 30;
+    private static final int MAX_CHARACTERS_READ = 200_000;
+    private static final String PROJECT_ID = "\"projectId\": {\"type\": \"string\", \"description\": \"The id of the project\"}";
+    private static final String PATH = "{\"type\": \"string\", \"description\": \"The file's path in the repository, such as packages/ui/src/App.vue\"}";
+
+    private final Vertx vertx;
+    private final ProjectRepository projectRepository;
+    private final ProjectDeploymentRepository projectDeploymentRepository;
+    private final UiDeploymentRepository uiDeploymentRepository;
+    private final Map<RepoHostType, ProjectRepoFiles> repoFiles = new EnumMap<>(RepoHostType.class);
+
+    public UseBuilderTools(Vertx vertx,
+                           ProjectRepository projectRepository,
+                           ProjectDeploymentRepository projectDeploymentRepository,
+                           UiDeploymentRepository uiDeploymentRepository,
+                           List<ProjectRepoFiles> repoFiles) {
+        this.vertx = vertx;
+        this.projectRepository = projectRepository;
+        this.projectDeploymentRepository = projectDeploymentRepository;
+        this.uiDeploymentRepository = uiDeploymentRepository;
+        repoFiles.forEach(files -> this.repoFiles.put(files.repoHost(), files));
+    }
+
+    /**
+     * @return the tools that read a project's files
+     */
+    public List<UseTool> readTools() {
+        return List.of(
+                new UseFunctionTool(
+                        "listProjectFiles", "Looking through the project's files",
+                        "Lists the path of every file in a project's repository on its default branch.",
+                        "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + "}, \"required\": [\"projectId\"]}",
+                        CALL_TIMEOUT,
+                        (input, turn) -> files(input, turn).compose(files -> files.host().findFiles(files.project()))
+                                                           .map(tree -> String.join("\n", tree.paths())
+                                                                        + (tree.truncated() ? "\n(the repository holds more files than are listed)" : ""))),
+                new UseFunctionTool(
+                        "readProjectFiles", "Reading the project's files",
+                        "Reads files of a project's repository, returning each file's content under a header naming it.",
+                        "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"paths\": {\"type\": \"array\", \"items\": " + PATH
+                                + ", \"description\": \"The files to read, at most " + MAX_FILES_READ + "\"}}, \"required\": [\"projectId\", \"paths\"]}",
+                        CALL_TIMEOUT,
+                        this::readFiles));
+    }
+
+    /**
+     * @return the tools that change a project: committing to its repository, which deploys it, and waiting for that
+     * deployment
+     */
+    public List<UseTool> writeTools() {
+        return List.of(
+                new UseFunctionTool(
+                        "writeProjectFiles", "Committing to the project",
+                        "Commits changes to a project's repository as one commit on its default branch, which deploys the "
+                                + "project. `edits` change part of an existing file, each replacing text that occurs exactly once "
+                                + "in it; use them for every change to an existing file that keeps most of it. `files` write new "
+                                + "files and rewrites with their full content, and delete a file given without content. Put every "
+                                + "change of a step in one call, then call waitForDeployment with the commit it returns. Nothing is "
+                                + "committed when an edit's text is not found exactly once.",
+                        "{\"type\": \"object\", \"properties\": {" + PROJECT_ID
+                                + ", \"message\": {\"type\": \"string\", \"description\": \"The commit message\"}"
+                                + ", \"files\": {\"type\": \"array\", \"description\": \"The files to write whole or delete\", \"items\": "
+                                + "{\"type\": \"object\", \"properties\": {\"path\": " + PATH + ", \"content\": {\"type\": \"string\", "
+                                + "\"description\": \"The file's full new content; leave it out to delete the file\"}}, \"required\": [\"path\"]}}"
+                                + ", \"edits\": {\"type\": \"array\", \"description\": \"The changes to parts of existing files, applied in order\", "
+                                + "\"items\": {\"type\": \"object\", \"properties\": {\"path\": " + PATH + ", \"oldText\": {\"type\": \"string\", "
+                                + "\"description\": \"Text of the file to replace, exactly as it is in the file and long enough to occur only once\"}, "
+                                + "\"newText\": {\"type\": \"string\", \"description\": \"The text that replaces it; leave it out to remove the text\"}}, "
+                                + "\"required\": [\"path\", \"oldText\"]}}}, \"required\": [\"projectId\", \"message\"]}",
+                        CALL_TIMEOUT,
+                        this::writeFiles),
+                new UseFunctionTool(
+                        "waitForDeployment", "Waiting for the deployment",
+                        "Waits until the deployment of a commit writeProjectFiles made has finished and the project's UIs "
+                                + "serve it, and returns its outcome: the URLs the UIs serve at, or why it failed. A failed "
+                                + "deployment names the error to fix.",
+                        "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"commitSha\": {\"type\": \"string\", "
+                                + "\"description\": \"The commit writeProjectFiles returned\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
+                        DEPLOYMENT_TIMEOUT.plusMinutes(1),
+                        this::waitForDeployment));
+    }
+
+    private Future<String> readFiles(Map<String, Object> input, UseTurn turn) {
+        List<String> paths = strings(input.get("paths"));
+        Validate.isTrue(!paths.isEmpty() && paths.size() <= MAX_FILES_READ, "Name 1 to %d files to read", MAX_FILES_READ);
+        return files(input, turn).compose(files -> {
+            List<Future<String>> contents = paths.stream().map(path -> files.host().findFile(files.project(), path)).toList();
+            return Future.all(contents).map(read -> {
+                StringBuilder ret = new StringBuilder();
+                for (int i = 0; i < paths.size(); i++) {
+                    String content = contents.get(i).result();
+                    ret.append("=== ").append(paths.get(i)).append(" ===\n");
+                    if (content == null) {
+                        ret.append("(no such file)");
+                    } else if (ret.length() + content.length() > MAX_CHARACTERS_READ) {
+                        ret.append("(not read: the files before it filled this answer; read it in a call of its own)");
+                    } else {
+                        ret.append(content);
+                    }
+                    ret.append("\n");
+                }
+                return ret.toString();
+            });
+        });
+    }
+
+    private Future<String> writeFiles(Map<String, Object> input, UseTurn turn) {
+        String message = Validate.notBlank((String) input.get("message"), "message is required");
+        List<RepoFile> written = objects(input.get("files")).stream()
+                                                            .map(file -> new RepoFile(file.getString("path"), file.getString("content")))
+                                                            .toList();
+        // each edited file's edits, in the order they were given
+        Map<String, List<JsonObject>> edits = objects(input.get("edits")).stream()
+                .collect(Collectors.groupingBy(edit -> edit.getString("path"), LinkedHashMap::new, Collectors.toList()));
+        Validate.isTrue(!written.isEmpty() || !edits.isEmpty(), "files or edits are required");
+        written.forEach(file -> Validate.isTrue(!edits.containsKey(file.path()),
+                                                "%s is both written whole and edited; do one or the other", file.path()));
+        return files(input, turn).compose(files -> {
+            List<Future<RepoFile>> edited = edits.entrySet().stream()
+                    .map(entry -> files.host().findFile(files.project(), entry.getKey())
+                                       .map(content -> new RepoFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
+                    .toList();
+            return Future.all(edited).compose(read -> {
+                List<RepoFile> commit = new ArrayList<>(written);
+                edited.forEach(file -> commit.add(file.result()));
+                return files.host().commitFiles(files.project(), message, commit);
+            });
+        }).map(commitSha -> "Committed " + commitSha + "; its deployment has started.");
+    }
+
+    private static String applyEdits(String path, String content, List<JsonObject> edits) {
+        Validate.isTrue(content != null, "%s does not exist; write it whole in files", path);
+        String ret = content;
+        for (JsonObject edit : edits) {
+            String oldText = edit.getString("oldText");
+            Validate.notEmpty(oldText, "An edit of %s has no text to replace", path);
+            int at = ret.indexOf(oldText);
+            Validate.isTrue(at >= 0, "The text to replace in %s was not found; read the file again", path);
+            Validate.isTrue(ret.indexOf(oldText, at + 1) < 0,
+                            "The text to replace in %s occurs more than once; include more of the text around it", path);
+            ret = ret.substring(0, at) + Objects.requireNonNullElse(edit.getString("newText"), "") + ret.substring(at + oldText.length());
+        }
+        return ret;
+    }
+
+    private Future<String> waitForDeployment(Map<String, Object> input, UseTurn turn) {
+        String commitSha = Validate.notBlank((String) input.get("commitSha"), "commitSha is required");
+        long deadline = System.nanoTime() + DEPLOYMENT_TIMEOUT.toNanos();
+        return files(input, turn).compose(files -> awaitDeployment(files.project(), commitSha, deadline, turn, null))
+                                 .compose(deployment -> {
+                                     Future<String> ret;
+                                     if (deployment == null) {
+                                         ret = Future.succeededFuture("The deployment of commit " + commitSha + " has not finished after "
+                                                                      + DEPLOYMENT_TIMEOUT.toMinutes() + " minutes");
+                                     } else if (deployment.getState().getObserved().phase() == DeploymentStatusType.FAILED) {
+                                         ret = Future.succeededFuture("The deployment failed: " + deployment.getFailureMessage());
+                                     } else {
+                                         ret = awaitUis(deployment, commitSha, deadline, turn, false);
+                                     }
+                                     return ret;
+                                 });
+    }
+
+    // the project's deployment once it has finished deploying the commit, or null when it has not by the deadline
+    private Future<ProjectDeployment> awaitDeployment(Project project, String commitSha, long deadline, UseTurn turn,
+                                                      DeploymentStatusType reported) {
+        return projectDeploymentRepository.findById(project.getId(), project.getOrganizationId()).compose(deployment -> {
+            ReconcileState<DeploymentState> state = deployment != null ? deployment.getState() : null;
+            boolean intended = state != null && state.getDesired() != null && commitSha.equals(state.getDesired().commitSha());
+            DeploymentStatusType phase = intended && state.getObserved() != null ? state.getObserved().phase() : reported;
+            if (phase != reported) {
+                turn.reportProgress("Deploying: " + phase.name().toLowerCase());
+            }
+            Future<ProjectDeployment> ret;
+            // the observation answers this commit's push once the deployment has seen that intent and stopped
+            // deploying; a FAILED observation names the commit still served, not the one that failed
+            if (intended && state.getObservedGeneration() >= state.getGeneration() && state.getObserved() != null
+                && state.getObserved().phase() != DeploymentStatusType.DEPLOYING) {
+                ret = Future.succeededFuture(deployment);
+            } else if (System.nanoTime() >= deadline) {
+                ret = Future.succeededFuture(null);
+            } else {
+                ret = vertx.timer(DEPLOYMENT_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)
+                           .compose(waited -> awaitDeployment(project, commitSha, deadline, turn, phase));
+            }
+            return ret;
+        });
+    }
+
+    // the outcome of the commit's UIs once each serves it, or as they are at the deadline; the first UI that serves
+    // the commit is shown beside the conversation
+    private Future<String> awaitUis(ProjectDeployment deployment, String commitSha, long deadline, UseTurn turn, boolean reported) {
+        DeploymentState serving = new DeploymentState(DeploymentStatusType.READY, commitSha);
+        return uiDeploymentRepository.findAllForProject(deployment.getId(), deployment.getOrganizationId()).compose(all -> {
+            // the UIs the commit publishes; one the commit dropped is meant to be ORPHANED
+            List<UiDeployment> uis = all.stream().filter(ui -> serving.equals(ui.getState().getDesired())).toList();
+            boolean allServe = uis.stream().allMatch(ui -> serves(ui, serving));
+            if (!allServe && !reported) {
+                turn.reportProgress("Publishing the application's pages");
+            }
+            Future<String> ret;
+            if (allServe || System.nanoTime() >= deadline) {
+                List<String> lines = new ArrayList<>();
+                uis.forEach(ui -> lines.add("UI " + ui.getName() + ": " + (serves(ui, serving)
+                        ? "serving at " + ui.getUrl()
+                        : "not serving this commit yet (" + Objects.requireNonNullElse(ui.getObservation(), "no answer yet") + ")")));
+                uis.stream().filter(ui -> serves(ui, serving)).findFirst().ifPresent(ui -> turn.reportPreview(ui.getUrl()));
+                ret = Future.succeededFuture("The deployment is running commit " + commitSha + ".\n"
+                                             + (lines.isEmpty() ? "The commit has no UI." : String.join("\n", lines)));
+            } else {
+                ret = vertx.timer(DEPLOYMENT_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)
+                           .compose(waited -> awaitUis(deployment, commitSha, deadline, turn, true));
+            }
+            return ret;
+        });
+    }
+
+    private static boolean serves(UiDeployment ui, DeploymentState serving) {
+        ReconcileState<DeploymentState> state = ui.getState();
+        return state.getObservedGeneration() >= state.getGeneration() && serving.equals(state.getObserved());
+    }
+
+    // the project a call names, of the organization of the member the turn is answered for, with its host's files
+    private Future<ProjectFiles> files(Map<String, Object> input, UseTurn turn) {
+        String projectId = Validate.notBlank((String) input.get("projectId"), "projectId is required");
+        String organizationId = turn.requireParticipant(OrganizationParticipant.class).getOrganizationId();
+        return projectRepository.findById(projectId, organizationId).map(project -> {
+            Validate.validState(project != null, "The organization has no project %s", projectId);
+            Validate.validState(project.getRepoFullName() != null, "The project %s has no repository yet", projectId);
+            // the delete job is taking the project's deployment and, on Gitea, its repository away
+            Validate.validState(!project.isDeleting(), "The project %s is being deleted", projectId);
+            ProjectRepoFiles host = repoFiles.get(project.getRepoHost());
+            Validate.validState(host != null, "The project %s is hosted on %s, which this server is not configured for",
+                                projectId, project.getRepoHost());
+            return new ProjectFiles(project, host);
+        });
+    }
+
+    private static List<String> strings(Object array) {
+        return array == null ? List.of() : new JsonArray((List<?>) array).stream().map(String.class::cast).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<JsonObject> objects(Object array) {
+        return array == null ? List.of() : ((List<Object>) array).stream().map(item -> new JsonObject((Map<String, Object>) item)).toList();
+    }
+
+    private record ProjectFiles(Project project, ProjectRepoFiles host) {
+    }
+}

@@ -22,5 +22,4 @@ Kinotic's skills are its own guides to building an application: defining entitie
 frontend, signing users in, deploying. When the user asks how to build or change something in a Kinotic
 application, or why a build or a deployment behaves as it does, call readSkill for the skill that covers it and
 answer from what it says, never from memory. A skill is written for someone working in the project's code with a
-terminal. You cannot run commands or change code from the portal, so tell the user the steps that need either,
-and do yourself the steps your tools cover. The skills are:
+terminal. The skills are:

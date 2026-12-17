@@ -15,13 +15,23 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.config.GiteaProperties;
+import org.kinotic.management.internal.api.services.RepoFile;
+import org.kinotic.management.internal.api.services.RepoTree;
+import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -50,6 +60,8 @@ public class GiteaClient {
     private static final String ALL_BRANCHES = "**";
     private static final String ALL_TAGS = "*";
     private static final int REPOSITORY_PAGE_SIZE = 50;
+    // the most pages of a tree that are read, each of as many entries as Gitea is set to answer with
+    private static final int MAX_TREE_PAGES = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Vertx vertx;
@@ -197,11 +209,96 @@ public class GiteaClient {
                         .map(v -> response.bodyAsJsonObject().getBoolean("empty", false)));
     }
 
-    /** Commits {@code files}, Gitea's file operations, to {@code branch} of the repository in one commit. */
-    public Future<Void> changeFiles(String fullName, String branch, String message, JsonArray files) {
+    /** The files of the repository as they are on {@code branch}, in every directory. */
+    public Future<RepoTree> findFiles(String fullName, String branch) {
+        Map<String, String> blobs = new LinkedHashMap<>();
+        return findBlobs(fullName, branch, blobs).map(truncated -> new RepoTree(List.copyOf(blobs.keySet()), truncated));
+    }
+
+    // puts the blob id of every file on the branch into blobs by the file's path, and answers whether Gitea holds
+    // more files than it listed
+    private Future<Boolean> findBlobs(String fullName, String branch, Map<String, String> blobs) {
+        return send(HttpMethod.GET, "/repos/" + fullName + "/branches/" + RepoTreePath.toUrlPath(branch), null)
+                .compose(response -> expect(response, "find the branch " + branch + " of " + fullName, 200)
+                        .compose(v -> findBlobs(fullName, response.bodyAsJsonObject().getJsonObject("commit").getString("id"),
+                                                1, blobs)));
+    }
+
+    // Gitea pages a tree, and says on each page whether more follow
+    private Future<Boolean> findBlobs(String fullName, String commitId, int page, Map<String, String> blobs) {
+        return send(HttpMethod.GET, "/repos/" + fullName + "/git/trees/" + commitId + "?recursive=true&page=" + page, null)
+                .compose(response -> expect(response, "list the files of " + fullName, 200).compose(v -> {
+                    JsonObject tree = response.bodyAsJsonObject();
+                    JsonArray entries = tree.getJsonArray("tree", new JsonArray());
+                    entries.stream()
+                           .map(JsonObject.class::cast)
+                           .filter(entry -> "blob".equals(entry.getString("type")))
+                           .forEach(entry -> blobs.put(entry.getString("path"), entry.getString("sha")));
+                    boolean more = tree.getBoolean("truncated", false);
+                    return more && !entries.isEmpty() && page < MAX_TREE_PAGES
+                            ? findBlobs(fullName, commitId, page + 1, blobs)
+                            : Future.succeededFuture(more);
+                }));
+    }
+
+    /**
+     * The content, as text, of the file at {@code path} of the repository as it is on {@code branch}; null when the
+     * branch has no file there.
+     *
+     * @throws IllegalArgumentException when the path resolves outside the repository's root
+     */
+    public Future<String> findFile(String fullName, String branch, String path) {
+        String uri = "/repos/" + fullName + "/raw/" + RepoTreePath.toUrlPath(path) + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8);
+        return send(HttpMethod.GET, uri, null).compose(response -> {
+            Future<String> ret;
+            if (response.statusCode() == 404) {
+                ret = Future.succeededFuture(null);
+            } else {
+                ret = expect(response, "read " + path + " of " + fullName, 200).map(v -> response.bodyAsString());
+            }
+            return ret;
+        });
+    }
+
+    /**
+     * Commits {@code files}, Gitea's file operations, to {@code branch} of the repository in one commit.
+     *
+     * @return the new commit's SHA
+     */
+    public Future<String> changeFiles(String fullName, String branch, String message, JsonArray files) {
         JsonObject body = new JsonObject().put("branch", branch).put("message", message).put("files", files);
         return send(HttpMethod.POST, "/repos/" + fullName + "/contents", body)
-                .compose(response -> expect(response, "commit to " + fullName, 201));
+                .compose(response -> expect(response, "commit to " + fullName, 201)
+                        .map(v -> response.bodyAsJsonObject().getJsonObject("commit").getString("sha")));
+    }
+
+    /**
+     * Commits {@code files} to {@code branch} of the repository in one commit. Deleting a file the branch does not
+     * hold changes nothing.
+     *
+     * @return the new commit's SHA
+     * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     */
+    public Future<String> commitFiles(String fullName, String branch, String message, List<RepoFile> files) {
+        Map<String, String> blobs = new HashMap<>();
+        return findBlobs(fullName, branch, blobs).compose(truncated -> {
+            // Gitea changes or deletes a file only when told the blob it replaces
+            Validate.validState(!truncated, "%s holds more files than Gitea lists, so a commit cannot name the files it replaces", fullName);
+            JsonArray operations = new JsonArray();
+            for (RepoFile file : files) {
+                String path = RepoTreePath.toRepoPath(file.path());
+                String blob = blobs.get(path);
+                JsonObject operation = new JsonObject().put("path", path);
+                if (file.content() != null) {
+                    operation.put("content", Base64.getEncoder().encodeToString(file.content().getBytes(StandardCharsets.UTF_8)));
+                    operations.add(blob != null ? operation.put("operation", "update").put("sha", blob)
+                                                : operation.put("operation", "create"));
+                } else if (blob != null) {
+                    operations.add(operation.put("operation", "delete").put("sha", blob));
+                }
+            }
+            return changeFiles(fullName, branch, message, operations);
+        });
     }
 
     /** Gives the repository a push webhook delivering to {@code url}, signed with {@code secret}, when it has none. */

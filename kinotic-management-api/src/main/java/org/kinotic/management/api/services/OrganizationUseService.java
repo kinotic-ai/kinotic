@@ -34,6 +34,14 @@ public interface OrganizationUseService {
     Future<UseConversation> createConversation();
 
     /**
+     * @param applicationId the id of an application of the organization
+     * @return the conversation the calling member most recently continued about the application, in which Kin
+     *         builds it; one is started when the member has none. Fails for an id that names no application of
+     *         the organization
+     */
+    Future<UseConversation> createApplicationConversationIfNotExist(String applicationId);
+
+    /**
      * @return the calling member's conversations, the most recently updated first
      */
     Future<Page<UseConversation>> findConversations(Pageable pageable);

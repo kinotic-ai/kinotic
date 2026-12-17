@@ -33,8 +33,9 @@ import java.util.concurrent.atomic.AtomicReference;
 @RequiredArgsConstructor
 public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
 
-    // a model that keeps calling tools without answering is stopped here
-    private static final int MAX_TOOL_ROUNDS = 25;
+    // a model that keeps calling tools without answering is stopped here; a build reads, commits and waits on a
+    // deployment many times before it answers
+    private static final int MAX_TOOL_ROUNDS = 60;
     private static final ChatClientMessageAggregator AGGREGATOR = new ChatClientMessageAggregator();
 
     private final UseTurn turn;

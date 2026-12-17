@@ -18,11 +18,14 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Date;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Builds the {@link ChatClient} Kin answers through, from the system's LLM configuration named
- * {@value #LLM_CONFIGURATION_NAME}, which a system user adds on the system console's LLM configurations page.
+ * Builds the {@link ChatClient}s Kin answers through, from the system's LLM configurations, which a system user
+ * adds on the system console's LLM configurations page. Kin answers through the one named
+ * {@value #LLM_CONFIGURATION_NAME}.
  */
 @Component
 @RequiredArgsConstructor
@@ -50,31 +53,46 @@ public class UseChatClientFactory {
     private final LlmConfigurationRepository configurationRepository;
     private final LlmApiKeyRepository apiKeyRepository;
 
-    private volatile CachedClient cached;
+    // the client last built for each configuration, by the configuration's name
+    private final ConcurrentMap<String, CachedClient> cached = new ConcurrentHashMap<>();
 
     /**
-     * @return a client for the configuration as it is now; one built earlier is reused while the configuration is
-     * unchanged. Fails with {@link UseUnavailableException} when there is no such configuration or it holds
-     * no API key
+     * @return a client for the configuration named {@value #LLM_CONFIGURATION_NAME} as it is now; one built earlier
+     * is reused while the configuration is unchanged. Fails with {@link UseUnavailableException} when there is no
+     * such configuration or it holds no API key
      */
     public Future<ChatClient> chatClient() {
-        return configurationRepository.findByName(LLM_CONFIGURATION_NAME).compose(configuration -> {
-            if (configuration == null) {
+        return findChatClient(LLM_CONFIGURATION_NAME).map(client -> {
+            if (client == null) {
                 throw new UseUnavailableException("Kin is not set up yet: no LLM configuration is named '"
                                                          + LLM_CONFIGURATION_NAME + "'");
             }
+            return client;
+        });
+    }
+
+    /**
+     * @param configurationName the name of an LLM configuration of the system
+     * @return a client for the configuration as it is now, or null when the system has no configuration of that
+     * name; one built earlier is reused while the configuration is unchanged. Fails with
+     * {@link UseUnavailableException} when the configuration holds no API key
+     */
+    public Future<ChatClient> findChatClient(String configurationName) {
+        return configurationRepository.findByName(configurationName).compose(configuration -> {
             Future<ChatClient> ret;
-            CachedClient current = cached;
-            if (current != null && current.matches(configuration)) {
+            CachedClient current = cached.get(configurationName);
+            if (configuration == null) {
+                ret = Future.succeededFuture(null);
+            } else if (current != null && current.matches(configuration)) {
                 ret = Future.succeededFuture(current.client());
             } else {
                 ret = apiKeyRepository.findById(configuration.getId()).map(apiKey -> {
                     if (apiKey == null) {
                         throw new UseUnavailableException("Kin is not set up yet: the LLM configuration '"
-                                                                 + LLM_CONFIGURATION_NAME + "' holds no API key");
+                                                                 + configurationName + "' holds no API key");
                     }
                     ChatClient client = ChatClient.builder(chatModel(configuration, apiKey)).build();
-                    cached = new CachedClient(configuration.getId(), configuration.getUpdated(), client);
+                    cached.put(configurationName, new CachedClient(configuration.getId(), configuration.getUpdated(), client));
                     return client;
                 });
             }

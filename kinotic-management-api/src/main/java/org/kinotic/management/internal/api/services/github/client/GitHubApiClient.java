@@ -1,5 +1,7 @@
 package org.kinotic.management.internal.api.services.github.client;
 
+import org.kinotic.management.internal.api.services.RepoFile;
+import org.kinotic.management.internal.api.services.RepoTree;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
@@ -34,6 +36,21 @@ public interface GitHubApiClient {
     Future<String> createBlob(String installationToken,
                               String repoFullName,
                               byte[] content);
+
+    /**
+     * Commits {@code files} to {@code branch} of {@code repoFullName} in one commit on top of the branch's head. A
+     * file that exists keeps its mode, and deleting a file the branch does not hold changes nothing. Fails when the
+     * branch moved while the commit was written.
+     *
+     * @param installationToken token with {@code contents:write} on the target repo
+     * @return the new commit's SHA
+     * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     */
+    Future<String> commitFiles(String installationToken,
+                               String repoFullName,
+                               String branch,
+                               String message,
+                               List<RepoFile> files);
 
     /**
      * Creates a root commit (no parents) pointing at {@code treeSha} and returns
@@ -110,6 +127,30 @@ public interface GitHubApiClient {
      * token. The archive wraps all paths in a single root directory.
      */
     Future<Buffer> downloadPublicTarball(String repoFullName);
+
+    /**
+     * Reads the file at {@code path} of {@code repoFullName} as it is on {@code ref}.
+     *
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @param ref               branch, tag, or commit SHA
+     * @param path              the file's path from the repository's root
+     * @return the file's content as text, or null when {@code ref} has no file at the path
+     * @throws IllegalArgumentException when the path resolves outside the repository's root
+     */
+    Future<String> findFile(String installationToken,
+                            String repoFullName,
+                            String ref,
+                            String path);
+
+    /**
+     * Lists the files of {@code repoFullName} as they are on {@code ref}, in every directory.
+     *
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @param ref               branch, tag, or commit SHA
+     */
+    Future<RepoTree> findFiles(String installationToken,
+                               String repoFullName,
+                               String ref);
 
     /**
      * Exchanges a user-authorization {@code code} from an install redirect for a GitHub

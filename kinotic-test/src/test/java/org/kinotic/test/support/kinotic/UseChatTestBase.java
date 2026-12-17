@@ -62,12 +62,27 @@ public abstract class UseChatTestBase extends KinoticTestBase {
                                request.response().putHeader("Content-Type", "text/event-stream").end(chunks + "data: [DONE]\n\n");
                            }))
                            .listen(0, "localhost"));
-        LlmConfiguration existing = await(llmConfigurations.findByName(LLM_CONFIGURATION_NAME));
-        LlmConfiguration configuration = existing != null ? existing : new LlmConfiguration().setName(LLM_CONFIGURATION_NAME);
+        configureModel(LLM_CONFIGURATION_NAME);
+    }
+
+    /**
+     * Has the LLM configuration of the name answered by the served model, for a test to {@link #removeModel} when
+     * the name is not the one every chat turn is answered through.
+     */
+    protected void configureModel(String configurationName) throws Exception {
+        LlmConfiguration existing = await(llmConfigurations.findByName(configurationName));
+        LlmConfiguration configuration = existing != null ? existing : new LlmConfiguration().setName(configurationName);
         await(llmConfigurations.save(configuration.setProvider(LlmProviderType.OPENAI)
                                                   .setModel("test-model")
                                                   .setEndpoint("http://localhost:" + model.actualPort() + "/v1"),
                                      "sk-test-" + suffix()));
+    }
+
+    protected void removeModel(String configurationName) throws Exception {
+        LlmConfiguration existing = await(llmConfigurations.findByName(configurationName));
+        if (existing != null) {
+            await(llmConfigurations.deleteById(existing.getId()));
+        }
     }
 
     @AfterEach

@@ -1,5 +1,9 @@
 package org.kinotic.test.tests.core.application;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import java.util.List;
+import org.kinotic.management.internal.api.services.RepoFile;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -131,6 +135,31 @@ class GiteaProjectRepoServiceIntegrationTest {
     }
 
     @Test
+    void theFilesOfAProjectsRepositoryAreListedReadAndCommitted() throws Exception {
+        Project project = projectWithRepository("org-" + suffix());
+
+        assertEquals(List.of("first.txt"), await(repoService.findFiles(project)).paths());
+        assertEquals("first.txt", await(repoService.findFile(project, "first.txt")));
+        assertNull(await(repoService.findFile(project, "absent.txt")));
+
+        String commit = await(repoService.commitFiles(project, "Change the files", List.of(
+                new RepoFile("first.txt", "changed"),
+                new RepoFile("src/new file.txt", "new"),
+                new RepoFile("absent.txt", null))));
+
+        assertNotNull(commit);
+        assertEquals(List.of("first.txt", "src/new file.txt"), await(repoService.findFiles(project)).paths().stream().sorted().toList());
+        assertEquals("changed", await(repoService.findFile(project, "first.txt")));
+        assertEquals("new", await(repoService.findFile(project, "src/new file.txt")));
+
+        await(repoService.commitFiles(project, "Delete a file", List.of(new RepoFile("first.txt", null))));
+
+        assertEquals(List.of("src/new file.txt"), await(repoService.findFiles(project)).paths());
+        // a path that leaves the repository reaches nothing, whichever repository it names
+        assertThrows(IllegalArgumentException.class, () -> repoService.findFile(project, "../../other/main/raw/first.txt"));
+    }
+
+    @Test
     void aTokenGrantsItsAccessToTheRepositoryOfItsProjectAlone() throws Exception {
         Project project = projectWithRepository("org-" + suffix());
         Project other = projectWithRepository("org-" + suffix());
@@ -252,7 +281,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         return ret;
     }
 
-    private static Future<Void> commit(Project project, String path) {
+    private static Future<String> commit(Project project, String path) {
         JsonObject file = new JsonObject().put("operation", "create")
                                           .put("path", path)
                                           .put("content", Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8)));

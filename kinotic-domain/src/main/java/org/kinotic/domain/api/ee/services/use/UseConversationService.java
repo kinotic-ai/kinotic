@@ -46,7 +46,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -116,6 +116,19 @@ public class UseConversationService {
     }
 
     /**
+     * @return the conversation the user most recently continued about the application, which is started when the
+     * user has none
+     */
+    public Future<UseConversation> findOrCreateConversation(ScopedParticipant participant, String applicationId) {
+        Validate.notBlank(applicationId, "applicationId is required");
+        ParticipantScope application = new ParticipantScope(participant.getScope().organizationId(), applicationId, null);
+        return conversationRepository.findAllForOwner(application, participant.getId(), Pageable.ofSize(1))
+                                     .compose(found -> found.getContent().isEmpty()
+                                             ? createConversation(participant, applicationId)
+                                             : Future.succeededFuture(found.getContent().getFirst()));
+    }
+
+    /**
      * @return the user's conversations in the scope they are signed in to, the most recently updated first
      */
     public Future<Page<UseConversation>> findConversations(ScopedParticipant participant, Pageable pageable) {
@@ -169,11 +182,11 @@ public class UseConversationService {
      * @param participant    the user
      * @param conversationId the id of a conversation of the user
      * @param message        what the user asked for
-     * @param assistant      answers what the turn is answered with, asked once the conversation is known
+     * @param assistant      answers what a turn of the conversation is answered with
      * @return the turn's events
      */
     public Flux<UseEvent> chat(ScopedParticipant participant, String conversationId, String message,
-                               Supplier<Future<UseAssistant>> assistant) {
+                               Function<UseConversation, Future<UseAssistant>> assistant) {
         Flux<UseEvent> ret;
         if (StringUtils.isBlank(message)) {
             ret = Flux.just(UseEvent.error("The message is empty"));
@@ -230,7 +243,7 @@ public class UseConversationService {
 
     // holds the conversation for the turn, then reads it and starts the turn, which releases it when it ends
     private Flux<UseEvent> admitTurn(ScopedParticipant participant, String conversationId, String message,
-                                     Supplier<Future<UseAssistant>> assistant) {
+                                     Function<UseConversation, Future<UseAssistant>> assistant) {
         String key = conversationKey(participant.getScope().organizationId(), conversationId);
         Flux<UseEvent> ret;
         if (heldConversations.add(key)) {
@@ -255,7 +268,7 @@ public class UseConversationService {
     }
 
     private Flux<UseEvent> startTurn(ScopedParticipant participant, UseConversation conversation, String message,
-                                     Supplier<Future<UseAssistant>> assistant) {
+                                     Function<UseConversation, Future<UseAssistant>> assistant) {
         List<UseMessage> messages = conversation.getMessages();
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
@@ -275,7 +288,7 @@ public class UseConversationService {
                 // a message over the daily limit is refused before it is recorded in the conversation
                 Mono.fromCompletionStage(() -> countMessage(participant)
                             .compose(counted -> save(conversation))
-                            .compose(saved -> Future.all(assistant.get(), preferenceService.findPreferences(participant)))
+                            .compose(saved -> Future.all(assistant.apply(conversation), preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> {
                         UseAssistant answering = found.resultAt(0);

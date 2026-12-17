@@ -40,6 +40,14 @@ resource "helm_release" "kinotic" {
     # Kin is answered through the system's LLM account here, so each user's messages are capped
     { name = "kinotic.domain.use.memberDailyMessageLimit", value = "100" },
     { name = "kinotic.domain.use.applicationDailyMessageLimit", value = "200" },
+    # Kin's builds are paid from the system's LLM account too: a weekly budget all organizations share, of which
+    # each is guaranteed a part, at the prices of the model the user-specific-experience-build configuration names
+    { name = "kinotic.domain.use.build.weeklyBudget", value = "180" },
+    { name = "kinotic.domain.use.build.organizationWeeklyGuarantee", value = "5" },
+    { name = "kinotic.domain.use.build.inputTokenPrice", value = "4" },
+    { name = "kinotic.domain.use.build.cacheReadTokenPrice", value = "0.2" },
+    { name = "kinotic.domain.use.build.cacheWriteTokenPrice", value = "5" },
+    { name = "kinotic.domain.use.build.outputTokenPrice", value = "20" },
     # The Turnstile site the portal's sign-up and find-my-organizations forms present; the management server verifies its
     # tokens with the secret the global root stores
     { name = "servers.kinotic-server-management.managementServer.turnstile.siteKey", value = var.turnstile_site_key },

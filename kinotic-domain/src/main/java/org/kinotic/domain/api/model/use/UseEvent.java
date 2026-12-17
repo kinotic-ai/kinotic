@@ -17,7 +17,7 @@ public class UseEvent {
     private UseEventType type;
 
     /**
-     * The reply chunk, status line or error message, or null for {@link UseEventType#APPROVAL_REQUIRED}
+     * The reply chunk, status line, error message or the address of a {@link UseEventType#PREVIEW}, or null for {@link UseEventType#APPROVAL_REQUIRED}
      * and {@link UseEventType#VIEW}.
      */
     private String text;
@@ -51,6 +51,10 @@ public class UseEvent {
 
     public static UseEvent view(UseViewInfo view) {
         return new UseEvent(UseEventType.VIEW, null, null, view, System.currentTimeMillis());
+    }
+
+    public static UseEvent preview(String url) {
+        return new UseEvent(UseEventType.PREVIEW, url, null, null, System.currentTimeMillis());
     }
 
     public static UseEvent error(String text) {
