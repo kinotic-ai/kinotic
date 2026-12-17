@@ -56,10 +56,13 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
     private final GitHubWebhookProcessor webhookProcessor;
 
     public void mountRoutes(Router router) {
-        // Runs ahead of the gateway's /api/* BodyHandler, whose 16 KiB limit would reject most deliveries with 413
+        // Both run ahead of the gateway's /api/* BodyHandler, whose 16 KiB limit would reject most deliveries with 413.
+        // The key check is a route of its own because Vert.x refuses a BodyHandler after a user handler on one route.
+        router.post(GitHubWebhookProcessor.WEBHOOK_PATH)
+              .order(-2)
+              .handler(this::requireUrlKey);
         router.post(GitHubWebhookProcessor.WEBHOOK_PATH)
               .order(-1)
-              .handler(this::requireUrlKey)
               .handler(BodyHandler.create().setBodyLimit(WEBHOOK_BODY_LIMIT_BYTES))
               .handler(this::handleWebhook);
     }
