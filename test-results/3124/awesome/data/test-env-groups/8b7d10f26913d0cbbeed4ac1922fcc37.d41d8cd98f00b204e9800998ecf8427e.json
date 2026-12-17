@@ -1,1 +1,0 @@
-{"id":"8b7d10f26913d0cbbeed4ac1922fcc37.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.core.entity.EntityDefinitionCrudTests.aSaveToAnIndexThatWasDeletedFailsAndLeavesItDeleted","name":"aSaveToAnIndexThatWasDeletedFailsAndLeavesItDeleted()","status":"passed","testResultsByEnv":{"default":"6a0999d4c67799a3963ba5d4fe727e19"}}
