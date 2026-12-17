@@ -31,6 +31,11 @@ const ICON_PIN: string = 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0
 const ICON_UNDO: string = 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'
 const ICON_MIC: string = 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3'
 const ICON_RELOAD: string = 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5'
+const ICON_EYE: string = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'
+const ICON_DESKTOP: string = 'M3 4h18v12H3zM8 20h8M12 16v4'
+const ICON_PHONE: string = 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2'
+// What the message box asks for in the builder layout, where the conversation is about one application
+const BUILDER_PLACEHOLDER: string = 'Ask Kin to change something'
 const ICON_EXTERNAL: string = 'M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'
 const ICON_DELETE: string = 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
 
@@ -151,18 +156,22 @@ export class KinoticUseElement extends HTMLElement {
   <div class="messages" role="log" aria-live="polite"></div>
   <div class="composer">
     <form><textarea rows="1" placeholder="Ask Kin" aria-label="Message Kin"></textarea>
-      <div class="tools"><button class="icon mic" type="button" aria-label="Dictate" title="Dictate" aria-pressed="false" hidden>${icon(ICON_MIC, 15)}</button>
-        <button class="send" type="submit" aria-label="Send" disabled>${icon(ICON_SEND)}</button></div></form>
+      <div class="tools"><span class="hint">Enter to send</span><button class="icon mic" type="button" aria-label="Dictate" title="Dictate" aria-pressed="false" hidden>${icon(ICON_MIC, 15)}</button>
+        <button class="send" type="submit" aria-label="Send" disabled>${icon(ICON_SEND, 18)}</button></div></form>
     <p class="note">Kin can make mistakes. Review changes it applies.</p>
   </div>
  </div>
  <aside class="preview" aria-label="Preview">
-  <header><span class="address"></span>
-    <button class="icon reload" type="button" aria-label="Reload" title="Reload">${icon(ICON_RELOAD, 14)}</button>
-    <a class="icon external" target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab">${icon(ICON_EXTERNAL, 14)}</a>
+  <header><span class="tab">${icon(ICON_EYE)}Preview</span><span class="address" hidden></span>
+    <button class="icon desktop" type="button" aria-label="Desktop size" title="Desktop size" aria-pressed="true">${icon(ICON_DESKTOP, 18)}</button>
+    <button class="icon phone" type="button" aria-label="Phone size" title="Phone size" aria-pressed="false">${icon(ICON_PHONE, 18)}</button>
+    <button class="icon reload" type="button" aria-label="Reload" title="Reload">${icon(ICON_RELOAD, 17)}</button>
+    <a class="icon external" target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab">${icon(ICON_EXTERNAL, 18)}</a>
   </header>
-  <iframe title="Preview" hidden></iframe>
-  <div class="waiting">${kinoticMark(28, true)}<p>Your application shows here once Kin has deployed it.</p></div>
+  <div class="stage">
+    <iframe title="Preview" hidden></iframe>
+    <div class="waiting">${kinoticMark(28, true)}<p>Your application shows here once Kin has deployed it.</p></div>
+  </div>
  </aside>
 </section>`
         this.drawer = this.root.querySelector('.drawer')!
@@ -176,6 +185,15 @@ export class KinoticUseElement extends HTMLElement {
             const frame = this.preview.querySelector('iframe')!
             frame.src = frame.src
         })
+        const desktop = this.preview.querySelector('.desktop')!
+        const phone = this.preview.querySelector('.phone')!
+        const showPhoneSize = (shown: boolean): void => {
+            this.preview.classList.toggle('phone-size', shown)
+            desktop.setAttribute('aria-pressed', String(!shown))
+            phone.setAttribute('aria-pressed', String(shown))
+        }
+        desktop.addEventListener('click', () => showPhoneSize(false))
+        phone.addEventListener('click', () => showPhoneSize(true))
         this.setUpDictation()
         this.root.querySelector('.open')!.addEventListener('click', () => this.open())
         this.root.querySelector('.close')!.addEventListener('click', () => this.close())
@@ -250,7 +268,10 @@ export class KinoticUseElement extends HTMLElement {
         const external = this.preview.querySelector('.external') as HTMLAnchorElement
         frame.hidden = !url;
         (this.preview.querySelector('.waiting') as HTMLElement).hidden = !!url
-        this.preview.querySelector('.address')!.textContent = url ?? ''
+        const address = this.preview.querySelector('.address') as HTMLElement
+        address.hidden = !url
+        // the address without its scheme, as a browser's address bar shows it
+        address.textContent = (url ?? '').replace(/^https?:\/\//, '').replace(/\/$/, '')
         this.drawer.classList.toggle('previewing', !!url)
         if (url) {
             frame.src = url
@@ -278,6 +299,7 @@ export class KinoticUseElement extends HTMLElement {
 
     connectedCallback(): void {
         if (this.getAttribute('layout') === 'builder' && !this.loaded) {
+            this.input.placeholder = BUILDER_PLACEHOLDER
             this.open()
         }
     }
