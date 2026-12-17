@@ -22,6 +22,7 @@ import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -336,15 +337,16 @@ public class UseConversationService {
         return ret;
     }
 
-    // counts the message against the installation's daily limit, when it sets one; fails once the user has sent
-    // the organization's assistant that many messages today
+    // counts the message against the installation's daily limit, when it sets one; fails once the user's account
+    // has sent that many messages today. A delegate's message counts as its owner's.
     private Future<Void> countMessage(ScopedParticipant participant) {
         Integer limit = properties.getDomain().getUse().getDailyMessageLimit();
         Future<Void> ret;
         if (limit == null) {
             ret = Future.succeededFuture();
         } else {
-            ret = messageCountRepository.countMessage(participant.getScope().organizationId(), participant.getId(),
+            String senderId = participant.getMetadata().getOrDefault(DomainUtil.ON_BEHALF_OF_METADATA_KEY, participant.getId());
+            ret = messageCountRepository.countMessage(participant.getScope().organizationId(), senderId,
                                                       LocalDate.now(ZoneOffset.UTC), limit)
                                         .map(counted -> {
                                             if (!counted) {

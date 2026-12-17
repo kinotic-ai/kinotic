@@ -131,21 +131,23 @@ public class UseTurn {
     /**
      * Adds what one answer of the model used to the turn's totals.
      *
-     * @param answer           the metadata of the whole answer
-     * @param cacheReadTokens  the input tokens the answer read from the provider's prompt cache
-     * @param cacheWriteTokens the input tokens the answer wrote to the provider's prompt cache
+     * @param answer the metadata of the answer that carries its usage
      */
-    public void recordUsage(ChatResponseMetadata answer, long cacheReadTokens, long cacheWriteTokens) {
+    public void recordUsage(ChatResponseMetadata answer) {
         if (StringUtils.isNotBlank(answer.getModel())) {
             model = answer.getModel();
         }
         Usage usage = answer.getUsage();
         if (usage != null) {
-            inputTokens.addAndGet(usage.getPromptTokens() != null ? usage.getPromptTokens() : 0);
-            outputTokens.addAndGet(usage.getCompletionTokens() != null ? usage.getCompletionTokens() : 0);
+            inputTokens.addAndGet(orZero(usage.getPromptTokens()));
+            outputTokens.addAndGet(orZero(usage.getCompletionTokens()));
+            cacheReadTokens.addAndGet(orZero(usage.getCacheReadInputTokens()));
+            cacheWriteTokens.addAndGet(orZero(usage.getCacheWriteInputTokens()));
         }
-        this.cacheReadTokens.addAndGet(cacheReadTokens);
-        this.cacheWriteTokens.addAndGet(cacheWriteTokens);
+    }
+
+    private static long orZero(Number tokens) {
+        return tokens != null ? tokens.longValue() : 0;
     }
 
     /**

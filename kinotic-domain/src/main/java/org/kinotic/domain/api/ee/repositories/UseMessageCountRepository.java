@@ -13,9 +13,11 @@ import java.util.Map;
 @Component
 public class UseMessageCountRepository extends AbstractOrganizationScopedRepository<UseMessageCount> {
 
-    // starts the count over on a new day, and leaves a count that has reached the limit as it is
+    // starts the count over on a later day, and leaves a count that has reached the limit as it is; a message of
+    // an earlier day that arrives after the count started over is counted on the day the count holds, and ISO
+    // dates compare in the order of their days
     private static final String COUNT_MESSAGE_SCRIPT = """
-            if (ctx._source.day != params.day) {
+            if (ctx._source.day == null || params.day.compareTo(ctx._source.day) > 0) {
                 ctx._source.day = params.day;
                 ctx._source.messages = 1;
             } else if (ctx._source.messages >= params.limit) {
@@ -30,8 +32,8 @@ public class UseMessageCountRepository extends AbstractOrganizationScopedReposit
     }
 
     /**
-     * Counts one more message of {@code ownerId} in the organization on {@code day}, unless the user has already
-     * sent {@code limit} messages on that day. Messages counted at the same moment are each counted once.
+     * Counts one more message of the account {@code ownerId} of the organization on {@code day}, unless the
+     * account has already sent {@code limit} messages on that day. Messages counted at the same moment are each counted once.
      *
      * @return true when the message was counted, and false when the user had reached the limit
      */

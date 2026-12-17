@@ -7,9 +7,9 @@ import lombok.experimental.Accessors;
 import org.kinotic.domain.api.model.OrganizationScoped;
 
 /**
- * How many messages a user has sent Kin, the assistant of the User Specific Experience, in an organization on
- * one day, which the installation's daily message limit is held against. A user has one count in an
- * organization, which starts over on each new day.
+ * How many messages one account has sent Kin, the assistant of the User Specific Experience, on one day, which
+ * the installation's daily message limit is held against. An account, an organization's member or a user of one
+ * of its applications, has one count, which starts over on each new day.
  */
 @Getter
 @Setter
