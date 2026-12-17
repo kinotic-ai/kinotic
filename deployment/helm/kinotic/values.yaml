@@ -128,9 +128,13 @@ kinotic:
     portalBaseUrl: "http://localhost:9090"
     # kinotic.domain.use.* — the User Specific Experience
     use:
-      # The most messages one account may send Kin on one UTC day. Empty sets no
-      # limit, which suits an installation whose own LLM account pays for its users.
-      dailyMessageLimit:
+      # The most messages one member of an organization may send Kin in its portal on one
+      # UTC day. Empty sets no limit, which suits an installation whose own LLM account
+      # pays for its users.
+      memberDailyMessageLimit:
+      # The most messages the users of all of one organization's applications may send Kin
+      # together on one UTC day. Empty sets no limit.
+      applicationDailyMessageLimit:
     # kinotic.domain.email.* — outbound mail via Azure Communication Services
     email:
       # When false, no email is sent and every link a person must open (sign-up verification,

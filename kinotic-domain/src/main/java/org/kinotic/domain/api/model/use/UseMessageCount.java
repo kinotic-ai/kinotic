@@ -7,9 +7,9 @@ import lombok.experimental.Accessors;
 import org.kinotic.domain.api.model.OrganizationScoped;
 
 /**
- * How many messages one account has sent Kin, the assistant of the User Specific Experience, on one day, which
- * the installation's daily message limit is held against. An account, an organization's member or a user of one
- * of its applications, has one count, which starts over on each new day.
+ * How many messages Kin, the assistant of the User Specific Experience, was sent on one day, which the
+ * installation's daily message limits are held against. Each member of an organization has one count, and the
+ * users of all of the organization's applications share one. A count starts over on each new day.
  */
 @Getter
 @Setter
@@ -18,7 +18,7 @@ import org.kinotic.domain.api.model.OrganizationScoped;
 public class UseMessageCount implements OrganizationScoped<String> {
 
     /**
-     * The id of the participant who sent the messages.
+     * The id of the member who sent the messages, or of the organization for the count its applications' users share.
      */
     private String id;
 

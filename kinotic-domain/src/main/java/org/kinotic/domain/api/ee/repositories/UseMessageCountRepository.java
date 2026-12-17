@@ -32,10 +32,12 @@ public class UseMessageCountRepository extends AbstractOrganizationScopedReposit
     }
 
     /**
-     * Counts one more message of the account {@code ownerId} of the organization on {@code day}, unless the
-     * account has already sent {@code limit} messages on that day. Messages counted at the same moment are each counted once.
+     * Counts one more message on the count {@code ownerId} of the organization on {@code day}, unless the count
+     * has already reached {@code limit} on that day. Messages counted at the same moment are each counted once.
      *
-     * @return true when the message was counted, and false when the user had reached the limit
+     * @param ownerId the id of the member whose count it is, or of the organization for the count its
+     *                applications' users share
+     * @return true when the message was counted, and false when the count had reached the limit
      */
     public Future<Boolean> countMessage(String orgId, String ownerId, LocalDate day, int limit) {
         Validate.notBlank(ownerId, "ownerId cannot be blank");

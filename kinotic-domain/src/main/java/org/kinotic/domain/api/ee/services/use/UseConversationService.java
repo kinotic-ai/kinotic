@@ -14,6 +14,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
+import org.kinotic.domain.api.config.UseProperties;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -264,7 +265,7 @@ public class UseConversationService {
         String key = conversationKey(conversation);
         UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
         Flux<UseEvent> answer =
-                // a message over the user's limit is refused before it is recorded in the conversation
+                // a message over the daily limit is refused before it is recorded in the conversation
                 Mono.fromCompletionStage(() -> countMessage(participant)
                             .compose(counted -> save(conversation))
                             .compose(saved -> Future.all(assistant.get(), preferenceService.findPreferences(participant)))
@@ -337,22 +338,32 @@ public class UseConversationService {
         return ret;
     }
 
-    // counts the message against the installation's daily limit, when it sets one; fails once the user's account
-    // has sent that many messages today. A delegate's message counts as its owner's.
+    // counts the message against the daily limit the installation sets for its sender, when it sets one: an
+    // application's user draws on the count all of the organization's applications share, and a member on their
+    // own, which a delegate's message counts on as well. Fails once that count has reached the limit today.
     private Future<Void> countMessage(ScopedParticipant participant) {
-        Integer limit = properties.getDomain().getUse().getDailyMessageLimit();
+        UseProperties limits = properties.getDomain().getUse();
+        ParticipantScope scope = participant.getScope();
+        Integer limit;
+        String ownerId;
+        String refusal;
+        if (scope.applicationId() != null) {
+            limit = limits.getApplicationDailyMessageLimit();
+            ownerId = scope.organizationId();
+            refusal = "This organization's applications have reached today's limit of %d messages to Kin. Try again tomorrow.";
+        } else {
+            limit = limits.getMemberDailyMessageLimit();
+            ownerId = participant.getMetadata().getOrDefault(DomainUtil.ON_BEHALF_OF_METADATA_KEY, participant.getId());
+            refusal = "You have reached today's limit of %d messages to Kin. Try again tomorrow.";
+        }
         Future<Void> ret;
         if (limit == null) {
             ret = Future.succeededFuture();
         } else {
-            String senderId = participant.getMetadata().getOrDefault(DomainUtil.ON_BEHALF_OF_METADATA_KEY, participant.getId());
-            ret = messageCountRepository.countMessage(participant.getScope().organizationId(), senderId,
-                                                      LocalDate.now(ZoneOffset.UTC), limit)
+            ret = messageCountRepository.countMessage(scope.organizationId(), ownerId, LocalDate.now(ZoneOffset.UTC), limit)
                                         .map(counted -> {
                                             if (!counted) {
-                                                throw new UseUnavailableException(
-                                                        "You have reached today's limit of " + limit
-                                                        + " messages to Kin. Try again tomorrow.");
+                                                throw new UseUnavailableException(refusal.formatted(limit));
                                             }
                                             return null;
                                         });

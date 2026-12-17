@@ -12,11 +12,18 @@ import lombok.Setter;
 public class UseProperties {
 
     /**
-     * The most messages one account may send Kin on one UTC day: an organization's member in its portal, or a
-     * user of one application. A message a delegate sends counts as its owner's. Null sets no limit, which suits an installation
-     * whose own LLM account pays for its users.
+     * The most messages one member of an organization may send Kin in its portal on one UTC day. A message a
+     * delegate sends counts as its owner's. Null sets no limit, which suits an installation whose own LLM account
+     * pays for its users.
      */
     @Positive
-    private Integer dailyMessageLimit;
+    private Integer memberDailyMessageLimit;
+
+    /**
+     * The most messages the users of all of one organization's applications may send Kin together on one UTC day.
+     * Null sets no limit, which suits an installation whose own LLM account pays for its users.
+     */
+    @Positive
+    private Integer applicationDailyMessageLimit;
 
 }
