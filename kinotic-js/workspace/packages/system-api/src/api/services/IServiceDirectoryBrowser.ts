@@ -7,18 +7,18 @@ import type { RegisteredService } from '@/api/model/directory/RegisteredService'
  * of every organization's applications, each with its definition, its MCP tools and whether it is online.
  * Published in the system zone, which only SYSTEM participants and the system's own cluster members may address.
  */
-export interface ISystemServiceDirectoryService {
+export interface IServiceDirectoryBrowser {
 
     /** Every entry in the service directory, a page at a time, whatever scope the service belongs to. */
     findAll(pageable: Pageable): Promise<Page<RegisteredService>>
 }
 
-export class SystemServiceDirectoryService implements ISystemServiceDirectoryService {
+export class ServiceDirectoryBrowser implements IServiceDirectoryBrowser {
 
     private readonly serviceProxy: IServiceProxy
 
     constructor(kinotic: IKinotic) {
-        this.serviceProxy = kinotic.serviceProxy(`${SYSTEM_API_ZONE}~org.kinotic.system.api.services.SystemServiceDirectoryService`)
+        this.serviceProxy = kinotic.serviceProxy(`${SYSTEM_API_ZONE}~org.kinotic.system.api.services.ServiceDirectoryBrowser`)
     }
 
     public findAll(pageable: Pageable): Promise<Page<RegisteredService>> {

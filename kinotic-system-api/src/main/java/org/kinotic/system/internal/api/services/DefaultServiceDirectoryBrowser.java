@@ -6,12 +6,12 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
-import org.kinotic.system.api.services.SystemServiceDirectoryService;
+import org.kinotic.system.api.services.ServiceDirectoryBrowser;
 import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
-public class DefaultSystemServiceDirectoryService implements SystemServiceDirectoryService {
+public class DefaultServiceDirectoryBrowser implements ServiceDirectoryBrowser {
 
     private final ServiceDirectory serviceDirectory;
 
@@ -19,7 +19,7 @@ public class DefaultSystemServiceDirectoryService implements SystemServiceDirect
     public Future<Page<ServiceDirectoryEntry>> findAll(Pageable pageable) {
         // the system scope, both ids null, spans every entry
         return serviceDirectory.findEntriesScopedTo(null, null, pageable)
-                               .map(page -> page.map(DefaultSystemServiceDirectoryService::withoutCris));
+                               .map(page -> page.map(DefaultServiceDirectoryBrowser::withoutCris));
     }
 
     // a tool's CRI is only for dispatching calls and is never served in a listing
