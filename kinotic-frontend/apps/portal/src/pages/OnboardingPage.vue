@@ -450,38 +450,61 @@ async function loadProgress(): Promise<void> {
 const pushed = computed(() => deploymentPhase.value !== null)
 
 let pollTimer: ReturnType<typeof setInterval> | undefined
+// False once the page is left, so a read still in flight then neither navigates nor starts polling
+let mounted = true
+let refreshing = false
+// True once the progress has been read, so only a push that arrives after that read counts as new
+let baselined = false
 
-async function poll(): Promise<void> {
+// The steps exist once an AI is chosen, so until then there is always something to wait for
+const complete = computed(() => steps.value.length > 0 && currentIndex.value === -1)
+
+/** Reads the progress, one read at a time, and opens the application whose first push arrived since the last read. */
+async function refresh(): Promise<void> {
+  if (refreshing) return
+  refreshing = true
   const pushedBefore = pushed.value
   try {
     await loadProgress()
+    // a push that arrives while the person watches takes them to the application it built; one that was there at
+    // the first read leaves them here, since they came back on purpose
+    const project = latestProject.value
+    if (mounted && baselined && !pushedBefore && pushed.value && project) {
+      clearInterval(pollTimer)
+      void router.push(`/application/${encodeURIComponent(project.applicationId)}`)
+    }
+    baselined = true
+  } finally {
+    refreshing = false
+  }
+}
+
+async function poll(): Promise<void> {
+  try {
+    await refresh()
   } catch (err) {
     debug('Failed to refresh the onboarding steps: %O', err)
   }
-  // a push that arrives while the person watches takes them to the application it built; one that was there when
-  // the page opened leaves them here, since they came back on purpose
-  if (!pushedBefore && pushed.value && latestProject.value) {
-    clearInterval(pollTimer)
-    void router.push(`/application/${encodeURIComponent(latestProject.value.applicationId)}`)
-  } else if (pushed.value && deploymentPhase.value === DeploymentStatusType.RUNNING) {
+  if (complete.value) {
     clearInterval(pollTimer)
   }
 }
 
 onMounted(async () => {
   try {
-    await Promise.all([loadInstallation(), loadProgress(), loadRepositoryHost()])
+    await Promise.all([loadInstallation(), refresh(), loadRepositoryHost()])
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
     loading.value = false
   }
-  if (deploymentPhase.value !== DeploymentStatusType.RUNNING) {
+  if (mounted && !complete.value) {
     pollTimer = setInterval(() => { void poll() }, POLL_INTERVAL_MS)
   }
 })
 
 onUnmounted(() => {
+  mounted = false
   clearInterval(pollTimer)
   clearTimeout(copiedTimer)
 })
