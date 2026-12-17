@@ -20,8 +20,8 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.management.api.model.github.GitHubToken;
-import org.kinotic.management.internal.api.services.RepoFile;
-import org.kinotic.management.internal.api.services.RepoTree;
+import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.services.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.springframework.stereotype.Component;
 
@@ -146,7 +146,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
                                       String repoFullName,
                                       String branch,
                                       String message,
-                                      List<RepoFile> files) {
+                                      List<GitFile> files) {
         String repo = "/repos/" + repoFullName;
         String ref = "heads/" + branch;
         return getJson("commitFiles", repo + "/git/ref/" + RepoTreePath.toUrlPath(ref), installationToken)
@@ -173,14 +173,14 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
 
     // the entries that change the base tree into one holding the files: an existing file keeps its mode, and a file
     // to delete is an entry with a null sha, which GitHub accepts only for a path the base tree holds
-    private static JsonArray changedEntries(List<RepoFile> files, JsonObject baseTree) {
+    private static JsonArray changedEntries(List<GitFile> files, JsonObject baseTree) {
         Map<String, String> modes = new HashMap<>();
         baseTree.getJsonArray("tree", new JsonArray()).stream()
                 .map(JsonObject.class::cast)
                 .filter(entry -> "blob".equals(entry.getString("type")))
                 .forEach(entry -> modes.put(entry.getString("path"), entry.getString("mode")));
         JsonArray ret = new JsonArray();
-        for (RepoFile file : files) {
+        for (GitFile file : files) {
             String path = RepoTreePath.toRepoPath(file.path());
             JsonObject entry = new JsonObject().put("path", path)
                                                .put("mode", modes.getOrDefault(path, TreeEntry.MODE_FILE))
@@ -344,14 +344,14 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     }
 
     @Override
-    public Future<RepoTree> findFiles(String installationToken,
+    public Future<GitTree> findFiles(String installationToken,
                                       String repoFullName,
                                       String ref) {
         String uri = "/repos/" + repoFullName + "/git/trees/" + URLEncoder.encode(ref, StandardCharsets.UTF_8) + "?recursive=1";
         return request(HttpMethod.GET, uri, installationToken)
                 .send()
                 .compose(resp -> {
-                    Future<RepoTree> ret;
+                    Future<GitTree> ret;
                     if (resp.statusCode() == 200) {
                         JsonObject tree = resp.bodyAsJsonObject();
                         List<String> paths = tree.getJsonArray("tree", new JsonArray()).stream()
@@ -359,7 +359,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
                                                  .filter(entry -> "blob".equals(entry.getString("type")))
                                                  .map(entry -> entry.getString("path"))
                                                  .toList();
-                        ret = Future.succeededFuture(new RepoTree(paths, tree.getBoolean("truncated", false)));
+                        ret = Future.succeededFuture(new GitTree(paths, tree.getBoolean("truncated", false)));
                     } else {
                         ret = Future.failedFuture(httpError("findFiles", resp));
                     }

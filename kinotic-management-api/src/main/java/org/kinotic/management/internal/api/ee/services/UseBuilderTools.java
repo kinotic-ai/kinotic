@@ -20,7 +20,7 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
-import org.kinotic.management.internal.api.services.RepoFile;
+import org.kinotic.management.internal.api.services.GitFile;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -153,8 +153,8 @@ public class UseBuilderTools {
 
     private Future<String> writeFiles(Map<String, Object> input, UseTurn turn) {
         String message = Validate.notBlank((String) input.get("message"), "message is required");
-        List<RepoFile> written = objects(input.get("files")).stream()
-                                                            .map(file -> new RepoFile(file.getString("path"), file.getString("content")))
+        List<GitFile> written = objects(input.get("files")).stream()
+                                                            .map(file -> new GitFile(file.getString("path"), file.getString("content")))
                                                             .toList();
         // each edited file's edits, in the order they were given
         Map<String, List<JsonObject>> edits = objects(input.get("edits")).stream()
@@ -163,12 +163,12 @@ public class UseBuilderTools {
         written.forEach(file -> Validate.isTrue(!edits.containsKey(file.path()),
                                                 "%s is both written whole and edited; do one or the other", file.path()));
         return files(input, turn).compose(files -> {
-            List<Future<RepoFile>> edited = edits.entrySet().stream()
+            List<Future<GitFile>> edited = edits.entrySet().stream()
                     .map(entry -> files.host().findFile(files.project(), entry.getKey())
-                                       .map(content -> new RepoFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
+                                       .map(content -> new GitFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
                     .toList();
             return Future.all(edited).compose(read -> {
-                List<RepoFile> commit = new ArrayList<>(written);
+                List<GitFile> commit = new ArrayList<>(written);
                 edited.forEach(file -> commit.add(file.result()));
                 return files.host().commitFiles(files.project(), message, commit);
             });

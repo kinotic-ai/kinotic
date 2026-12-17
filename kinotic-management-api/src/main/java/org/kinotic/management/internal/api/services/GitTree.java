@@ -9,5 +9,5 @@ import java.util.List;
  * @param truncated whether the repository holds more files than its host lists, so some are missing from
  *                  {@code paths}
  */
-public record RepoTree(List<String> paths, boolean truncated) {
+public record GitTree(List<String> paths, boolean truncated) {
 }

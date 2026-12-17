@@ -1,7 +1,7 @@
 package org.kinotic.management.internal.api.services.github.client;
 
-import org.kinotic.management.internal.api.services.RepoFile;
-import org.kinotic.management.internal.api.services.RepoTree;
+import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.services.GitTree;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
@@ -50,7 +50,7 @@ public interface GitHubApiClient {
                                String repoFullName,
                                String branch,
                                String message,
-                               List<RepoFile> files);
+                               List<GitFile> files);
 
     /**
      * Creates a root commit (no parents) pointing at {@code treeSha} and returns
@@ -148,7 +148,7 @@ public interface GitHubApiClient {
      * @param installationToken token with {@code contents:read} on the target repo
      * @param ref               branch, tag, or commit SHA
      */
-    Future<RepoTree> findFiles(String installationToken,
+    Future<GitTree> findFiles(String installationToken,
                                String repoFullName,
                                String ref);
 

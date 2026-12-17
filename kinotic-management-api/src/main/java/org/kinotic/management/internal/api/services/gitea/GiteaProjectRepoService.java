@@ -11,8 +11,8 @@ import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.services.GiteaGitAccessService;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
-import org.kinotic.management.internal.api.services.RepoFile;
-import org.kinotic.management.internal.api.services.RepoTree;
+import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.services.GitTree;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -68,7 +68,7 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, ProjectR
     }
 
     @Override
-    public Future<RepoTree> findFiles(Project project) {
+    public Future<GitTree> findFiles(Project project) {
         return giteaClient.findFiles(project.getRepoFullName(), project.getRepoDefaultBranch());
     }
 
@@ -78,7 +78,7 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, ProjectR
     }
 
     @Override
-    public Future<String> commitFiles(Project project, String message, List<RepoFile> files) {
+    public Future<String> commitFiles(Project project, String message, List<GitFile> files) {
         return giteaClient.commitFiles(project.getRepoFullName(), project.getRepoDefaultBranch(), message, files);
     }
 

@@ -15,8 +15,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.config.GiteaProperties;
-import org.kinotic.management.internal.api.services.RepoFile;
-import org.kinotic.management.internal.api.services.RepoTree;
+import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.services.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -210,9 +210,9 @@ public class GiteaClient {
     }
 
     /** The files of the repository as they are on {@code branch}, in every directory. */
-    public Future<RepoTree> findFiles(String fullName, String branch) {
+    public Future<GitTree> findFiles(String fullName, String branch) {
         Map<String, String> blobs = new LinkedHashMap<>();
-        return findBlobs(fullName, branch, blobs).map(truncated -> new RepoTree(List.copyOf(blobs.keySet()), truncated));
+        return findBlobs(fullName, branch, blobs).map(truncated -> new GitTree(List.copyOf(blobs.keySet()), truncated));
     }
 
     // puts the blob id of every file on the branch into blobs by the file's path, and answers whether Gitea holds
@@ -279,13 +279,13 @@ public class GiteaClient {
      * @return the new commit's SHA
      * @throws IllegalArgumentException when a file's path resolves outside the repository's root
      */
-    public Future<String> commitFiles(String fullName, String branch, String message, List<RepoFile> files) {
+    public Future<String> commitFiles(String fullName, String branch, String message, List<GitFile> files) {
         Map<String, String> blobs = new HashMap<>();
         return findBlobs(fullName, branch, blobs).compose(truncated -> {
             // Gitea changes or deletes a file only when told the blob it replaces
             Validate.validState(!truncated, "%s holds more files than Gitea lists, so a commit cannot name the files it replaces", fullName);
             JsonArray operations = new JsonArray();
-            for (RepoFile file : files) {
+            for (GitFile file : files) {
                 String path = RepoTreePath.toRepoPath(file.path());
                 String blob = blobs.get(path);
                 JsonObject operation = new JsonObject().put("path", path);

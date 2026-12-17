@@ -14,8 +14,8 @@ import org.kinotic.management.api.services.github.GitHubProjectRepoService;
 import org.kinotic.management.internal.api.repositories.GitHubAppInstallationRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
-import org.kinotic.management.internal.api.services.RepoFile;
-import org.kinotic.management.internal.api.services.RepoTree;
+import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.services.GitTree;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
 import org.springframework.stereotype.Component;
 
@@ -47,7 +47,7 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
     }
 
     @Override
-    public Future<RepoTree> findFiles(Project project) {
+    public Future<GitTree> findFiles(Project project) {
         return issueReadToken(project).compose(token -> apiClient.findFiles(token.getToken(),
                                                                             project.getRepoFullName(),
                                                                             project.getRepoDefaultBranch()));
@@ -62,7 +62,7 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
     }
 
     @Override
-    public Future<String> commitFiles(Project project, String message, List<RepoFile> files) {
+    public Future<String> commitFiles(Project project, String message, List<GitFile> files) {
         return issueWriteToken(project).compose(token -> apiClient.commitFiles(token.getToken(),
                                                                                project.getRepoFullName(),
                                                                                project.getRepoDefaultBranch(),

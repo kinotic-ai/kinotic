@@ -3,7 +3,7 @@ package org.kinotic.test.tests.core.application;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import java.util.List;
-import org.kinotic.management.internal.api.services.RepoFile;
+import org.kinotic.management.internal.api.services.GitFile;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -143,16 +143,16 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertNull(await(repoService.findFile(project, "absent.txt")));
 
         String commit = await(repoService.commitFiles(project, "Change the files", List.of(
-                new RepoFile("first.txt", "changed"),
-                new RepoFile("src/new file.txt", "new"),
-                new RepoFile("absent.txt", null))));
+                new GitFile("first.txt", "changed"),
+                new GitFile("src/new file.txt", "new"),
+                new GitFile("absent.txt", null))));
 
         assertNotNull(commit);
         assertEquals(List.of("first.txt", "src/new file.txt"), await(repoService.findFiles(project)).paths().stream().sorted().toList());
         assertEquals("changed", await(repoService.findFile(project, "first.txt")));
         assertEquals("new", await(repoService.findFile(project, "src/new file.txt")));
 
-        await(repoService.commitFiles(project, "Delete a file", List.of(new RepoFile("first.txt", null))));
+        await(repoService.commitFiles(project, "Delete a file", List.of(new GitFile("first.txt", null))));
 
         assertEquals(List.of("src/new file.txt"), await(repoService.findFiles(project)).paths());
         // a path that leaves the repository reaches nothing, whichever repository it names

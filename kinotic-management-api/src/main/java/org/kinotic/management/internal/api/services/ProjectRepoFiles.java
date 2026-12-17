@@ -20,7 +20,7 @@ public interface ProjectRepoFiles {
     /**
      * @return the files of the project's repository
      */
-    Future<RepoTree> findFiles(Project project);
+    Future<GitTree> findFiles(Project project);
 
     /**
      * @param path the file's path from the repository's root
@@ -36,6 +36,6 @@ public interface ProjectRepoFiles {
      * @return the new commit's SHA
      * @throws IllegalArgumentException when a file's path resolves outside the repository's root
      */
-    Future<String> commitFiles(Project project, String message, List<RepoFile> files);
+    Future<String> commitFiles(Project project, String message, List<GitFile> files);
 
 }
