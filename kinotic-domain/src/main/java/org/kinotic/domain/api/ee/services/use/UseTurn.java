@@ -12,9 +12,12 @@ import lombok.Setter;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UseViewInfo;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
@@ -22,6 +25,7 @@ import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * One chat turn, as the assistant's tools see it: the signed-in user it acts for, where the tools report what they
@@ -53,6 +57,16 @@ public class UseTurn {
     private final Span span;
     private final Sinks.Many<UseEvent> toolEvents = Sinks.many().unicast().onBackpressureBuffer();
     private final ConcurrentMap<String, Promise<Boolean>> approvals = new ConcurrentHashMap<>();
+    private final AtomicLong inputTokens = new AtomicLong();
+    private final AtomicLong outputTokens = new AtomicLong();
+    private final AtomicLong cacheReadTokens = new AtomicLong();
+    private final AtomicLong cacheWriteTokens = new AtomicLong();
+
+    /**
+     * The model that answered the turn's calls, as the provider names it, or null before the first answer.
+     */
+    @Getter
+    private volatile String model;
 
     /**
      * Starts the turn and the span that covers it, which {@link #end()} ends.
@@ -111,6 +125,42 @@ public class UseTurn {
      */
     public void recordFailure(String reason) {
         span.setStatus(StatusCode.ERROR, reason);
+    }
+
+    /**
+     * Adds what one answer of the model used to the turn's totals.
+     *
+     * @param answer           the metadata of the whole answer
+     * @param cacheReadTokens  the input tokens the answer read from the provider's prompt cache
+     * @param cacheWriteTokens the input tokens the answer wrote to the provider's prompt cache
+     */
+    public void recordUsage(ChatResponseMetadata answer, long cacheReadTokens, long cacheWriteTokens) {
+        if (StringUtils.isNotBlank(answer.getModel())) {
+            model = answer.getModel();
+        }
+        Usage usage = answer.getUsage();
+        if (usage != null) {
+            inputTokens.addAndGet(usage.getPromptTokens() != null ? usage.getPromptTokens() : 0);
+            outputTokens.addAndGet(usage.getCompletionTokens() != null ? usage.getCompletionTokens() : 0);
+        }
+        this.cacheReadTokens.addAndGet(cacheReadTokens);
+        this.cacheWriteTokens.addAndGet(cacheWriteTokens);
+    }
+
+    public long getInputTokens() {
+        return inputTokens.get();
+    }
+
+    public long getOutputTokens() {
+        return outputTokens.get();
+    }
+
+    public long getCacheReadTokens() {
+        return cacheReadTokens.get();
+    }
+
+    public long getCacheWriteTokens() {
+        return cacheWriteTokens.get();
     }
 
     /**
@@ -190,6 +240,13 @@ public class UseTurn {
     public void end() {
         approvals.values().forEach(decision -> decision.tryComplete(false));
         toolEvents.emitComplete(retryConcurrentEmit());
+        if (model != null) {
+            span.setAttribute("gen_ai.response.model", model);
+        }
+        span.setAttribute("gen_ai.usage.input_tokens", inputTokens.get());
+        span.setAttribute("gen_ai.usage.output_tokens", outputTokens.get());
+        span.setAttribute("gen_ai.usage.cache_read.input_tokens", cacheReadTokens.get());
+        span.setAttribute("gen_ai.usage.cache_creation.input_tokens", cacheWriteTokens.get());
         span.end();
     }
 }

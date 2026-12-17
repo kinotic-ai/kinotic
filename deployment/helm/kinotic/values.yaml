@@ -126,6 +126,11 @@ kinotic:
     # kinotic.domain.portalBaseUrl: the portal (no trailing slash), where the management server's
     # browser flows return and where the emailed verification and invite links open
     portalBaseUrl: "http://localhost:9090"
+    # kinotic.domain.use.* — the User Specific Experience
+    use:
+      # The most messages one user may send Kin in an organization within 24 hours. Empty sets no
+      # limit, which suits an installation whose own LLM account pays for its users.
+      dailyMessageLimit:
     # kinotic.domain.email.* — outbound mail via Azure Communication Services
     email:
       # When false, no email is sent and every link a person must open (sign-up verification,

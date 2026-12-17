@@ -12,6 +12,7 @@ import org.springframework.ai.chat.client.advisor.api.ToolAdvisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -21,6 +22,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -62,10 +64,30 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
                                                           .context(request.context())
                                                           .build();
         AtomicReference<ChatClientResponse> answer = new AtomicReference<>();
-        return AGGREGATOR.aggregateChatClientResponse(chain.copy(this).nextStream(roundRequest), answer::set)
+        // the aggregated answer keeps the input and output tokens alone, so the cached part of the input is read
+        // from the chunk that reports it
+        AtomicLong cacheReadTokens = new AtomicLong();
+        AtomicLong cacheWriteTokens = new AtomicLong();
+        Flux<ChatClientResponse> chunks = chain.copy(this).nextStream(roundRequest).doOnNext(chunk -> {
+            Usage usage = chunk.chatResponse() != null ? chunk.chatResponse().getMetadata().getUsage() : null;
+            if (usage != null) {
+                if (usage.getCacheReadInputTokens() != null) {
+                    cacheReadTokens.set(usage.getCacheReadInputTokens());
+                }
+                if (usage.getCacheWriteInputTokens() != null) {
+                    cacheWriteTokens.set(usage.getCacheWriteInputTokens());
+                }
+            }
+        });
+        return AGGREGATOR.aggregateChatClientResponse(chunks, answer::set)
                          // a tool call is the turn's business, and what it leads to is streamed in its place
                          .filter(response -> !hasToolCalls(response))
                          .concatWith(Flux.defer(() -> {
+                             ChatClientResponse answered = answer.get();
+                             if (answered != null && answered.chatResponse() != null) {
+                                 turn.recordUsage(answered.chatResponse().getMetadata(), cacheReadTokens.get(),
+                                                  cacheWriteTokens.get());
+                             }
                              Flux<ChatClientResponse> ret;
                              if (!hasToolCalls(answer.get())) {
                                  ret = Flux.empty();

@@ -20,6 +20,7 @@ import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
+import org.kinotic.domain.api.ee.repositories.UseTurnUsageRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
@@ -84,6 +85,7 @@ public class DeleteJobRunner {
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
     private final UsePreferenceRepository usePreferenceRepository;
+    private final UseTurnUsageRepository useTurnUsageRepository;
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
     private final MigrationExecutor migrationExecutor;
@@ -98,8 +100,8 @@ public class DeleteJobRunner {
     /**
      * Runs the job that deletes {@code application}, owned by the application. It first marks the application as
      * being deleted, so requests to make something new for it are refused, then deletes: its projects, each as
-     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; the views, conversations
-     * and preferences the User Specific Experience kept for its users; its invitations, sign-ups and invitation
+     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; the views, conversations,
+     * preferences and turn usage the User Specific Experience kept for its users; its invitations, sign-ups and invitation
      * email; its sign-in providers and those of its tenants; its tenants; the named queries and the entity
      * definitions, with their data, of projects that no longer exist; its service directory entries; the records
      * and logs of the workloads that ran for it and have ended; its earlier job runs that have ended; and last the
@@ -297,7 +299,8 @@ public class DeleteJobRunner {
                                           .mapEmpty())
                 .compose(v -> useViewHistoryRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> useConversationRepository.deleteAllForApplication(applicationId, organizationId))
-                .compose(v -> usePreferenceRepository.deleteAllForApplication(applicationId, organizationId));
+                .compose(v -> usePreferenceRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> useTurnUsageRepository.deleteAllForApplication(applicationId, organizationId));
     }
 
     // A run still executing is left, which keeps the run this task is part of

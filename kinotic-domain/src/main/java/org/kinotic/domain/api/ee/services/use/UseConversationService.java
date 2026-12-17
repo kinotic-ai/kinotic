@@ -20,6 +20,7 @@ import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
+import org.kinotic.domain.api.model.use.UseTurnUsage;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -40,6 +41,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -66,6 +68,7 @@ public class UseConversationService {
 
     private final UseConversationRepository conversationRepository;
     private final UsePreferenceService preferenceService;
+    private final UseUsageService usageService;
     private final OpenTelemetry openTelemetry;
     private final Vertx vertx;
 
@@ -250,8 +253,12 @@ public class UseConversationService {
         AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
         UseTurn turn = new UseTurn(participant, conversation.getId(), tracer, vertx);
+        AtomicReference<UseTurnUsage> usage = new AtomicReference<>();
         Flux<UseEvent> answer =
-                Mono.fromCompletionStage(() -> save(conversation)
+                // a message over the user's limit is refused before it is recorded in the conversation
+                Mono.fromCompletionStage(() -> usageService.startTurn(participant, conversation)
+                            .onSuccess(usage::set)
+                            .compose(started -> save(conversation))
                             .compose(saved -> Future.all(assistant.get(), preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> {
@@ -292,6 +299,7 @@ public class UseConversationService {
                     // the reply is saved before the stream completes, so a client that reads the conversation or sends
                     // its next message on completion finds the reply recorded and the turn over
                     .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString(), List.copyOf(viewIds))))
+                    .concatWith(Mono.defer(() -> recordUsage(usage.get(), turn)))
                     .doOnTerminate(() -> {
                         runningTurns.remove(key);
                         heldConversations.remove(key);
@@ -317,6 +325,23 @@ public class UseConversationService {
                       .onErrorResume(e -> {
                           log.error("The conversation {} could not be saved", conversationKey(conversation), e);
                           return Mono.just(UseEvent.error("Kin answered, but the answer could not be saved to this chat"));
+                      });
+        }
+        return ret;
+    }
+
+    // completes once what the turn used is saved; a turn refused before it started has no record, and a record
+    // that could not be saved is logged, since the turn's answer stands without it
+    private Mono<UseEvent> recordUsage(UseTurnUsage usage, UseTurn turn) {
+        Mono<UseEvent> ret;
+        if (usage == null) {
+            ret = Mono.empty();
+        } else {
+            ret = Mono.fromCompletionStage(() -> usageService.recordUsage(usage, turn).toCompletionStage())
+                      .then(Mono.<UseEvent>empty())
+                      .onErrorResume(e -> {
+                          log.error("The usage of a turn of conversation {} could not be saved", usage.getConversationId(), e);
+                          return Mono.empty();
                       });
         }
         return ret;
