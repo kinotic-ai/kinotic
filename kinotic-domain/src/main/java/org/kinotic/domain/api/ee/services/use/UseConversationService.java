@@ -216,8 +216,15 @@ public class UseConversationService {
      * a plain apology for any other failure
      */
     public static Flux<UseEvent> failure(String conversationId, Throwable e) {
-        log.error("Chat turn of conversation {} failed", conversationId, e);
-        String text = e instanceof UseUnavailableException ? e.getMessage() : TURN_FAILED;
+        String text;
+        if (e instanceof UseUnavailableException) {
+            // a refusal the user is told the reason of, such as a daily limit reached, is no fault of the server
+            log.info("Chat turn of conversation {} refused: {}", conversationId, e.getMessage());
+            text = e.getMessage();
+        } else {
+            log.error("Chat turn of conversation {} failed", conversationId, e);
+            text = TURN_FAILED;
+        }
         return Flux.just(UseEvent.error(text));
     }
 
