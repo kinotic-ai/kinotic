@@ -15,6 +15,8 @@ import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.management.api.services.OrganizationUseService;
+import org.kinotic.management.internal.api.ee.services.skills.AgentPluginSkills;
+import org.kinotic.management.internal.api.ee.services.skills.SkillSet;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -28,6 +30,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
     private final UseChatClientFactory chatClientFactory;
     private final UseDirectoryTools directoryTools;
     private final UsePreferenceTools preferenceTools;
+    private final AgentPluginSkills agentPluginSkills;
 
     private final String systemPrompt = readPrompt("prompts/organization-experience.md");
 
@@ -37,13 +40,15 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                          EntitlementService entitlementService,
                                          UseChatClientFactory chatClientFactory,
                                          UseDirectoryTools directoryTools,
-                                         UsePreferenceTools preferenceTools) {
+                                         UsePreferenceTools preferenceTools,
+                                         AgentPluginSkills agentPluginSkills) {
         super(conversationService, preferenceService);
         this.securityContext = securityContext;
         this.entitlementService = entitlementService;
         this.chatClientFactory = chatClientFactory;
         this.directoryTools = directoryTools;
         this.preferenceTools = preferenceTools;
+        this.agentPluginSkills = agentPluginSkills;
     }
 
     @Override
@@ -68,14 +73,17 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
         return ret;
     }
 
-    // the model, and the functions the organization's members may call as MCP tools
+    // the model, the functions the organization's members may call as MCP tools, and Kinotic's skills, which the
+    // prompt lists as they are when the turn starts
     @Override
     protected Future<UseAssistant> assistantFor(OrganizationParticipant caller) {
         return Future.all(chatClientFactory.chatClient(), directoryTools.findTools(caller.getOrganizationId(), null))
                      .map(found -> {
                          List<UseTool> tools = new ArrayList<>(found.<List<UseTool>>resultAt(1));
                          tools.addAll(preferenceTools.tools());
-                         return new UseAssistant(found.resultAt(0), systemPrompt, tools);
+                         tools.add(agentPluginSkills.tool());
+                         SkillSet skills = agentPluginSkills.skills();
+                         return new UseAssistant(found.resultAt(0), systemPrompt + "\n" + skills.catalog(), tools);
                      });
     }
 

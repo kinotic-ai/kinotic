@@ -43,6 +43,9 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     // a message the served model answers by calling the tool of AlertService.countUnacknowledged
     private static final String COUNT = "How many alerts are waiting on us?";
 
+    // a message the served model answers by reading one of Kinotic's skills
+    private static final String HOW_TO = "How do I add an entity to my project?";
+
     @Autowired
     private OrganizationUseService useService;
 
@@ -52,6 +55,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                        KinoticUtil.mcpToolName(DomainUtil.MANAGEMENT_API_ZONE + "~" + AlertService.class.getName(),
                                                "countUnacknowledged"),
                        "{\\\"types\\\":[]}");
+        modelCallsTool(HOW_TO, "readSkill", "{\\\"skill\\\":\\\"entities-and-persistence\\\"}");
     }
 
     @Test
@@ -93,6 +97,20 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         assertNotNull(toolAnswerCompletion());
         assertFalse(toolAnswerCompletion().contains("The function failed: ")
                     || toolAnswerCompletion().contains("The function did not answer within"), toolAnswerCompletion());
+    }
+
+    @Test
+    public void kinIsToldOfKinoticsSkillsAndReadsTheOneTheModelAsksFor() throws Exception {
+        OrganizationParticipant member = member();
+        UseConversation conversation = await(runAs(member, useService::createConversation));
+
+        List<UseEvent> events = turn(member, () -> useService.chat(conversation.getId(), HOW_TO));
+
+        assertEquals(UseEventType.PROGRESS, events.getFirst().getType(), describe(events));
+        assertNotNull(toolAnswerCompletion());
+        // the prompt lists the skill, and the tool answered with the skill's main file, which names its other files
+        assertTrue(toolAnswerCompletion().contains("- entities-and-persistence: "), toolAnswerCompletion());
+        assertTrue(toolAnswerCompletion().contains("The skill's other files:"), toolAnswerCompletion());
     }
 
     @Test
