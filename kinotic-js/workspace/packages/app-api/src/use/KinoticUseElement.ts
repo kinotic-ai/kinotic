@@ -177,6 +177,9 @@ export class KinoticUseElement extends HTMLElement {
 
     public set service(service: IUseConversationService) {
         this.chatService = service
+        // takes down what the earlier service showed, and has its loads that return later ignored
+        this.showMenu(false)
+        this.showConversation(null)
         this.loaded = false
         if (this.drawer.classList.contains('shown')) {
             this.open()

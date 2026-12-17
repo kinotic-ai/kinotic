@@ -26,6 +26,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -87,6 +89,10 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                    describe(events));
         assertEquals(REPLY, events.stream().filter(event -> event.getType() == UseEventType.TEXT)
                                   .map(UseEvent::getText).collect(Collectors.joining()));
+        // a call that fails is answered to the model as text, so the answer it was sent tells the two apart
+        assertNotNull(toolAnswerCompletion());
+        assertFalse(toolAnswerCompletion().contains("The function failed: ")
+                    || toolAnswerCompletion().contains("The function did not answer within"), toolAnswerCompletion());
     }
 
     @Test

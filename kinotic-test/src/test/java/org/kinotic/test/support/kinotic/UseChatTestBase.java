@@ -37,6 +37,8 @@ public abstract class UseChatTestBase extends KinoticTestBase {
 
     // the tool call chunk the model answers a message with, by the message
     private final Map<String, String> toolCalls = new ConcurrentHashMap<>();
+    // the completion the model was last sent a tool's answer in
+    private volatile String toolAnswerCompletion;
     private HttpServer model;
 
     @BeforeEach
@@ -52,6 +54,9 @@ public abstract class UseChatTestBase extends KinoticTestBase {
                                if (toolCall != null && !completion.contains("tool_call_id")) {
                                    chunks = toolCall + chunk(null, "tool_calls");
                                } else {
+                                   if (completion.contains("tool_call_id")) {
+                                       toolAnswerCompletion = completion;
+                                   }
                                    chunks = chunk("You have three ", null) + chunk("late orders.", null) + chunk(null, "stop");
                                }
                                request.response().putHeader("Content-Type", "text/event-stream").end(chunks + "data: [DONE]\n\n");
@@ -79,6 +84,13 @@ public abstract class UseChatTestBase extends KinoticTestBase {
      */
     protected void modelCallsTool(String message, String function, String escapedArguments) {
         toolCalls.put(message, toolCallChunk(function, escapedArguments));
+    }
+
+    /**
+     * @return the completion request the model was last sent a tool's answer in, or null when it was sent none
+     */
+    protected String toolAnswerCompletion() {
+        return toolAnswerCompletion;
     }
 
     // the events of the turn the call returns, made as the user, once its stream has completed
