@@ -26,6 +26,15 @@ export interface ISystemAlertService {
      */
     acknowledge(alertId: string): Promise<void>
 
+    /**
+     * Sends the verification email of the sign-up a VERIFICATION_EMAIL_FAILED alert is about again, clearing the
+     * alert once it is sent. A send that fails again keeps the alert, with the new failure as its reason.
+     * Rejects with why the email was not sent: the send failed again, or the sign-up was completed or has
+     * expired, which clears the alert.
+     * @param alertId a VERIFICATION_EMAIL_FAILED alert of the system
+     */
+    resendVerificationEmail(alertId: string): Promise<void>
+
 }
 
 export class SystemAlertService implements ISystemAlertService {
@@ -51,6 +60,10 @@ export class SystemAlertService implements ISystemAlertService {
 
     public acknowledge(alertId: string): Promise<void> {
         return this.serviceProxy.invoke('acknowledge', [alertId])
+    }
+
+    public resendVerificationEmail(alertId: string): Promise<void> {
+        return this.serviceProxy.invoke('resendVerificationEmail', [alertId])
     }
 
 }

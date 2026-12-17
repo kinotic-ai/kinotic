@@ -29,8 +29,9 @@ export class Alert {
     public type!: AlertType
 
     /**
-     * The record the problem is with: the microservice deployment of a MicroserviceFailingAlert, and the
-     * worker node of a PlacementRefusedAlert, or null when the workload could have gone on any node.
+     * The record the problem is with: the microservice deployment of a MicroserviceFailingAlert, the
+     * worker node of a PlacementRefusedAlert, or null when the workload could have gone on any node, and
+     * the pending sign-up of a VerificationEmailFailedAlert.
      */
     public subjectId: string | null = null
 

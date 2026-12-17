@@ -25,10 +25,11 @@ import java.util.Date;
 @JsonSubTypes({
         @JsonSubTypes.Type(value = VulnerabilityAlert.class, name = "VULNERABILITY"),
         @JsonSubTypes.Type(value = MicroserviceFailingAlert.class, name = "MICROSERVICE_FAILING"),
-        @JsonSubTypes.Type(value = PlacementRefusedAlert.class, name = "PLACEMENT_REFUSED")
+        @JsonSubTypes.Type(value = PlacementRefusedAlert.class, name = "PLACEMENT_REFUSED"),
+        @JsonSubTypes.Type(value = VerificationEmailFailedAlert.class, name = "VERIFICATION_EMAIL_FAILED")
 })
 public abstract sealed class Alert implements ApplicationScoped<String>
-        permits VulnerabilityAlert, MicroserviceFailingAlert, PlacementRefusedAlert {
+        permits VulnerabilityAlert, MicroserviceFailingAlert, PlacementRefusedAlert, VerificationEmailFailedAlert {
 
     /**
      * {@code <projectId>~<advisoryId>} for a {@link VulnerabilityAlert}, and the type and
@@ -47,8 +48,8 @@ public abstract sealed class Alert implements ApplicationScoped<String>
 
     /**
      * The record the problem is with: the microservice deployment of a {@link MicroserviceFailingAlert},
-     * and the worker node of a {@link PlacementRefusedAlert}, or null when the workload could have gone
-     * on any node.
+     * the worker node of a {@link PlacementRefusedAlert}, or null when the workload could have gone
+     * on any node, and the pending sign-up of a {@link VerificationEmailFailedAlert}.
      */
     private String subjectId;
 

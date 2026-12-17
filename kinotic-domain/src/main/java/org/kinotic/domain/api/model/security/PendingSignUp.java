@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import org.kinotic.domain.api.model.EmailTemplate;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 
 import java.util.Date;
@@ -53,4 +54,10 @@ public class PendingSignUp implements PendingVerification {
 
     /** Id of the OIDC configuration that produced the identity; null for PASSWORD. */
     private String oidcConfigId;
+
+    /**
+     * The verification email a PASSWORD sign-up is sent in place of Kinotic's, or null for Kinotic's; a resend
+     * sends the same email.
+     */
+    private EmailTemplate emailTemplate;
 }
