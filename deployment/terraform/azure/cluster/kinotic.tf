@@ -37,6 +37,9 @@ resource "helm_release" "kinotic" {
     # where each server's REST endpoints live, the OIDC redirect_uri
     { name = "kinotic.domain.portalBaseUrl", value = "https://portal.${local.global.dns_zone_name}" },
     { name = "kinotic.managementApi.apiBaseUrl", value = "https://api.${local.global.dns_zone_name}" },
+    # Kin is answered through the system's LLM account here, so each user's messages are capped
+    { name = "kinotic.domain.use.memberDailyMessageLimit", value = "100" },
+    { name = "kinotic.domain.use.applicationDailyMessageLimit", value = "200" },
     # The Turnstile site the portal's sign-up and find-my-organizations forms present; the management server verifies its
     # tokens with the secret the global root stores
     { name = "servers.kinotic-server-management.managementServer.turnstile.siteKey", value = var.turnstile_site_key },

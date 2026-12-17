@@ -1,7 +1,7 @@
 package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.OpenTelemetry;
-import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.api.metrics.LongCounter;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import jakarta.annotation.PostConstruct;
@@ -11,7 +11,10 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
+import org.kinotic.domain.api.config.UseProperties;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -20,6 +23,7 @@ import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -31,6 +35,8 @@ import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashSet;
@@ -53,6 +59,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UseConversationService {
 
+    private static final String INSTRUMENTATION_SCOPE = "org.kinotic.domain.use";
     private static final String TURN_RUNNING = "Kin is still working on your last message";
     private static final String TURN_FAILED = "Something went wrong. Please try again.";
     private static final String NO_CONVERSATION = "This conversation no longer exists";
@@ -66,10 +73,12 @@ public class UseConversationService {
 
     private final UseConversationRepository conversationRepository;
     private final UsePreferenceService preferenceService;
+    private final UseMessageCountRepository messageCountRepository;
+    private final KinoticDomainProperties properties;
     private final OpenTelemetry openTelemetry;
     private final Vertx vertx;
 
-    private Tracer tracer;
+    private UseTelemetry telemetry;
     // each conversation's running turn, by conversationKey
     private final ConcurrentMap<String, UseTurn> runningTurns = new ConcurrentHashMap<>();
     // the conversationKey of each conversation a turn or a delete holds, taken before the conversation is read so
@@ -78,7 +87,12 @@ public class UseConversationService {
 
     @PostConstruct
     void init() {
-        tracer = openTelemetry.getTracer("org.kinotic.domain.use");
+        LongCounter tokens = openTelemetry.getMeter(INSTRUMENTATION_SCOPE)
+                                          .counterBuilder("kinotic.use.tokens")
+                                          .setDescription("Tokens the model used answering chat turns, by organization, model and token type")
+                                          .setUnit("{token}")
+                                          .build();
+        telemetry = new UseTelemetry(openTelemetry.getTracer(INSTRUMENTATION_SCOPE), tokens);
     }
 
     /**
@@ -202,8 +216,15 @@ public class UseConversationService {
      * a plain apology for any other failure
      */
     public static Flux<UseEvent> failure(String conversationId, Throwable e) {
-        log.error("Chat turn of conversation {} failed", conversationId, e);
-        String text = e instanceof UseUnavailableException ? e.getMessage() : TURN_FAILED;
+        String text;
+        if (e instanceof UseUnavailableException) {
+            // a refusal the user is told the reason of, such as a daily limit reached, is no fault of the server
+            log.info("Chat turn of conversation {} refused: {}", conversationId, e.getMessage());
+            text = e.getMessage();
+        } else {
+            log.error("Chat turn of conversation {} failed", conversationId, e);
+            text = TURN_FAILED;
+        }
         return Flux.just(UseEvent.error(text));
     }
 
@@ -249,9 +270,11 @@ public class UseConversationService {
         Set<String> viewIds = new LinkedHashSet<>();
         AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
-        UseTurn turn = new UseTurn(participant, conversation.getId(), tracer, vertx);
+        UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
         Flux<UseEvent> answer =
-                Mono.fromCompletionStage(() -> save(conversation)
+                // a message over the daily limit is refused before it is recorded in the conversation
+                Mono.fromCompletionStage(() -> countMessage(participant)
+                            .compose(counted -> save(conversation))
                             .compose(saved -> Future.all(assistant.get(), preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> {
@@ -318,6 +341,39 @@ public class UseConversationService {
                           log.error("The conversation {} could not be saved", conversationKey(conversation), e);
                           return Mono.just(UseEvent.error("Kin answered, but the answer could not be saved to this chat"));
                       });
+        }
+        return ret;
+    }
+
+    // counts the message against the daily limit the installation sets for its sender, when it sets one: an
+    // application's user draws on the count all of the organization's applications share, and a member on their
+    // own, which a delegate's message counts on as well. Fails once that count has reached the limit today.
+    private Future<Void> countMessage(ScopedParticipant participant) {
+        UseProperties limits = properties.getDomain().getUse();
+        ParticipantScope scope = participant.getScope();
+        Integer limit;
+        String ownerId;
+        String refusal;
+        if (scope.applicationId() != null) {
+            limit = limits.getApplicationDailyMessageLimit();
+            ownerId = scope.organizationId();
+            refusal = "This organization's applications have reached today's limit of %d messages to Kin. Try again tomorrow.";
+        } else {
+            limit = limits.getMemberDailyMessageLimit();
+            ownerId = participant.getMetadata().getOrDefault(DomainUtil.ON_BEHALF_OF_METADATA_KEY, participant.getId());
+            refusal = "You have reached today's limit of %d messages to Kin. Try again tomorrow.";
+        }
+        Future<Void> ret;
+        if (limit == null) {
+            ret = Future.succeededFuture();
+        } else {
+            ret = messageCountRepository.countMessage(scope.organizationId(), ownerId, LocalDate.now(ZoneOffset.UTC), limit)
+                                        .map(counted -> {
+                                            if (!counted) {
+                                                throw new UseUnavailableException(refusal.formatted(limit));
+                                            }
+                                            return null;
+                                        });
         }
         return ret;
     }

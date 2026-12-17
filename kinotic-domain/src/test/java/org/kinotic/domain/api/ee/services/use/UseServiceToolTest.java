@@ -48,7 +48,10 @@ class UseServiceToolTest {
     private final McpToolDispatcher toolDispatcher = mock(McpToolDispatcher.class);
     private final ApplicationParticipant participant = participant();
     private final Vertx vertx = Vertx.vertx();
-    private final UseTurn turn = new UseTurn(participant, "conversation1", OpenTelemetry.noop().getTracer("test"), vertx);
+    private final UseTurn turn = new UseTurn(participant, "conversation1",
+                                              new UseTelemetry(OpenTelemetry.noop().getTracer("test"),
+                                                               OpenTelemetry.noop().getMeter("test").counterBuilder("tokens").build()),
+                                              vertx);
     private final List<UseEvent> events = new CopyOnWriteArrayList<>();
 
     UseServiceToolTest() {
