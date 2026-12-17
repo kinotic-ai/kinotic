@@ -12,7 +12,7 @@ import lombok.Setter;
 public class UseProperties {
 
     /**
-     * The most messages one user may send Kin in an organization within 24 hours, counted across the
+     * The most messages one user may send Kin in an organization on one UTC day, counted across the
      * organization's applications and its own conversations. Null sets no limit, which suits an installation
      * whose own LLM account pays for its users.
      */

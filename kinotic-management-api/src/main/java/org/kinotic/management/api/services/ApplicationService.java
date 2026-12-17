@@ -23,7 +23,7 @@ import java.util.List;
  * under way when the application is marked can still complete, and what it creates after the job has deleted
  * that kind of record outlives the delete. The job then deletes everything kept for the application: its
  * projects, each as {@link ProjectService} deletes a project; the users, machines and delegates scoped to
- * it; the views, conversations, preferences and turn usage the User Specific Experience kept for its users; its
+ * it; the views, conversations and preferences the User Specific Experience kept for its users; its
  * invitations and sign-ups; its sign-in providers and tenants; the named queries and entity
  * definitions, with their data, that a project deleted before it left with it; its service directory
  * entries; the records and logs of the workloads that ran for it and have ended; and its earlier job runs

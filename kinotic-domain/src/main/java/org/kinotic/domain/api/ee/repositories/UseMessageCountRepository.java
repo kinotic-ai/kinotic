@@ -1,0 +1,45 @@
+package org.kinotic.domain.api.ee.repositories;
+
+import io.vertx.core.Future;
+import org.apache.commons.lang3.Validate;
+import org.kinotic.domain.api.model.use.UseMessageCount;
+import org.kinotic.domain.internal.api.repositories.AbstractOrganizationScopedRepository;
+import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
+import java.util.Map;
+
+@Component
+public class UseMessageCountRepository extends AbstractOrganizationScopedRepository<UseMessageCount> {
+
+    // starts the count over on a new day, and leaves a count that has reached the limit as it is
+    private static final String COUNT_MESSAGE_SCRIPT = """
+            if (ctx._source.day != params.day) {
+                ctx._source.day = params.day;
+                ctx._source.messages = 1;
+            } else if (ctx._source.messages >= params.limit) {
+                ctx.op = 'noop';
+            } else {
+                ctx._source.messages += 1;
+            }
+            """;
+
+    public UseMessageCountRepository(CrudServiceTemplate crudServiceTemplate) {
+        super("kinotic_use_message_count", UseMessageCount.class, crudServiceTemplate);
+    }
+
+    /**
+     * Counts one more message of {@code ownerId} in the organization on {@code day}, unless the user has already
+     * sent {@code limit} messages on that day. Messages counted at the same moment are each counted once.
+     *
+     * @return true when the message was counted, and false when the user had reached the limit
+     */
+    public Future<Boolean> countMessage(String orgId, String ownerId, LocalDate day, int limit) {
+        Validate.notBlank(ownerId, "ownerId cannot be blank");
+        Map<String, Object> first = Map.of("id", ownerId, "organizationId", orgId);
+        return crudServiceTemplate.scriptedUpdate(indexName, composeDocumentId(ownerId, orgId), COUNT_MESSAGE_SCRIPT,
+                                                  Map.of("day", day.toString(), "limit", limit),
+                                                  u -> u.routing(orgId).upsert(first).scriptedUpsert(true));
+    }
+}

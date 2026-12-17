@@ -1,8 +1,8 @@
 package org.kinotic.domain.api.ee.services.use;
 
+import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
-import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -31,7 +31,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * One chat turn, as the assistant's tools see it: the signed-in user it acts for, where the tools report what they
  * are doing, the approvals the turn waits on, and the trace of the turn. The turn's span and each tool call's span
  * follow the OpenTelemetry GenAI semantic conventions, and carry the organization and participant the turn acts
- * for, with the application and tenant of an application's user.
+ * for, with the application and tenant of an application's user. The turn's span also carries the model that
+ * answered and the tokens the turn's calls to it added up to.
  */
 public class UseTurn {
 
@@ -52,7 +53,7 @@ public class UseTurn {
     @Setter
     private Flux<UseEvent> events;
 
-    private final Tracer tracer;
+    private final UseTelemetry telemetry;
     private final Vertx vertx;
     private final Span span;
     private final Sinks.Many<UseEvent> toolEvents = Sinks.many().unicast().onBackpressureBuffer();
@@ -73,16 +74,16 @@ public class UseTurn {
      *
      * @param participant    the participant of the chat call
      * @param conversationId the id of the conversation the turn belongs to
-     * @param tracer         traces the turn and its tool calls
+     * @param telemetry      what the turn reports its trace and its tokens through
      * @param vertx          times the turn's approvals and tool calls out
      */
-    public UseTurn(ScopedParticipant participant, String conversationId, Tracer tracer, Vertx vertx) {
+    public UseTurn(ScopedParticipant participant, String conversationId, UseTelemetry telemetry, Vertx vertx) {
         this.participant = participant;
-        this.tracer = tracer;
+        this.telemetry = telemetry;
         this.vertx = vertx;
         // named and attributed by the OpenTelemetry GenAI semantic conventions for an agent invocation
         ParticipantScope scope = participant.getScope();
-        this.span = tracer.spanBuilder("invoke_agent " + AGENT_NAME)
+        this.span = telemetry.tracer().spanBuilder("invoke_agent " + AGENT_NAME)
                           .setAttribute("gen_ai.operation.name", "invoke_agent")
                           .setAttribute("gen_ai.agent.name", AGENT_NAME)
                           .setAttribute("gen_ai.conversation.id", conversationId)
@@ -113,7 +114,7 @@ public class UseTurn {
      * @return the started span
      */
     public Span startToolSpan(String toolName) {
-        return tracer.spanBuilder("execute_tool " + toolName)
+        return telemetry.tracer().spanBuilder("execute_tool " + toolName)
                      .setParent(Context.current().with(span))
                      .setAttribute("gen_ai.operation.name", "execute_tool")
                      .setAttribute("gen_ai.tool.name", toolName)
@@ -145,22 +146,6 @@ public class UseTurn {
         }
         this.cacheReadTokens.addAndGet(cacheReadTokens);
         this.cacheWriteTokens.addAndGet(cacheWriteTokens);
-    }
-
-    public long getInputTokens() {
-        return inputTokens.get();
-    }
-
-    public long getOutputTokens() {
-        return outputTokens.get();
-    }
-
-    public long getCacheReadTokens() {
-        return cacheReadTokens.get();
-    }
-
-    public long getCacheWriteTokens() {
-        return cacheWriteTokens.get();
     }
 
     /**
@@ -235,18 +220,36 @@ public class UseTurn {
     }
 
     /**
-     * Ends the turn's tool events and its span, and declines every approval still waiting.
+     * Ends the turn's tool events and its span, counts the tokens the turn used, and declines every approval still
+     * waiting.
      */
     public void end() {
         approvals.values().forEach(decision -> decision.tryComplete(false));
         toolEvents.emitComplete(retryConcurrentEmit());
+        // a turn refused or failed before the model answered used nothing
         if (model != null) {
             span.setAttribute("gen_ai.response.model", model);
+            span.setAttribute("gen_ai.usage.input_tokens", inputTokens.get());
+            span.setAttribute("gen_ai.usage.output_tokens", outputTokens.get());
+            span.setAttribute("gen_ai.usage.cache_read.input_tokens", cacheReadTokens.get());
+            span.setAttribute("gen_ai.usage.cache_creation.input_tokens", cacheWriteTokens.get());
+            // the types add up to the turn's tokens, each priced apart by the provider: the input is split into
+            // what was read from the cache, written to it, and neither
+            countTokens("input", inputTokens.get() - cacheReadTokens.get() - cacheWriteTokens.get());
+            countTokens("cache_read", cacheReadTokens.get());
+            countTokens("cache_write", cacheWriteTokens.get());
+            countTokens("output", outputTokens.get());
         }
-        span.setAttribute("gen_ai.usage.input_tokens", inputTokens.get());
-        span.setAttribute("gen_ai.usage.output_tokens", outputTokens.get());
-        span.setAttribute("gen_ai.usage.cache_read.input_tokens", cacheReadTokens.get());
-        span.setAttribute("gen_ai.usage.cache_creation.input_tokens", cacheWriteTokens.get());
         span.end();
+    }
+
+    private void countTokens(String type, long tokens) {
+        if (tokens > 0) {
+            telemetry.tokens().add(tokens, Attributes.builder()
+                                                     .put("kinotic.organization.id", participant.getScope().organizationId())
+                                                     .put("gen_ai.response.model", model)
+                                                     .put("gen_ai.token.type", type)
+                                                     .build());
+        }
     }
 }

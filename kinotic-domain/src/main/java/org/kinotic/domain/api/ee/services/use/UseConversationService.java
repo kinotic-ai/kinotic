@@ -1,7 +1,7 @@
 package org.kinotic.domain.api.ee.services.use;
 
 import io.opentelemetry.api.OpenTelemetry;
-import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.api.metrics.LongCounter;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import jakarta.annotation.PostConstruct;
@@ -11,7 +11,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -20,7 +22,6 @@ import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
-import org.kinotic.domain.api.model.use.UseTurnUsage;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -32,6 +33,8 @@ import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashSet;
@@ -41,7 +44,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -55,6 +57,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UseConversationService {
 
+    private static final String INSTRUMENTATION_SCOPE = "org.kinotic.domain.use";
     private static final String TURN_RUNNING = "Kin is still working on your last message";
     private static final String TURN_FAILED = "Something went wrong. Please try again.";
     private static final String NO_CONVERSATION = "This conversation no longer exists";
@@ -68,11 +71,12 @@ public class UseConversationService {
 
     private final UseConversationRepository conversationRepository;
     private final UsePreferenceService preferenceService;
-    private final UseUsageService usageService;
+    private final UseMessageCountRepository messageCountRepository;
+    private final KinoticDomainProperties properties;
     private final OpenTelemetry openTelemetry;
     private final Vertx vertx;
 
-    private Tracer tracer;
+    private UseTelemetry telemetry;
     // each conversation's running turn, by conversationKey
     private final ConcurrentMap<String, UseTurn> runningTurns = new ConcurrentHashMap<>();
     // the conversationKey of each conversation a turn or a delete holds, taken before the conversation is read so
@@ -81,7 +85,12 @@ public class UseConversationService {
 
     @PostConstruct
     void init() {
-        tracer = openTelemetry.getTracer("org.kinotic.domain.use");
+        LongCounter tokens = openTelemetry.getMeter(INSTRUMENTATION_SCOPE)
+                                          .counterBuilder("kinotic.use.tokens")
+                                          .setDescription("Tokens the model used answering chat turns, by organization, model and token type")
+                                          .setUnit("{token}")
+                                          .build();
+        telemetry = new UseTelemetry(openTelemetry.getTracer(INSTRUMENTATION_SCOPE), tokens);
     }
 
     /**
@@ -252,13 +261,11 @@ public class UseConversationService {
         Set<String> viewIds = new LinkedHashSet<>();
         AtomicBoolean stepSinceText = new AtomicBoolean();
         String key = conversationKey(conversation);
-        UseTurn turn = new UseTurn(participant, conversation.getId(), tracer, vertx);
-        AtomicReference<UseTurnUsage> usage = new AtomicReference<>();
+        UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
         Flux<UseEvent> answer =
                 // a message over the user's limit is refused before it is recorded in the conversation
-                Mono.fromCompletionStage(() -> usageService.startTurn(participant, conversation)
-                            .onSuccess(usage::set)
-                            .compose(started -> save(conversation))
+                Mono.fromCompletionStage(() -> countMessage(participant)
+                            .compose(counted -> save(conversation))
                             .compose(saved -> Future.all(assistant.get(), preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> {
@@ -299,7 +306,6 @@ public class UseConversationService {
                     // the reply is saved before the stream completes, so a client that reads the conversation or sends
                     // its next message on completion finds the reply recorded and the turn over
                     .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString(), List.copyOf(viewIds))))
-                    .concatWith(Mono.defer(() -> recordUsage(usage.get(), turn)))
                     .doOnTerminate(() -> {
                         runningTurns.remove(key);
                         heldConversations.remove(key);
@@ -330,19 +336,24 @@ public class UseConversationService {
         return ret;
     }
 
-    // completes once what the turn used is saved; a turn refused before it started has no record, and a record
-    // that could not be saved is logged, since the turn's answer stands without it
-    private Mono<UseEvent> recordUsage(UseTurnUsage usage, UseTurn turn) {
-        Mono<UseEvent> ret;
-        if (usage == null) {
-            ret = Mono.empty();
+    // counts the message against the installation's daily limit, when it sets one; fails once the user has sent
+    // the organization's assistant that many messages today
+    private Future<Void> countMessage(ScopedParticipant participant) {
+        Integer limit = properties.getDomain().getUse().getDailyMessageLimit();
+        Future<Void> ret;
+        if (limit == null) {
+            ret = Future.succeededFuture();
         } else {
-            ret = Mono.fromCompletionStage(() -> usageService.recordUsage(usage, turn).toCompletionStage())
-                      .then(Mono.<UseEvent>empty())
-                      .onErrorResume(e -> {
-                          log.error("The usage of a turn of conversation {} could not be saved", usage.getConversationId(), e);
-                          return Mono.empty();
-                      });
+            ret = messageCountRepository.countMessage(participant.getScope().organizationId(), participant.getId(),
+                                                      LocalDate.now(ZoneOffset.UTC), limit)
+                                        .map(counted -> {
+                                            if (!counted) {
+                                                throw new UseUnavailableException(
+                                                        "You have reached today's limit of " + limit
+                                                        + " messages to Kin. Try again tomorrow.");
+                                            }
+                                            return null;
+                                        });
         }
         return ret;
     }
