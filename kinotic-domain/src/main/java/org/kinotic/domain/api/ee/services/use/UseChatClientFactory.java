@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Date;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +34,9 @@ public class UseChatClientFactory {
 
     static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
 
-    private static final int DEFAULT_MAX_TOKENS = 32_000;
+    private static final int ANTHROPIC_DEFAULT_MAX_TOKENS = 32_000;
+    // OpenAI rejects a call that asks for more output than its model gives, and several give 16,384 tokens
+    private static final int OPENAI_DEFAULT_MAX_TOKENS = 16_000;
     // the providers' clients end a call at 60 seconds by default, yet a long response streams for minutes; a zero
     // timeout lets the call run until the provider ends it
     private static final Duration NO_TIMEOUT = Duration.ZERO;
@@ -101,7 +104,6 @@ public class UseChatClientFactory {
     }
 
     private static ChatModel chatModel(LlmConfiguration configuration, String apiKey) {
-        int maxTokens = configuration.getMaxTokens() != null ? configuration.getMaxTokens() : DEFAULT_MAX_TOKENS;
         return switch (configuration.getProvider()) {
             case ANTHROPIC -> AnthropicChatModel.builder()
                     .httpClientBuilderCustomizer(http -> http.interceptor(IDLE_TIMEOUT_INTERCEPTOR))
@@ -109,7 +111,7 @@ public class UseChatClientFactory {
                                      .apiKey(apiKey)
                                      .baseUrl(configuration.getEndpoint())
                                      .model(configuration.getModel())
-                                     .maxTokens(maxTokens)
+                                     .maxTokens(Objects.requireNonNullElse(configuration.getMaxTokens(), ANTHROPIC_DEFAULT_MAX_TOKENS))
                                      .temperature(configuration.getTemperature())
                                      .timeout(NO_TIMEOUT)
                                      .cacheOptions(PROMPT_CACHING)
@@ -121,7 +123,7 @@ public class UseChatClientFactory {
                                      .apiKey(apiKey)
                                      .baseUrl(configuration.getEndpoint())
                                      .model(configuration.getModel())
-                                     .maxCompletionTokens(maxTokens)
+                                     .maxCompletionTokens(Objects.requireNonNullElse(configuration.getMaxTokens(), OPENAI_DEFAULT_MAX_TOKENS))
                                      .temperature(configuration.getTemperature())
                                      .timeout(NO_TIMEOUT)
                                      .build())

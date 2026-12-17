@@ -165,6 +165,10 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
                     .filter(tool -> tool.getToolDefinition().name().equals(toolCall.name()))
                     .findFirst()
                     .map(tool -> tool.call(input, turn))
-                    .orElseGet(() -> Future.succeededFuture("There is no tool named " + toolCall.name()));
+                    .orElseGet(() -> {
+                        String refusal = "There is no tool named " + toolCall.name();
+                        turn.recordStep(toolCall.name(), input, refusal);
+                        return Future.succeededFuture(refusal);
+                    });
     }
 }

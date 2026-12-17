@@ -231,11 +231,12 @@ public class UseBuilderTools {
             if (intended && state.getObservedGeneration() >= state.getGeneration() && state.getObserved() != null
                 && state.getObserved().phase() != DeploymentStatusType.DEPLOYING) {
                 ret = Future.succeededFuture(deployment);
-            } else if (!intended && System.nanoTime() >= deadline - DEPLOYMENT_TIMEOUT.minus(DEPLOYMENT_START_TIMEOUT).toNanos()) {
+            } else if (!intended && reported != null) {
                 ret = Future.failedFuture(new IllegalStateException(
-                        "No deployment of commit " + commitSha + " started within " + DEPLOYMENT_START_TIMEOUT.toMinutes()
-                        + " minutes, so the push did not reach Kinotic. The commit is in the repository. Another commit"
-                        + " will not help: tell the user that the repository's pushes are not starting deployments."));
+                        "A later commit" + (state != null && state.getDesired() != null ? " " + state.getDesired().commitSha() : "")
+                        + " replaced commit " + commitSha + " before its deployment finished; wait for that one instead."));
+            } else if (!intended && System.nanoTime() >= deadline - DEPLOYMENT_TIMEOUT.minus(DEPLOYMENT_START_TIMEOUT).toNanos()) {
+                ret = Future.failedFuture(new IllegalStateException(notStarted(commitSha, state)));
             } else if (System.nanoTime() >= deadline) {
                 ret = Future.succeededFuture(null);
             } else {
@@ -244,6 +245,22 @@ public class UseBuilderTools {
             }
             return ret;
         });
+    }
+
+    // why no deployment of the commit started: a project that intends another commit either took a later push or
+    // never received this one, which the project's state alone cannot tell apart
+    private static String notStarted(String commitSha, ReconcileState<DeploymentState> state) {
+        String ret = "No deployment of commit " + commitSha + " started within " + DEPLOYMENT_START_TIMEOUT.toMinutes() + " minutes. ";
+        if (state != null && state.getDesired() != null && state.getDesired().commitSha() != null) {
+            ret += "The project is set to deploy commit " + state.getDesired().commitSha() + ". If that is a later commit of"
+                   + " yours, wait for it instead. Otherwise the push of " + commitSha + " did not reach Kinotic: the commit is"
+                   + " in the repository, another commit will not help, and the user needs to know that the repository's"
+                   + " pushes are not starting deployments.";
+        } else {
+            ret += "The project has no deployment, so the push did not reach Kinotic. The commit is in the repository."
+                   + " Another commit will not help: tell the user that the repository's pushes are not starting deployments.";
+        }
+        return ret;
     }
 
     // the outcome of the commit's UIs once each serves it, or as they are at the deadline; the first UI that serves
