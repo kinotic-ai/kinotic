@@ -242,20 +242,18 @@ public class UseBuilderTools {
     // the commit is shown beside the conversation
     private Future<String> awaitUis(ProjectDeployment deployment, String commitSha, long deadline, UseTurn turn, boolean reported) {
         DeploymentState serving = new DeploymentState(DeploymentStatusType.READY, commitSha);
-        return projectDeploymentRepository.findById(deployment.getId(), deployment.getOrganizationId()).compose(current -> {
-            // a later push re-aims the UIs at its own commit, which would leave this one looking as if it had no UI
+        // a later push re-aims the UIs at its own commit, which would leave this one looking as if it had no UI. The
+        // push changes the project's intent before its deploy job re-aims a UI, so UIs read before a project that
+        // still intends this commit are the commit's own.
+        return uiDeploymentRepository.findAllForProject(deployment.getId(), deployment.getOrganizationId())
+                                     .compose(all -> projectDeploymentRepository.findById(deployment.getId(), deployment.getOrganizationId())
+                                                                                .compose(current -> {
             String intended = current != null && current.getState().getDesired() != null
                     ? current.getState().getDesired().commitSha() : null;
-            return commitSha.equals(intended)
-                    ? awaitUisOf(deployment, serving, deadline, turn, reported)
-                    : Future.succeededFuture("The deployment ran commit " + commitSha + ", and a later commit"
-                                             + (intended != null ? " " + intended : "") + " has replaced it since; wait for that one instead.");
-        });
-    }
-
-    private Future<String> awaitUisOf(ProjectDeployment deployment, DeploymentState serving, long deadline, UseTurn turn, boolean reported) {
-        String commitSha = serving.commitSha();
-        return uiDeploymentRepository.findAllForProject(deployment.getId(), deployment.getOrganizationId()).compose(all -> {
+            if (!commitSha.equals(intended)) {
+                return Future.succeededFuture("The deployment ran commit " + commitSha + ", and a later commit"
+                                              + (intended != null ? " " + intended : "") + " has replaced it since; wait for that one instead.");
+            }
             // the UIs the commit publishes; one the commit dropped is meant to be ORPHANED
             List<UiDeployment> uis = all.stream().filter(ui -> serving.equals(ui.getState().getDesired())).toList();
             boolean allServe = uis.stream().allMatch(ui -> serves(ui, serving));
@@ -276,7 +274,7 @@ public class UseBuilderTools {
                            .compose(waited -> awaitUis(deployment, commitSha, deadline, turn, true));
             }
             return ret;
-        });
+        }));
     }
 
     private static boolean serves(UiDeployment ui, DeploymentState serving) {
