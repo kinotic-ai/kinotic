@@ -29,11 +29,9 @@ kinotic:
       numberOfShards: 1
       numberOfReplicas: 0
   managementServer:
-    # The portal's sign-up page offers an email and a password, which needs neither GitHub nor a mail service
-    passwordSignUp: true
     turnstile:
-      # No bot check on a server only the people trying it can reach, so the find-my-organizations form calls no
-      # Cloudflare service
+      # No bot check on a server only the people trying it can reach, so the sign-up and find-my-organizations forms
+      # call no Cloudflare service
       enabled: false
   cors:
     # The portal kinotic-ui serves (compose.ui.yml), the portal's vite dev server (pnpm dev) a contributor runs

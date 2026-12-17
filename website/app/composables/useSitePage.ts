@@ -1,6 +1,7 @@
 import type { ComponentPublicInstance } from 'vue'
 import { trackClarityEvent } from '~/utils/clarity'
 import { trackGoogleAnalyticsEvent } from '~/utils/googleAnalytics'
+import { trackMetaPixelCustomEvent } from '~/utils/metaPixel'
 
 const INSTALL_COMMAND = 'curl -fsSL https://kinotic.ai/install | sh'
 const SIGNUP_URL = 'https://portal.kinotic.ai/signup'
@@ -136,6 +137,7 @@ export function useSitePage() {
     // Tagged as CloudBetaLink tags it, so Clarity reports one placement dimension across the site.
     trackGoogleAnalyticsEvent('cloud_beta_cta_clicked', { placement })
     trackClarityEvent('cloud_beta_cta_clicked', { cloud_beta_cta_placement: placement })
+    trackMetaPixelCustomEvent('StartFreeBeta', { placement })
   }
 
   onMounted(() => {

@@ -109,6 +109,12 @@ export class Workload implements Watched {
     public exitCode: number | null = null
 
     /**
+     * Why the workload's run failed, as the workload reported it before it exited, or null when
+     * it reported none.
+     */
+    public failureReason: string | null = null
+
+    /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such
      * as the node falling silent while the run was live, and the deployment the workload belongs to.
      */

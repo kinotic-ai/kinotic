@@ -16,7 +16,6 @@ public interface CrudService<T, ID> {
      * @return {@link Future} emitting the saved entity
      * @throws IllegalArgumentException in case the given {@literal entity} is {@literal null}
      */
-    @McpToolInfo(destructiveHint = true, idempotentHint = true)
     Future<T> save(T entity);
 
     /**
@@ -27,7 +26,6 @@ public interface CrudService<T, ID> {
      * @return {@link Future} emitting the saved entity after it is searchable
      * @throws IllegalArgumentException in case the given {@literal entity} is {@literal null}
      */
-    @McpToolInfo(destructiveHint = true, idempotentHint = true)
     Future<T> saveSync(T entity);
 
     /**
@@ -37,7 +35,6 @@ public interface CrudService<T, ID> {
      * @return {@link Future} emitting the entity with the given id or {@link Future} emitting null if none found
      * @throws IllegalArgumentException in case the given {@literal id} is {@literal null}
      */
-    @McpToolInfo(readOnlyHint = true)
     Future<T> findById(ID id);
 
     /**
@@ -45,7 +42,6 @@ public interface CrudService<T, ID> {
      *
      * @return {@link Future} emitting the number of entities
      */
-    @McpToolInfo(readOnlyHint = true)
     Future<Long> count();
 
     /**
@@ -55,7 +51,6 @@ public interface CrudService<T, ID> {
      * @return {@link Future} signaling when operation has completed
      * @throws IllegalArgumentException in case the given {@literal id} is {@literal null}
      */
-    @McpToolInfo(destructiveHint = true, idempotentHint = true)
     Future<Void> deleteById(ID id);
 
     /**
@@ -66,7 +61,6 @@ public interface CrudService<T, ID> {
      * @return {@link Future} signaling when the deletion is visible to search
      * @throws IllegalArgumentException in case the given {@literal id} is {@literal null}
      */
-    @McpToolInfo(destructiveHint = true, idempotentHint = true)
     Future<Void> deleteByIdSync(ID id);
 
     /**
@@ -75,7 +69,6 @@ public interface CrudService<T, ID> {
      * @param pageable the page settings to be used
      * @return a page of entities
      */
-    @McpToolInfo(readOnlyHint = true)
     Future<Page<T>> findAll(Pageable pageable);
 
     /**
@@ -85,7 +78,6 @@ public interface CrudService<T, ID> {
      * @param pageable the page settings to be used
      * @return a page of entities
      */
-    @McpToolInfo(readOnlyHint = true)
     Future<Page<T>> search(String searchText, Pageable pageable);
 
     /**

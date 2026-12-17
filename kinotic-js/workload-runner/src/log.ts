@@ -95,11 +95,48 @@ export function logError(message: string): void {
  */
 export const FORCED_COLOR_ENV = { FORCE_COLOR: '1' }
 
+/** The most lines an {@link OutputTail} keeps. */
+const TAIL_LINES = 40
+
+/** The most characters an {@link OutputTail} holds before it reads off its lines. */
+const TAIL_CHARACTERS = 64 * 1024
+
 /**
- * Forwards a child's piped stdout and stderr to the runner's own. The child must have been
- * spawned with both streams piped.
+ * The end of what a child printed, stdout and stderr interleaved as they arrived, so a failure
+ * can say what the child printed last.
  */
-export function forwardOutput(child: ChildProcess): void {
-    child.stdout?.on('data', chunk => emit(process.stdout, chunk))
-    child.stderr?.on('data', chunk => emit(process.stderr, chunk))
+export class OutputTail {
+
+    private text = ''
+
+    push(text: string): void {
+        this.text = (this.text + text).slice(-TAIL_CHARACTERS)
+    }
+
+    /** The last lines the child printed, at most forty. */
+    lines(): string {
+        return this.text.replace(/\n$/, '').split('\n').slice(-TAIL_LINES).join('\n')
+    }
+}
+
+/**
+ * Forwards a child's piped stdout and stderr to the runner's own, keeping the end of both. The
+ * child must have been spawned with both streams piped.
+ *
+ * @return the end of what the child printed, filled as it prints
+ */
+export function forwardOutput(child: ChildProcess): OutputTail {
+    const tail = new OutputTail()
+    // one decoder per stream, so a character split across two chunks of a stream decodes whole
+    const stdout = new TextDecoder()
+    const stderr = new TextDecoder()
+    child.stdout?.on('data', chunk => {
+        emit(process.stdout, chunk)
+        tail.push(stdout.decode(chunk, { stream: true }))
+    })
+    child.stderr?.on('data', chunk => {
+        emit(process.stderr, chunk)
+        tail.push(stderr.decode(chunk, { stream: true }))
+    })
+    return tail
 }

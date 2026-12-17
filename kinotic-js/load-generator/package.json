@@ -16,7 +16,7 @@
     "test": "vitest"
   },
   "devDependencies": {
-    "@types/node": "^25.9.5",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.1",
     "magic-string": "^0.30.21",
     "rollup": "^4.59.0",
@@ -24,7 +24,7 @@
     "rollup-plugin-node-externals": "^8.1.2",
     "tslib": "^2.8.1",
     "typescript": "^6.0.3",
-    "vite": "^8.2.4",
+    "vite": "^8.2.6",
     "vite-node": "^6.0.0",
     "vitest": "^4.1.11"
   },

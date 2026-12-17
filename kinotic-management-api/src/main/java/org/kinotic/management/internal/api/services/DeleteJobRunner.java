@@ -18,6 +18,7 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
@@ -82,6 +83,7 @@ public class DeleteJobRunner {
     private final OidcConfigurationService oidcConfigurationService;
     private final PasswordConfigurationService passwordConfigurationService;
     private final TenantRepository tenantRepository;
+    private final FeatureFlagService featureFlagService;
     private final UseViewRepository useViewRepository;
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
@@ -178,7 +180,7 @@ public class DeleteJobRunner {
                 // one name for every application: the run's owner names the application, and the latest run of each
                 // name outlives the retention of job runs
                 .name("application-delete")
-                .version("1")
+                .version("2")
                 .exclusive()
                 // the projects are marked with the application, so no write is taken for one whose own job, further
                 // down the run, has yet to mark it
@@ -202,6 +204,8 @@ public class DeleteJobRunner {
                 .task(task("Delete sign-in providers", "key-round", participant,
                            () -> oidcConfigurationService.deleteAllForApplication(organizationId, applicationId)
                                                          .compose(v -> passwordConfigurationService.deleteAllForApplication(organizationId, applicationId))))
+                .task(task("Delete feature flags", "toggle-right", participant,
+                           () -> featureFlagService.deleteAllForApplication(organizationId, applicationId)))
                 .task(task("Delete tenants", "building-2", participant,
                            () -> tenantRepository.deleteAllForApplication(applicationId, organizationId)))
                 .task(task("Delete named queries", "file-search", participant,

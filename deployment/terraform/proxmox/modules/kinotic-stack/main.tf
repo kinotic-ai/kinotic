@@ -20,6 +20,9 @@ locals {
   data_root            = "${var.data_dir}/data"
   compose_dir          = "${path.module}/../../../../docker-compose"
 
+  # The management server's private address and port, which Gitea's push webhooks are delivered to
+  management_webhook_address = "${cidrhost(var.private_cidr, 20)}:58503"
+
   # The cluster is healthy once every node has joined; the migration and the servers wait for it,
   # and the host reaches the private network directly
   es_healthy = "curl -sf 'http://${local.es_ips[0]}:9200/_cluster/health?wait_for_nodes=${length(local.es_ips)}&wait_for_status=yellow&timeout=30s' >/dev/null"
@@ -88,7 +91,7 @@ locals {
     KINOTIC_MANAGEMENTAPI_LOKIURL    = local.service_urls["http://loki:3100"]
     KINOTIC_MANAGEMENTAPI_TEMPOURL   = local.service_urls["http://tempo:3200"]
     KINOTIC_MANAGEMENTAPI_MIMIRURL   = local.service_urls["http://mimir:9009"]
-    # the Turnstile site the portal's find-my-organizations form presents; its secret is in secrets.yml
+    # the Turnstile site the portal's sign-up and find-my-organizations forms present; its secret is in secrets.yml
     KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY = var.azure.turnstile_site_key
   }
 
@@ -100,7 +103,7 @@ locals {
   gitea_env = {
     KINOTIC_MANAGEMENTAPI_GITEA_APIURL             = "http://${local.gitea_private_ip}:3000"
     KINOTIC_MANAGEMENTAPI_GITEA_WORKLOADGITBASEURL = "https://${var.azure.api_hostname}/git"
-    KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL     = "https://${cidrhost(var.private_cidr, 20)}:58503"
+    KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL     = "https://${local.management_webhook_address}"
   }
 
   # The three servers, and Summit 42 when the stack's Azure root enables it, by image name. Each
@@ -365,25 +368,27 @@ locals {
       entrypoint = var.images.gitea.entrypoint
       image_env  = var.images.gitea.env
       env = {
-        GITEA__security__INSTALL_LOCK         = "true"
-        GITEA__server__ROOT_URL               = "http://${local.gitea_private_ip}:3000/"
-        GITEA__server__DISABLE_SSH            = "true"
-        GITEA__service__DISABLE_REGISTRATION  = "true"
-        GITEA__service__REQUIRE_SIGNIN_VIEW   = "true"
+        GITEA__security__INSTALL_LOCK        = "true"
+        GITEA__server__ROOT_URL              = "http://${local.gitea_private_ip}:3000/"
+        GITEA__server__DISABLE_SSH           = "true"
+        GITEA__service__DISABLE_REGISTRATION = "true"
+        GITEA__service__REQUIRE_SIGNIN_VIEW  = "true"
         # Gitea hosts Git repositories and nothing else: no workflow of a pushed repository is ever
         # queued for a runner, and no package registry is offered
-        GITEA__actions__ENABLED               = "false"
-        GITEA__packages__ENABLED              = "false"
+        GITEA__actions__ENABLED  = "false"
+        GITEA__packages__ENABLED = "false"
         # git's receive.maxInputSize, in bytes: one push carries at most 500 MiB, which bounds how far
         # past kinotic.managementApi.gitea.organizationStorageLimit an organization's last push takes it
         GITEA__git_0X2E_config__receive_0X2E_maxInputSize = "524288000"
-        GITEA__database__DB_TYPE              = "sqlite3"
-        GITEA__webhook__ALLOWED_HOST_LIST     = "private"
+        GITEA__database__DB_TYPE                          = "sqlite3"
+        # Webhooks may go only to the management server
+        GITEA__security__EGRESS_MODE       = "strict"
+        GITEA__security__ALLOWED_HOST_LIST = local.management_webhook_address
         # Push webhooks go to the management server's private address, which its certificate, issued
         # for its public hostname, does not name; the deliveries are HMAC-signed, and this network
         # holds only the stack's own containers
-        GITEA__webhook__SKIP_TLS_VERIFY       = "true"
-        KINOTIC_GITEA_ADMIN_USERNAME          = "kinotic_admin"
+        GITEA__webhook__SKIP_TLS_VERIFY = "true"
+        KINOTIC_GITEA_ADMIN_USERNAME    = "kinotic_admin"
       }
       privileged_ports = false
       # KINOTIC_GITEA_ADMIN_PASSWORD, the password the servers' gitea.yml holds
@@ -392,6 +397,8 @@ locals {
       # the server starts, so the servers' first request finds both
       files = { "start.sh" = <<-EOT
         set -e
+        # Gitea creates this with its first repository, and gitea dump fails without it
+        mkdir -p "$GITEA_WORK_DIR/git/repositories"
         gitea -c "$GITEA_APP_INI" migrate
         gitea -c "$GITEA_APP_INI" admin user list --admin | grep -q " $KINOTIC_GITEA_ADMIN_USERNAME " \
           || gitea -c "$GITEA_APP_INI" admin user create --admin --must-change-password=false \

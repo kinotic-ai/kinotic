@@ -5,8 +5,13 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kinotic-website",
   "compatibility_date": "2026-12-01",
+  // The Worker script only answers /api/geo (the visitor's country and region, which the site's Meta Pixel
+  // consent logic reads); every other request is served from the assets without running it.
+  "main": "worker/index.ts",
   "assets": {
     "directory": ".output/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/geo"],
     // Nuxt links every page without a trailing slash and prerenders it as <route>.html
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page"
