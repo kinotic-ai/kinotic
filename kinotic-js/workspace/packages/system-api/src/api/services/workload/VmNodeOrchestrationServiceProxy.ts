@@ -1,12 +1,12 @@
 import type { IKinotic, IServiceProxy } from '@kinotic-ai/core'
-import { SYSTEM_API_ZONE } from '@kinotic-ai/management-api'
+import { SYSTEM_API_ZONE, type Workload } from '@kinotic-ai/management-api'
 import type { VmNode } from '@/api/model/workload/VmNode'
 import type { VmNodeRegistration } from '@/api/model/workload/VmNodeRegistration'
 import type { WorkloadStatusReport } from '@/api/model/workload/WorkloadStatusReport'
 
 /**
- * Proxy for communicating with the VmNodeOrchestrationService on the Kinotic server.
- * Used by the vm-manager to register itself and send heartbeats.
+ * Proxy for communicating with the VmNodeOrchestrationService on the Kinotic server. Used by the
+ * vm-manager to register itself, send heartbeats, read the workloads assigned to it and report on them.
  */
 export class VmNodeOrchestrationServiceProxy {
 
@@ -38,8 +38,27 @@ export class VmNodeOrchestrationServiceProxy {
     }
 
     /**
-     * Reports the actual status of workloads on this node so the server's records track
-     * transitions the orchestrator did not initiate.
+     * The workloads assigned to this node that have not ended: each one STOPPING is to be stopped, and
+     * every other one is to run. A VM of a workload not listed is to be stopped and removed.
+     * @return a Promise resolving to the assigned workloads
+     */
+    public findAssignedWorkloads(): Promise<Workload[]> {
+        return this.serviceProxy.invoke('findAssignedWorkloads', [])
+    }
+
+    /**
+     * Issues the secret environment variables of one start of a workload assigned to this node, which
+     * the guest receives beside the workload's environment and the node never stores. Each issue
+     * rotates the credentials an earlier start was given.
+     * @param workloadId the id of the workload about to be started
+     * @return a Promise resolving to the variables by name
+     */
+    public issueWorkloadSecrets(workloadId: string): Promise<Record<string, string>> {
+        return this.serviceProxy.invoke('issueWorkloadSecrets', [workloadId])
+    }
+
+    /**
+     * Reports the status of workloads on this node, which the server's records follow.
      * @param reports one report per workload
      */
     public reportWorkloadStatus(reports: WorkloadStatusReport[]): Promise<void> {

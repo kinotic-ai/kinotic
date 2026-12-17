@@ -126,7 +126,7 @@ public class MicroserviceDeploymentRepository extends AbstractReconcilableReposi
     }
 
     /**
-     * Records why the microservice's VM exited and when it is started again, leaving every other
+     * Records why the microservice's VM failed and when it is started again, leaving every other
      * field as it is.
      */
     public Future<Void> recordRestartWait(String id, String message, Date restartAt) {

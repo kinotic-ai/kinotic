@@ -13,8 +13,7 @@
       <template #actions>
         <Button v-if="canStop" label="Stop" icon="pi pi-stop-circle" severity="secondary" outlined
                 @click="act(() => Kinotic.workloadOrchestration.stopWorkload(workloadId), 'Workload stopping', 'Failed to stop workload')" />
-        <Button v-if="canDestroy" label="Destroy" icon="pi pi-power-off" severity="danger" outlined @click="confirmDestroy" />
-        <Button v-else label="Delete" icon="pi pi-trash" severity="danger" outlined :disabled="!workload" @click="confirmDelete" />
+        <Button v-if="canDelete" label="Delete" icon="pi pi-trash" severity="danger" outlined :disabled="!workload" @click="confirmDelete" />
       </template>
     </PageHeader>
 
@@ -46,7 +45,10 @@
               reported; the VM may still be running, so its room stays held. The node's next report of the workload settles it.
             </Message>
             <Message v-if="workload.status === WorkloadStatus.FAILED" severity="error" :closable="false">
-              The VM exited{{ workload.exitCode !== null ? ` with code ${workload.exitCode}` : '' }}. Its last log lines are on the Logs tab.
+              {{ workloadFailure(workload) }}. Its last log lines are on the Logs tab.
+            </Message>
+            <Message v-else-if="workload.status === WorkloadStatus.RESTARTING" severity="warn" :closable="false">
+              {{ workloadRestart(workload) }}. Its last log lines are on the Logs tab.
             </Message>
 
             <div class="grid gap-4 lg:grid-cols-2">
@@ -141,7 +143,7 @@ import { WatchEventsTimeline, WorkloadLogView, workloadRun } from '@kinotic-ai/f
 
 import { formatCpus, nodeHealth } from '@/util/nodes'
 import { applicationPath, organizationPath, scopePath, scopeTint, type Scope } from '@/util/scope'
-import { nodeUnreachable, runOpen, workloadSeverity } from '@/util/workloads'
+import { canStopRun, nodeUnreachable, runOpen, workloadFailure, workloadRestart, workloadSeverity } from '@/util/workloads'
 
 /**
  * One workload, opened from a Workloads list: its state with the exit code, where it runs and
@@ -191,9 +193,9 @@ const tab = computed<string>({
   set: value => { router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : value } }) }
 })
 
-const canStop = computed(() => workload.value?.status === WorkloadStatus.RUNNING || workload.value?.status === WorkloadStatus.STARTING)
+const canStop = computed(() => workload.value !== null && canStopRun(workload.value.status))
 // A run holding a VM is destroyed; an ended one is deleted with its logs
-const canDestroy = computed(() => workload.value !== null && runOpen(workload.value.status))
+const canDelete = computed(() => workload.value === null || !runOpen(workload.value.status))
 const unreachable = computed(() => workload.value ? nodeUnreachable(workload.value) : undefined)
 
 const command = computed(() => [...(workload.value?.entrypoint ?? []), ...(workload.value?.cmd ?? [])].join(' '))
@@ -273,7 +275,7 @@ const stats = computed<Stat[]>(() => {
     {
       label: 'Status',
       value: w.status,
-      detail: w.exitCode !== null ? `exit code ${w.exitCode}` : DatetimeUtil.formatRelativeDate(w.updated ?? w.created),
+      detail: w.exitCode !== null ? `exit code ${w.exitCode}` : w.failure?.type ?? DatetimeUtil.formatRelativeDate(w.updated ?? w.created),
       tag: workloadSeverity(w.status),
       heartbeat: workloadHeartbeat(w.status),
       tint: HEARTBEAT_TINTS[workloadHeartbeat(w.status)]
@@ -330,17 +332,6 @@ async function act(action: () => Promise<unknown>, successMessage: string, failu
   } catch (err) {
     showErrorToast(toast, failureMessage, err, { life: 8000 })
   }
-}
-
-function confirmDestroy() {
-  confirm.require({
-    header: 'Confirm destroy',
-    message: `Destroy workload ${workload.value?.name}? Its VM and disk are removed permanently; its record and logs stay.`,
-    icon: 'pi pi-exclamation-triangle',
-    acceptProps: { label: 'Destroy', severity: 'danger' },
-    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
-    accept: () => act(() => Kinotic.workloadOrchestration.destroyWorkload(props.workloadId), 'Workload destroyed', 'Failed to destroy workload')
-  })
 }
 
 function confirmDelete() {

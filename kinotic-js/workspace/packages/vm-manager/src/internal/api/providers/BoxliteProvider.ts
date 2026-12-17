@@ -11,7 +11,8 @@ import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import { ADDRESS_OR_CIDR } from '@/internal/api/EgressPolicyManager'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 import { VmProviderType } from '@kinotic-ai/system-api'
-import { LogPolicy, Workload, WorkloadStatus, NetworkMode } from '@kinotic-ai/management-api'
+import { LogPolicy, Workload, WorkloadFailureType, WorkloadStatus, NetworkMode } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 
 /**
  * Guest path where the per-workload host log directory is mounted. This is the log-shipping
@@ -96,7 +97,8 @@ export class BoxliteProvider implements IVmProvider {
      * the guest rootfs, which grows sparsely up to that cap. A workload that holds an OTLP
      * endpoint is given it in the guest environment, and its host as an allowed destination.
      */
-    static buildBoxOptions(workload: Workload, logDir: string, otlp: OtlpEndpoint | null = null): SimpleBoxOptions {
+    static buildBoxOptions(workload: Workload, secrets: Record<string, string>, logDir: string,
+                           otlp: OtlpEndpoint | null = null): SimpleBoxOptions {
         // Silently binding to all interfaces when a specific one was requested would be a
         // security failure, so an unsupported hostIp is rejected outright
         const boundMapping = workload.portMappings.find(mapping => mapping.hostIp)
@@ -138,7 +140,7 @@ export class BoxliteProvider implements IVmProvider {
             // disk than it asked for, and leave the boxlite default when nothing was asked
             ...(workload.diskSizeMb > 0 ? { diskSizeGb: Math.ceil(workload.diskSizeMb / 1024) } : {}),
             env: {
-                ...AlloyManager.guestEnvironment(workload, HOST_FROM_GUEST, otlp),
+                ...AlloyManager.guestEnvironment(workload, secrets, HOST_FROM_GUEST, otlp),
                 // Nothing captures the entrypoint's stdout, so an image that knows the contract
                 // writes its own files under the log mount, rotated by the workload's policy
                 KINOTIC_LOG_DIR: GUEST_LOG_DIR,
@@ -250,6 +252,7 @@ export class BoxliteProvider implements IVmProvider {
     }
 
     async recover(): Promise<void> {
+        const hostRebooted = Util.hostRebootedSince(this.stateDir)
         for (const file of readdirSync(this.stateDir)) {
             if (!file.endsWith('.json')) {
                 continue
@@ -262,18 +265,22 @@ export class BoxliteProvider implements IVmProvider {
                 continue
             }
             this.workloads.set(workload.id!, workload)
-            await this.recoverVm(workload)
+            await this.recoverVm(workload, hostRebooted)
         }
+        // recorded only once every workload was recovered, so a recovery cut short is done again
+        // as after a reboot
+        Util.recordHostBoot(this.stateDir)
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload): Promise<Workload> {
+    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
         workload.created = new Date().toISOString()
         workload.updated = new Date().toISOString()
         workload.exitCode = null
+        workload.failure = null
 
         this.workloads.set(id, workload)
 
@@ -299,15 +306,21 @@ export class BoxliteProvider implements IVmProvider {
             // resolved here to the digest the registry serves now, which the cache cannot fake
             let image = workload.image
             if (Util.mustPullBeforeStart(image)) {
-                image = await Util.pinImageReference(image)
+                try {
+                    image = await Util.pinImageReference(image)
+                } catch (error) {
+                    throw new ImagePullError(error)
+                }
                 console.log(`Workload ${id} image ${workload.image} resolved to ${image}`)
             }
 
+            // issued after the pull, so a URL with a short life is not spent waiting on the registry
+            const secrets = await issueSecrets()
             // The guest learns its endpoint from the environment, so it is issued before the box
             const otlp = this.alloyManager?.issueEndpoint(workload, OTLP_LISTEN_ADDRESS) ?? null
 
             // Creates the box record only — the VM does not boot until start()
-            const vmId = await new SimpleBox({ ...BoxliteProvider.buildBoxOptions(workload, logDir, otlp), image, runtime: this.runtime }).getId()
+            const vmId = await new SimpleBox({ ...BoxliteProvider.buildBoxOptions(workload, secrets, logDir, otlp), image, runtime: this.runtime }).getId()
             this.vmIds.set(id, vmId)
 
             // The runtime's boot handshake doubles as the readiness check; unlike an exec
@@ -320,6 +333,7 @@ export class BoxliteProvider implements IVmProvider {
             workload.status = WorkloadStatus.RUNNING
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
+            workload.failure = Util.startFailure(error)
             this.activeVms.delete(id)
             throw error
         } finally {
@@ -344,6 +358,10 @@ export class BoxliteProvider implements IVmProvider {
         const workload = this.workloads.get(workloadId)
         if (!workload) {
             throw new Error(`Workload not found: ${workloadId}`)
+        }
+        // a run that has ended keeps its outcome, so stopping it again succeeds and changes nothing
+        if (workload.status === WorkloadStatus.STOPPED || workload.status === WorkloadStatus.FAILED) {
+            return
         }
 
         // Taken from the runtime rather than activeVms, which a workload that ended on its
@@ -430,7 +448,7 @@ export class BoxliteProvider implements IVmProvider {
 
     // Reconciles a persisted workload with the actual box state, reattaching when it is
     // still running
-    private async recoverVm(workload: Workload): Promise<void> {
+    private async recoverVm(workload: Workload, hostRebooted: boolean): Promise<void> {
         const id = workload.id!
         try {
             const box = await this.runtime.getInfo(id)
@@ -452,14 +470,27 @@ export class BoxliteProvider implements IVmProvider {
                 this.activeVms.set(id, { box: await this.boxHandle(id), vmId: info.id, logDir })
                 workload.status = WorkloadStatus.RUNNING
                 console.log(`Reattached to running workload ${id} (vm ${info.id})`)
+            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING
+                       && (!info || this.readExitCode(info.id) === null)) {
+                // the guest ended with the host, not on its own, so it has no exit code of its own;
+                // a guest that exited before the reboot left its exit record behind
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' }
+            } else if (!info && workload.status !== WorkloadStatus.STOPPING) {
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The box is gone' }
             } else {
                 // The box ended while no vm-manager was supervising it
                 workload.exitCode = info ? this.readExitCode(info.id) : null
                 workload.status = this.exitedStatus(workload, workload.exitCode)
+                workload.failure = Util.exitFailure(workload.status)
             }
         } catch (error) {
             console.error(`Failed to reattach workload ${id}:`, error)
             workload.status = WorkloadStatus.FAILED
+            workload.failure = { type: WorkloadFailureType.NODE_LOST, message: `The VM could not be reattached: ${(error as Error).message}` }
         }
         workload.updated = new Date().toISOString()
         this.persist(workload)
@@ -477,6 +508,7 @@ export class BoxliteProvider implements IVmProvider {
         }
         let status: WorkloadStatus
         let exitCode: number | null = workload.exitCode
+        let gone = false
         try {
             const info = await this.runtime.getInfo(workload.id!)
             if (info?.state.running) {
@@ -484,10 +516,13 @@ export class BoxliteProvider implements IVmProvider {
             } else {
                 exitCode = info ? this.readExitCode(info.id) : null
                 status = this.exitedStatus(workload, exitCode)
+                // a box whose record is gone left no exit of its own
+                gone = !info
             }
         } catch {
             // The box is gone while the workload record says it should be live
             status = WorkloadStatus.FAILED
+            gone = true
         }
         // destroy() can tear the workload down while getInfo is in flight; persisting here
         // would resurrect the state file it removed
@@ -497,6 +532,9 @@ export class BoxliteProvider implements IVmProvider {
         if (status !== workload.status || exitCode !== workload.exitCode) {
             workload.status = status
             workload.exitCode = exitCode
+            workload.failure = gone && status === WorkloadStatus.FAILED
+                    ? { type: WorkloadFailureType.NODE_LOST, message: 'The box is gone' }
+                    : Util.exitFailure(status)
             workload.updated = new Date().toISOString()
             // The log dir is kept so already-written logs remain shippable until destroy
             this.activeVms.delete(workload.id!)

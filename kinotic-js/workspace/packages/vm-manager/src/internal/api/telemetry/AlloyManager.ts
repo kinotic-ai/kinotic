@@ -60,7 +60,8 @@ export interface AlloyManagerOptions {
 export class AlloyManager {
 
     /**
-     * The environment a guest is started with: the workload's own, and — when it holds an
+     * The environment a guest is started with: the workload's own and the secrets issued for this
+     * start, and — when it holds an
      * endpoint — the service name its spans and metrics are grouped by defaulted to the
      * workload's name beneath it, and the OTLP exporter configuration for that endpoint over
      * it, in the standard OpenTelemetry variables every SDK reads. Each signal the endpoint
@@ -68,11 +69,12 @@ export class AlloyManager {
      *
      * @param host the address the guest reaches its node on, which each provider knows
      */
-    static guestEnvironment(workload: Workload, host: string, endpoint: OtlpEndpoint | null): Record<string, string> {
+    static guestEnvironment(workload: Workload, secrets: Record<string, string>, host: string,
+                            endpoint: OtlpEndpoint | null): Record<string, string> {
         return {
             ...(endpoint !== null ? { OTEL_SERVICE_NAME: workload.name } : {}),
             ...workload.environment,
-            ...workload.secrets,
+            ...secrets,
             ...(endpoint !== null ? {
                 OTEL_EXPORTER_OTLP_ENDPOINT: `http://${host}:${endpoint.port}`,
                 OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
