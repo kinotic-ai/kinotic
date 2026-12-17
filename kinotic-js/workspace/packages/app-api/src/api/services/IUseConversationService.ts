@@ -1,4 +1,4 @@
-import type { Page, Pageable } from '@kinotic-ai/core'
+import type { IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
 import type { Observable } from 'rxjs'
 import type { UseConversation } from '@/api/model/use/UseConversation'
 import type { UseEvent } from '@/api/model/use/UseEvent'
@@ -86,4 +86,53 @@ export interface IUseConversationService {
      * @param preferenceId the preference's id
      */
     deletePreference(preferenceId: string): Promise<void>
+}
+
+/**
+ * The conversations and preferences of a published User Specific Experience service, called through its proxy.
+ */
+export abstract class AbstractUseConversationService implements IUseConversationService {
+
+    protected constructor(protected readonly serviceProxy: IServiceProxy) {
+    }
+
+    public createConversation(): Promise<UseConversation> {
+        return this.serviceProxy.invoke('createConversation')
+    }
+
+    public findConversations(pageable: Pageable): Promise<Page<UseConversation>> {
+        return this.serviceProxy.invoke('findConversations', [pageable])
+    }
+
+    public findConversation(conversationId: string): Promise<UseConversation> {
+        return this.serviceProxy.invoke('findConversation', [conversationId])
+    }
+
+    public deleteConversation(conversationId: string): Promise<void> {
+        return this.serviceProxy.invoke('deleteConversation', [conversationId])
+    }
+
+    public chat(conversationId: string, message: string): Observable<UseEvent> {
+        return this.serviceProxy.invokeStream('chat', [conversationId, message])
+    }
+
+    public followRunningTurn(conversationId: string): Observable<UseEvent> {
+        return this.serviceProxy.invokeStream('followRunningTurn', [conversationId])
+    }
+
+    public decideApproval(conversationId: string, approvalId: string, approved: boolean): Promise<void> {
+        return this.serviceProxy.invoke('decideApproval', [conversationId, approvalId, approved])
+    }
+
+    public findPreferences(): Promise<UsePreference[]> {
+        return this.serviceProxy.invoke('findPreferences')
+    }
+
+    public savePreference(text: string): Promise<UsePreference> {
+        return this.serviceProxy.invoke('savePreference', [text])
+    }
+
+    public deletePreference(preferenceId: string): Promise<void> {
+        return this.serviceProxy.invoke('deletePreference', [preferenceId])
+    }
 }

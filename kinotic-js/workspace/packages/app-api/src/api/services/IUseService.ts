@@ -1,10 +1,6 @@
-import type { IKinotic, IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
-import type { Observable } from 'rxjs'
-import type { UseConversation } from '@/api/model/use/UseConversation'
-import type { UseEvent } from '@/api/model/use/UseEvent'
-import type { UsePreference } from '@/api/model/use/UsePreference'
+import type { IKinotic, Page, Pageable } from '@kinotic-ai/core'
 import type { UseViewInfo } from '@/api/model/use/UseViewInfo'
-import type { IUseConversationService } from '@/api/services/IUseConversationService'
+import { AbstractUseConversationService, type IUseConversationService } from '@/api/services/IUseConversationService'
 
 /**
  * The User Specific Experience of an application: the conversations a signed-in user of the application
@@ -50,40 +46,10 @@ export interface IUseService extends IUseConversationService {
     restoreViewVersion(viewId: string, version: number): Promise<UseViewInfo>
 }
 
-export class UseService implements IUseService {
-
-    private readonly serviceProxy: IServiceProxy
+export class UseService extends AbstractUseConversationService implements IUseService {
 
     constructor(kinotic: IKinotic) {
-        this.serviceProxy = kinotic.serviceProxy('app-api~org.kinotic.app.api.services.UseService')
-    }
-
-    public createConversation(): Promise<UseConversation> {
-        return this.serviceProxy.invoke('createConversation')
-    }
-
-    public findConversations(pageable: Pageable): Promise<Page<UseConversation>> {
-        return this.serviceProxy.invoke('findConversations', [pageable])
-    }
-
-    public findConversation(conversationId: string): Promise<UseConversation> {
-        return this.serviceProxy.invoke('findConversation', [conversationId])
-    }
-
-    public deleteConversation(conversationId: string): Promise<void> {
-        return this.serviceProxy.invoke('deleteConversation', [conversationId])
-    }
-
-    public chat(conversationId: string, message: string): Observable<UseEvent> {
-        return this.serviceProxy.invokeStream('chat', [conversationId, message])
-    }
-
-    public followRunningTurn(conversationId: string): Observable<UseEvent> {
-        return this.serviceProxy.invokeStream('followRunningTurn', [conversationId])
-    }
-
-    public decideApproval(conversationId: string, approvalId: string, approved: boolean): Promise<void> {
-        return this.serviceProxy.invoke('decideApproval', [conversationId, approvalId, approved])
+        super(kinotic.serviceProxy('app-api~org.kinotic.app.api.services.UseService'))
     }
 
     public findViews(pageable: Pageable): Promise<Page<UseViewInfo>> {
@@ -104,17 +70,5 @@ export class UseService implements IUseService {
 
     public restoreViewVersion(viewId: string, version: number): Promise<UseViewInfo> {
         return this.serviceProxy.invoke('restoreViewVersion', [viewId, version])
-    }
-
-    public findPreferences(): Promise<UsePreference[]> {
-        return this.serviceProxy.invoke('findPreferences')
-    }
-
-    public savePreference(text: string): Promise<UsePreference> {
-        return this.serviceProxy.invoke('savePreference', [text])
-    }
-
-    public deletePreference(preferenceId: string): Promise<void> {
-        return this.serviceProxy.invoke('deletePreference', [preferenceId])
     }
 }

@@ -25,10 +25,7 @@ public class UsePreferenceRepository extends AbstractApplicationScopedRepository
      */
     public Future<Page<UsePreference>> findAllForOwner(ParticipantScope scope, String ownerId, Pageable pageable) {
         Validate.notBlank(ownerId, "ownerId cannot be blank");
-        Query owner = termFilter("ownerId", ownerId);
-        Query filter = scope.applicationId() != null
-                ? composeOrgFilter(scope.organizationId(), applicationIdFilter(scope.applicationId()), owner)
-                : composeOrgFilter(scope.organizationId(), owner);
+        Query filter = composeScopeFilter(scope, termFilter("ownerId", ownerId));
         return findAll(pageable, b -> b.routing(scope.organizationId())
                                        .query(filter)
                                        .sort(s -> s.field(f -> f.field("created").order(SortOrder.Asc))));
