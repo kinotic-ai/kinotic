@@ -1,4 +1,4 @@
-package org.kinotic.management.api.model.repository;
+package org.kinotic.management.api.model.git;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -12,13 +12,13 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-public class RepositoryRef {
+public class GitRef {
 
     /** The name, such as {@code main} or {@code v1.0.0}. */
     private String name;
 
     /** Whether the name is a branch or a tag. */
-    private RepositoryRefType type;
+    private GitRefType type;
 
     /** The SHA of the commit the name points at. */
     private String commitSha;

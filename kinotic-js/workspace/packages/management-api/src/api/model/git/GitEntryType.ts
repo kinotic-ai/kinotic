@@ -1,7 +1,7 @@
 /**
- * What a {@link RepositoryEntry} is.
+ * What a {@link GitEntry} is.
  */
-export enum RepositoryEntryType {
+export enum GitEntryType {
 
     /** A file, whose content is read by its path. */
     FILE = 'FILE',

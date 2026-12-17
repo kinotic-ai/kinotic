@@ -1,4 +1,4 @@
-package org.kinotic.management.api.model.repository;
+package org.kinotic.management.api.model.git;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -12,7 +12,7 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-public class RepositoryFile {
+public class GitFile {
 
     /** The file's path from the root of the repository. */
     private String path;

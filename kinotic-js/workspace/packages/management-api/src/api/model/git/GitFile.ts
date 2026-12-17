@@ -1,7 +1,7 @@
 /**
  * A file of a repository as it is at one commit.
  */
-export interface RepositoryFile {
+export interface GitFile {
 
     /** The file's path from the root of the repository. */
     path: string

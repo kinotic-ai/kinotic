@@ -1,9 +1,9 @@
 import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import { FunctionalIterablePage, type IKinotic, type IServiceProxy, type IterablePage, type Page, type Pageable } from '@kinotic-ai/core'
-import type { RepositoryCommit } from '@/api/model/repository/RepositoryCommit'
-import type { RepositoryEntry } from '@/api/model/repository/RepositoryEntry'
-import type { RepositoryFile } from '@/api/model/repository/RepositoryFile'
-import type { RepositoryRef } from '@/api/model/repository/RepositoryRef'
+import type { GitCommit } from '@/api/model/git/GitCommit'
+import type { GitEntry } from '@/api/model/git/GitEntry'
+import type { GitFile } from '@/api/model/git/GitFile'
+import type { GitRef } from '@/api/model/git/GitRef'
 
 /**
  * Reads the code of the projects of the caller's organization whose repositories are on the system's Gitea server,
@@ -18,7 +18,7 @@ export interface IProjectCodeService {
      * @param projectId the id of the project
      * @return Promise emitting the refs, none for a repository with no commit
      */
-    findRefs(projectId: string): Promise<RepositoryRef[]>
+    findRefs(projectId: string): Promise<GitRef[]>
 
     /**
      * Lists the entries of one directory of a project's repository.
@@ -28,7 +28,7 @@ export interface IProjectCodeService {
      * @return Promise emitting the entries, directories first and each group by name; none when the repository has
      *         no such path at the ref
      */
-    findEntries(projectId: string, ref: string, path: string | null): Promise<RepositoryEntry[]>
+    findEntries(projectId: string, ref: string, path: string | null): Promise<GitEntry[]>
 
     /**
      * Reads one file of a project's repository.
@@ -38,7 +38,7 @@ export interface IProjectCodeService {
      * @return Promise emitting the file, with its text when it is text of at most 1 MiB, or null when the
      *         repository has no such path at the ref
      */
-    findFile(projectId: string, ref: string, path: string): Promise<RepositoryFile | null>
+    findFile(projectId: string, ref: string, path: string): Promise<GitFile | null>
 
     /**
      * Lists the commits of a project's repository reachable from a ref, newest first.
@@ -48,7 +48,7 @@ export interface IProjectCodeService {
      * @param pageable the page to return, by page number, of at most 50 commits
      * @return Promise emitting a page of commits, empty for a repository with no commit
      */
-    findCommits(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<IterablePage<RepositoryCommit>>
+    findCommits(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<IterablePage<GitCommit>>
 
 }
 
@@ -60,25 +60,25 @@ export class ProjectCodeService implements IProjectCodeService {
         this.serviceProxy = kinotic.serviceProxy(`${MANAGEMENT_API_ZONE}~org.kinotic.management.api.services.ProjectCodeService`)
     }
 
-    public findRefs(projectId: string): Promise<RepositoryRef[]> {
+    public findRefs(projectId: string): Promise<GitRef[]> {
         return this.serviceProxy.invoke('findRefs', [projectId])
     }
 
-    public findEntries(projectId: string, ref: string, path: string | null): Promise<RepositoryEntry[]> {
+    public findEntries(projectId: string, ref: string, path: string | null): Promise<GitEntry[]> {
         return this.serviceProxy.invoke('findEntries', [projectId, ref, path])
     }
 
-    public findFile(projectId: string, ref: string, path: string): Promise<RepositoryFile | null> {
+    public findFile(projectId: string, ref: string, path: string): Promise<GitFile | null> {
         return this.serviceProxy.invoke('findFile', [projectId, ref, path])
     }
 
-    public async findCommits(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<IterablePage<RepositoryCommit>> {
-        const page: Page<RepositoryCommit> = await this.findCommitsSinglePage(projectId, ref, path, pageable)
+    public async findCommits(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<IterablePage<GitCommit>> {
+        const page: Page<GitCommit> = await this.findCommitsSinglePage(projectId, ref, path, pageable)
         return new FunctionalIterablePage(pageable, page,
             (pageable: Pageable) => this.findCommitsSinglePage(projectId, ref, path, pageable))
     }
 
-    public findCommitsSinglePage(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<Page<RepositoryCommit>> {
+    public findCommitsSinglePage(projectId: string, ref: string, path: string | null, pageable: Pageable): Promise<Page<GitCommit>> {
         return this.serviceProxy.invoke('findCommits', [projectId, ref, path, pageable])
     }
 

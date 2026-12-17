@@ -9,10 +9,10 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.RepoHostType;
-import org.kinotic.management.api.model.repository.RepositoryCommit;
-import org.kinotic.management.api.model.repository.RepositoryEntry;
-import org.kinotic.management.api.model.repository.RepositoryFile;
-import org.kinotic.management.api.model.repository.RepositoryRef;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.api.model.git.GitEntry;
+import org.kinotic.management.api.model.git.GitFile;
+import org.kinotic.management.api.model.git.GitRef;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.ProjectCodeService;
 import org.kinotic.management.internal.api.services.gitea.GiteaClient;
@@ -31,25 +31,25 @@ public class DefaultProjectCodeService implements ProjectCodeService {
     private final Optional<GiteaClient> giteaClient;
 
     @Override
-    public Future<List<RepositoryRef>> findRefs(String projectId) {
+    public Future<List<GitRef>> findRefs(String projectId) {
         return read(projectId, GiteaClient::findRefs);
     }
 
     @Override
-    public Future<List<RepositoryEntry>> findEntries(String projectId, String ref, String path) {
+    public Future<List<GitEntry>> findEntries(String projectId, String ref, String path) {
         Validate.notBlank(ref, "ref must not be blank");
         return read(projectId, (gitea, repoFullName) -> gitea.findEntries(repoFullName, ref, path != null ? path : ""));
     }
 
     @Override
-    public Future<RepositoryFile> findFile(String projectId, String ref, String path) {
+    public Future<GitFile> findFile(String projectId, String ref, String path) {
         Validate.notBlank(ref, "ref must not be blank");
         Validate.notBlank(path, "path must not be blank");
         return read(projectId, (gitea, repoFullName) -> gitea.findFile(repoFullName, ref, path));
     }
 
     @Override
-    public Future<Page<RepositoryCommit>> findCommits(String projectId, String ref, String path, Pageable pageable) {
+    public Future<Page<GitCommit>> findCommits(String projectId, String ref, String path, Pageable pageable) {
         Validate.notBlank(ref, "ref must not be blank");
         Validate.isInstanceOf(OffsetPageable.class, pageable, "pageable must name a page by its number");
         OffsetPageable page = (OffsetPageable) pageable;

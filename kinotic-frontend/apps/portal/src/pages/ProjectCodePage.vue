@@ -193,8 +193,8 @@
                         :disabled="!opensFrom(entry)" @click="openEntry(entry)">
                   <component :is="entryIcon(entry, false)" :size="15" :stroke-width="1.75" :class="['shrink-0', entryIconClass(entry)]" aria-hidden="true" />
                   <span class="min-w-0 flex-1 truncate text-surface-900 dark:text-surface-0">{{ entry.name }}</span>
-                  <span v-if="entry.type === RepositoryEntryType.FILE" class="shrink-0 text-xs tabular-nums text-muted-color">{{ formatBytes(entry.size) }}</span>
-                  <span v-else-if="entry.type !== RepositoryEntryType.DIRECTORY" class="shrink-0 text-xs text-muted-color">{{ entry.type === RepositoryEntryType.SYMLINK ? 'link' : 'submodule' }}</span>
+                  <span v-if="entry.type === GitEntryType.FILE" class="shrink-0 text-xs tabular-nums text-muted-color">{{ formatBytes(entry.size) }}</span>
+                  <span v-else-if="entry.type !== GitEntryType.DIRECTORY" class="shrink-0 text-xs text-muted-color">{{ entry.type === GitEntryType.SYMLINK ? 'link' : 'submodule' }}</span>
                 </button>
                 <div v-if="entries && entries.length === 0" class="px-4 py-8 text-center text-sm text-muted-color">This directory holds no files.</div>
               </div>
@@ -227,8 +227,8 @@ import { BookOpen, Box, Check, Code2, Copy, File, FileBraces, FileCode, FileCog,
          FileText, Folder, FolderOpen, FolderUp, GitBranch, GitCommitHorizontal, History, Link,
          Maximize2, Minimize2, Tag, X } from '@lucide/vue'
 import { Kinotic, Pageable } from '@kinotic-ai/core'
-import { type Project, RepoHostType, type RepositoryCommit, type RepositoryEntry, RepositoryEntryType, type RepositoryFile,
-         type RepositoryRef, RepositoryRefType } from '@kinotic-ai/management-api'
+import { type Project, RepoHostType, type GitCommit, type GitEntry, GitEntryType, type GitFile,
+         type GitRef, GitRefType } from '@kinotic-ai/management-api'
 import { DatetimeUtil, EmptyChartCharacter, errorMessage, PageHeader, shortSha } from '@kinotic-ai/frontend-common'
 import CodeFileView, { formatBytes, isMarkdown } from '@/components/CodeFileView.vue'
 
@@ -287,7 +287,7 @@ const route = useRoute()
 const router = useRouter()
 
 const project = ref<Project | null>(null)
-const refs = ref<RepositoryRef[]>([])
+const refs = ref<GitRef[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 
@@ -297,22 +297,22 @@ const loadingTree = ref(false)
 // Counts the trees the page has started, so what arrives for an earlier tree, even one of the same ref, is dropped
 let tree = 0
 
-const file = ref<RepositoryFile | null>(null)
-const entries = ref<RepositoryEntry[] | null>(null)
-const readme = ref<RepositoryFile | null>(null)
+const file = ref<GitFile | null>(null)
+const entries = ref<GitEntry[] | null>(null)
+const readme = ref<GitFile | null>(null)
 const loadingContent = ref(false)
 const fileMode = ref('preview')
 // Counts the reads of a file or directory the page has started, so what arrives for an earlier location is dropped
 let contentRequest = 0
 
-const latestCommit = ref<RepositoryCommit | null>(null)
+const latestCommit = ref<GitCommit | null>(null)
 const commitCount = ref(0)
 const loadingSummary = ref(false)
 // Counts the summaries the page has started, so one that arrives for an earlier location is dropped
 let summaryRequest = 0
 
 const view = ref<'code' | 'history'>('code')
-const commits = ref<RepositoryCommit[]>([])
+const commits = ref<GitCommit[]>([])
 const totalCommits = ref(0)
 const loadingCommits = ref(false)
 // Counts the lists of commits the page has started, so a page of commits that arrives for an earlier list is dropped
@@ -368,8 +368,8 @@ const crumbs = computed(() => {
 
 const selectionKeys = computed(() => location.value ? { [location.value]: true } : {})
 
-const branchCount = computed(() => refs.value.filter(each => each.type === RepositoryRefType.BRANCH).length)
-const tagCount = computed(() => refs.value.filter(each => each.type === RepositoryRefType.TAG).length)
+const branchCount = computed(() => refs.value.filter(each => each.type === GitRefType.BRANCH).length)
+const tagCount = computed(() => refs.value.filter(each => each.type === GitRefType.TAG).length)
 
 const refIcon = computed<Component>(() => {
   const short = currentRef.value?.replace(/^refs\/(heads|tags)\//, '')
@@ -378,7 +378,7 @@ const refIcon = computed<Component>(() => {
   let ret: Component
   if (!named) {
     ret = GitCommitHorizontal
-  } else if (named.type === RepositoryRefType.TAG) {
+  } else if (named.type === GitRefType.TAG) {
     ret = Tag
   } else {
     ret = GitBranch
@@ -388,8 +388,8 @@ const refIcon = computed<Component>(() => {
 
 // A commit opened from the history is no branch or tag, so it is listed as a group of its own
 const refGroups = computed(() => {
-  const branches = refs.value.filter(each => each.type === RepositoryRefType.BRANCH)
-  const tags = refs.value.filter(each => each.type === RepositoryRefType.TAG)
+  const branches = refs.value.filter(each => each.type === GitRefType.BRANCH)
+  const tags = refs.value.filter(each => each.type === GitRefType.TAG)
   const groups = [
     { label: 'Branches', refs: branches.map(each => ({ name: refValue(each), label: each.name })) },
     { label: 'Tags', refs: tags.map(each => ({ name: refValue(each), label: each.name })) }
@@ -410,7 +410,7 @@ const lineCount = computed<number | null>(() => {
 
 // Commits arrive newest first, so a day's commits are consecutive
 const commitDays = computed(() => {
-  const days: { label: string, commits: RepositoryCommit[] }[] = []
+  const days: { label: string, commits: GitCommit[] }[] = []
   for (const commit of commits.value) {
     const label = DatetimeUtil.formatDayLabel(commit.authored)
     const last = days[days.length - 1]
@@ -427,9 +427,9 @@ const commitDays = computed(() => {
  * The name the repository is read at for the given branch or tag. A short name shared by a branch and a tag reads
  * the tag, so the two are told apart by their full names.
  */
-function refValue(each: RepositoryRef): string {
+function refValue(each: GitRef): string {
   const shared = refs.value.some(other => other.name === each.name && other.type !== each.type)
-  const prefix = each.type === RepositoryRefType.BRANCH ? 'refs/heads/' : 'refs/tags/'
+  const prefix = each.type === GitRefType.BRANCH ? 'refs/heads/' : 'refs/tags/'
   return shared ? prefix + each.name : each.name
 }
 
@@ -451,13 +451,13 @@ function extensionOf(name: string): string {
   return lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : lower
 }
 
-function entryIcon(entry: RepositoryEntry, expanded: boolean | undefined): Component {
+function entryIcon(entry: GitEntry, expanded: boolean | undefined): Component {
   let ret: Component
-  if (entry.type === RepositoryEntryType.DIRECTORY) {
+  if (entry.type === GitEntryType.DIRECTORY) {
     ret = expanded ? FolderOpen : Folder
-  } else if (entry.type === RepositoryEntryType.SYMLINK) {
+  } else if (entry.type === GitEntryType.SYMLINK) {
     ret = Link
-  } else if (entry.type === RepositoryEntryType.SUBMODULE) {
+  } else if (entry.type === GitEntryType.SUBMODULE) {
     ret = Box
   } else {
     ret = FILE_ICONS[extensionOf(entry.name)] ?? (FILE_ICON_CLASSES[extensionOf(entry.name)] ? FileCode : File)
@@ -465,9 +465,9 @@ function entryIcon(entry: RepositoryEntry, expanded: boolean | undefined): Compo
   return ret
 }
 
-function entryIconClass(entry: RepositoryEntry): string {
+function entryIconClass(entry: GitEntry): string {
   let ret: string
-  if (entry.type === RepositoryEntryType.DIRECTORY) {
+  if (entry.type === GitEntryType.DIRECTORY) {
     ret = 'text-sky-500 dark:text-sky-400'
   } else {
     ret = FILE_ICON_CLASSES[extensionOf(entry.name)] ?? 'text-surface-500 dark:text-surface-400'
@@ -476,8 +476,8 @@ function entryIconClass(entry: RepositoryEntry): string {
 }
 
 /** Whether the page can show the given entry: a link or a submodule has no text of its own. */
-function opensFrom(entry: RepositoryEntry): boolean {
-  return entry.type === RepositoryEntryType.DIRECTORY || entry.type === RepositoryEntryType.FILE
+function opensFrom(entry: GitEntry): boolean {
+  return entry.type === GitEntryType.DIRECTORY || entry.type === GitEntryType.FILE
 }
 
 /** Shows the given directory, '' for the root, of the repository as it is at the given ref. */
@@ -490,9 +490,9 @@ function openFile(refName: string, path: string): void {
   void router.push({ query: { ref: refName, path } })
 }
 
-function openEntry(entry: RepositoryEntry): void {
+function openEntry(entry: GitEntry): void {
   const refName = currentRef.value ?? ''
-  if (entry.type === RepositoryEntryType.DIRECTORY) {
+  if (entry.type === GitEntryType.DIRECTORY) {
     openDirectory(refName, entry.path)
   } else {
     openFile(refName, entry.path)
@@ -501,8 +501,8 @@ function openEntry(entry: RepositoryEntry): void {
 
 // A directory's name shows it and opens it, and closes it when it is already the one shown
 function select(node: TreeNode): void {
-  const entry = node.data as RepositoryEntry
-  if (entry.type !== RepositoryEntryType.DIRECTORY) {
+  const entry = node.data as GitEntry
+  if (entry.type !== GitEntryType.DIRECTORY) {
     openEntry(entry)
   } else if (expandedKeys.value[node.key] && currentDirectory.value === node.key && !currentPath.value) {
     const { [node.key]: _closed, ...rest } = expandedKeys.value
@@ -521,8 +521,8 @@ async function copy(key: string, text: string): Promise<void> {
   copiedTimer = setTimeout(() => copied.value = null, 1500)
 }
 
-function toNode(entry: RepositoryEntry): TreeNode {
-  const directory = entry.type === RepositoryEntryType.DIRECTORY
+function toNode(entry: GitEntry): TreeNode {
+  const directory = entry.type === GitEntryType.DIRECTORY
   return {
     key: entry.path,
     label: entry.name,
@@ -661,7 +661,7 @@ async function loadContent(): Promise<void> {
         }
       } else {
         const loaded = await Kinotic.projectCode.findEntries(projectId, refName, directory || null)
-        const readmeEntry = loaded.find(each => each.type === RepositoryEntryType.FILE && README.test(each.name))
+        const readmeEntry = loaded.find(each => each.type === GitEntryType.FILE && README.test(each.name))
         if (current()) {
           entries.value = loaded
           loadingContent.value = false

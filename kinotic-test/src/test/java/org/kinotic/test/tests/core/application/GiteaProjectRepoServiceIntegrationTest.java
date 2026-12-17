@@ -13,12 +13,12 @@ import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.management.api.model.ProjectRepoToken;
-import org.kinotic.management.api.model.repository.RepositoryCommit;
-import org.kinotic.management.api.model.repository.RepositoryEntry;
-import org.kinotic.management.api.model.repository.RepositoryEntryType;
-import org.kinotic.management.api.model.repository.RepositoryFile;
-import org.kinotic.management.api.model.repository.RepositoryRef;
-import org.kinotic.management.api.model.repository.RepositoryRefType;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.api.model.git.GitEntry;
+import org.kinotic.management.api.model.git.GitEntryType;
+import org.kinotic.management.api.model.git.GitFile;
+import org.kinotic.management.api.model.git.GitRef;
+import org.kinotic.management.api.model.git.GitRefType;
 import org.kinotic.management.api.services.ProjectCodeService;
 import org.kinotic.management.api.services.GiteaStorageService;
 import org.kinotic.management.internal.api.services.gitea.DefaultGiteaStorageService;
@@ -264,10 +264,10 @@ class GiteaProjectRepoServiceIntegrationTest {
                 .add(file("src/large.bin", new byte[large.length]))
                 .add(file("zebra.txt", "z".getBytes(StandardCharsets.UTF_8)))));
 
-        List<RepositoryRef> refs = await(giteaClient.findRefs(name));
-        assertEquals(List.of("feature/next", "main", "v1"), refs.stream().map(RepositoryRef::getName).toList());
-        assertEquals(List.of(RepositoryRefType.BRANCH, RepositoryRefType.BRANCH, RepositoryRefType.TAG),
-                     refs.stream().map(RepositoryRef::getType).toList());
+        List<GitRef> refs = await(giteaClient.findRefs(name));
+        assertEquals(List.of("feature/next", "main", "v1"), refs.stream().map(GitRef::getName).toList());
+        assertEquals(List.of(GitRefType.BRANCH, GitRefType.BRANCH, GitRefType.TAG),
+                     refs.stream().map(GitRef::getType).toList());
         String tagged = refs.get(2).getCommitSha();
         assertEquals(refs.get(1).getCommitSha(), tagged);
         assertNotEquals(refs.get(0).getCommitSha(), tagged);
@@ -275,26 +275,26 @@ class GiteaProjectRepoServiceIntegrationTest {
         // the tag and the commit it names hold what main did when it was tagged
         assertEquals(List.of("first.txt"), names(await(giteaClient.findEntries(name, "v1", ""))));
         assertEquals(List.of("first.txt"), names(await(giteaClient.findEntries(name, tagged, ""))));
-        List<RepositoryEntry> root = await(giteaClient.findEntries(name, "feature/next", ""));
+        List<GitEntry> root = await(giteaClient.findEntries(name, "feature/next", ""));
         assertEquals(List.of("src", "first.txt", "zebra.txt"), names(root));
-        assertEquals(RepositoryEntryType.DIRECTORY, root.get(0).getType());
-        assertEquals(RepositoryEntryType.FILE, root.get(1).getType());
+        assertEquals(GitEntryType.DIRECTORY, root.get(0).getType());
+        assertEquals(GitEntryType.FILE, root.get(1).getType());
         assertEquals(List.of("a dir", "large.bin", "large.txt", "logo.bin"), names(await(giteaClient.findEntries(name, "feature/next", "src"))));
-        RepositoryEntry nested = await(giteaClient.findEntries(name, "feature/next", "src/a dir")).get(0);
+        GitEntry nested = await(giteaClient.findEntries(name, "feature/next", "src/a dir")).get(0);
         assertEquals("src/a dir/ü#?+.ts", nested.getPath());
         assertEquals(12, nested.getSize());
 
-        RepositoryFile text = await(giteaClient.findFile(name, "feature/next", nested.getPath()));
+        GitFile text = await(giteaClient.findFile(name, "feature/next", nested.getPath()));
         assertEquals("const x = 1\n", text.getContent());
         assertFalse(text.isBinary());
         assertEquals(12, text.getSize());
-        RepositoryFile binary = await(giteaClient.findFile(name, "feature/next", "src/logo.bin"));
+        GitFile binary = await(giteaClient.findFile(name, "feature/next", "src/logo.bin"));
         assertTrue(binary.isBinary());
         assertNull(binary.getContent());
-        RepositoryFile largeBinary = await(giteaClient.findFile(name, "feature/next", "src/large.bin"));
+        GitFile largeBinary = await(giteaClient.findFile(name, "feature/next", "src/large.bin"));
         assertTrue(largeBinary.isBinary());
         assertNull(largeBinary.getContent());
-        RepositoryFile tooLarge = await(giteaClient.findFile(name, "feature/next", "src/large.txt"));
+        GitFile tooLarge = await(giteaClient.findFile(name, "feature/next", "src/large.txt"));
         assertFalse(tooLarge.isBinary());
         assertNull(tooLarge.getContent());
         assertEquals(large.length, tooLarge.getSize());
@@ -309,18 +309,18 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertThrows(IllegalArgumentException.class, () -> giteaClient.findFile(name, "main", "../main/first.txt"));
         assertThrows(IllegalArgumentException.class, () -> giteaClient.findEntries(name, "main", "src//a"));
 
-        Page<RepositoryCommit> newest = await(giteaClient.findCommits(name, "feature/next", "", 0, 1));
+        Page<GitCommit> newest = await(giteaClient.findCommits(name, "feature/next", "", 0, 1));
         assertEquals(2, newest.getTotalElements());
         assertEquals(1, newest.getContent().size());
         assertEquals("Add sources", newest.getContent().get(0).getMessage().trim());
         assertEquals(refs.get(0).getCommitSha(), newest.getContent().get(0).getSha());
         assertEquals("kinotic_admin", newest.getContent().get(0).getAuthorName());
         assertNotNull(newest.getContent().get(0).getAuthored());
-        Page<RepositoryCommit> older = await(giteaClient.findCommits(name, "feature/next", "", 1, 1));
+        Page<GitCommit> older = await(giteaClient.findCommits(name, "feature/next", "", 1, 1));
         assertEquals(tagged, older.getContent().get(0).getSha());
         // only the first commit changed first.txt, and main has only that commit
         assertEquals(List.of(tagged), await(giteaClient.findCommits(name, "feature/next", "first.txt", 0, 10))
-                .getContent().stream().map(RepositoryCommit::getSha).toList());
+                .getContent().stream().map(GitCommit::getSha).toList());
         assertEquals(1, await(giteaClient.findCommits(name, "main", "", 0, 10)).getTotalElements());
     }
 
@@ -337,7 +337,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         for (String path : List.of("", "dir")) {
             for (int pageSize : List.of(20, ProjectCodeService.MAX_COMMIT_PAGE_SIZE)) {
                 List<String> messages = new ArrayList<>();
-                Page<RepositoryCommit> page;
+                Page<GitCommit> page;
                 int pageNumber = 0;
                 do {
                     page = await(giteaClient.findCommits(name, "main", path, pageNumber++, pageSize));
@@ -365,7 +365,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertTrue(await(giteaClient.findRefs(name)).isEmpty());
         assertTrue(await(giteaClient.findEntries(name, "main", "")).isEmpty());
         assertNull(await(giteaClient.findFile(name, "main", "first.txt")));
-        Page<RepositoryCommit> commits = await(giteaClient.findCommits(name, "main", "", 0, 10));
+        Page<GitCommit> commits = await(giteaClient.findCommits(name, "main", "", 0, 10));
         assertTrue(commits.getContent().isEmpty());
         assertEquals(0, commits.getTotalElements());
     }
@@ -401,8 +401,8 @@ class GiteaProjectRepoServiceIntegrationTest {
                                .put("content", Base64.getEncoder().encodeToString(content));
     }
 
-    private static List<String> names(List<RepositoryEntry> entries) {
-        return entries.stream().map(RepositoryEntry::getName).toList();
+    private static List<String> names(List<GitEntry> entries) {
+        return entries.stream().map(GitEntry::getName).toList();
     }
 
     /** Asks Gitea, as its administrator, to create what {@code body} describes at {@code path}. */

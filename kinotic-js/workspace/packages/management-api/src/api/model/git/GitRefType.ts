@@ -1,7 +1,7 @@
 /**
- * What a {@link RepositoryRef} is.
+ * What a {@link GitRef} is.
  */
-export enum RepositoryRefType {
+export enum GitRefType {
 
     /** A branch, which moves with each commit made to it. */
     BRANCH = 'BRANCH',

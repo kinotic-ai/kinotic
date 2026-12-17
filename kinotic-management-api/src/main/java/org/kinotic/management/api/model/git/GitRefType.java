@@ -1,9 +1,9 @@
-package org.kinotic.management.api.model.repository;
+package org.kinotic.management.api.model.git;
 
 /**
- * What a {@link RepositoryRef} is.
+ * What a {@link GitRef} is.
  */
-public enum RepositoryRefType {
+public enum GitRefType {
 
     /** A branch, which moves with each commit made to it. */
     BRANCH,

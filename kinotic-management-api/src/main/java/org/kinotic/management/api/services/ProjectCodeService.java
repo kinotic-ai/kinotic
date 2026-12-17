@@ -4,10 +4,10 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.management.api.model.repository.RepositoryCommit;
-import org.kinotic.management.api.model.repository.RepositoryEntry;
-import org.kinotic.management.api.model.repository.RepositoryFile;
-import org.kinotic.management.api.model.repository.RepositoryRef;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.api.model.git.GitEntry;
+import org.kinotic.management.api.model.git.GitFile;
+import org.kinotic.management.api.model.git.GitRef;
 
 import java.util.List;
 
@@ -33,7 +33,7 @@ public interface ProjectCodeService {
      * @param projectId id of the project
      * @return a {@link Future} emitting the refs, none for a repository with no commit
      */
-    Future<List<RepositoryRef>> findRefs(String projectId);
+    Future<List<GitRef>> findRefs(String projectId);
 
     /**
      * Lists the entries of one directory of a project's repository.
@@ -45,7 +45,7 @@ public interface ProjectCodeService {
      *         repository has no such path at the ref
      * @throws IllegalArgumentException when the path names a file
      */
-    Future<List<RepositoryEntry>> findEntries(String projectId, String ref, String path);
+    Future<List<GitEntry>> findEntries(String projectId, String ref, String path);
 
     /**
      * Reads one file of a project's repository.
@@ -57,7 +57,7 @@ public interface ProjectCodeService {
      *         bytes, or null when the repository has no such path at the ref
      * @throws IllegalArgumentException when the path names a directory
      */
-    Future<RepositoryFile> findFile(String projectId, String ref, String path);
+    Future<GitFile> findFile(String projectId, String ref, String path);
 
     /**
      * Lists the commits of a project's repository reachable from a ref, newest first.
@@ -70,6 +70,6 @@ public interface ProjectCodeService {
      * @return a {@link Future} emitting a page of commits, empty for a repository with no commit
      * @throws IllegalArgumentException when the page holds more than {@link #MAX_COMMIT_PAGE_SIZE} commits
      */
-    Future<Page<RepositoryCommit>> findCommits(String projectId, String ref, String path, Pageable pageable);
+    Future<Page<GitCommit>> findCommits(String projectId, String ref, String path, Pageable pageable);
 
 }

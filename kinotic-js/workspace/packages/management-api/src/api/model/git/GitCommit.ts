@@ -1,7 +1,7 @@
 /**
  * A commit of a repository.
  */
-export interface RepositoryCommit {
+export interface GitCommit {
 
     /** The commit's SHA, which also reads the repository as it was at this commit when given as a ref. */
     sha: string

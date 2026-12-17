@@ -1,4 +1,4 @@
-package org.kinotic.management.api.model.repository;
+package org.kinotic.management.api.model.git;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -12,7 +12,7 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-public class RepositoryEntry {
+public class GitEntry {
 
     /** The entry's name within its directory. */
     private String name;
@@ -21,7 +21,7 @@ public class RepositoryEntry {
     private String path;
 
     /** What the entry is. */
-    private RepositoryEntryType type;
+    private GitEntryType type;
 
     /** The size of a file in bytes; 0 for every other type of entry. */
     private long size;

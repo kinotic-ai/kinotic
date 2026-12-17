@@ -1,9 +1,9 @@
-package org.kinotic.management.api.model.repository;
+package org.kinotic.management.api.model.git;
 
 /**
- * What a {@link RepositoryEntry} is.
+ * What a {@link GitEntry} is.
  */
-public enum RepositoryEntryType {
+public enum GitEntryType {
 
     /** A file, whose content is read by its path. */
     FILE,

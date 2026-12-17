@@ -60,7 +60,7 @@ export function formatBytes(size: number): string {
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { RepositoryFile } from '@kinotic-ai/management-api'
+import type { GitFile } from '@kinotic-ai/management-api'
 import { createDebug } from '@kinotic-ai/frontend-common'
 
 /**
@@ -69,7 +69,7 @@ import { createDebug } from '@kinotic-ai/frontend-common'
  * quickly, is shown as plain text. With {@code preview}, a Markdown file is shown rendered instead.
  */
 const props = defineProps<{
-  file: RepositoryFile
+  file: GitFile
   preview?: boolean
 }>()
 

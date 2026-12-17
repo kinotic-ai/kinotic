@@ -1,4 +1,4 @@
-package org.kinotic.management.api.model.repository;
+package org.kinotic.management.api.model.git;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -14,7 +14,7 @@ import java.util.Date;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-public class RepositoryCommit {
+public class GitCommit {
 
     /** The commit's SHA, which also reads the repository as it was at this commit when given as a ref. */
     private String sha;
