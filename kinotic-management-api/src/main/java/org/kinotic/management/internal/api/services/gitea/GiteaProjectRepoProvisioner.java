@@ -106,7 +106,8 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
                               .compose(rendered -> giteaClient.changeFiles(project.getRepoFullName(),
                                                                            project.getRepoDefaultBranch(),
                                                                            "Initialize " + project.getName(),
-                                                                           createOperations(rendered)));
+                                                                           createOperations(rendered)))
+                              .mapEmpty();
     }
 
     // Gitea's file operations creating every file of the rendered template

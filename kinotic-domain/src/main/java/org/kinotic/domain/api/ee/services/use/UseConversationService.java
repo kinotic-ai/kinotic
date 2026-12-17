@@ -46,7 +46,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -64,6 +64,8 @@ public class UseConversationService {
     private static final String TURN_FAILED = "Something went wrong. Please try again.";
     private static final String NO_CONVERSATION = "This conversation no longer exists";
     // the most recent messages of the conversation a turn sends the model
+    private static final String OPEN_LOCK_PREFIX = "use.conversation.open:";
+    private static final Duration OPEN_LOCK_TIMEOUT = Duration.ofSeconds(2);
     private static final int MAX_HISTORY_MESSAGES = 40;
     private static final int MAX_TITLE_LENGTH = 80;
     private static final int REPLY_SAVE_RETRIES = 4;
@@ -113,6 +115,26 @@ public class UseConversationService {
                 .setUpdated(now);
         // refreshed before returning, since the chat lists the user's conversations right after starting one
         return conversationRepository.createSync(conversation, conversation.getOrganizationId());
+    }
+
+    /**
+     * @return the conversation the user most recently continued about the application, which is started when the
+     * user has none
+     */
+    public Future<UseConversation> findOrCreateConversation(ScopedParticipant participant, String applicationId) {
+        Validate.notBlank(applicationId, "applicationId is required");
+        ParticipantScope application = new ParticipantScope(participant.getScope().organizationId(), applicationId, null);
+        // two first opens that both found no conversation would each start one, so a user's opens of an application
+        // run one at a time across the cluster; createSync lets the open that takes the lock next find the first's
+        String lockName = OPEN_LOCK_PREFIX + application.organizationId() + "--" + applicationId + "--" + participant.getId();
+        return vertx.sharedData()
+                    .getLockWithTimeout(lockName, OPEN_LOCK_TIMEOUT.toMillis())
+                    .recover(e -> Future.failedFuture(new UseUnavailableException("The conversation is being opened elsewhere; try again")))
+                    .compose(lock -> conversationRepository.findAllForOwner(application, participant.getId(), Pageable.ofSize(1))
+                                                           .compose(found -> found.getContent().isEmpty()
+                                                                   ? createConversation(participant, applicationId)
+                                                                   : Future.succeededFuture(found.getContent().getFirst()))
+                                                           .onComplete(opened -> lock.release()));
     }
 
     /**
@@ -169,11 +191,11 @@ public class UseConversationService {
      * @param participant    the user
      * @param conversationId the id of a conversation of the user
      * @param message        what the user asked for
-     * @param assistant      answers what the turn is answered with, asked once the conversation is known
+     * @param assistant      answers what a turn of the conversation is answered with
      * @return the turn's events
      */
     public Flux<UseEvent> chat(ScopedParticipant participant, String conversationId, String message,
-                               Supplier<Future<UseAssistant>> assistant) {
+                               Function<UseConversation, Future<UseAssistant>> assistant) {
         Flux<UseEvent> ret;
         if (StringUtils.isBlank(message)) {
             ret = Flux.just(UseEvent.error("The message is empty"));
@@ -230,7 +252,7 @@ public class UseConversationService {
 
     // holds the conversation for the turn, then reads it and starts the turn, which releases it when it ends
     private Flux<UseEvent> admitTurn(ScopedParticipant participant, String conversationId, String message,
-                                     Supplier<Future<UseAssistant>> assistant) {
+                                     Function<UseConversation, Future<UseAssistant>> assistant) {
         String key = conversationKey(participant.getScope().organizationId(), conversationId);
         Flux<UseEvent> ret;
         if (heldConversations.add(key)) {
@@ -255,7 +277,7 @@ public class UseConversationService {
     }
 
     private Flux<UseEvent> startTurn(ScopedParticipant participant, UseConversation conversation, String message,
-                                     Supplier<Future<UseAssistant>> assistant) {
+                                     Function<UseConversation, Future<UseAssistant>> assistant) {
         List<UseMessage> messages = conversation.getMessages();
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
@@ -275,7 +297,7 @@ public class UseConversationService {
                 // a message over the daily limit is refused before it is recorded in the conversation
                 Mono.fromCompletionStage(() -> countMessage(participant)
                             .compose(counted -> save(conversation))
-                            .compose(saved -> Future.all(assistant.get(), preferenceService.findPreferences(participant)))
+                            .compose(saved -> Future.all(assistant.apply(conversation), preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> {
                         UseAssistant answering = found.resultAt(0);

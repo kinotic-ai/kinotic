@@ -12,16 +12,20 @@ import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.model.github.GitHubAppInstallation;
 import org.kinotic.management.api.services.github.GitHubProjectRepoService;
 import org.kinotic.management.internal.api.repositories.GitHubAppInstallationRepository;
+import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
+import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.services.GitTree;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService, ProjectRepoTokenIssuer {
+public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService, ProjectRepoTokenIssuer, ProjectRepoFiles {
 
     private final ProjectRepository projectRepository;
     private final GitHubAppInstallationRepository installationRepository;
@@ -40,6 +44,38 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
     @Override
     public Future<ProjectRepoToken> issueWriteToken(Project project) {
         return issueToken(project, GitHubApiClient.WRITE_CONTENTS);
+    }
+
+    @Override
+    public Future<GitTree> findFiles(Project project) {
+        return issueReadToken(project).compose(token -> apiClient.findFiles(token.getToken(),
+                                                                            project.getRepoFullName(),
+                                                                            project.getRepoDefaultBranch()));
+    }
+
+    @Override
+    public Future<String> findHead(Project project) {
+        return issueReadToken(project).compose(token -> apiClient.findHead(token.getToken(),
+                                                                           project.getRepoFullName(),
+                                                                           project.getRepoDefaultBranch()));
+    }
+
+    @Override
+    public Future<String> findFile(Project project, String commitSha, String path) {
+        return issueReadToken(project).compose(token -> apiClient.findFile(token.getToken(),
+                                                                           project.getRepoFullName(),
+                                                                           commitSha,
+                                                                           path));
+    }
+
+    @Override
+    public Future<String> commitFiles(Project project, String parentSha, String message, List<GitFile> files) {
+        return issueWriteToken(project).compose(token -> apiClient.commitFiles(token.getToken(),
+                                                                               project.getRepoFullName(),
+                                                                               project.getRepoDefaultBranch(),
+                                                                               parentSha,
+                                                                               message,
+                                                                               files));
     }
 
     private Future<ProjectRepoToken> issueToken(Project project, Map<String, String> permissions) {

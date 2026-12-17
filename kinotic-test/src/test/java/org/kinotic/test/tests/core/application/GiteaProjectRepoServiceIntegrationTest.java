@@ -1,5 +1,9 @@
 package org.kinotic.test.tests.core.application;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import java.util.List;
+import org.kinotic.management.internal.api.services.GitFile;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -128,6 +132,39 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertEquals(404, fetchStatus(project));
         // a run that deletes the project again finds nothing left and still succeeds
         await(repoService.deleteRepository(project));
+    }
+
+    @Test
+    void theFilesOfAProjectsRepositoryAreListedReadAndCommitted() throws Exception {
+        Project project = projectWithRepository("org-" + suffix());
+
+        assertEquals(List.of("first.txt"), await(repoService.findFiles(project)).paths());
+        String first = await(repoService.findHead(project));
+        assertEquals("first.txt", await(repoService.findFile(project, first, "first.txt")));
+        assertNull(await(repoService.findFile(project, first, "absent.txt")));
+
+        String changed = await(repoService.commitFiles(project, first, "Change the files", List.of(
+                new GitFile("first.txt", "changed"),
+                new GitFile("src/new file.txt", "new"),
+                new GitFile("absent.txt", null))));
+
+        assertEquals(changed, await(repoService.findHead(project)));
+        assertEquals(List.of("first.txt", "src/new file.txt"), await(repoService.findFiles(project)).paths().stream().sorted().toList());
+        assertEquals("changed", await(repoService.findFile(project, changed, "first.txt")));
+        assertEquals("new", await(repoService.findFile(project, changed, "src/new file.txt")));
+        // a commit still reads a file as it was
+        assertEquals("first.txt", await(repoService.findFile(project, first, "first.txt")));
+
+        // a change made to a file as it was before someone else changed it is refused
+        assertThrows(Exception.class, () -> await(repoService.commitFiles(project, first, "Change a stale file", List.of(
+                new GitFile("first.txt", "stale")))));
+        assertEquals("changed", await(repoService.findFile(project, await(repoService.findHead(project)), "first.txt")));
+
+        await(repoService.commitFiles(project, changed, "Delete a file", List.of(new GitFile("first.txt", null))));
+
+        assertEquals(List.of("src/new file.txt"), await(repoService.findFiles(project)).paths());
+        // a path that leaves the repository reaches nothing, whichever repository it names
+        assertThrows(IllegalArgumentException.class, () -> repoService.findFile(project, changed, "../../other/main/raw/first.txt"));
     }
 
     @Test
@@ -266,7 +303,7 @@ class GiteaProjectRepoServiceIntegrationTest {
         return ret;
     }
 
-    private static Future<Void> commit(Project project, String path) {
+    private static Future<String> commit(Project project, String path) {
         JsonObject file = new JsonObject().put("operation", "create")
                                           .put("path", path)
                                           .put("content", Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8)));

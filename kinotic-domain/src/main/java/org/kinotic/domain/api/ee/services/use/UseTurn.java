@@ -65,7 +65,7 @@ public class UseTurn {
     private final AtomicLong cacheWriteTokens = new AtomicLong();
 
     /**
-     * The model that answered the turn's calls, as the provider names it, or null before the first answer.
+     * The model that gave the turn's latest answer, as the provider names it, or null before the first answer.
      */
     @Getter
     private volatile String model;
@@ -130,7 +130,7 @@ public class UseTurn {
     }
 
     /**
-     * Adds what one answer of the model used to the turn's totals.
+     * Adds what one answer of a model used to the turn's totals, and counts its tokens for the model that gave it.
      *
      * @param answer the metadata of the answer that carries its usage
      */
@@ -139,12 +139,28 @@ public class UseTurn {
             model = answer.getModel();
         }
         Usage usage = answer.getUsage();
-        if (usage != null) {
-            inputTokens.addAndGet(orZero(usage.getPromptTokens()));
-            outputTokens.addAndGet(orZero(usage.getCompletionTokens()));
-            cacheReadTokens.addAndGet(orZero(usage.getCacheReadInputTokens()));
-            cacheWriteTokens.addAndGet(orZero(usage.getCacheWriteInputTokens()));
+        if (usage != null && model != null) {
+            long cacheRead = orZero(usage.getCacheReadInputTokens());
+            long cacheWrite = orZero(usage.getCacheWriteInputTokens());
+            // the provider's prompt tokens include what was read from the cache and written to it
+            long input = orZero(usage.getPromptTokens()) - cacheRead - cacheWrite;
+            long output = orZero(usage.getCompletionTokens());
+            inputTokens.addAndGet(input);
+            outputTokens.addAndGet(output);
+            cacheReadTokens.addAndGet(cacheRead);
+            cacheWriteTokens.addAndGet(cacheWrite);
+            countTokens("input", input);
+            countTokens("cache_read", cacheRead);
+            countTokens("cache_write", cacheWrite);
+            countTokens("output", output);
         }
+    }
+
+    /**
+     * @return the tokens the turn's answers have used so far
+     */
+    public UseTokenUsage usage() {
+        return new UseTokenUsage(inputTokens.get(), cacheReadTokens.get(), cacheWriteTokens.get(), outputTokens.get());
     }
 
     private static long orZero(Number tokens) {
@@ -163,6 +179,13 @@ public class UseTurn {
      */
     public void reportProgress(String text) {
         toolEvents.emitNext(UseEvent.progress(text), retryConcurrentEmit());
+    }
+
+    /**
+     * Shows the user the page at {@code url} beside the conversation, where the chat has room for it.
+     */
+    public void reportPreview(String url) {
+        toolEvents.emitNext(UseEvent.preview(url), retryConcurrentEmit());
     }
 
     /**
@@ -223,8 +246,7 @@ public class UseTurn {
     }
 
     /**
-     * Ends the turn's tool events and its span, counts the tokens the turn used, and declines every approval still
-     * waiting.
+     * Ends the turn's tool events and its span, and declines every approval still waiting.
      */
     public void end() {
         approvals.values().forEach(decision -> decision.tryComplete(false));
@@ -232,16 +254,11 @@ public class UseTurn {
         // a turn refused or failed before the model answered used nothing
         if (model != null) {
             span.setAttribute("gen_ai.response.model", model);
-            span.setAttribute("gen_ai.usage.input_tokens", inputTokens.get());
+            // by the GenAI conventions the input tokens include those read from the cache and written to it
+            span.setAttribute("gen_ai.usage.input_tokens", inputTokens.get() + cacheReadTokens.get() + cacheWriteTokens.get());
             span.setAttribute("gen_ai.usage.output_tokens", outputTokens.get());
             span.setAttribute("gen_ai.usage.cache_read.input_tokens", cacheReadTokens.get());
             span.setAttribute("gen_ai.usage.cache_creation.input_tokens", cacheWriteTokens.get());
-            // the types add up to the turn's tokens, each priced apart by the provider: the input is split into
-            // what was read from the cache, written to it, and neither
-            countTokens("input", inputTokens.get() - cacheReadTokens.get() - cacheWriteTokens.get());
-            countTokens("cache_read", cacheReadTokens.get());
-            countTokens("cache_write", cacheWriteTokens.get());
-            countTokens("output", outputTokens.get());
         }
         span.end();
     }

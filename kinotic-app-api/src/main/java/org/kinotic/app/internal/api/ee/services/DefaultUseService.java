@@ -1,5 +1,6 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import org.kinotic.domain.api.model.use.UseConversation;
 import io.vertx.core.Future;
 import org.kinotic.app.api.services.UseService;
 import org.kinotic.core.api.crud.Page;
@@ -106,7 +107,7 @@ public class DefaultUseService extends AbstractUseService<ApplicationParticipant
 
     // the model and the tools of the caller's application
     @Override
-    protected Future<UseAssistant> assistantFor(ApplicationParticipant caller) {
+    protected Future<UseAssistant> assistantFor(ApplicationParticipant caller, UseConversation conversation) {
         ApplicationKey application = new ApplicationKey(caller.getOrganizationId(), caller.getApplicationId());
         return Future.all(chatClientFactory.chatClient(), toolCatalog.findTools(application))
                      .map(found -> new UseAssistant(found.resultAt(0), systemPrompt, found.resultAt(1)));

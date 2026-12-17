@@ -135,6 +135,18 @@ kinotic:
       # The most messages the users of all of one organization's applications may send Kin
       # together on one UTC day. Empty sets no limit.
       applicationDailyMessageLimit:
+      # kinotic.domain.use.build.* — what the installation spends on Kin building applications
+      build:
+        # The US dollars all organizations together may spend on builds in one week. Empty sets
+        # no budget, which suits an installation whose organizations pay for their own builds.
+        weeklyBudget:
+        # The US dollars of builds each organization may spend in one week whatever the others spend
+        organizationWeeklyGuarantee:
+        # The prices of the model that builds, in US dollars per million tokens
+        inputTokenPrice:
+        cacheReadTokenPrice:
+        cacheWriteTokenPrice:
+        outputTokenPrice:
     # kinotic.domain.email.* — outbound mail via Azure Communication Services
     email:
       # When false, no email is sent and every link a person must open (sign-up verification,
