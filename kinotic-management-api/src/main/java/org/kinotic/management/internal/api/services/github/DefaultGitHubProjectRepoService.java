@@ -54,18 +54,26 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
     }
 
     @Override
-    public Future<String> findFile(Project project, String path) {
+    public Future<String> findHead(Project project) {
+        return issueReadToken(project).compose(token -> apiClient.findHead(token.getToken(),
+                                                                           project.getRepoFullName(),
+                                                                           project.getRepoDefaultBranch()));
+    }
+
+    @Override
+    public Future<String> findFile(Project project, String commitSha, String path) {
         return issueReadToken(project).compose(token -> apiClient.findFile(token.getToken(),
                                                                            project.getRepoFullName(),
-                                                                           project.getRepoDefaultBranch(),
+                                                                           commitSha,
                                                                            path));
     }
 
     @Override
-    public Future<String> commitFiles(Project project, String message, List<GitFile> files) {
+    public Future<String> commitFiles(Project project, String parentSha, String message, List<GitFile> files) {
         return issueWriteToken(project).compose(token -> apiClient.commitFiles(token.getToken(),
                                                                                project.getRepoFullName(),
                                                                                project.getRepoDefaultBranch(),
+                                                                               parentSha,
                                                                                message,
                                                                                files));
     }

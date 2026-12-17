@@ -211,21 +211,21 @@ public class GiteaClient {
 
     /** The files of the repository as they are on {@code branch}, in every directory. */
     public Future<GitTree> findFiles(String fullName, String branch) {
-        Map<String, String> blobs = new LinkedHashMap<>();
-        return findBlobs(fullName, branch, blobs).map(truncated -> new GitTree(List.copyOf(blobs.keySet()), truncated));
+        Map<String, JsonObject> blobs = new LinkedHashMap<>();
+        return findHead(fullName, branch).compose(head -> findBlobs(fullName, head, 1, blobs))
+                                         .map(truncated -> new GitTree(List.copyOf(blobs.keySet()), truncated));
     }
 
-    // puts the blob id of every file on the branch into blobs by the file's path, and answers whether Gitea holds
-    // more files than it listed
-    private Future<Boolean> findBlobs(String fullName, String branch, Map<String, String> blobs) {
+    /** The SHA of the commit {@code branch} of the repository is at. */
+    public Future<String> findHead(String fullName, String branch) {
         return send(HttpMethod.GET, "/repos/" + fullName + "/branches/" + RepoTreePath.toUrlPath(branch), null)
                 .compose(response -> expect(response, "find the branch " + branch + " of " + fullName, 200)
-                        .compose(v -> findBlobs(fullName, response.bodyAsJsonObject().getJsonObject("commit").getString("id"),
-                                                1, blobs)));
+                        .map(v -> response.bodyAsJsonObject().getJsonObject("commit").getString("id")));
     }
 
-    // Gitea pages a tree, and says on each page whether more follow
-    private Future<Boolean> findBlobs(String fullName, String commitId, int page, Map<String, String> blobs) {
+    // puts the tree entry of every file of the commit into blobs by the file's path, and answers whether Gitea holds
+    // more files than it listed; it pages a tree, and says on each page whether more follow
+    private Future<Boolean> findBlobs(String fullName, String commitId, int page, Map<String, JsonObject> blobs) {
         return send(HttpMethod.GET, "/repos/" + fullName + "/git/trees/" + commitId + "?recursive=true&page=" + page, null)
                 .compose(response -> expect(response, "list the files of " + fullName, 200).compose(v -> {
                     JsonObject tree = response.bodyAsJsonObject();
@@ -233,7 +233,7 @@ public class GiteaClient {
                     entries.stream()
                            .map(JsonObject.class::cast)
                            .filter(entry -> "blob".equals(entry.getString("type")))
-                           .forEach(entry -> blobs.put(entry.getString("path"), entry.getString("sha")));
+                           .forEach(entry -> blobs.put(entry.getString("path"), entry));
                     boolean more = tree.getBoolean("truncated", false);
                     return more && !entries.isEmpty() && page < MAX_TREE_PAGES
                             ? findBlobs(fullName, commitId, page + 1, blobs)
@@ -242,13 +242,13 @@ public class GiteaClient {
     }
 
     /**
-     * The content, as text, of the file at {@code path} of the repository as it is on {@code branch}; null when the
-     * branch has no file there.
+     * The content, as text, of the file at {@code path} of the repository as it is at {@code ref}, a branch or a
+     * commit's SHA; null when it has no file there.
      *
      * @throws IllegalArgumentException when the path resolves outside the repository's root
      */
-    public Future<String> findFile(String fullName, String branch, String path) {
-        String uri = "/repos/" + fullName + "/raw/" + RepoTreePath.toUrlPath(path) + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8);
+    public Future<String> findFile(String fullName, String ref, String path) {
+        String uri = "/repos/" + fullName + "/raw/" + RepoTreePath.toUrlPath(path) + "?ref=" + URLEncoder.encode(ref, StandardCharsets.UTF_8);
         return send(HttpMethod.GET, uri, null).compose(response -> {
             Future<String> ret;
             if (response.statusCode() == 404) {
@@ -273,23 +273,28 @@ public class GiteaClient {
     }
 
     /**
-     * Commits {@code files} to {@code branch} of the repository in one commit. Deleting a file the branch does not
-     * hold changes nothing.
+     * Commits {@code files} to {@code branch} of the repository in one commit, as changes to the repository as it
+     * was at the commit {@code parentSha}. Fails when the branch has since changed a file the commit writes or
+     * deletes. Deleting a file the commit does not hold changes nothing.
      *
      * @return the new commit's SHA
      * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     * @throws IllegalStateException    when a file to write is a symbolic link
      */
-    public Future<String> commitFiles(String fullName, String branch, String message, List<GitFile> files) {
-        Map<String, String> blobs = new HashMap<>();
-        return findBlobs(fullName, branch, blobs).compose(truncated -> {
-            // Gitea changes or deletes a file only when told the blob it replaces
+    public Future<String> commitFiles(String fullName, String branch, String parentSha, String message, List<GitFile> files) {
+        Map<String, JsonObject> blobs = new HashMap<>();
+        return findBlobs(fullName, parentSha, 1, blobs).compose(truncated -> {
+            // Gitea changes or deletes a file only when told the blob it replaces, and refuses when the branch holds
+            // another blob there, so naming the parent's blobs fails a commit whose files the branch has changed
             Validate.validState(!truncated, "%s holds more files than Gitea lists, so a commit cannot name the files it replaces", fullName);
             JsonArray operations = new JsonArray();
             for (GitFile file : files) {
                 String path = RepoTreePath.toRepoPath(file.path());
-                String blob = blobs.get(path);
+                JsonObject entry = blobs.get(path);
+                String blob = entry != null ? entry.getString("sha") : null;
                 JsonObject operation = new JsonObject().put("path", path);
                 if (file.content() != null) {
+                    RepoTreePath.requireWritable(path, entry != null ? entry.getString("mode") : null);
                     operation.put("content", Base64.getEncoder().encodeToString(file.content().getBytes(StandardCharsets.UTF_8)));
                     operations.add(blob != null ? operation.put("operation", "update").put("sha", blob)
                                                 : operation.put("operation", "create"));

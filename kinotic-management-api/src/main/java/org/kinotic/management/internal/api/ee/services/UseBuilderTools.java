@@ -130,8 +130,9 @@ public class UseBuilderTools {
     private Future<String> readFiles(Map<String, Object> input, UseTurn turn) {
         List<String> paths = strings(input.get("paths"));
         Validate.isTrue(!paths.isEmpty() && paths.size() <= MAX_FILES_READ, "Name 1 to %d files to read", MAX_FILES_READ);
-        return project(input, turn).compose(project -> {
-            List<Future<String>> contents = paths.stream().map(path -> host(project).findFile(project, path)).toList();
+        // every file is read at one commit, so files read together fit together
+        return project(input, turn).compose(project -> host(project).findHead(project).compose(head -> {
+            List<Future<String>> contents = paths.stream().map(path -> host(project).findFile(project, head, path)).toList();
             return Future.all(contents).map(read -> {
                 StringBuilder ret = new StringBuilder();
                 for (int i = 0; i < paths.size(); i++) {
@@ -148,7 +149,7 @@ public class UseBuilderTools {
                 }
                 return ret.toString();
             });
-        });
+        }));
     }
 
     private Future<String> writeFiles(Map<String, Object> input, UseTurn turn) {
@@ -163,17 +164,19 @@ public class UseBuilderTools {
         Validate.isTrue(!written.isEmpty() || !edits.isEmpty(), "files or edits are required");
         written.forEach(file -> Validate.isTrue(!edits.containsKey(file.path()),
                                                 "%s is both written whole and edited; do one or the other", file.path()));
-        return project(input, turn).compose(project -> {
+        // the edits are applied to the files of one commit and committed as changes to it, so the host refuses the
+        // commit when someone else changed those files in between
+        return project(input, turn).compose(project -> host(project).findHead(project).compose(head -> {
             List<Future<GitFile>> edited = edits.entrySet().stream()
-                    .map(entry -> host(project).findFile(project, entry.getKey())
+                    .map(entry -> host(project).findFile(project, head, entry.getKey())
                                        .map(content -> new GitFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
                     .toList();
             return Future.all(edited).compose(read -> {
                 List<GitFile> commit = new ArrayList<>(written);
                 edited.forEach(file -> commit.add(file.result()));
-                return host(project).commitFiles(project, message, commit);
+                return host(project).commitFiles(project, head, message, commit);
             });
-        }).map(commitSha -> "Committed " + commitSha + "; its deployment has started.");
+        })).map(commitSha -> "Committed " + commitSha + "; its deployment has started.");
     }
 
     private static String applyEdits(String path, String content, List<JsonObject> edits) {
@@ -239,6 +242,19 @@ public class UseBuilderTools {
     // the commit is shown beside the conversation
     private Future<String> awaitUis(ProjectDeployment deployment, String commitSha, long deadline, UseTurn turn, boolean reported) {
         DeploymentState serving = new DeploymentState(DeploymentStatusType.READY, commitSha);
+        return projectDeploymentRepository.findById(deployment.getId(), deployment.getOrganizationId()).compose(current -> {
+            // a later push re-aims the UIs at its own commit, which would leave this one looking as if it had no UI
+            String intended = current != null && current.getState().getDesired() != null
+                    ? current.getState().getDesired().commitSha() : null;
+            return commitSha.equals(intended)
+                    ? awaitUisOf(deployment, serving, deadline, turn, reported)
+                    : Future.succeededFuture("The deployment ran commit " + commitSha + ", and a later commit"
+                                             + (intended != null ? " " + intended : "") + " has replaced it since; wait for that one instead.");
+        });
+    }
+
+    private Future<String> awaitUisOf(ProjectDeployment deployment, DeploymentState serving, long deadline, UseTurn turn, boolean reported) {
+        String commitSha = serving.commitSha();
         return uiDeploymentRepository.findAllForProject(deployment.getId(), deployment.getOrganizationId()).compose(all -> {
             // the UIs the commit publishes; one the commit dropped is meant to be ORPHANED
             List<UiDeployment> uis = all.stream().filter(ui -> serving.equals(ui.getState().getDesired())).toList();

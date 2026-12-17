@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.stream.Collectors;
+import org.apache.commons.lang3.Validate;
 
 /**
  * Guards repo-relative paths that originate outside this system, in a template or
@@ -16,6 +17,7 @@ import java.util.stream.Collectors;
 public final class RepoTreePath {
 
     private static final Path ROOT = Path.of("/__repo_root__");
+    private static final String SYMLINK_MODE = "120000";
 
     private RepoTreePath() {
     }
@@ -34,6 +36,17 @@ public final class RepoTreePath {
      */
     public static String toRepoPath(String path) {
         return ROOT.relativize(ROOT.resolve(requireContained(path)).normalize()).toString();
+    }
+
+    /**
+     * Refuses new content for a symbolic link, whose content is the path it points at and which a host reads as the
+     * file it points at.
+     *
+     * @param mode the Git mode of the file the repository holds at the path, or null when it holds none
+     * @throws IllegalStateException when the mode is a symbolic link's
+     */
+    public static void requireWritable(String path, String mode) {
+        Validate.validState(!SYMLINK_MODE.equals(mode), "%s is a symbolic link, which cannot be written; change the file it points at", path);
     }
 
     /**

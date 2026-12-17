@@ -146,30 +146,37 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     public Future<String> commitFiles(String installationToken,
                                       String repoFullName,
                                       String branch,
+                                      String parentSha,
                                       String message,
                                       List<GitFile> files) {
         String repo = "/repos/" + repoFullName;
-        String ref = "heads/" + branch;
-        return getJson("commitFiles", repo + "/git/ref/" + RepoTreePath.toUrlPath(ref), installationToken)
-                .map(head -> head.getJsonObject("object").getString("sha"))
-                .compose(head -> getJson("commitFiles", repo + "/git/commits/" + head, installationToken)
-                        .map(commit -> commit.getJsonObject("tree").getString("sha"))
-                        .compose(baseTree -> getJson("commitFiles", repo + "/git/trees/" + baseTree + "?recursive=1", installationToken)
-                                .compose(base -> tokenAuthedPost(repo + "/git/trees", installationToken,
-                                                                 new JsonObject().put("base_tree", baseTree)
-                                                                                 .put("tree", changedEntries(files, base)))))
-                        .compose(resp -> resp.statusCode() == 201
-                                ? Future.succeededFuture(resp.bodyAsJsonObject().getString("sha"))
-                                : Future.<String>failedFuture(httpError("commitFiles", resp)))
-                        .compose(tree -> tokenAuthedPost(repo + "/git/commits", installationToken,
-                                                         new JsonObject().put("message", message)
-                                                                         .put("tree", tree)
-                                                                         .put("parents", new JsonArray().add(head))))
-                        .compose(resp -> resp.statusCode() == 201
-                                ? Future.succeededFuture(resp.bodyAsJsonObject().getString("sha"))
-                                : Future.<String>failedFuture(httpError("commitFiles", resp))))
-                // not forced, so a branch that moved since its head was read refuses the commit
-                .compose(commit -> updateRef(installationToken, repoFullName, ref, commit, false).map(commit));
+        return getJson("commitFiles", repo + "/git/commits/" + parentSha, installationToken)
+                .map(commit -> commit.getJsonObject("tree").getString("sha"))
+                .compose(baseTree -> getJson("commitFiles", repo + "/git/trees/" + baseTree + "?recursive=1", installationToken)
+                        .compose(base -> tokenAuthedPost(repo + "/git/trees", installationToken,
+                                                         new JsonObject().put("base_tree", baseTree)
+                                                                         .put("tree", changedEntries(files, base)))))
+                .compose(resp -> resp.statusCode() == 201
+                        ? Future.succeededFuture(resp.bodyAsJsonObject().getString("sha"))
+                        : Future.<String>failedFuture(httpError("commitFiles", resp)))
+                .compose(tree -> tokenAuthedPost(repo + "/git/commits", installationToken,
+                                                 new JsonObject().put("message", message)
+                                                                 .put("tree", tree)
+                                                                 .put("parents", new JsonArray().add(parentSha))))
+                .compose(resp -> resp.statusCode() == 201
+                        ? Future.succeededFuture(resp.bodyAsJsonObject().getString("sha"))
+                        : Future.<String>failedFuture(httpError("commitFiles", resp)))
+                // not forced, so a branch whose head is no longer the parent refuses the commit
+                .compose(commit -> updateRef(installationToken, repoFullName, "heads/" + branch, commit, false)
+                        .recover(e -> Future.failedFuture(new IllegalStateException(
+                                "The branch " + branch + " changed since its files were read; read them again", e)))
+                        .map(commit));
+    }
+
+    @Override
+    public Future<String> findHead(String installationToken, String repoFullName, String branch) {
+        return getJson("findHead", "/repos/" + repoFullName + "/git/ref/" + RepoTreePath.toUrlPath("heads/" + branch), installationToken)
+                .map(head -> head.getJsonObject("object").getString("sha"));
     }
 
     // the entries that change the base tree into one holding the files: an existing file keeps its mode, and a file
@@ -189,6 +196,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
                                                .put("mode", modes.getOrDefault(path, TreeEntry.MODE_FILE))
                                                .put("type", "blob");
             if (file.content() != null) {
+                RepoTreePath.requireWritable(path, modes.get(path));
                 ret.add(entry.put("content", file.content()));
             } else if (modes.containsKey(path)) {
                 ret.add(entry.putNull("sha"));

@@ -38,17 +38,25 @@ public interface GitHubApiClient {
                               byte[] content);
 
     /**
-     * Commits {@code files} to {@code branch} of {@code repoFullName} in one commit on top of the branch's head. A
-     * file that exists keeps its mode, and deleting a file the branch does not hold changes nothing. Fails when the
-     * branch moved while the commit was written.
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @return the SHA of the commit {@code branch} of {@code repoFullName} is at
+     */
+    Future<String> findHead(String installationToken, String repoFullName, String branch);
+
+    /**
+     * Commits {@code files} to {@code branch} of {@code repoFullName} in one commit on top of {@code parentSha}. A
+     * file that exists keeps its mode, and deleting a file the commit does not hold changes nothing. Fails when
+     * {@code parentSha} is no longer the branch's head.
      *
      * @param installationToken token with {@code contents:write} on the target repo
      * @return the new commit's SHA
      * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     * @throws IllegalStateException    when a file to write is a symbolic link
      */
     Future<String> commitFiles(String installationToken,
                                String repoFullName,
                                String branch,
+                               String parentSha,
                                String message,
                                List<GitFile> files);
 

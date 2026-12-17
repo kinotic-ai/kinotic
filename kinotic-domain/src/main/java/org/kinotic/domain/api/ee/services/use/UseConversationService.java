@@ -64,6 +64,8 @@ public class UseConversationService {
     private static final String TURN_FAILED = "Something went wrong. Please try again.";
     private static final String NO_CONVERSATION = "This conversation no longer exists";
     // the most recent messages of the conversation a turn sends the model
+    private static final String OPEN_LOCK_PREFIX = "use.conversation.open:";
+    private static final Duration OPEN_LOCK_TIMEOUT = Duration.ofSeconds(2);
     private static final int MAX_HISTORY_MESSAGES = 40;
     private static final int MAX_TITLE_LENGTH = 80;
     private static final int REPLY_SAVE_RETRIES = 4;
@@ -122,10 +124,17 @@ public class UseConversationService {
     public Future<UseConversation> findOrCreateConversation(ScopedParticipant participant, String applicationId) {
         Validate.notBlank(applicationId, "applicationId is required");
         ParticipantScope application = new ParticipantScope(participant.getScope().organizationId(), applicationId, null);
-        return conversationRepository.findAllForOwner(application, participant.getId(), Pageable.ofSize(1))
-                                     .compose(found -> found.getContent().isEmpty()
-                                             ? createConversation(participant, applicationId)
-                                             : Future.succeededFuture(found.getContent().getFirst()));
+        // two first opens that both found no conversation would each start one, so a user's opens of an application
+        // run one at a time across the cluster; createSync lets the open that takes the lock next find the first's
+        String lockName = OPEN_LOCK_PREFIX + application.organizationId() + "--" + applicationId + "--" + participant.getId();
+        return vertx.sharedData()
+                    .getLockWithTimeout(lockName, OPEN_LOCK_TIMEOUT.toMillis())
+                    .recover(e -> Future.failedFuture(new UseUnavailableException("The conversation is being opened elsewhere; try again")))
+                    .compose(lock -> conversationRepository.findAllForOwner(application, participant.getId(), Pageable.ofSize(1))
+                                                           .compose(found -> found.getContent().isEmpty()
+                                                                   ? createConversation(participant, applicationId)
+                                                                   : Future.succeededFuture(found.getContent().getFirst()))
+                                                           .onComplete(opened -> lock.release()));
     }
 
     /**

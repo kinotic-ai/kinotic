@@ -47,6 +47,7 @@ public class AgentPluginSkills {
     // how long the skills are used before the plugin's repository is read again
     private static final Duration REFRESH_INTERVAL = Duration.ofMinutes(15);
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration DOWNLOAD_TIMEOUT = Duration.ofMinutes(2);
 
     private final GitHubApiClient gitHubApiClient;
 
@@ -89,7 +90,9 @@ public class AgentPluginSkills {
     // one read at a time; a failed read keeps the skills read before it and is tried again after the interval
     private void refresh() {
         if (refreshing.compareAndSet(false, true)) {
+            // a download that stalls would otherwise hold every later refresh off
             gitHubApiClient.downloadPublicTarball(PLUGIN_REPOSITORY)
+                           .timeout(DOWNLOAD_TIMEOUT)
                            .map(tarball -> readRepository(tarball.getBytes()))
                            .onComplete(read -> {
                                if (read.succeeded()) {

@@ -23,19 +23,29 @@ public interface ProjectRepoFiles {
     Future<GitTree> findFiles(Project project);
 
     /**
-     * @param path the file's path from the repository's root
-     * @return the file's content as text, or null when the repository has no file at the path
-     * @throws IllegalArgumentException when the path resolves outside the repository's root
+     * @return the SHA of the commit the project's default branch is at
      */
-    Future<String> findFile(Project project, String path);
+    Future<String> findHead(Project project);
 
     /**
-     * Commits the files to the project's repository in one commit on top of its default branch, which deploys the
-     * project. A file that exists keeps its mode, and deleting a file the repository does not hold changes nothing.
+     * @param commitSha the commit to read the file at
+     * @param path      the file's path from the repository's root
+     * @return the file's content as text, or null when the commit has no file at the path
+     * @throws IllegalArgumentException when the path resolves outside the repository's root
+     */
+    Future<String> findFile(Project project, String commitSha, String path);
+
+    /**
+     * Commits the files to the project's default branch in one commit, which deploys the project. The files are
+     * taken to change the repository as it was at {@code parentSha}: the commit fails when the branch has since
+     * changed a file it writes, and a host may refuse it whenever the branch has moved at all. A file that exists
+     * keeps its mode, and deleting a file the repository does not hold changes nothing.
      *
+     * @param parentSha the commit the files were read at, from {@link #findHead}
      * @return the new commit's SHA
      * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     * @throws IllegalStateException    when a file to write is a symbolic link
      */
-    Future<String> commitFiles(Project project, String message, List<GitFile> files);
+    Future<String> commitFiles(Project project, String parentSha, String message, List<GitFile> files);
 
 }
