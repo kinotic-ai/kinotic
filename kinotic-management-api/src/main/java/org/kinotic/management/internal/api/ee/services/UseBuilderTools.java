@@ -44,6 +44,8 @@ public class UseBuilderTools {
     private static final Duration CALL_TIMEOUT = Duration.ofMinutes(2);
     private static final Duration DEPLOYMENT_TIMEOUT = Duration.ofMinutes(15);
     private static final Duration DEPLOYMENT_POLL_INTERVAL = Duration.ofSeconds(5);
+    // a push starts its deployment within seconds, so a commit no deployment aims at after this long never will be
+    private static final Duration DEPLOYMENT_START_TIMEOUT = Duration.ofMinutes(2);
     // the most files one call reads, and the most characters of them it answers with
     private static final int MAX_FILES_READ = 30;
     private static final int MAX_CHARACTERS_READ = 200_000;
@@ -120,7 +122,7 @@ public class UseBuilderTools {
                         "waitForDeployment", "Waiting for the deployment",
                         "Waits until the deployment of a commit writeProjectFiles made has finished and the project's UIs "
                                 + "serve it, and returns its outcome: the URLs the UIs serve at, or why it failed. A failed "
-                                + "deployment names the error to fix.",
+                                + "deployment names the error to fix. The call fails when the commit starts no deployment.",
                         "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"commitSha\": {\"type\": \"string\", "
                                 + "\"description\": \"The commit writeProjectFiles returned\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
                         DEPLOYMENT_TIMEOUT.plusMinutes(1),
@@ -212,7 +214,8 @@ public class UseBuilderTools {
                                  });
     }
 
-    // the project's deployment once it has finished deploying the commit, or null when it has not by the deadline
+    // the project's deployment once it has finished deploying the commit, or null when it has not by the deadline;
+    // fails when no deployment of the commit has started DEPLOYMENT_START_TIMEOUT into the wait
     private Future<ProjectDeployment> awaitDeployment(Project project, String commitSha, long deadline, UseTurn turn,
                                                       DeploymentStatusType reported) {
         return projectDeploymentRepository.findById(project.getId(), project.getOrganizationId()).compose(deployment -> {
@@ -228,6 +231,11 @@ public class UseBuilderTools {
             if (intended && state.getObservedGeneration() >= state.getGeneration() && state.getObserved() != null
                 && state.getObserved().phase() != DeploymentStatusType.DEPLOYING) {
                 ret = Future.succeededFuture(deployment);
+            } else if (!intended && System.nanoTime() >= deadline - DEPLOYMENT_TIMEOUT.minus(DEPLOYMENT_START_TIMEOUT).toNanos()) {
+                ret = Future.failedFuture(new IllegalStateException(
+                        "No deployment of commit " + commitSha + " started within " + DEPLOYMENT_START_TIMEOUT.toMinutes()
+                        + " minutes, so the push did not reach Kinotic. The commit is in the repository. Another commit"
+                        + " will not help: tell the user that the repository's pushes are not starting deployments."));
             } else if (System.nanoTime() >= deadline) {
                 ret = Future.succeededFuture(null);
             } else {

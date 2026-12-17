@@ -34,7 +34,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * Covers when {@link UseServiceTool} calls its function: a function hinted read-only is called at once, and
- * any other only after the turn's user approves it, with the call pending until then. Every call is dispatched as the turn's participant.
+ * any other only after the turn's user approves it, with the call pending until then; a turn that confirms no
+ * changes asks only before a function that may remove something. Every call is dispatched as the turn's participant.
  */
 class UseServiceToolTest {
 
@@ -141,15 +142,50 @@ class UseServiceToolTest {
     }
 
     @Test
+    void callsAFunctionThatCreatesOrReplacesAtOnceInATurnThatConfirmsNoChanges() throws Exception {
+        turn.setConfirmingChanges(false);
+
+        String created = tool(new McpToolAnnotations(), "createOrder").call(ARGUMENTS, turn).toCompletionStage()
+                                                                      .toCompletableFuture().get(10, TimeUnit.SECONDS);
+        String saved = tool(new McpToolAnnotations().setDestructiveHint(true), "saveOrder").call(ARGUMENTS, turn).toCompletionStage()
+                                                                                           .toCompletableFuture().get(10, TimeUnit.SECONDS);
+
+        assertEquals("\"done\"", created);
+        assertEquals("\"done\"", saved);
+        assertEquals(List.of(UseEventType.PROGRESS, UseEventType.PROGRESS), events.stream().map(UseEvent::getType).toList());
+    }
+
+    @Test
+    void asksBeforeAFunctionThatMayRemoveInATurnThatConfirmsNoChanges() throws Exception {
+        turn.setConfirmingChanges(false);
+
+        // one names a removal, the other is destructive under a name that says nothing of how
+        for (String functionName : List.of("deleteOrder", "moveOrders")) {
+            events.clear();
+            CompletableFuture<String> result = tool(new McpToolAnnotations().setDestructiveHint(true), functionName)
+                    .call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
+            UseApproval approval = awaitApproval();
+            verify(toolDispatcher, never()).dispatch(any(), any(), any());
+            turn.decide(approval.getId(), false);
+            assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
+        }
+    }
+
+    @Test
     void refusesADecisionOnAnApprovalTheTurnDoesNotWaitOn() {
         assertFalse(turn.decide("unknown", true));
     }
 
     // a tool whose function the directory resolves, at call time, with the annotations
     private UseServiceTool tool(McpToolAnnotations annotations) {
+        return tool(annotations, "deleteOrder");
+    }
+
+    // a tool whose function of the name the directory resolves, at call time, with the annotations
+    private UseServiceTool tool(McpToolAnnotations annotations, String functionName) {
         McpToolDefinition definition = definition(annotations);
         when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
-                .thenReturn(Future.succeededFuture(definition(annotations).setCri("srv://app.acme.orders~OrderService/deleteOrder")));
+                .thenReturn(Future.succeededFuture(definition(annotations).setCri("srv://app.acme.orders~OrderService/" + functionName)));
         return new UseServiceTool(definition,
                                          (turn, toolInput) -> serviceDirectory.findMcpToolByName(definition.getName(),
                                                                                    turn.getParticipant().getScope().organizationId(),

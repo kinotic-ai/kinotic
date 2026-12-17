@@ -70,6 +70,7 @@ public class UseFunctionTool implements UseTool {
                        }
                        return Future.succeededFuture(ret);
                    })
+                   .onSuccess(result -> turn.recordStep(name, toolInput, result))
                    .onComplete(done -> span.end());
     }
 }

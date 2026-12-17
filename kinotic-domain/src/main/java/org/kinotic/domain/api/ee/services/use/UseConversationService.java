@@ -34,6 +34,9 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
+import org.kinotic.domain.api.model.use.UseTurnOutcome;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -282,7 +285,7 @@ public class UseConversationService {
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
         if (last == null || last.getRole() != UseMessageRole.USER || !message.equals(last.getText())) {
-            messages.add(new UseMessage(UseMessageRole.USER, message, List.of()));
+            messages.add(new UseMessage(UseMessageRole.USER, message, List.of(), List.of(), null));
         }
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
@@ -291,6 +294,9 @@ public class UseConversationService {
         // a view the turn changed more than once is shown once, where it was first shown
         Set<String> viewIds = new LinkedHashSet<>();
         AtomicBoolean stepSinceText = new AtomicBoolean();
+        AtomicReference<UseTurnOutcome> outcome = new AtomicReference<>(UseTurnOutcome.ANSWERED);
+        AtomicReference<UseAssistant> answeredBy = new AtomicReference<>();
+        long started = System.nanoTime();
         String key = conversationKey(conversation);
         UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
         Flux<UseEvent> answer =
@@ -301,6 +307,8 @@ public class UseConversationService {
                             .toCompletionStage())
                     .flatMapMany(found -> {
                         UseAssistant answering = found.resultAt(0);
+                        answeredBy.set(answering);
+                        turn.setConfirmingChanges(answering.confirmingChanges());
                         return answering.chatClient()
                                         .prompt()
                                         .messages(promptFor(answering.systemPrompt(), conversation, found.resultAt(1)))
@@ -312,7 +320,16 @@ public class UseConversationService {
                     .map(UseEvent::text)
                     .onErrorResume(e -> {
                         turn.recordFailure(e.getClass().getSimpleName());
-                        return failure(conversation.getId(), e);
+                        Flux<UseEvent> ret;
+                        if (e instanceof UseTurnStoppedException stopped) {
+                            // told as the end of the reply, so the conversation records why the work is unfinished
+                            outcome.set(stopped.getOutcome());
+                            ret = Flux.just(UseEvent.progress("Stopped"), UseEvent.text(stopped.getMessage()));
+                        } else {
+                            outcome.set(UseTurnOutcome.FAILED);
+                            ret = failure(conversation.getId(), e);
+                        }
+                        return ret;
                     })
                     // the tool events end with the answer, so the merged turn completes with it
                     .doFinally(signal -> turn.end());
@@ -336,10 +353,21 @@ public class UseConversationService {
                     })
                     // the reply is saved before the stream completes, so a client that reads the conversation or sends
                     // its next message on completion finds the reply recorded and the turn over
-                    .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString(), List.copyOf(viewIds))))
+                    .concatWith(Mono.defer(() -> recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(),
+                                                                                           List.copyOf(viewIds), turn.steps(),
+                                                                                           outcome.get()))))
                     .doOnTerminate(() -> {
                         runningTurns.remove(key);
                         heldConversations.remove(key);
+                        UseTokenUsage usage = turn.usage();
+                        log.info("Chat turn of conversation {} ended {} after {} s: {} answers of {}, {} tool calls, "
+                                 + "{} input, {} cache read, {} cache write and {} output tokens",
+                                 key, outcome.get(), TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started),
+                                 turn.modelCalls(), turn.getModel(), turn.steps().size(),
+                                 usage.input(), usage.cacheRead(), usage.cacheWrite(), usage.output());
+                        if (answeredBy.get() != null) {
+                            answeredBy.get().usageRecorder().accept(usage);
+                        }
                     })
                     .replay();
         turn.setEvents(events);
@@ -348,14 +376,14 @@ public class UseConversationService {
         return events;
     }
 
-    // completes once the reply, when the turn produced one, is saved as the conversation's next message; a reply that
-    // could not be saved after its retries ends the turn with an error event
-    private Mono<UseEvent> recordReply(UseConversation conversation, String reply, List<String> viewIds) {
+    // completes once the reply, when the turn said or did anything, is saved as the conversation's next message; a
+    // reply that could not be saved after its retries ends the turn with an error event
+    private Mono<UseEvent> recordReply(UseConversation conversation, UseMessage reply) {
         Mono<UseEvent> ret;
-        if (reply.isEmpty()) {
+        if (reply.getText().isEmpty() && reply.getSteps().isEmpty()) {
             ret = Mono.empty();
         } else {
-            conversation.getMessages().add(new UseMessage(UseMessageRole.ASSISTANT, reply, viewIds));
+            conversation.getMessages().add(reply);
             ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage())
                       .retryWhen(Retry.backoff(REPLY_SAVE_RETRIES, REPLY_SAVE_FIRST_BACKOFF))
                       .then(Mono.<UseEvent>empty())
@@ -405,7 +433,8 @@ public class UseConversationService {
     }
 
     // the system prompt, the user's preferences and the most recent of the messages, which end with the one to answer;
-    // tool calls of earlier answers are not kept, so the assistant calls a function again when it needs its result
+    // an earlier reply is followed by the record of its tool calls, whose answers are kept only in part, so the
+    // assistant calls a function again when it needs the whole of a result
     private static List<Message> promptFor(String systemPrompt, UseConversation conversation, List<UsePreference> preferences) {
         List<UseMessage> messages = conversation.getMessages();
         int from = Math.max(0, messages.size() - MAX_HISTORY_MESSAGES);
@@ -423,9 +452,32 @@ public class UseConversationService {
         for (UseMessage message : messages.subList(from, messages.size())) {
             ret.add(message.getRole() == UseMessageRole.USER
                             ? new UserMessage(message.getText())
-                            : new AssistantMessage(message.getText()));
+                            : new AssistantMessage(message.getText() + stepRecord(message)));
         }
         return ret;
+    }
+
+    // what a reply's turn did and how it ended, as text the model reads after the reply; empty for a reply that
+    // called no tool and finished
+    private static String stepRecord(UseMessage reply) {
+        StringBuilder ret = new StringBuilder();
+        boolean unfinished = reply.getOutcome() != null && reply.getOutcome() != UseTurnOutcome.ANSWERED;
+        if (!reply.getSteps().isEmpty() || unfinished) {
+            ret.append("\n\n[Recorded by Kinotic, not written by you; never write a record like it. ");
+            if (reply.getSteps().isEmpty()) {
+                ret.append("You called no tool in this reply.");
+            } else {
+                ret.append("The tool calls you made in this reply, each with the start of its arguments and of its answer:");
+                reply.getSteps().forEach(step -> ret.append("\n- ").append(step.getTool()).append(' ').append(step.getInput())
+                                                    .append(" -> ").append(step.getResult()));
+            }
+            if (unfinished) {
+                ret.append("\nThis reply stopped before its work was finished (").append(reply.getOutcome())
+                   .append("). Nothing beyond the calls recorded here was done.");
+            }
+            ret.append("]");
+        }
+        return ret.toString();
     }
 
     private static String conversationKey(UseConversation conversation) {

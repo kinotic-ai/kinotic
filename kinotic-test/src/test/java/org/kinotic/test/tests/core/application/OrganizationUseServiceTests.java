@@ -14,6 +14,8 @@ import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.domain.api.model.use.UseMessage;
+import org.kinotic.domain.api.model.use.UseTurnOutcome;
+import org.kinotic.domain.api.model.use.UseStep;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.utils.DomainUtil;
@@ -52,11 +54,11 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     // a message the served model answers by listing the files of a project the organization does not have
     private static final String SHOW_CODE = "What files does my project hold?";
 
-    // a message the served model answers by handing a change to the model that builds
+    // a message the served model answers by committing to a project the organization does not have
     private static final String CHANGE_CODE = "Turn the title blue";
 
-    // the LLM configuration of the model that builds
-    private static final String BUILD_LLM_CONFIGURATION_NAME = "user-specific-experience-build";
+    // a message the served model's first answer to is cut off at its output limit
+    private static final String LONG_ANSWER = "Write the whole storefront";
 
     @Autowired
     private OrganizationUseService useService;
@@ -72,7 +74,10 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                        "{\\\"types\\\":[]}");
         modelCallsTool(HOW_TO, "readSkill", "{\\\"skill\\\":\\\"entities-and-persistence\\\"}");
         modelCallsTool(SHOW_CODE, "listProjectFiles", "{\\\"projectId\\\":\\\"no-such-project\\\"}");
-        modelCallsTool(CHANGE_CODE, "build", "{\\\"instructions\\\":\\\"Make the title of project p1 blue\\\"}");
+        modelCallsTool(CHANGE_CODE, "writeProjectFiles",
+                       "{\\\"projectId\\\":\\\"no-such-project\\\",\\\"message\\\":\\\"Blue title\\\","
+                       + "\\\"files\\\":[{\\\"path\\\":\\\"a.css\\\",\\\"content\\\":\\\"h1{}\\\"}]}");
+        modelIsCutOff(LONG_ANSWER);
     }
 
     @Test
@@ -161,22 +166,57 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     }
 
     @Test
-    public void aChangeIsHandedToTheModelThatBuildsWhenThereIsOne() throws Exception {
-        configureModel(BUILD_LLM_CONFIGURATION_NAME);
-        try {
-            OrganizationParticipant member = member();
-            UseConversation conversation = await(runAs(member, useService::createConversation));
+    public void codeIsChangedInAnApplicationsConversationAlone() throws Exception {
+        OrganizationParticipant member = member();
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+        UseConversation building = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+        UseConversation asking = await(runAs(member, useService::createConversation));
 
-            List<UseEvent> events = turn(member, () -> useService.chat(conversation.getId(), CHANGE_CODE));
+        List<UseEvent> built = turn(member, () -> useService.chat(building.getId(), CHANGE_CODE));
 
-            assertTrue(events.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(events));
-            assertNotNull(toolAnswerCompletion());
-            // the model that builds was asked with the instructions alone, and its answer is the tool's
-            assertTrue(toolAnswerCompletion().contains(REPLY), toolAnswerCompletion());
-            assertFalse(toolAnswerCompletion().contains("The call failed: "), toolAnswerCompletion());
-        } finally {
-            removeModel(BUILD_LLM_CONFIGURATION_NAME);
-        }
+        // the commit tool ran, and refused a project the organization does not have
+        assertTrue(built.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(built));
+        assertTrue(toolAnswerCompletion().contains("The organization has no project no-such-project"), toolAnswerCompletion());
+
+        List<UseEvent> asked = turn(member, () -> useService.chat(asking.getId(), CHANGE_CODE));
+
+        assertTrue(asked.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(asked));
+        assertTrue(toolAnswerCompletion().contains("There is no tool named writeProjectFiles"), toolAnswerCompletion());
+    }
+
+    @Test
+    public void anAnswerCutOffAtTheOutputLimitIsCarriedOn() throws Exception {
+        OrganizationParticipant member = member();
+        UseConversation conversation = await(runAs(member, useService::createConversation));
+
+        List<UseEvent> events = turn(member, () -> useService.chat(conversation.getId(), LONG_ANSWER));
+
+        assertTrue(events.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(events));
+        assertTrue(events.stream().filter(event -> event.getType() == UseEventType.TEXT)
+                         .map(UseEvent::getText).collect(Collectors.joining()).endsWith(REPLY), describe(events));
+        UseConversation stored = await(runAs(member, () -> useService.findConversation(conversation.getId())));
+        assertEquals(UseTurnOutcome.ANSWERED, stored.getMessages().getLast().getOutcome());
+    }
+
+    @Test
+    public void aReplyKeepsItsToolCallsForTheTurnsAfterIt() throws Exception {
+        OrganizationParticipant member = member();
+        UseConversation conversation = await(runAs(member, useService::createConversation));
+        String countTool = KinoticUtil.mcpToolName(DomainUtil.MANAGEMENT_API_ZONE + "~" + AlertService.class.getName(),
+                                                   "countUnacknowledged");
+
+        turn(member, () -> useService.chat(conversation.getId(), COUNT));
+
+        UseConversation stored = await(runAs(member, () -> useService.findConversation(conversation.getId())));
+        assertEquals(List.of(countTool), stored.getMessages().getLast().getSteps().stream().map(UseStep::getTool).toList());
+
+        turn(member, () -> useService.chat(conversation.getId(), HOW_TO));
+
+        // the second turn's model was sent the first reply with the record of its call
+        assertTrue(toolAnswerCompletion().contains("Recorded by Kinotic") && toolAnswerCompletion().contains(countTool),
+                   toolAnswerCompletion());
     }
 
     @Test

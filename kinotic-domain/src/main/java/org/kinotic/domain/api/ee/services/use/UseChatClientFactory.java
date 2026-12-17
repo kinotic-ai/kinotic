@@ -33,7 +33,7 @@ public class UseChatClientFactory {
 
     static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
 
-    private static final int DEFAULT_MAX_TOKENS = 16_000;
+    private static final int DEFAULT_MAX_TOKENS = 32_000;
     // the providers' clients end a call at 60 seconds by default, yet a long response streams for minutes; a zero
     // timeout lets the call run until the provider ends it
     private static final Duration NO_TIMEOUT = Duration.ZERO;

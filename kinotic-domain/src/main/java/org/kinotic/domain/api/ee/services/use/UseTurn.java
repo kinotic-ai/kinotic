@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseStep;
 import org.kinotic.domain.api.model.use.UseViewInfo;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
@@ -23,9 +24,12 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -40,6 +44,9 @@ public class UseTurn {
     private static final String AGENT_NAME = "Kin";
     private static final Duration APPROVAL_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
+    // what a recorded step keeps of a call's arguments and of its answer
+    private static final int MAX_STEP_INPUT = 300;
+    private static final int MAX_STEP_RESULT = 600;
 
     /**
      * The participant of the chat call, whom every tool call is made as.
@@ -63,6 +70,15 @@ public class UseTurn {
     private final AtomicLong outputTokens = new AtomicLong();
     private final AtomicLong cacheReadTokens = new AtomicLong();
     private final AtomicLong cacheWriteTokens = new AtomicLong();
+    private final List<UseStep> steps = new CopyOnWriteArrayList<>();
+    private final AtomicInteger modelCalls = new AtomicInteger();
+
+    /**
+     * Whether a tool call that creates or replaces something, and so removes nothing, waits for the user's approval.
+     */
+    @Getter
+    @Setter
+    private volatile boolean confirmingChanges = true;
 
     /**
      * The model that gave the turn's latest answer, as the provider names it, or null before the first answer.
@@ -135,6 +151,7 @@ public class UseTurn {
      * @param answer the metadata of the answer that carries its usage
      */
     public void recordUsage(ChatResponseMetadata answer) {
+        modelCalls.incrementAndGet();
         if (StringUtils.isNotBlank(answer.getModel())) {
             model = answer.getModel();
         }
@@ -161,6 +178,31 @@ public class UseTurn {
      */
     public UseTokenUsage usage() {
         return new UseTokenUsage(inputTokens.get(), cacheReadTokens.get(), cacheWriteTokens.get(), outputTokens.get());
+    }
+
+    /**
+     * @return how many answers the model has given in the turn so far
+     */
+    public int modelCalls() {
+        return modelCalls.get();
+    }
+
+    /**
+     * Records a tool call the assistant made, keeping the start of its arguments and of its answer.
+     *
+     * @param tool   the name of the tool
+     * @param input  the arguments it was called with, as JSON
+     * @param result what it answered the model
+     */
+    public void recordStep(String tool, String input, String result) {
+        steps.add(new UseStep(tool, StringUtils.abbreviate(input, MAX_STEP_INPUT), StringUtils.abbreviate(result, MAX_STEP_RESULT)));
+    }
+
+    /**
+     * @return the tool calls the assistant has made in the turn so far, in the order it made them
+     */
+    public List<UseStep> steps() {
+        return List.copyOf(steps);
     }
 
     private static long orZero(Number tokens) {

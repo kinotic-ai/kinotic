@@ -4,6 +4,9 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
+import org.kinotic.core.api.event.CRI;
+import org.kinotic.idl.api.utils.IdlUtil;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.domain.api.model.McpCallToolResult;
@@ -20,7 +23,10 @@ import java.util.function.BiFunction;
 /**
  * One function of a service the turn's user may call, offered to the assistant as a tool. A call is made
  * as the user of the {@link UseTurn} it belongs to, to the function {@code callable} resolves for that
- * turn and the call's arguments; a function not hinted read-only is called only once that user approves it.
+ * turn and the call's arguments. A function hinted read-only is called at once. In a turn that is not
+ * {@link UseTurn#isConfirmingChanges() confirming changes} so is one that creates or replaces what it is given, which
+ * leaves only a function that may remove something waiting for approval; in any other turn every function that
+ * changes something is called only once that user approves it.
  */
 @RequiredArgsConstructor
 public class UseServiceTool implements UseTool {
@@ -63,6 +69,7 @@ public class UseServiceTool implements UseTool {
                            span.recordException(e).setStatus(StatusCode.ERROR);
                            return Future.succeededFuture("The function failed: " + e.getMessage());
                        })
+                       .onSuccess(result -> turn.recordStep(tool.getName(), toolInput, result))
                        .onComplete(done -> span.end());
     }
 
@@ -70,7 +77,7 @@ public class UseServiceTool implements UseTool {
         String title = resolved.getTitle() != null ? resolved.getTitle() : resolved.getName();
         span.setAttribute("kinotic.tool.title", title);
         Future<String> ret;
-        if (resolved.getAnnotations().isReadOnlyHint()) {
+        if (resolved.getAnnotations().isReadOnlyHint() || (!turn.isConfirmingChanges() && keepsState(resolved))) {
             span.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
             turn.reportProgress(title);
             ret = dispatch(resolved, toolInput, turn, span);
@@ -89,6 +96,22 @@ public class UseServiceTool implements UseTool {
                           }
                           return answer;
                       });
+        }
+        return ret;
+    }
+
+    // whether a call of the function leaves everything it does not replace in place: one not hinted destructive, or
+    // one whose name says it replaces state and names no removal. A destructive function with any other name,
+    // or behind no function at all, is taken to remove.
+    private static boolean keepsState(McpToolDefinition resolved) {
+        boolean ret;
+        if (!resolved.getAnnotations().isDestructiveHint()) {
+            ret = true;
+        } else if (resolved.getCri() == null) {
+            ret = false;
+        } else {
+            String functionName = StringUtils.removeStart(CRI.create(resolved.getCri()).path(), "/");
+            ret = IdlUtil.replacesState(functionName) && !IdlUtil.removesState(functionName);
         }
         return ret;
     }
