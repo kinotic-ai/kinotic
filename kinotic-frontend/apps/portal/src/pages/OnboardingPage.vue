@@ -441,11 +441,6 @@ async function loadProjects(): Promise<void> {
   deploymentPhase.value = deployment?.state.observed?.phase ?? null
 }
 
-/** Reads the state the steps are checked off from. */
-async function loadProgress(): Promise<void> {
-  await Promise.all([loadProjects(), loadMcpClient()])
-}
-
 // A deployment exists from the project's first push on
 const pushed = computed(() => deploymentPhase.value !== null)
 
@@ -464,8 +459,10 @@ async function refresh(): Promise<void> {
   if (refreshing) return
   refreshing = true
   const pushedBefore = pushed.value
-  try {
-    await loadProgress()
+  // both reads settle before the next refresh may start, and a failed client read leaves the push check to run
+  const [projectsRead, clientRead] = await Promise.allSettled([loadProjects(), loadMcpClient()])
+  refreshing = false
+  if (projectsRead.status === 'fulfilled') {
     // a push that arrives while the person watches takes them to the application it built; one that was there at
     // the first read leaves them here, since they came back on purpose
     const project = latestProject.value
@@ -474,8 +471,10 @@ async function refresh(): Promise<void> {
       void router.push(`/application/${encodeURIComponent(project.applicationId)}`)
     }
     baselined = true
-  } finally {
-    refreshing = false
+  }
+  const failed = [projectsRead, clientRead].find(read => read.status === 'rejected')
+  if (failed) {
+    throw failed.reason
   }
 }
 
