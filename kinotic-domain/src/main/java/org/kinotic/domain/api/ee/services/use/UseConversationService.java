@@ -28,6 +28,7 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.ConnectableFlux;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.SignalType;
 import reactor.util.retry.Retry;
 
 import java.time.Duration;
@@ -72,6 +73,9 @@ public class UseConversationService {
     private Tracer tracer;
     // each conversation's running turn, by conversationKey
     private final ConcurrentMap<String, UseTurn> runningTurns = new ConcurrentHashMap<>();
+    // the conversationKey of each conversation a turn or a delete holds, taken before the conversation is read so
+    // that whoever holds it reads what the holder before it saved
+    private final Set<String> heldConversations = ConcurrentHashMap.newKeySet();
 
     @PostConstruct
     void init() {
@@ -130,12 +134,17 @@ public class UseConversationService {
      * names no conversation of the user.
      */
     public Future<Void> deleteConversation(ScopedParticipant participant, String conversationId) {
-        return requireOwned(participant, conversationId).compose(conversation -> {
-            if (runningTurns.containsKey(conversationKey(conversation))) {
-                throw new IllegalStateException(TURN_RUNNING + "; delete the conversation once it is done");
-            }
-            return conversationRepository.deleteByIdSync(conversation.getId(), conversation.getOrganizationId());
-        });
+        String key = conversationKey(participant.getScope().organizationId(), conversationId);
+        Future<Void> ret;
+        if (heldConversations.add(key)) {
+            ret = requireOwned(participant, conversationId)
+                    .compose(conversation -> conversationRepository.deleteByIdSync(conversation.getId(),
+                                                                                   conversation.getOrganizationId()))
+                    .onComplete(deleted -> heldConversations.remove(key));
+        } else {
+            ret = Future.failedFuture(new IllegalStateException(TURN_RUNNING + "; delete the conversation once it is done"));
+        }
+        return ret;
     }
 
     /**
@@ -157,9 +166,7 @@ public class UseConversationService {
             ret = Flux.just(UseEvent.error("The message is empty"));
         } else {
             // the turn starts when the stream is subscribed, so a stream never subscribed starts nothing
-            ret = Mono.fromCompletionStage(() -> requireOwned(participant, conversationId).toCompletionStage())
-                      .flatMapMany(conversation -> startTurn(participant, conversation, message, assistant))
-                      .onErrorResume(e -> failure(conversationId, e));
+            ret = Flux.defer(() -> admitTurn(participant, conversationId, message, assistant));
         }
         return ret;
     }
@@ -199,6 +206,27 @@ public class UseConversationService {
         log.error("Chat turn of conversation {} failed", conversationId, e);
         String text = e instanceof UseUnavailableException ? e.getMessage() : TURN_FAILED;
         return Flux.just(UseEvent.error(text));
+    }
+
+    // holds the conversation for the turn, then reads it and starts the turn, which releases it when it ends
+    private Flux<UseEvent> admitTurn(ScopedParticipant participant, String conversationId, String message,
+                                     Supplier<Future<UseAssistant>> assistant) {
+        String key = conversationKey(participant.getScope().organizationId(), conversationId);
+        Flux<UseEvent> ret;
+        if (heldConversations.add(key)) {
+            ret = Mono.fromCompletionStage(() -> requireOwned(participant, conversationId).toCompletionStage())
+                      // a lookup that failed or was cancelled starts no turn to release the conversation
+                      .doFinally(signal -> {
+                          if (signal != SignalType.ON_COMPLETE) {
+                              heldConversations.remove(key);
+                          }
+                      })
+                      .flatMapMany(conversation -> startTurn(participant, conversation, message, assistant))
+                      .onErrorResume(e -> failure(conversationId, e));
+        } else {
+            ret = Flux.just(UseEvent.error(TURN_RUNNING));
+        }
+        return ret;
     }
 
     private Flux<UseEvent> startTurn(ScopedParticipant participant, UseConversation conversation, String message,
@@ -260,17 +288,15 @@ public class UseConversationService {
                     // the reply is saved before the stream completes, so a client that reads the conversation or sends
                     // its next message on completion finds the reply recorded and the turn over
                     .concatWith(Mono.defer(() -> recordReply(conversation, reply.toString(), List.copyOf(viewIds))))
-                    .doOnTerminate(() -> runningTurns.remove(key))
+                    .doOnTerminate(() -> {
+                        runningTurns.remove(key);
+                        heldConversations.remove(key);
+                    })
                     .replay();
         turn.setEvents(events);
-        Flux<UseEvent> ret;
-        if (runningTurns.putIfAbsent(key, turn) == null) {
-            events.connect();
-            ret = events;
-        } else {
-            ret = Flux.just(UseEvent.error(TURN_RUNNING));
-        }
-        return ret;
+        runningTurns.put(key, turn);
+        events.connect();
+        return events;
     }
 
     // completes once the reply, when the turn produced one, is saved as the conversation's next message; a reply that
@@ -321,6 +347,10 @@ public class UseConversationService {
     }
 
     private static String conversationKey(UseConversation conversation) {
-        return conversation.getOrganizationId() + "--" + conversation.getId();
+        return conversationKey(conversation.getOrganizationId(), conversation.getId());
+    }
+
+    private static String conversationKey(String organizationId, String conversationId) {
+        return organizationId + "--" + conversationId;
     }
 }

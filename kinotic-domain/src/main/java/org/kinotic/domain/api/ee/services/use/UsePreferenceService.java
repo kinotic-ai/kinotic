@@ -1,14 +1,17 @@
 package org.kinotic.domain.api.ee.services.use;
 
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
@@ -24,8 +27,13 @@ public class UsePreferenceService {
 
     private static final int MAX_PREFERENCES = 50;
     private static final int MAX_TEXT_LENGTH = 500;
+    private static final String SAVE_RUNNING = "Another preference is being saved; try again in a moment";
+
+    private static final String SAVE_LOCK_PREFIX = "use.preference.save:";
+    private static final Duration SAVE_LOCK_TIMEOUT = Duration.ofSeconds(2);
 
     private final UsePreferenceRepository preferenceRepository;
+    private final Vertx vertx;
 
     /**
      * @return the user's preferences, the oldest first
@@ -44,18 +52,26 @@ public class UsePreferenceService {
     public Future<UsePreference> savePreference(ScopedParticipant participant, String text) {
         Validate.notBlank(text, "text is required");
         Validate.isTrue(text.length() <= MAX_TEXT_LENGTH, "A preference holds at most %d characters", MAX_TEXT_LENGTH);
-        return findPreferences(participant).compose(existing -> {
-            Validate.validState(existing.size() < MAX_PREFERENCES,
-                                "%d preferences are remembered already; remove one first", MAX_PREFERENCES);
-            UsePreference preference = new UsePreference().setId(UUID.randomUUID().toString())
-                                                                        .setOrganizationId(participant.getScope().organizationId())
-                                                                        .setApplicationId(participant.getScope().applicationId())
-                                                                        .setOwnerId(participant.getId())
-                                                                        .setText(text.strip())
-                                                                        .setCreated(new Date());
-            // refreshed before returning, since the next turn and the chat's list read the preferences right after
-            return preferenceRepository.createSync(preference, preference.getOrganizationId());
-        });
+        ParticipantScope scope = participant.getScope();
+        // two saves that both counted the preferences below the limit would pass it together, so a user's saves in
+        // a scope run one at a time across the cluster and the preferences are counted under the lock
+        String lockName = SAVE_LOCK_PREFIX + scope.organizationId() + "--" + scope.applicationId() + "--" + participant.getId();
+        return vertx.sharedData()
+                    .getLockWithTimeout(lockName, SAVE_LOCK_TIMEOUT.toMillis())
+                    .recover(e -> Future.failedFuture(new UseUnavailableException(SAVE_RUNNING)))
+                    .compose(lock -> findPreferences(participant).compose(existing -> {
+                        Validate.validState(existing.size() < MAX_PREFERENCES,
+                                            "%d preferences are remembered already; remove one first", MAX_PREFERENCES);
+                        UsePreference preference = new UsePreference().setId(UUID.randomUUID().toString())
+                                                                      .setOrganizationId(scope.organizationId())
+                                                                      .setApplicationId(scope.applicationId())
+                                                                      .setOwnerId(participant.getId())
+                                                                      .setText(text.strip())
+                                                                      .setCreated(new Date());
+                        // refreshed before returning, since the next turn and the chat's list read the preferences
+                        // right after, as does the save that takes the lock next
+                        return preferenceRepository.createSync(preference, preference.getOrganizationId());
+                    }).onComplete(saved -> lock.release()));
     }
 
     /**
