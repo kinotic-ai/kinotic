@@ -44,7 +44,7 @@ public class MetaConversionsReporter {
     private static final String SIGN_UP_EVENT_NAME = "Lead";
     private static final String FIRST_DEPLOYMENT_EVENT_NAME = "CompleteRegistration";
     private static final String SIGN_UP_PAGE = "/signup";
-    private static final String FIRST_DEPLOYMENT_PAGE = "/quickstart";
+    private static final String FIRST_DEPLOYMENT_PAGE = "/onboarding";
     private static final long SEND_TIMEOUT_MS = 10_000;
     private static final int MAX_USER_AGENT_LENGTH = 1_000;
 

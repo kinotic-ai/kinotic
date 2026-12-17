@@ -1,5 +1,5 @@
 <template>
-  <SignUpModalShell :label="modalLabel" :organization-name="orgName">
+  <SignUpModalShell :label="modalLabel">
     <div v-if="!token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>
