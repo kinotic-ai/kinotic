@@ -213,19 +213,19 @@ public class UseConversationService {
         String key = conversationKey(participant.getScope().organizationId(), conversationId);
         Flux<UseEvent> ret;
         if (heldConversations.add(key)) {
-            AtomicBoolean turnStarted = new AtomicBoolean();
+            // whichever of the lookup's end and the turn's start sets this first decides who releases the
+            // conversation, so a chat cancelled as its turn starts either releases it and starts no turn, or leaves
+            // it to the turn
+            AtomicBoolean handedOver = new AtomicBoolean();
             ret = Mono.fromCompletionStage(() -> requireOwned(participant, conversationId).toCompletionStage())
-                      // a lookup that failed or was cancelled starts no turn to release the conversation; a chat
-                      // cancelled once its turn started leaves the release to the turn
                       .doFinally(signal -> {
-                          if (!turnStarted.get()) {
+                          if (handedOver.compareAndSet(false, true)) {
                               heldConversations.remove(key);
                           }
                       })
-                      .flatMapMany(conversation -> {
-                          turnStarted.set(true);
-                          return startTurn(participant, conversation, message, assistant);
-                      })
+                      .flatMapMany(conversation -> handedOver.compareAndSet(false, true)
+                              ? startTurn(participant, conversation, message, assistant)
+                              : Flux.<UseEvent>empty())
                       .onErrorResume(e -> failure(conversationId, e));
         } else {
             ret = Flux.just(UseEvent.error(TURN_RUNNING));
