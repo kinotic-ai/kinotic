@@ -55,7 +55,8 @@ public interface JobMonitoringService {
      * @return a future that will complete with the run, or fail if the run does not exist
      *         or belongs to another organization
      */
-    @McpTool
+    // the name reads "run" as a verb, which would serve this read as a mutation
+    @McpTool(readOnlyHint = true)
     @ScopeOptional
     Future<JobRun> findJobRun(String jobRunId);
 

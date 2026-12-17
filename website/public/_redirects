@@ -6,4 +6,8 @@
 # The legal pages are named after their titles; links to their earlier URLs land on them.
 /privacy /privacy-policy 301
 /terms /site-terms 301
-/features/identity-and-tenant-boundaries /features/enterprise-security 301
+/features/identity-and-tenant-boundaries /features/security-multi-tenancy 301
+/features/enterprise-security /features/security-multi-tenancy 301
+# OpenAI reads the file that verifies kinotic.ai for ChatGPT Business at its exact address. Cloudflare
+# redirects a .html address to the one without it, so this serves the file there instead.
+/openai-business-profile-0646396987043336d88fc0adc9564bececd8d3ba3a5d1b6c94f87a8935a4a91f.html /openai-business-profile-0646396987043336d88fc0adc9564bececd8d3ba3a5d1b6c94f87a8935a4a91f 200

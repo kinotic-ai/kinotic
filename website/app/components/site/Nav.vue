@@ -26,15 +26,15 @@ watch(() => route.path, ui.closeNav)
 <div class="k-mega-cols">
 <div class="k-mega-col k-mega-split">
 <div class="k-mega-h">Features</div>
-<NuxtLink class="k-mega-link" to="/features/data-and-search" @click="ui.closeNav">Data &amp; Search</NuxtLink>
-<NuxtLink class="k-mega-link" to="/features/services-and-apis" @click="ui.closeNav">Services &amp; APIs</NuxtLink>
-<NuxtLink class="k-mega-link" to="/features/enterprise-security" @click="ui.closeNav">Enterprise Security &amp; Multi-Tenancy</NuxtLink>
+<NuxtLink class="k-mega-link" to="/features/security-multi-tenancy" @click="ui.closeNav">Security &amp; Multi-Tenancy</NuxtLink>
+<NuxtLink class="k-mega-link" to="/features/software-inventory" @click="ui.closeNav">Software Inventory</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/push-to-deploy" @click="ui.closeNav">Push-to-Deploy</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/observability" @click="ui.closeNav">Observability</NuxtLink>
+<NuxtLink class="k-mega-link" to="/features/services-and-apis" @click="ui.closeNav">Services &amp; APIs</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/ai-development-workflows" @click="ui.closeNav">AI Development Workflows</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/application-management" @click="ui.closeNav">Application Management</NuxtLink>
 <NuxtLink class="k-mega-link" to="/features/deployment-options" @click="ui.closeNav">Deployment Options</NuxtLink>
-<NuxtLink class="k-mega-link" to="/features/software-inventory" @click="ui.closeNav">Software Inventory</NuxtLink>
+<NuxtLink class="k-mega-link" to="/features/data-and-search" @click="ui.closeNav">Data &amp; Search</NuxtLink>
 <NuxtLink class="k-mega-link k-mega-over" to="/platform" @click="ui.closeNav">Platform overview</NuxtLink>
 </div>
 </div>
@@ -89,7 +89,7 @@ watch(() => route.path, ui.closeNav)
 </div>
 </div><div aria-hidden="true" style="position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(15,16,17,0.18), inset -16px -16px 26px -14px rgba(8,9,10,0.24); pointer-events: none"></div></div>
 <div class="k-mega-ft">The Kinotic Platform</div>
-<p class="k-mega-fp">Data, services, identity and deployment. One foundation for what you build with AI.</p>
+<p class="k-mega-fp">Security, deployment, services and data. One foundation for what you build with AI.</p>
 <NuxtLink class="k-mega-more" to="/platform" @click="ui.closeNav"><span>Platform overview</span> <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6"></path></svg></NuxtLink>
 </div>
 </div>

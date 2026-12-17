@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { open: openCookieSettings } = useCookieConsent()
+const { open: openCookieSettings, optOutOfSharing } = useCookieConsent()
 </script>
 
 <template>
@@ -51,6 +51,8 @@ const { open: openCookieSettings } = useCookieConsent()
           <NuxtLink to="/privacy-policy">Privacy policy</NuxtLink>
           <span class="kfoot__sep" aria-hidden="true">|</span>
           <button type="button" @click="openCookieSettings">Cookie settings</button>
+          <span class="kfoot__sep" aria-hidden="true">|</span>
+          <button type="button" @click="optOutOfSharing">Do Not Sell or Share My Personal Information</button>
         </span>
       </div>
     </div>

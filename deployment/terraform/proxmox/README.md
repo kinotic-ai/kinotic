@@ -122,6 +122,8 @@ Placed on the host before the first apply, so the servers start with everything 
 ../dev-server-secret-file.sh edit kinotic-server-management/secrets.yml
 ../dev-server-secret-file.sh edit kinotic-server-system/secrets.yml
 (cd ../azure/dev-server && terraform output -raw turnstile_secret_key)   # → managementServer.turnstile.secretKey in kinotic-server-management/secrets.yml
+# Optional: Meta's Conversions API, which reports each new organization as a Lead event and its first deployment after an AI coding tool is connected as a CompleteRegistration, in the same file:
+#   managementServer.metaConversions.enabled: true, .datasetId: the Meta Pixel's id, .accessToken: from Events Manager
 ./sync-secrets.sh production <host>
 ```
 

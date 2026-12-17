@@ -23,11 +23,10 @@
         </span>
       </template>
     </Column>
-    <Column style="width: 20%">
+    <Column v-if="$slots.actions" style="width: 20%">
       <template #body="{ data }">
         <div class="flex justify-end gap-1">
-          <Button label="Remove" icon="pi pi-trash" size="small" severity="danger" text
-                  @click="emit('remove', data)" />
+          <slot name="actions" :deployment="data" />
         </div>
       </template>
     </Column>
@@ -35,23 +34,24 @@
 </template>
 
 <script setup lang="ts">
-import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Tag from 'primevue/tag'
-import { shortSha } from '@kinotic-ai/frontend-common'
-import { observedPhase, observedPhaseSeverity } from '@kinotic-ai/frontend-common/management'
 import type { UiDeployment } from '@kinotic-ai/management-api'
+
+import { shortSha } from '../../util/helpers'
+import { observedPhase, observedPhaseSeverity } from './deploymentDisplay'
 
 /**
  * The UIs a project's deployments have published, one row each with its site, the phase it
- * reports, the commit the site serves, and the one action the console offers: removal.
+ * reports and the commit the site serves. The actions slot, given the row's deployment, fills a
+ * trailing column with what the console offers for it.
  */
 defineProps<{
   deployments: UiDeployment[]
 }>()
 
-const emit = defineEmits<{
-  remove: [deployment: UiDeployment]
+defineSlots<{
+  actions?: (props: { deployment: UiDeployment }) => unknown
 }>()
 </script>

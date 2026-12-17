@@ -1,5 +1,6 @@
 export * from '@/api/ApplicationLogin'
 export * from '@/api/ApplicationLoginOptions'
+export * from '@/api/DeployedApplication'
 export * from '@/api/Zones'
 
 export * from '@/api/model/EntitiesPathConfig'
@@ -18,4 +19,5 @@ export * from '@/api/model/use/UseMessageRole'
 export * from '@/api/model/use/UsePreference'
 export * from '@/api/model/use/UseViewInfo'
 export * from '@/api/model/use/UseViewStatusType'
+export * from '@/api/services/IApplicationFeatureFlagService'
 export * from '@/api/services/IUseService'

@@ -16,7 +16,7 @@
 
         <!-- The organizations a social sign-in found the identity signs in to; the person picks one. -->
         <div v-if="organizationChoices.length > 0" class="login-choices">
-          <p class="login-choices__hint">You belong to several organizations. Choose one to sign in to.</p>
+          <p class="login-choices__hint">You have more than one organization. Pick one.</p>
           <Button
             v-for="choice in organizationChoices"
             :key="choice.id"
@@ -55,16 +55,16 @@
       <div class="login-find">
         <!-- The organizations a server that shows links in the UI answered with, in place of an email -->
         <div v-if="foundOrganizations !== null" class="login-find__found">
-          <p v-if="foundOrganizations.length === 0" class="login-find__hint">This address isn't a member of any organization.</p>
+          <p v-if="foundOrganizations.length === 0" class="login-find__hint">We didn't find any organizations for this email.</p>
           <template v-else>
-            <p class="login-find__hint">This address can sign in to:</p>
+            <p class="login-find__hint">This email can sign in to:</p>
             <a v-for="found in foundOrganizations" :key="found.loginUrl" :href="found.loginUrl" class="login-link">{{ found.name }}</a>
           </template>
         </div>
         <a v-if="!finding" href="#" class="login-link" @click.prevent="finding = true; foundOrganizations = null">Don't know your organization?</a>
         <template v-else>
           <p class="login-find__hint">
-            {{ showLinksInUI ? 'We\'ll list the organizations this address can sign in to.' : 'We\'ll email you the organizations this address can sign in to.' }}
+            {{ showLinksInUI ? 'Enter your email and we\'ll show your organizations.' : 'Enter your email and we\'ll send you your organizations.' }}
           </p>
           <IconField class="login-field login-field--last">
             <InputText
@@ -77,13 +77,13 @@
             />
           </IconField>
           <!-- The Cloudflare Turnstile challenge the server requires with the request, when it names a site -->
-          <div v-if="turnstileSiteKey" ref="turnstileEl" class="login-find__challenge"></div>
+          <div v-if="turnstile.siteKey.value" ref="turnstileEl" class="login-find__challenge"></div>
           <Button
             :label="showLinksInUI ? 'Find my organizations' : 'Email me my organizations'"
             class="login-submit"
             severity="secondary"
             :loading="sending"
-            :disabled="turnstileSiteKey !== null && !turnstileToken"
+            :disabled="turnstile.siteKey.value !== null && !turnstile.token.value"
             @click="findOrganizations"
           />
           <a href="#" class="login-link login-find__back" @click.prevent="finding = false">Back to sign in</a>
@@ -92,7 +92,7 @@
 
       <div class="login-signup-link">
         <span>New to Kinotic?</span>
-        <router-link to="/signup">Create Organization</router-link>
+        <router-link to="/signup">Sign up</router-link>
       </div>
     </div>
   </AuthPageShell>
@@ -110,6 +110,7 @@ import { createDebug } from '@kinotic-ai/frontend-common'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
+import { useTurnstile } from '@/composables/useTurnstile'
 import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath, organizationSlug, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
 import { emailNotVerifiedMessage, providerDisplayName } from '@kinotic-ai/frontend-common'
 
@@ -119,32 +120,11 @@ const organization = ref<string>('')
 const email = ref<string>('')
 const finding = ref<boolean>(false)
 const sending = ref<boolean>(false)
-const turnstileSiteKey = ref<string | null>(null)
 // whether the find route answers with the organizations in place of an email
 const showLinksInUI = ref<boolean>(false)
 const foundOrganizations = ref<{ name: string, loginUrl: string }[] | null>(null)
-const turnstileToken = ref<string>('')
 const turnstileEl = ref<HTMLElement | null>(null)
-let turnstileWidget: string | null = null
-
-/** The Cloudflare Turnstile API its challenge script defines on the page. */
-interface Turnstile {
-  render(container: HTMLElement, options: {
-    sitekey: string
-    callback: (token: string) => void
-    'expired-callback'?: () => void
-    'error-callback'?: () => void
-  }): string
-  reset(widgetId: string): void
-  remove(widgetId: string): void
-}
-
-declare global {
-  interface Window { turnstile?: Turnstile }
-}
-
-const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-let turnstileLoading: Promise<Turnstile> | null = null
+const turnstile = useTurnstile(turnstileEl)
 const providers = ref<string[]>([])
 const organizationChoices = ref<OrganizationChoice[]>([])
 
@@ -166,7 +146,7 @@ onMounted(() => {
     void consumeUrlError()
     const unknown = unknownOrganization()
     if (unknown !== null) {
-      displayError(`There is no organization named ${unknown}.`)
+      displayError(`We can't find an organization called ${unknown}.`)
     }
     organization.value = remembered ?? unknown ?? ''
     nextTick(() => focus(organizationInput))
@@ -180,66 +160,19 @@ watch(finding, open => {
     nextTick(() => focus(emailInput))
     void presentChallenge()
   } else {
-    dismissChallenge()
+    turnstile.dismiss()
   }
 })
 
-// The find route is open to anyone, so the server may require a Turnstile token with the request: GET names
-// the site whose challenge the page presents, or nothing when the deployment requires none
+// The find route is open to anyone, so the server may require a Turnstile token with the request
 async function presentChallenge() {
   try {
-    const res = await fetch(apiUrl('/api/auth/org/login/find'), { credentials: 'same-origin' })
-    const data = res.ok ? await res.json() : {}
-    turnstileSiteKey.value = typeof data?.turnstileSiteKey === 'string' ? data.turnstileSiteKey : null
-    showLinksInUI.value = data?.showLinksInUI === true
-  } catch (err) {
-    debug('Failed to load the find challenge: %O', err)
-    turnstileSiteKey.value = null
-  }
-  if (!turnstileSiteKey.value) return
-  try {
-    const turnstile = await loadTurnstile()
-    await nextTick()
-    if (turnstileEl.value && finding.value) {
-      turnstileWidget = turnstile.render(turnstileEl.value, {
-        sitekey: turnstileSiteKey.value,
-        callback: token => { turnstileToken.value = token },
-        'expired-callback': () => { turnstileToken.value = '' },
-        'error-callback': () => { turnstileToken.value = '' },
-      })
-    }
+    const challenge = await turnstile.present('/api/auth/org/login/find')
+    showLinksInUI.value = challenge.showLinksInUI === true
   } catch (err) {
     debug('Failed to present the challenge: %O', err)
-    displayError('Could not load the verification. Please try again later.')
+    displayError('Something went wrong. Refresh the page and try again.')
   }
-}
-
-function dismissChallenge() {
-  if (turnstileWidget) {
-    window.turnstile?.remove(turnstileWidget)
-    turnstileWidget = null
-  }
-  turnstileToken.value = ''
-  turnstileSiteKey.value = null
-}
-
-// Loaded once, the first time a challenge is presented; the script defines window.turnstile
-function loadTurnstile(): Promise<Turnstile> {
-  if (!turnstileLoading) {
-    turnstileLoading = new Promise((resolve, reject) => {
-      if (window.turnstile) {
-        resolve(window.turnstile)
-        return
-      }
-      const script = document.createElement('script')
-      script.src = TURNSTILE_SCRIPT
-      script.async = true
-      script.onload = () => window.turnstile ? resolve(window.turnstile) : reject(new Error('Turnstile did not load'))
-      script.onerror = () => reject(new Error('Turnstile did not load'))
-      document.head.appendChild(script)
-    })
-  }
-  return turnstileLoading
 }
 
 /**
@@ -275,7 +208,7 @@ async function consumeUrlError() {
   } else {
     const choices = await loadOrganizationChoices()
     if (choices === null) {
-      displayError('Could not load your organizations. Please sign in again.')
+      displayError('Something went wrong. Sign in again.')
     } else if (choices.length === 0) {
       displayError(errorCodeToMessage(error, provider))
     } else {
@@ -300,24 +233,24 @@ function urlParam(name: string): string | null {
 function errorCodeToMessage(code: string, provider: string | null): string {
   switch (code) {
     case 'no_user':                return noUserMessage(provider)
-    case 'multiple_organizations': return 'You belong to several organizations, but the choice has expired. Please sign in again.'
-    case 'user_disabled':          return 'You cannot sign in to this organization. Ask an administrator to enable your access.'
+    case 'multiple_organizations': return 'You took too long to pick. Sign in again.'
+    case 'user_disabled':          return 'Your account is turned off. Ask an admin to turn it back on.'
     case 'email_not_verified':     return emailNotVerifiedMessage(provider)
-    case 'state_mismatch':         return 'Login session expired or was tampered with. Please try again.'
-    case 'access_denied':          return 'You declined to authorize Kinotic. Please try again to continue.'
-    case 'signup_failed':          return 'Sign-up failed. Please try again.'
+    case 'state_mismatch':         return 'Something went wrong. Try again.'
+    case 'access_denied':          return 'You said no to Kinotic. Try again if you want to sign in.'
+    case 'signup_failed':          return 'Something went wrong. Try again.'
     case 'exchange_failed':
     case 'provisioning_failed':
     case 'lookup_failed':
     case 'invalid_callback':
-    case 'invalid_token':          return 'Sign-in failed. Please try again.'
-    default:                       return `Sign-in failed: ${code}`
+    case 'invalid_token':          return 'Something went wrong. Try again.'
+    default:                       return `Something went wrong (${code}). Try again.`
   }
 }
 
 function noUserMessage(provider: string | null): string {
-  const account = provider ? `your ${providerDisplayName(provider)} account` : 'that sign-in'
-  return `No Kinotic user is linked to ${account}. Sign in the way you joined, or create an organization.`
+  const account = provider ? `your ${providerDisplayName(provider)} account` : 'that account'
+  return `We don't know ${account}. Sign in the way you signed up, or make a new organization.`
 }
 
 async function loadProviders() {
@@ -337,7 +270,7 @@ async function loadProviders() {
 function continueToOrganization() {
   const slug = organizationSlug(organization.value)
   if (!slug) {
-    displayError('Please enter your organization')
+    displayError('Enter your organization.')
     return
   }
   continueTo(slug)
@@ -349,7 +282,7 @@ function continueTo(organizationId: string) {
 
 async function findOrganizations() {
   if (!email.value) {
-    displayError('Please enter your email address')
+    displayError('Enter your email address.')
     return
   }
   sending.value = true
@@ -357,26 +290,22 @@ async function findOrganizations() {
     const res = await fetch(apiUrl('/api/auth/org/login/find'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.value, turnstileToken: turnstileToken.value || undefined })
+      body: JSON.stringify({ email: email.value, turnstileToken: turnstile.token.value || undefined })
     })
     if (!res.ok) {
-      throw new Error(await readAuthError(res, 'Could not send the email'))
+      throw new Error(await readAuthError(res, 'We couldn\'t send the email. Try again.'))
     }
     if (res.status === 200) {
       foundOrganizations.value = (await res.json()).organizations ?? []
     } else {
-      toast.add({ severity: 'success', summary: 'Email sent', detail: `Check ${email.value} for your organizations.`, life: 10000 })
+      toast.add({ severity: 'success', summary: 'Email sent', detail: `Check ${email.value} for a list of your organizations.`, life: 10000 })
     }
     finding.value = false
   } catch (err) {
-    displayError(err instanceof Error ? err.message : 'Could not send the email')
+    displayError(err instanceof Error ? err.message : 'We couldn\'t send the email. Try again.')
   } finally {
     sending.value = false
-    // a token verifies once, so the next attempt needs a new one
-    if (turnstileWidget) {
-      window.turnstile?.reset(turnstileWidget)
-      turnstileToken.value = ''
-    }
+    turnstile.reset()
   }
 }
 

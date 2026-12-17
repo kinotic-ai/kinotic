@@ -111,15 +111,14 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                 : Future.failedFuture(ex));
     }
 
-    // The description CrudService gives its delete says nothing of what goes with an application, and the hints
-    // are restated because a method's own @McpTool is the declaration that describes it
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    // The description CrudService gives its delete says nothing of what goes with an application
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteById(String id) {
         return runDeleteJob(id);
     }
 
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return runDeleteJob(id);

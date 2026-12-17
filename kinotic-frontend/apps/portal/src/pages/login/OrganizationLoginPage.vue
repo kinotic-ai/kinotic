@@ -10,7 +10,7 @@
       </div>
 
       <template v-if="unknown">
-        <p class="login-unknown">There is no organization named <strong>{{ organizationId }}</strong>.</p>
+        <p class="login-unknown">We can't find an organization called <strong>{{ organizationId }}</strong>.</p>
       </template>
       <template v-else>
         <div v-if="oidcProviders.length > 0" class="login-providers">
@@ -62,7 +62,7 @@
 
       <div class="login-signup-link">
         <span>New to Kinotic?</span>
-        <router-link to="/signup">Create Organization</router-link>
+        <router-link to="/signup">Sign up</router-link>
       </div>
     </div>
   </AuthPageShell>
@@ -88,7 +88,7 @@ import { forgetOrganization, type LoginProvider, rememberedOrganization, UNKNOWN
 
 const debug = createDebug('login')
 
-const PROVIDERS_UNAVAILABLE = 'Could not load the ways to sign in to this organization. Refresh the page to try again.'
+const PROVIDERS_UNAVAILABLE = 'Something went wrong. Refresh the page and try again.'
 
 const props = defineProps<{ organizationId: string }>()
 
@@ -159,11 +159,11 @@ async function loadProviders() {
 
 async function handleSubmit() {
   if (!email.value) {
-    displayError('Please enter your email address')
+    displayError('Enter your email address.')
     return
   }
   if (!password.value) {
-    displayError('Please enter your password')
+    displayError('Enter your password.')
     return
   }
   loading.value = true
@@ -174,7 +174,7 @@ async function handleSubmit() {
     const referer = (route.query.referer as string | undefined) || '/'
     await KINOTIC_UI.navigate(referer)
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Invalid credentials'
+    const message = err instanceof Error ? err.message : 'Wrong email or password.'
     displayError(message)
     password.value = ''
   } finally {
