@@ -182,15 +182,15 @@ public class UseTurn {
     }
 
     /**
-     * Streams a view the assistant built, for the page to load.
-     */
-    /**
      * Shows the user the page at {@code url} beside the conversation, where the chat has room for it.
      */
     public void reportPreview(String url) {
         toolEvents.emitNext(UseEvent.preview(url), retryConcurrentEmit());
     }
 
+    /**
+     * Streams a view the assistant built, for the page to load.
+     */
     public void reportView(UseViewInfo view) {
         toolEvents.emitNext(UseEvent.view(view), retryConcurrentEmit());
     }

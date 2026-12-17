@@ -1,6 +1,7 @@
 package org.kinotic.management.internal.api.ee.services;
 
 import io.vertx.core.Vertx;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.ee.services.use.UseBuildBudget;
 import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
@@ -37,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Component
+@Slf4j
 public class DefaultOrganizationUseService extends AbstractUseService<OrganizationParticipant> implements OrganizationUseService {
 
     private final SecurityContext securityContext;
@@ -178,7 +180,9 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                                     .content()
                                                     .collect(Collectors.joining());
                         return Future.fromCompletionStage(built.toFuture(), vertx.getOrCreateContext())
-                                     .eventually(() -> buildBudget.recordSpend(organizationId, turn.usage().since(before)));
+                                     .eventually(() -> buildBudget.recordSpend(organizationId, turn.usage().since(before))
+                                                                  .onFailure(e -> log.warn("Could not record what a build of organization {} cost",
+                                                                                           organizationId, e)));
                     });
                 });
     }

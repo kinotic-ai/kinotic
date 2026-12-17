@@ -54,7 +54,9 @@ public class UseBuildBudget {
                                                  && organization < microDollars(build.getWeeklyBudget().multiply(ORGANIZATION_SHARE));
                             if (!withinGuarantee && !withinPool) {
                                 throw new UseUnavailableException("The building Kin does for free is used up for now. "
-                                                                  + "More is released each day, and all of it again on Monday.");
+                                                                  + "More is released each day, and all of it again on Monday. "
+                                                                  + "Until then the application can be built with a coding "
+                                                                  + "agent of the organization's own.");
                             }
                             return null;
                         });

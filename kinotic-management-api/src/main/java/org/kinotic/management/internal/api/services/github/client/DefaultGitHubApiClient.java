@@ -20,6 +20,7 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.management.api.model.github.GitHubToken;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.management.internal.api.services.GitFile;
 import org.kinotic.management.internal.api.services.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
@@ -174,6 +175,8 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     // the entries that change the base tree into one holding the files: an existing file keeps its mode, and a file
     // to delete is an entry with a null sha, which GitHub accepts only for a path the base tree holds
     private static JsonArray changedEntries(List<GitFile> files, JsonObject baseTree) {
+        Validate.validState(!baseTree.getBoolean("truncated", false),
+                            "The repository holds more files than GitHub lists, so a commit cannot tell the files it replaces");
         Map<String, String> modes = new HashMap<>();
         baseTree.getJsonArray("tree", new JsonArray()).stream()
                 .map(JsonObject.class::cast)

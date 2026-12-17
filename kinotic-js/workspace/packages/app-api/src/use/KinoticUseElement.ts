@@ -263,7 +263,9 @@ export class KinoticUseElement extends HTMLElement {
         return this.preview.querySelector('iframe')!.getAttribute('src')
     }
 
-    public set previewUrl(url: string | null) {
+    public set previewUrl(value: string | null) {
+        // a page is framed and linked only at a web address, never at one that runs script in this page
+        const url = value && /^https?:\/\//i.test(value) ? value : null
         const frame = this.preview.querySelector('iframe')!
         const external = this.preview.querySelector('.external') as HTMLAnchorElement
         frame.hidden = !url;
@@ -563,13 +565,16 @@ export class KinoticUseElement extends HTMLElement {
     // shows the page beside the conversation where the chat has the room, and links to it in the chat
     private showPreview(url: string): void {
         this.previewUrl = url
-        const card = element('a', 'card served') as HTMLAnchorElement
-        card.href = url
-        card.target = '_blank'
-        card.rel = 'noopener'
-        card.innerHTML = icon(ICON_EXTERNAL, 14)
-        card.append(element('span', '', url))
-        this.add(card)
+        const shown = this.previewUrl
+        if (shown) {
+            const card = element('a', 'card served') as HTMLAnchorElement
+            card.href = shown
+            card.target = '_blank'
+            card.rel = 'noopener'
+            card.innerHTML = icon(ICON_EXTERNAL, 14)
+            card.append(element('span', '', shown))
+            this.add(card)
+        }
     }
 
     // adds a step to the collapsed list of the work under way, whose one line names the step being taken

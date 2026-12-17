@@ -78,7 +78,7 @@ public class UseBuilderTools {
                         "Lists the path of every file in a project's repository on its default branch.",
                         "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + "}, \"required\": [\"projectId\"]}",
                         CALL_TIMEOUT,
-                        (input, turn) -> files(input, turn).compose(files -> files.host().findFiles(files.project()))
+                        (input, turn) -> project(input, turn).compose(project -> host(project).findFiles(project))
                                                            .map(tree -> String.join("\n", tree.paths())
                                                                         + (tree.truncated() ? "\n(the repository holds more files than are listed)" : ""))),
                 new UseFunctionTool(
@@ -130,8 +130,8 @@ public class UseBuilderTools {
     private Future<String> readFiles(Map<String, Object> input, UseTurn turn) {
         List<String> paths = strings(input.get("paths"));
         Validate.isTrue(!paths.isEmpty() && paths.size() <= MAX_FILES_READ, "Name 1 to %d files to read", MAX_FILES_READ);
-        return files(input, turn).compose(files -> {
-            List<Future<String>> contents = paths.stream().map(path -> files.host().findFile(files.project(), path)).toList();
+        return project(input, turn).compose(project -> {
+            List<Future<String>> contents = paths.stream().map(path -> host(project).findFile(project, path)).toList();
             return Future.all(contents).map(read -> {
                 StringBuilder ret = new StringBuilder();
                 for (int i = 0; i < paths.size(); i++) {
@@ -154,7 +154,8 @@ public class UseBuilderTools {
     private Future<String> writeFiles(Map<String, Object> input, UseTurn turn) {
         String message = Validate.notBlank((String) input.get("message"), "message is required");
         List<GitFile> written = objects(input.get("files")).stream()
-                                                            .map(file -> new GitFile(file.getString("path"), file.getString("content")))
+                                                            .map(file -> new GitFile(Validate.notBlank(file.getString("path"), "A file has no path"),
+                                                                                     file.getString("content")))
                                                             .toList();
         // each edited file's edits, in the order they were given
         Map<String, List<JsonObject>> edits = objects(input.get("edits")).stream()
@@ -162,15 +163,15 @@ public class UseBuilderTools {
         Validate.isTrue(!written.isEmpty() || !edits.isEmpty(), "files or edits are required");
         written.forEach(file -> Validate.isTrue(!edits.containsKey(file.path()),
                                                 "%s is both written whole and edited; do one or the other", file.path()));
-        return files(input, turn).compose(files -> {
+        return project(input, turn).compose(project -> {
             List<Future<GitFile>> edited = edits.entrySet().stream()
-                    .map(entry -> files.host().findFile(files.project(), entry.getKey())
+                    .map(entry -> host(project).findFile(project, entry.getKey())
                                        .map(content -> new GitFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
                     .toList();
             return Future.all(edited).compose(read -> {
                 List<GitFile> commit = new ArrayList<>(written);
                 edited.forEach(file -> commit.add(file.result()));
-                return files.host().commitFiles(files.project(), message, commit);
+                return host(project).commitFiles(project, message, commit);
             });
         }).map(commitSha -> "Committed " + commitSha + "; its deployment has started.");
     }
@@ -193,7 +194,7 @@ public class UseBuilderTools {
     private Future<String> waitForDeployment(Map<String, Object> input, UseTurn turn) {
         String commitSha = Validate.notBlank((String) input.get("commitSha"), "commitSha is required");
         long deadline = System.nanoTime() + DEPLOYMENT_TIMEOUT.toNanos();
-        return files(input, turn).compose(files -> awaitDeployment(files.project(), commitSha, deadline, turn, null))
+        return project(input, turn).compose(project -> awaitDeployment(project, commitSha, deadline, turn, null))
                                  .compose(deployment -> {
                                      Future<String> ret;
                                      if (deployment == null) {
@@ -267,8 +268,8 @@ public class UseBuilderTools {
         return state.getObservedGeneration() >= state.getGeneration() && serving.equals(state.getObserved());
     }
 
-    // the project a call names, of the organization of the member the turn is answered for, with its host's files
-    private Future<ProjectFiles> files(Map<String, Object> input, UseTurn turn) {
+    // the project a call names, of the organization of the member the turn is answered for
+    private Future<Project> project(Map<String, Object> input, UseTurn turn) {
         String projectId = Validate.notBlank((String) input.get("projectId"), "projectId is required");
         String organizationId = turn.requireParticipant(OrganizationParticipant.class).getOrganizationId();
         return projectRepository.findById(projectId, organizationId).map(project -> {
@@ -276,11 +277,15 @@ public class UseBuilderTools {
             Validate.validState(project.getRepoFullName() != null, "The project %s has no repository yet", projectId);
             // the delete job is taking the project's deployment and, on Gitea, its repository away
             Validate.validState(!project.isDeleting(), "The project %s is being deleted", projectId);
-            ProjectRepoFiles host = repoFiles.get(project.getRepoHost());
-            Validate.validState(host != null, "The project %s is hosted on %s, which this server is not configured for",
-                                projectId, project.getRepoHost());
-            return new ProjectFiles(project, host);
+            return project;
         });
+    }
+
+    private ProjectRepoFiles host(Project project) {
+        ProjectRepoFiles ret = repoFiles.get(project.getRepoHost());
+        Validate.validState(ret != null, "The project %s is hosted on %s, which this server is not configured for",
+                            project.getId(), project.getRepoHost());
+        return ret;
     }
 
     private static List<String> strings(Object array) {
@@ -290,8 +295,5 @@ public class UseBuilderTools {
     @SuppressWarnings("unchecked")
     private static List<JsonObject> objects(Object array) {
         return array == null ? List.of() : ((List<Object>) array).stream().map(item -> new JsonObject((Map<String, Object>) item)).toList();
-    }
-
-    private record ProjectFiles(Project project, ProjectRepoFiles host) {
     }
 }
