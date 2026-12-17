@@ -44,13 +44,13 @@ function organizationPage(path: string, sidebar: SidebarItemMeta, children: Rout
 }
 
 const pageRoutes: RouteRecordRaw[] = [
-  organizationPage('/quickstart', organizationItem('Quickstart', Zap, 5, 'Getting started'), [
-    {
-      name: 'quickstart',
-      path: '',
-      component: () => import('@/pages/QuickstartPage.vue')
-    }
-  ]),
+  {
+    // full screen, so it has no layout record; its sidebar item is how a member gets back to it
+    name: 'onboarding',
+    path: '/onboarding',
+    component: () => import('@/pages/OnboardingPage.vue'),
+    meta: { sidebar: organizationItem('Onboarding', Zap, 5, 'Getting started') } as RouteMeta
+  },
 
   organizationPage('/applications', organizationItem('Applications', LayoutGrid, 10, 'Organization'), [
     {
