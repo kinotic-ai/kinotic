@@ -9,6 +9,7 @@ import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
 import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.services.OrganizationScopedCrudService;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.idl.api.annotations.McpTool;
 
 import java.util.List;
@@ -30,7 +31,8 @@ import java.util.List;
  * that have ended, which leaves the run of the delete as its record. The delete completes when
  * the job does and fails with the job's failure. A job that fails after it marked the application leaves it
  * marked, with whatever the job had not yet deleted; deleting it again continues. A delete made while the
- * job runs for the application is refused.
+ * job runs for the application is refused. {@link #startDelete} starts the same job and answers with its run
+ * while it executes.
  */
 @Publish
 @McpTool
@@ -101,5 +103,16 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      *         application in the caller's organization, or Kinotic holds no registration with {@code provider}
      */
     Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp);
+
+    /**
+     * Starts the job that deletes the application, as {@link #deleteById} does, and answers once the run and its
+     * tasks are recorded, while the job executes. The run is followed through {@link JobMonitoringService}, and its
+     * outcome is the delete's.
+     *
+     * @param id the id of the application to delete
+     * @return the run deleting the application, or null when the caller's organization has no application with the
+     *         id; fails while a run is deleting the application
+     */
+    Future<JobRun> startDelete(String id);
 
 }
