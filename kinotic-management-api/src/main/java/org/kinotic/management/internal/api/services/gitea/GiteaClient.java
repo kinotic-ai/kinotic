@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpMethod;
+import io.vertx.core.json.Json;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.client.HttpRequest;
@@ -14,14 +15,30 @@ import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.core.api.crud.Page;
 import org.kinotic.management.api.config.GiteaProperties;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.api.model.git.GitEntry;
+import org.kinotic.management.api.model.git.GitEntryType;
+import org.kinotic.management.api.model.git.GitFile;
+import org.kinotic.management.api.model.git.GitRef;
+import org.kinotic.management.api.model.git.GitRefType;
+import org.kinotic.management.api.services.ProjectCodeService;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -49,7 +66,10 @@ public class GiteaClient {
     // The glob that names every branch, nested ones included, and the one that names every tag
     private static final String ALL_BRANCHES = "**";
     private static final String ALL_TAGS = "*";
-    private static final int REPOSITORY_PAGE_SIZE = 50;
+    private static final int PAGE_SIZE = 50;
+    private static final int BINARY_DETECTION_LENGTH = 8000;
+    // Gitea's [git] COMMITS_RANGE_SIZE, which no deployment changes: the size of its pages of commits
+    private static final int COMMIT_PAGE_SIZE = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Vertx vertx;
@@ -240,31 +260,242 @@ public class GiteaClient {
      * 0 for an organization that doesn't exist.
      */
     public Future<Long> findOrganizationSize(String name) {
-        return findOrganizationSize(name, 1, 0L);
+        // Gitea reports a repository's size in KiB
+        return findAll("/orgs/" + name + "/repos", "list the repositories of " + name)
+                .map(repositories -> repositories.stream()
+                                                 .mapToLong(repository -> repository.getLong("size", 0L) * 1024)
+                                                 .sum());
     }
 
-    // Gitea pages the repository list; an empty page ends it
-    private Future<Long> findOrganizationSize(String name, int page, long found) {
-        return send(HttpMethod.GET, "/orgs/" + name + "/repos?limit=" + REPOSITORY_PAGE_SIZE + "&page=" + page, null)
-                .compose(response -> {
-                    Future<Long> ret;
-                    if (response.statusCode() == 404) {
-                        ret = Future.succeededFuture(found);
-                    } else {
-                        ret = expect(response, "list the repositories of " + name, 200).compose(v -> {
-                            JsonArray repositories = response.bodyAsJsonArray();
-                            // Gitea reports a repository's size in KiB
-                            long size = repositories.stream()
-                                                    .map(JsonObject.class::cast)
-                                                    .mapToLong(repository -> repository.getLong("size", 0L) * 1024)
-                                                    .sum();
-                            return repositories.isEmpty()
-                                    ? Future.succeededFuture(found)
-                                    : findOrganizationSize(name, page + 1, found + size);
-                        });
-                    }
-                    return ret;
+    /** The branches then the tags of the repository; none for one with no commit or that doesn't exist. */
+    public Future<List<GitRef>> findRefs(String fullName) {
+        return findAll("/repos/" + fullName + "/branches", "list the branches of " + fullName)
+                .compose(branches -> findAll("/repos/" + fullName + "/tags", "list the tags of " + fullName)
+                        .map(tags -> {
+                            List<GitRef> ret = new ArrayList<>();
+                            for (JsonObject branch : branches) {
+                                ret.add(new GitRef(branch.getString("name"), GitRefType.BRANCH,
+                                                          branch.getJsonObject("commit").getString("id")));
+                            }
+                            for (JsonObject tag : tags) {
+                                ret.add(new GitRef(tag.getString("name"), GitRefType.TAG,
+                                                          tag.getJsonObject("commit").getString("sha")));
+                            }
+                            return ret;
+                        }));
+    }
+
+    /**
+     * The entries of the directory at {@code path} of the repository as it is at {@code ref}, directories first and
+     * each group by name; none when the repository has no such path at the ref.
+     *
+     * @param path the directory's path from the root of the repository, empty for the root
+     * @throws IllegalArgumentException when the path names a file
+     */
+    public Future<List<GitEntry>> findEntries(String fullName, String ref, String path) {
+        return findContents(fullName, ref, path).map(contents -> {
+            List<GitEntry> ret = new ArrayList<>();
+            if (contents instanceof JsonArray entries) {
+                for (Object each : entries) {
+                    JsonObject entry = (JsonObject) each;
+                    GitEntryType type = entryType(entry.getString("type"));
+                    // Gitea gives a link the size of the path it holds
+                    ret.add(new GitEntry(entry.getString("name"), entry.getString("path"), type,
+                                                type == GitEntryType.FILE ? entry.getLong("size", 0L) : 0L));
+                }
+                ret.sort(Comparator.comparing((GitEntry entry) -> entry.getType() != GitEntryType.DIRECTORY)
+                                   .thenComparing(GitEntry::getName));
+            } else if (contents != null) {
+                throw new IllegalArgumentException(path + " is a file of " + fullName);
+            }
+            return ret;
+        });
+    }
+
+    /**
+     * The file at {@code path} of the repository as it is at {@code ref}, with its text when it is text of at most
+     * {@link ProjectCodeService#MAX_FILE_SIZE} bytes; null when the repository has no such path at the ref.
+     *
+     * @throws IllegalArgumentException when the path names a directory
+     */
+    public Future<GitFile> findFile(String fullName, String ref, String path) {
+        Validate.notBlank(path, "path must not be blank");
+        return findContents(fullName, ref, path).map(contents -> {
+            GitFile ret = null;
+            if (contents instanceof JsonObject file) {
+                long size = file.getLong("size", 0L);
+                // Gitea leaves out the content of a blob over its own limit, and of an entry that is no file
+                String encoded = file.getString("content");
+                byte[] bytes = encoded != null ? Base64.getDecoder().decode(encoded) : null;
+                boolean binary = bytes != null && isBinary(bytes);
+                boolean text = bytes != null && !binary && size <= ProjectCodeService.MAX_FILE_SIZE;
+                ret = new GitFile(file.getString("path"), size, binary,
+                                         text ? new String(bytes, StandardCharsets.UTF_8) : null);
+            } else if (contents != null) {
+                throw new IllegalArgumentException(path + " is a directory of " + fullName);
+            }
+            return ret;
+        });
+    }
+
+    /**
+     * A page of the commits of the repository reachable from {@code ref}, newest first; empty for a repository with
+     * no commit.
+     *
+     * @param path       limits the page to the commits that changed this file or directory; empty for every commit
+     * @param pageNumber the page to return, the first being 0
+     * @param pageSize   how many commits a page holds, at most {@link ProjectCodeService#MAX_COMMIT_PAGE_SIZE}
+     */
+    public Future<Page<GitCommit>> findCommits(String fullName, String ref, String path, int pageNumber, int pageSize) {
+        Validate.inclusiveBetween(1, ProjectCodeService.MAX_COMMIT_PAGE_SIZE, pageSize,
+                                  "pageSize must be between 1 and " + ProjectCodeService.MAX_COMMIT_PAGE_SIZE);
+        Validate.isTrue(pageNumber >= 0, "pageNumber must not be negative");
+        // Gitea pages a list filtered by a path in its own size whatever limit is asked for, so every list is read
+        // in pages of that size and the page asked for is cut from the one or two that hold it
+        long first = (long) pageNumber * pageSize;
+        Validate.isTrue(first / COMMIT_PAGE_SIZE < Integer.MAX_VALUE, "pageNumber is too large");
+        int giteaPage = (int) (first / COMMIT_PAGE_SIZE) + 1;
+        int offset = (int) (first % COMMIT_PAGE_SIZE);
+        Future<Page<GitCommit>> read;
+        if (offset + pageSize > COMMIT_PAGE_SIZE) {
+            // both of Gitea's pages are read at the commit the ref names now, so a push between the two reads
+            // cannot shift the second against the first
+            read = findCommitPage(fullName, ref, "", 1, 1).compose(head -> {
+                Future<Page<GitCommit>> ret;
+                if (head.getContent().isEmpty()) {
+                    ret = Future.succeededFuture(head);
+                } else {
+                    String sha = head.getContent().getFirst().getSha();
+                    ret = findCommitPage(fullName, sha, path, giteaPage, COMMIT_PAGE_SIZE).compose(page -> {
+                        Future<Page<GitCommit>> both;
+                        if (page.getContent().size() == COMMIT_PAGE_SIZE) {
+                            both = findCommitPage(fullName, sha, path, giteaPage + 1, COMMIT_PAGE_SIZE).map(next -> {
+                                List<GitCommit> commits = new ArrayList<>(page.getContent());
+                                commits.addAll(next.getContent());
+                                return new Page<>(commits, page.getTotalElements());
+                            });
+                        } else {
+                            both = Future.succeededFuture(page);
+                        }
+                        return both;
+                    });
+                }
+                return ret;
+            });
+        } else {
+            read = findCommitPage(fullName, ref, path, giteaPage, COMMIT_PAGE_SIZE);
+        }
+        return read.map(commits -> new Page<>(commits.getContent().stream().skip(offset).limit(pageSize).toList(),
+                                              commits.getTotalElements()));
+    }
+
+    // One of Gitea's pages of commits, the first being 1; a list filtered by a path holds COMMIT_PAGE_SIZE whatever the limit
+    private Future<Page<GitCommit>> findCommitPage(String fullName, String ref, String path, int giteaPage, int limit) {
+        // stat, verification and files each cost Gitea a Git call per commit for what a commit list leaves out
+        String uri = "/repos/" + fullName + "/commits?stat=false&verification=false&files=false"
+                     + "&sha=" + encode(ref)
+                     + (path.isEmpty() ? "" : "&path=" + encode(path))
+                     + "&limit=" + limit + "&page=" + giteaPage;
+        return send(HttpMethod.GET, uri, null).compose(response -> {
+            Future<Page<GitCommit>> ret;
+            // 409: Gitea's answer for a repository with no commit
+            if (response.statusCode() == 409) {
+                ret = Future.succeededFuture(new Page<>(List.of(), 0L));
+            } else {
+                ret = expect(response, "list the commits of " + fullName, 200).map(v -> {
+                    List<GitCommit> commits = response.bodyAsJsonArray().stream()
+                                                             .map(JsonObject.class::cast)
+                                                             .map(GiteaClient::commit)
+                                                             .toList();
+                    return new Page<>(commits, Long.parseLong(response.getHeader("X-Total-Count")));
                 });
+            }
+            return ret;
+        });
+    }
+
+    private static GitCommit commit(JsonObject commit) {
+        JsonObject details = commit.getJsonObject("commit");
+        JsonObject author = details.getJsonObject("author");
+        return new GitCommit(commit.getString("sha"), details.getString("message"), author.getString("name"),
+                                    Date.from(OffsetDateTime.parse(author.getString("date")).toInstant()));
+    }
+
+    private static GitEntryType entryType(String type) {
+        return switch (type) {
+            case "file" -> GitEntryType.FILE;
+            case "dir" -> GitEntryType.DIRECTORY;
+            case "symlink" -> GitEntryType.SYMLINK;
+            case "submodule" -> GitEntryType.SUBMODULE;
+            default -> throw new IllegalStateException("Gitea answered an entry of the unknown type " + type);
+        };
+    }
+
+    // Git's own test: a NUL among the first bytes of a blob marks it as binary
+    private static boolean isBinary(byte[] bytes) {
+        boolean ret = false;
+        for (int i = 0; i < Math.min(bytes.length, BINARY_DETECTION_LENGTH) && !ret; i++) {
+            ret = bytes[i] == 0;
+        }
+        return ret;
+    }
+
+    /**
+     * What Gitea holds at {@code path} of the repository as it is at {@code ref}: a {@link JsonArray} of the entries
+     * of a directory, a {@link JsonObject} for anything else, or null when the repository has no such path at the ref.
+     */
+    private Future<Object> findContents(String fullName, String ref, String path) {
+        Validate.notBlank(ref, "ref must not be blank");
+        StringBuilder uri = new StringBuilder("/repos/").append(fullName).append("/contents");
+        if (!path.isEmpty()) {
+            for (String segment : path.split("/", -1)) {
+                // a segment Gitea or a proxy before it would resolve reaches a path other than the one asked for
+                Validate.isTrue(!segment.isEmpty() && !segment.equals(".") && !segment.equals(".."),
+                                "%s is not a path of a repository", path);
+                // a + is a space only in a query, so in a path the space is written as %20
+                uri.append('/').append(encode(segment).replace("+", "%20"));
+            }
+        }
+        uri.append("?ref=").append(encode(ref));
+        return send(HttpMethod.GET, uri.toString(), null).compose(response -> response.statusCode() == 404
+                ? Future.succeededFuture()
+                : expect(response, "read " + path + " of " + fullName, 200).map(v -> Json.decodeValue(response.bodyAsBuffer())));
+    }
+
+    /**
+     * Every element of the list Gitea pages at {@code uri}, which has no query; none when what is listed doesn't
+     * exist.
+     */
+    private Future<List<JsonObject>> findAll(String uri, String operation) {
+        return findAll(uri, operation, 1, new ArrayList<>());
+    }
+
+    // An empty page ends the list
+    private Future<List<JsonObject>> findAll(String uri, String operation, int page, List<JsonObject> found) {
+        return send(HttpMethod.GET, uri + "?limit=" + PAGE_SIZE + "&page=" + page, null).compose(response -> {
+            Future<List<JsonObject>> ret;
+            if (response.statusCode() == 404) {
+                ret = Future.succeededFuture(found);
+            } else {
+                ret = expect(response, operation, 200).compose(v -> {
+                    // Gitea answers null for the branches of a repository with no commit
+                    JsonArray elements = response.bodyAsJsonArray();
+                    Future<List<JsonObject>> more;
+                    if (elements == null || elements.isEmpty()) {
+                        more = Future.succeededFuture(found);
+                    } else {
+                        elements.forEach(element -> found.add((JsonObject) element));
+                        more = findAll(uri, operation, page + 1, found);
+                    }
+                    return more;
+                });
+            }
+            return ret;
+        });
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     // A token this client created is named kinotic-<creation time in milliseconds>-<uuid>

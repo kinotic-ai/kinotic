@@ -11,7 +11,15 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.management.api.config.GiteaProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.core.api.crud.Page;
 import org.kinotic.management.api.model.ProjectRepoToken;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.api.model.git.GitEntry;
+import org.kinotic.management.api.model.git.GitEntryType;
+import org.kinotic.management.api.model.git.GitFile;
+import org.kinotic.management.api.model.git.GitRef;
+import org.kinotic.management.api.model.git.GitRefType;
+import org.kinotic.management.api.services.ProjectCodeService;
 import org.kinotic.management.api.services.GiteaStorageService;
 import org.kinotic.management.internal.api.services.gitea.DefaultGiteaStorageService;
 import org.kinotic.management.internal.api.services.gitea.GiteaClient;
@@ -33,7 +41,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -42,6 +53,9 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,8 +63,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Exercises {@link GiteaProjectRepoService} against a real Gitea, the image compose.gitea.yml runs: what the tokens it
  * issues grant, what the credential a granted request is forwarded with reaches, what deleting a project's
  * repository leaves behind, which the {@code project-delete} job relies on, what a repository refuses and still does
- * while a move to another host copies it, and when an organization has used its storage. Skips when Docker is
- * unavailable.
+ * while a move to another host copies it, and when an organization has used its storage; and what
+ * {@link GiteaClient} reads of a repository's code. Skips when Docker is unavailable.
  */
 class GiteaProjectRepoServiceIntegrationTest {
 
@@ -234,6 +248,128 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertFalse(hasRoom);
     }
 
+    @Test
+    void aRepositoryIsReadAtItsBranchesTagsAndCommits() throws Exception {
+        Project project = projectWithRepository("org-" + suffix());
+        String name = project.getRepoFullName();
+        post("/api/v1/repos/" + name + "/tags", new JsonObject().put("tag_name", "v1").put("target", "main"));
+        post("/api/v1/repos/" + name + "/branches",
+             new JsonObject().put("new_branch_name", "feature/next").put("old_branch_name", "main"));
+        byte[] large = new byte[(int) ProjectCodeService.MAX_FILE_SIZE + 1];
+        Arrays.fill(large, (byte) 'a');
+        await(giteaClient.changeFiles(name, "feature/next", "Add sources", new JsonArray()
+                .add(file("src/a dir/ü#?+.ts", "const x = 1\n".getBytes(StandardCharsets.UTF_8)))
+                .add(file("src/logo.bin", new byte[]{'a', 0, 'b'}))
+                .add(file("src/large.txt", large))
+                .add(file("src/large.bin", new byte[large.length]))
+                .add(file("zebra.txt", "z".getBytes(StandardCharsets.UTF_8)))));
+
+        List<GitRef> refs = await(giteaClient.findRefs(name));
+        assertEquals(List.of("feature/next", "main", "v1"), refs.stream().map(GitRef::getName).toList());
+        assertEquals(List.of(GitRefType.BRANCH, GitRefType.BRANCH, GitRefType.TAG),
+                     refs.stream().map(GitRef::getType).toList());
+        String tagged = refs.get(2).getCommitSha();
+        assertEquals(refs.get(1).getCommitSha(), tagged);
+        assertNotEquals(refs.get(0).getCommitSha(), tagged);
+
+        // the tag and the commit it names hold what main did when it was tagged
+        assertEquals(List.of("first.txt"), names(await(giteaClient.findEntries(name, "v1", ""))));
+        assertEquals(List.of("first.txt"), names(await(giteaClient.findEntries(name, tagged, ""))));
+        List<GitEntry> root = await(giteaClient.findEntries(name, "feature/next", ""));
+        assertEquals(List.of("src", "first.txt", "zebra.txt"), names(root));
+        assertEquals(GitEntryType.DIRECTORY, root.get(0).getType());
+        assertEquals(GitEntryType.FILE, root.get(1).getType());
+        assertEquals(List.of("a dir", "large.bin", "large.txt", "logo.bin"), names(await(giteaClient.findEntries(name, "feature/next", "src"))));
+        GitEntry nested = await(giteaClient.findEntries(name, "feature/next", "src/a dir")).get(0);
+        assertEquals("src/a dir/ü#?+.ts", nested.getPath());
+        assertEquals(12, nested.getSize());
+
+        GitFile text = await(giteaClient.findFile(name, "feature/next", nested.getPath()));
+        assertEquals("const x = 1\n", text.getContent());
+        assertFalse(text.isBinary());
+        assertEquals(12, text.getSize());
+        GitFile binary = await(giteaClient.findFile(name, "feature/next", "src/logo.bin"));
+        assertTrue(binary.isBinary());
+        assertNull(binary.getContent());
+        GitFile largeBinary = await(giteaClient.findFile(name, "feature/next", "src/large.bin"));
+        assertTrue(largeBinary.isBinary());
+        assertNull(largeBinary.getContent());
+        GitFile tooLarge = await(giteaClient.findFile(name, "feature/next", "src/large.txt"));
+        assertFalse(tooLarge.isBinary());
+        assertNull(tooLarge.getContent());
+        assertEquals(large.length, tooLarge.getSize());
+
+        // what the ref does not hold
+        assertNull(await(giteaClient.findFile(name, "main", "zebra.txt")));
+        assertTrue(await(giteaClient.findEntries(name, "main", "src")).isEmpty());
+        assertTrue(await(giteaClient.findEntries(name, "no-such-ref", "")).isEmpty());
+        // a path that names the other sort of entry, and one that leaves the repository
+        assertThrows(ExecutionException.class, () -> await(giteaClient.findEntries(name, "main", "first.txt")));
+        assertThrows(ExecutionException.class, () -> await(giteaClient.findFile(name, "feature/next", "src")));
+        assertThrows(IllegalArgumentException.class, () -> giteaClient.findFile(name, "main", "../main/first.txt"));
+        assertThrows(IllegalArgumentException.class, () -> giteaClient.findEntries(name, "main", "src//a"));
+
+        Page<GitCommit> newest = await(giteaClient.findCommits(name, "feature/next", "", 0, 1));
+        assertEquals(2, newest.getTotalElements());
+        assertEquals(1, newest.getContent().size());
+        assertEquals("Add sources", newest.getContent().get(0).getMessage().trim());
+        assertEquals(refs.get(0).getCommitSha(), newest.getContent().get(0).getSha());
+        assertEquals("kinotic_admin", newest.getContent().get(0).getAuthorName());
+        assertNotNull(newest.getContent().get(0).getAuthored());
+        Page<GitCommit> older = await(giteaClient.findCommits(name, "feature/next", "", 1, 1));
+        assertEquals(tagged, older.getContent().get(0).getSha());
+        // only the first commit changed first.txt, and main has only that commit
+        assertEquals(List.of(tagged), await(giteaClient.findCommits(name, "feature/next", "first.txt", 0, 10))
+                .getContent().stream().map(GitCommit::getSha).toList());
+        assertEquals(1, await(giteaClient.findCommits(name, "main", "", 0, 10)).getTotalElements());
+    }
+
+    @Test
+    void commitsArePagedInTheSizeAskedForWithAndWithoutAPath() throws Exception {
+        Project project = emptyRepository("org-" + suffix());
+        String name = project.getRepoFullName();
+        // more commits than one of Gitea's own pages holds, each adding a file to the same directory
+        int count = 2 * ProjectCodeService.MAX_COMMIT_PAGE_SIZE + 5;
+        for (int i = 1; i <= count; i++) {
+            await(commit(project, "dir/file-" + i));
+        }
+
+        for (String path : List.of("", "dir")) {
+            for (int pageSize : List.of(20, ProjectCodeService.MAX_COMMIT_PAGE_SIZE)) {
+                List<String> messages = new ArrayList<>();
+                Page<GitCommit> page;
+                int pageNumber = 0;
+                do {
+                    page = await(giteaClient.findCommits(name, "main", path, pageNumber++, pageSize));
+                    assertEquals(count, page.getTotalElements());
+                    assertTrue(page.getContent().size() <= pageSize);
+                    page.getContent().forEach(each -> messages.add(each.getMessage().trim()));
+                } while (!page.getContent().isEmpty());
+                // every commit once, newest first, whatever the page size
+                List<String> expected = new ArrayList<>();
+                for (int i = count; i >= 1; i--) {
+                    expected.add("Add dir/file-" + i);
+                }
+                assertEquals(expected, messages);
+            }
+        }
+        assertThrows(IllegalArgumentException.class,
+                     () -> giteaClient.findCommits(name, "main", "", 0, ProjectCodeService.MAX_COMMIT_PAGE_SIZE + 1));
+    }
+
+    @Test
+    void aRepositoryWithNoCommitHasNothingToRead() throws Exception {
+        Project project = emptyRepository("org-" + suffix());
+        String name = project.getRepoFullName();
+
+        assertTrue(await(giteaClient.findRefs(name)).isEmpty());
+        assertTrue(await(giteaClient.findEntries(name, "main", "")).isEmpty());
+        assertNull(await(giteaClient.findFile(name, "main", "first.txt")));
+        Page<GitCommit> commits = await(giteaClient.findCommits(name, "main", "", 0, 10));
+        assertTrue(commits.getContent().isEmpty());
+        assertEquals(0, commits.getTotalElements());
+    }
+
     /** A project of a new organization whose repository holds one commit. */
     private static Project projectWithRepository(String organizationId) throws Exception {
         Project ret = emptyRepository(organizationId);
@@ -257,6 +393,26 @@ class GiteaProjectRepoServiceIntegrationTest {
                                           .put("path", path)
                                           .put("content", Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8)));
         return giteaClient.changeFiles(project.getRepoFullName(), "main", "Add " + path, new JsonArray().add(file));
+    }
+
+    private static JsonObject file(String path, byte[] content) {
+        return new JsonObject().put("operation", "create")
+                               .put("path", path)
+                               .put("content", Base64.getEncoder().encodeToString(content));
+    }
+
+    private static List<String> names(List<GitEntry> entries) {
+        return entries.stream().map(GitEntry::getName).toList();
+    }
+
+    /** Asks Gitea, as its administrator, to create what {@code body} describes at {@code path}. */
+    private static void post(String path, JsonObject body) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(giteaUrl + path))
+                                         .header("Authorization", basic("kinotic_admin", ADMIN_PASSWORD))
+                                         .header("Content-Type", "application/json")
+                                         .POST(HttpRequest.BodyPublishers.ofString(body.encode()))
+                                         .build();
+        assertEquals(201, http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
     }
 
     /** The status Gitea answers a fetch of the project's repository with, forwarded as a granted request is. */

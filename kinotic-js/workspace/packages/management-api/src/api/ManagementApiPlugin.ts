@@ -3,6 +3,7 @@ import { ApplicationService, type IApplicationService } from '@/api/services/IAp
 import { TenantService, type ITenantService } from '@/api/services/ITenantService'
 import { OrganizationFeatureFlagService, type IOrganizationFeatureFlagService } from '@/api/services/IOrganizationFeatureFlagService'
 import { ProjectService, type IProjectService } from '@/api/services/IProjectService'
+import { ProjectCodeService, type IProjectCodeService } from '@/api/services/IProjectCodeService'
 import { ProjectArtifactService, type IProjectArtifactService } from '@/api/services/deployment/IProjectArtifactService'
 import { MicroserviceDeploymentService, type IMicroserviceDeploymentService } from '@/api/services/deployment/IMicroserviceDeploymentService'
 import { UiDeploymentService, type IUiDeploymentService } from '@/api/services/deployment/IUiDeploymentService'
@@ -27,6 +28,7 @@ export interface IManagementApiExtension {
     tenants: ITenantService
     organizationFeatureFlags: IOrganizationFeatureFlagService
     projects: IProjectService
+    projectCode: IProjectCodeService
     projectArtifacts: IProjectArtifactService
     microserviceDeployments: IMicroserviceDeploymentService
     uiDeployments: IUiDeploymentService
@@ -54,6 +56,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             tenants: new TenantService(kinotic),
             organizationFeatureFlags: new OrganizationFeatureFlagService(kinotic),
             projects: new ProjectService(kinotic),
+            projectCode: new ProjectCodeService(kinotic),
             projectArtifacts: new ProjectArtifactService(kinotic),
             microserviceDeployments: new MicroserviceDeploymentService(kinotic),
             uiDeployments: new UiDeploymentService(kinotic),

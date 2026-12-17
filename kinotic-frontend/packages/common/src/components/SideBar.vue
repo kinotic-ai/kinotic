@@ -16,10 +16,12 @@ interface SidebarNavItem {
 /**
  * On small screens the sidebar is a drawer the header opens; {@code mobileOpen} slides it in
  * and {@code close} fires when the user picks an item or taps outside it. On wider screens
- * the drawer is always docked and those two are inert.
+ * the drawer is always docked and those two are inert. {@code hiddenRoutes} names the routes
+ * whose items are left out of the sidebar for the current scope.
  */
 const props = defineProps<{
   mobileOpen?: boolean
+  hiddenRoutes?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -47,6 +49,8 @@ watch(route, () => {
   generateSidebarItems()
   emit('close')
 }, { immediate: true })
+
+watch(() => props.hiddenRoutes, () => generateSidebarItems())
 
 /** Collapses or expands the docked sidebar; in the small-screen drawer it closes the drawer. */
 function toggleSidebar() {
@@ -101,6 +105,7 @@ function generateSidebarItems() {
   for (const record of router.getRoutes()) {
     const meta = record.meta?.sidebar as SidebarItemMeta | undefined
     if (group.value === null || meta?.group !== group.value) continue
+    if (typeof record.name === 'string' && props.hiddenRoutes?.includes(record.name)) continue
     const path = resolvePath(record.path)
     itemsByPath.set(path, { icon: meta.icon, label: meta.label, path, section: meta.section, order: meta.order })
   }

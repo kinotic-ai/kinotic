@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { type RouteMeta, type RouteRecordRaw } from 'vue-router'
-import { Bell, ChartLine, CloudUpload, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
+import { Bell, ChartLine, CloudUpload, FolderGit2, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, ListTree, Server, Settings, ShieldAlert, Table, User, Users, Zap } from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -235,6 +235,13 @@ const pageRoutes: RouteRecordRaw[] = [
         path: '',
         meta: { sidebar: projectItem('Overview', LayoutDashboard, 10) } as RouteMeta,
         component: () => import('@/pages/ProjectOverview.vue'),
+        props: true
+      },
+      {
+        name: 'project-code',
+        path: 'code',
+        meta: { sidebar: projectItem('Code', FolderGit2, 15) } as RouteMeta,
+        component: () => import('@/pages/ProjectCodePage.vue'),
         props: true
       },
       {

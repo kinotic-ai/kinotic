@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, markRaw, onMounted, ref, type Component } from 'vue'
+import { computed, markRaw, onMounted, ref, watch, type Component } from 'vue'
 import { Building2, LayoutGrid, Link, LogOut, User } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { MenuItem } from 'primevue/menuitem'
 import { createDebug, ProjectsIcon, SideBar, SidebarScope, SidebarUserMenu } from '@kinotic-ai/frontend-common'
+import { Kinotic } from '@kinotic-ai/core'
+import { RepoHostType } from '@kinotic-ai/management-api'
 import Header from './Header.vue'
 import { isDark as darkMode } from '@kinotic-ai/frontend-common'
 import { PROFILE_STATE } from '@/states/IProfileState'
@@ -60,6 +62,24 @@ const isDark = computed(() => darkMode.value)
 
 const isFullWidth = computed(() => route.meta.fullWidth === true)
 
+// The Code page reads only the repositories Kinotic hosts, so a project on another host has no Code item
+const projectHostedByKinotic = ref(false)
+const hiddenRoutes = computed(() => projectHostedByKinotic.value ? [] : ['project-code'])
+
+watch(() => route.params.projectId as string | undefined, async (projectId) => {
+    projectHostedByKinotic.value = false
+    if (projectId) {
+        try {
+            const project = await Kinotic.projects.findById(projectId)
+            if (projectId === route.params.projectId) {
+                projectHostedByKinotic.value = project?.repoHost === RepoHostType.GITEA
+            }
+        } catch (error) {
+            debug('Failed to load project %s: %O', projectId, error)
+        }
+    }
+}, { immediate: true })
+
 /**
  * Every scope's sidebar has the same shape: the row above the name leads to the parent
  * scope's landing page and is labelled with the parent's name, so the way up reads the
@@ -107,7 +127,7 @@ function scopeFor(group: string | null): SidebarScopeProps {
         <div class="fixed top-0 left-0 right-0 z-50 h-[64px]">
             <Header @toggle-nav="navOpen = !navOpen" />
         </div>
-        <SideBar ref="sidebarRef" :mobile-open="navOpen" @close="navOpen = false">
+        <SideBar ref="sidebarRef" :mobile-open="navOpen" :hidden-routes="hiddenRoutes" @close="navOpen = false">
             <template #scope="{ collapsed, group, toggle }">
                 <SidebarScope v-bind="scopeFor(group)" :collapsed="collapsed" @toggle="toggle" />
             </template>
