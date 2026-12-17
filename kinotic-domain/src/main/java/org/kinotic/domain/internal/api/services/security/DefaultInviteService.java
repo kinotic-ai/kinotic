@@ -295,6 +295,11 @@ public class DefaultInviteService implements InviteService {
     }
 
     @Override
+    public Future<Void> deletePendingInvites(String organizationId) {
+        return pendingInviteRepository.deleteAllForOrganization(organizationId);
+    }
+
+    @Override
     public Future<PendingInvite> findPendingInvite(String email, String organizationId, String applicationId) {
         Validate.notBlank(email, "email is required");
         Validate.notBlank(organizationId, "organizationId is required");

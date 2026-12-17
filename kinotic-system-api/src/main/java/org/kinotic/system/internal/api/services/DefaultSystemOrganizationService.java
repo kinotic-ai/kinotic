@@ -14,6 +14,8 @@ import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.management.api.services.OrganizationDeleteService;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.model.PendingInviteSummary;
 import org.kinotic.management.api.model.deployment.UiDeployment;
@@ -33,6 +35,7 @@ public class DefaultSystemOrganizationService implements SystemOrganizationServi
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
     private final OrganizationService organizationService;
+    private final OrganizationDeleteService organizationDeleteService;
 
     @Override
     public Future<Page<Organization>> findOrganizations(Pageable pageable) {
@@ -105,5 +108,10 @@ public class DefaultSystemOrganizationService implements SystemOrganizationServi
                                                                  Pageable pageable) {
         return inviteService.findPendingInvites(organizationId, applicationId, pageable)
                             .map(page -> page.map(PendingInviteSummary::from));
+    }
+
+    @Override
+    public Future<JobRun> startOrganizationDelete(String organizationId) {
+        return organizationDeleteService.startDelete(organizationId);
     }
 }

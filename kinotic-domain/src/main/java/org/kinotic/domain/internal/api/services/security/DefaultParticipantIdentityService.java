@@ -106,6 +106,11 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         return deleteAllSync(pageable -> identityRepository.findAllForApplication(organizationId, applicationId, pageable));
     }
 
+    @Override
+    public Future<Void> deleteAllForOrganization(String organizationId) {
+        return deleteAllSync(pageable -> identityRepository.findAllForOrganization(organizationId, pageable));
+    }
+
     // A delegate's connection is registered under the delegate's own id and acts with its owner's authority, so a
     // disabled owner's delegates lose their connections with it
     private Future<ParticipantIdentity> revokeConnectionsIfDisabled(ParticipantIdentity saved) {

@@ -8,6 +8,7 @@ import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.PendingInviteSummary;
 import org.kinotic.management.api.model.deployment.UiDeployment;
@@ -15,7 +16,7 @@ import org.kinotic.management.api.model.deployment.UiDeployment;
 import java.util.List;
 
 /**
- * Cross-organization reads for system users. Published in the system zone, which only
+ * Cross-organization reads for system users, and the delete of an organization. Published in the system zone, which only
  * SYSTEM participants may address, so every method takes the target organization explicitly
  * instead of resolving it from the caller's scope.
  */
@@ -148,4 +149,14 @@ public interface SystemOrganizationService {
     Future<Page<PendingInviteSummary>> findPendingInvites(String organizationId,
                                                                      String applicationId,
                                                                      Pageable pageable);
+
+    /**
+     * Starts the job that deletes the given organization with everything kept for it, as
+     * {@link org.kinotic.management.api.services.OrganizationDeleteService} describes, and answers once its run is
+     * recorded, while it executes. The run is listed among the system's job runs and outlives the organization.
+     *
+     * @param organizationId the organization to delete
+     * @return the run, null when no organization has the id; fails while a run is deleting the organization
+     */
+    Future<JobRun> startOrganizationDelete(String organizationId);
 }

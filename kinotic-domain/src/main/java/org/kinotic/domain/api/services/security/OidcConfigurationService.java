@@ -188,6 +188,13 @@ public interface OidcConfigurationService extends IdentifiableCrudService<OidcCo
     Future<Void> deleteAllForApplication(String organizationId, String applicationId);
 
     /**
+     * Deletes every configuration organization {@code organizationId} owns, of every owned kind, each with the client
+     * secret held for it. The bound participant must be one of the organization, and the delete of a configuration
+     * its members sign in through fails while an enabled member signs in by it alone.
+     */
+    Future<Void> deleteAllForOrganization(String organizationId);
+
+    /**
      * Saves the configuration as {@link #save(Object)} does and, when {@code clientSecret} is given, makes it
      * the secret the configuration sends its provider, replacing the one it had. The secret is held in the
      * owning organization's scope of the secret storage, keyed by the configuration's id, so it is never a

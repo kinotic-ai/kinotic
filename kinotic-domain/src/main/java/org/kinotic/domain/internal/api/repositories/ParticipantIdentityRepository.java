@@ -184,6 +184,15 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
         return findAll(pageable, b -> b.query(applicationFilter(organizationId, applicationId)));
     }
 
+    /**
+     * Every identity scoped to organization {@code organizationId} or to one of its applications: their users, their
+     * machines and the delegates authorized in them.
+     */
+    public Future<Page<ParticipantIdentity>> findAllForOrganization(String organizationId, Pageable pageable) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return findAll(pageable, b -> b.query(termFilter("organizationId", organizationId)));
+    }
+
     private Query applicationFilter(String organizationId, String applicationId) {
         return composeFilter(termFilter("organizationId", organizationId),
                              termFilter("applicationId", applicationId));

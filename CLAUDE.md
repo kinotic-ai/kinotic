@@ -169,7 +169,7 @@ keeps for an application's users goes with the application just as its users and
 is never left behind because its feature is switched off or unlicensed, or because it is hard to reach
 from the delete.
 
-The two jobs `DeleteJobRunner` runs (`application-delete`, `project-delete`) are where it happens. A
+The jobs `DeleteJobRunner` runs (`organization-delete`, `application-delete`, `project-delete`) are where it happens. A
 change that stores something new for an application or a project (an index, a record, a blob, a secret)
 adds its deletion in the same change: a task of the matching job, or a step of the worker that job hands
 off to (`ProjectDeployOrchestrator` removes a project's deployment). It also adds that data to

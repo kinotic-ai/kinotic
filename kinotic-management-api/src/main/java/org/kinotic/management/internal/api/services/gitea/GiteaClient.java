@@ -93,6 +93,14 @@ public class GiteaClient {
         });
     }
 
+    /**
+     * Deletes the organization {@code name}, which must hold no repository. Succeeds when it doesn't exist.
+     */
+    public Future<Void> deleteOrganization(String name) {
+        return send(HttpMethod.DELETE, "/orgs/" + name, null)
+                .compose(response -> expect(response, "delete the organization " + name, 204, 404));
+    }
+
     /** Creates the empty repository {@code owner/name}, whose default branch is created by its first commit. */
     public Future<CreatedRepository> createRepository(String owner, String name, String description, boolean isPrivate) {
         JsonObject body = new JsonObject().put("name", name)

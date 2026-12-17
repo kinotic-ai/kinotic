@@ -12,14 +12,18 @@ import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.FeatureFlagRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
+import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
@@ -49,6 +53,7 @@ import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
 import org.kinotic.management.api.services.WorkloadRemovalService;
+import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.sql.executor.MigrationExecutor;
 import org.springframework.stereotype.Component;
@@ -60,7 +65,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Deletes an application or a project with everything kept for it, each as a job run its organization can follow.
+ * Deletes an organization, an application or a project with everything kept for it, each as a job run its
+ * organization can follow.
  * Each task of a job deletes what is left of its part, so a run started after one that failed continues where that
  * one stopped.
  */
@@ -72,6 +78,7 @@ public class DeleteJobRunner {
     // how many projects, named query definitions or entity definitions a task reads at a time
     private static final int PAGE_SIZE = 50;
 
+    private final OrganizationService organizationService;
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
     private final AlertRepository alertRepository;
@@ -84,10 +91,13 @@ public class DeleteJobRunner {
     private final PasswordConfigurationService passwordConfigurationService;
     private final TenantRepository tenantRepository;
     private final FeatureFlagService featureFlagService;
+    private final FeatureFlagRepository featureFlagRepository;
     private final UseViewRepository useViewRepository;
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
     private final UsePreferenceRepository usePreferenceRepository;
+    private final UseMessageCountRepository useMessageCountRepository;
+    private final GitHubAppInstallationService gitHubAppInstallationService;
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
     private final MigrationExecutor migrationExecutor;
@@ -129,19 +139,30 @@ public class DeleteJobRunner {
      *         {@link ExclusiveJobRunningException} while a run is deleting the application
      */
     public Future<JobRun> startApplicationDelete(Application application, OrganizationParticipant participant) {
-        Context context = vertx.getOrCreateContext();
-        JobRunHandle handle = jobService.run(applicationDeleteJob(application, participant), applicationOwner(application));
-        String jobRunId = handle.getJobRunId();
-        // the subscription is what starts the run, and its outcome is recorded on the run; a refusal reaches the
-        // caller through the first event below
-        handle.completion().onFailure(error -> {
-            if (!(error instanceof ExclusiveJobRunningException)) {
-                log.warn("Run {} deleting application {} failed", jobRunId, application.getId(), error);
-            }
-        });
-        // the run and its PENDING task records are written before its first event is emitted
-        return Future.fromCompletionStage(handle.getEvents().next().toFuture(), context)
-                     .compose(firstEvent -> jobRunRepository.findRun(jobRunId));
+        return start(applicationDeleteJob(application, participant), applicationOwner(application),
+                     "application " + application.getId());
+    }
+
+    /**
+     * Starts the job that deletes {@code organization}, owned by the organization, and answers once the run is
+     * recorded, while it executes. The run first deletes the invitations into the organization and its
+     * applications, so none can be accepted, and the users, machines and delegates of the organization and of its
+     * applications, ending the connections they hold. It then marks every application and its projects as being
+     * deleted and deletes each application as {@link #deleteApplication} deletes one, as steps of the same run.
+     * Last it deletes the organization's sign-in providers; its feature flags; the conversations, preferences and
+     * message counts the User Specific Experience kept for its members; its GitHub link; its alerts; the
+     * organization the system's Gitea keeps for its repositories, when the system hosts repositories there; its
+     * earlier job runs that have ended; and the organization itself. The run is the record of the delete and
+     * outlives the organization. The organization's GitHub account keeps the Kinotic GitHub App installed.
+     *
+     * @param organization the organization to delete
+     * @param participant  the participant of the organization every task acts as
+     * @return a future completed with the run, or failed with an {@link ExclusiveJobRunningException} while a run
+     *         is deleting the organization
+     */
+    public Future<JobRun> startOrganizationDelete(Organization organization, OrganizationParticipant participant) {
+        return start(organizationDeleteJob(organization, participant), JobOwner.ofOrganization(organization.getId(), null),
+                     "organization " + organization.getId());
     }
 
     /**
@@ -167,10 +188,69 @@ public class DeleteJobRunner {
         return JobOwner.ofApplication(application.getOrganizationId(), application.getId(), null);
     }
 
+    private Future<JobRun> start(JobDefinition definition, JobOwner owner, String subject) {
+        Context context = vertx.getOrCreateContext();
+        JobRunHandle handle = jobService.run(definition, owner);
+        String jobRunId = handle.getJobRunId();
+        // the subscription is what starts the run, and its outcome is recorded on the run; a refusal reaches the
+        // caller through the first event below
+        handle.completion().onFailure(error -> {
+            if (!(error instanceof ExclusiveJobRunningException)) {
+                log.warn("Run {} deleting {} failed", jobRunId, subject, error);
+            }
+        });
+        // the run and its PENDING task records are written before its first event is emitted
+        return Future.fromCompletionStage(handle.getEvents().next().toFuture(), context)
+                     .compose(firstEvent -> jobRunRepository.findRun(jobRunId));
+    }
+
     private Future<Void> run(JobDefinition definition, JobOwner owner) {
         Context context = vertx.getOrCreateContext();
         // the run completes on its own thread
         return Future.fromCompletionStage(jobService.run(definition, owner).completion().toCompletionStage(), context);
+    }
+
+    private JobDefinition organizationDeleteJob(Organization organization, OrganizationParticipant participant) {
+        String organizationId = organization.getId();
+        JobDefinition ret = JobDefinition.create("Delete organization " + organization.getName())
+                // one name for every organization, as for applications
+                .name("organization-delete")
+                .version("1")
+                .exclusive()
+                // the invitations and identities go first, so nobody is left to accept an invitation, sign in or
+                // hold a connection, and nothing new is made for the organization while the rest of the run deletes it
+                .task(task("Delete invitations", "mail", participant,
+                           () -> inviteService.deletePendingInvites(organizationId)))
+                .task(task("Delete members, users, machines and delegates", "users", participant,
+                           () -> identityService.deleteAllForOrganization(organizationId)))
+                .task(task("Close the applications", "lock", participant,
+                           () -> forEachPage(pageable -> applicationRepository.findAll(organizationId, pageable),
+                                             applications -> Future.all(applications.stream()
+                                                                                    .map(application -> closeApplication(new ApplicationKey(organizationId, application.getId())))
+                                                                                    .toList())
+                                                                   .mapEmpty())))
+                .task(Tasks.fromCallable("Delete applications", () -> applicationDeleteJobs(organization, participant))
+                           .icon("layout-grid"))
+                // the members are gone, so no member is left who signs in by one of these alone
+                .task(task("Delete sign-in providers", "key-round", participant,
+                           () -> oidcConfigurationService.deleteAllForOrganization(organizationId)
+                                                         .compose(v -> passwordConfigurationService.deleteAllForOrganization(organizationId))))
+                .task(task("Delete feature flags", "toggle-right", participant,
+                           () -> featureFlagRepository.deleteAllForOrganization(organizationId)))
+                .task(task("Delete User Specific Experience data", "sparkles", participant,
+                           () -> useConversationRepository.deleteAllForOrganization(organizationId)
+                                                          .compose(v -> usePreferenceRepository.deleteAllForOrganization(organizationId))
+                                                          .compose(v -> useMessageCountRepository.deleteAllForOrganization(organizationId))))
+                .task(task("Delete the GitHub link", "link", participant, gitHubAppInstallationService::unlink))
+                .task(task("Delete alerts", "bell", participant,
+                           () -> alertRepository.deleteAllForOrganization(organizationId)));
+        // the projects' jobs above deleted the repositories it held
+        giteaProjectRepoService.ifPresent(gitea -> ret.task(task("Delete the Gitea organization", "git-branch", participant,
+                                                                 () -> gitea.deleteOrganization(organizationId))));
+        return ret.task(task("Delete earlier job runs", "history", participant,
+                             () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId))))
+                  .task(task("Delete the organization", "trash-2", participant,
+                             () -> organizationService.deleteByIdSync(organizationId)));
     }
 
     private JobDefinition applicationDeleteJob(Application application, OrganizationParticipant participant) {
@@ -182,12 +262,8 @@ public class DeleteJobRunner {
                 .name("application-delete")
                 .version("2")
                 .exclusive()
-                // the projects are marked with the application, so no write is taken for one whose own job, further
-                // down the run, has yet to mark it
                 .task(task("Close the application", "lock", participant,
-                           () -> applicationRepository.markDeleting(new ApplicationKey(organizationId, applicationId))
-                                                      .compose(v -> forEachPage(pageable -> projectRepository.findAllForApplication(applicationId, organizationId, pageable),
-                                                                                projects -> markDeleting(projects, organizationId)))))
+                           () -> closeApplication(new ApplicationKey(organizationId, applicationId))))
                 .task(Tasks.fromCallable("Delete projects", () -> projectDeleteJobs(application, participant))
                            .icon("folder-git-2"))
                 .task(task("Delete users, machines and delegates", "users", participant,
@@ -282,6 +358,21 @@ public class DeleteJobRunner {
                     .icon(icon);
     }
 
+    // Returned by its task rather than run by it, so the run executes each application's job as steps of its own
+    private JobDefinition applicationDeleteJobs(Organization organization, OrganizationParticipant participant) {
+        List<Application> applications = CursorPaging.readAll(pageable -> applicationRepository.findAll(organization.getId(), pageable),
+                                                              PAGE_SIZE, Sort.by("id"))
+                                                     .await();
+        JobDefinition ret = null;
+        if (!applications.isEmpty()) {
+            ret = JobDefinition.create("Delete the organization's applications");
+            for (Application application : applications) {
+                ret.jobDefinition(applicationDeleteJob(application, participant));
+            }
+        }
+        return ret;
+    }
+
     // Returned by its task rather than run by it, so the run executes each project's job as steps of its own
     private JobDefinition projectDeleteJobs(Application application, OrganizationParticipant participant) {
         List<Project> projects = CursorPaging.readAll(pageable -> projectRepository.findAllForApplication(application.getId(), application.getOrganizationId(), pageable),
@@ -309,6 +400,14 @@ public class DeleteJobRunner {
 
     private <T> Future<Void> forEachPage(Function<CursorPageable, Future<Page<T>>> listing, Function<List<T>, Future<Void>> action) {
         return CursorPaging.forEachPage(listing, PAGE_SIZE, Sort.by("id"), action);
+    }
+
+    // The projects are marked with the application, so no write is taken for one whose own job, further down the
+    // run, has yet to mark it
+    private Future<Void> closeApplication(ApplicationKey application) {
+        return applicationRepository.markDeleting(application)
+                                    .compose(v -> forEachPage(pageable -> projectRepository.findAllForApplication(application.applicationId(), application.organizationId(), pageable),
+                                                              projects -> markDeleting(projects, application.organizationId())));
     }
 
     private Future<Void> markDeleting(List<Project> projects, String organizationId) {

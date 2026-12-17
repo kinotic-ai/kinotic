@@ -92,6 +92,15 @@ public abstract class AbstractOrganizationScopedRepository<T extends Organizatio
                                   .mapEmpty();
     }
 
+    /**
+     * Deletes every entity of organization {@code orgId}, visible to search when the future completes. Fails when
+     * one was left, such as one saved while the request ran; the others are deleted all the same.
+     */
+    public Future<Void> deleteAllForOrganization(String orgId) {
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.routing(orgId).query(composeOrgFilter(orgId)));
+    }
+
     public Future<Page<T>> findAll(String orgId, Pageable pageable) {
         Validate.notBlank(orgId, "orgId cannot be blank");
         return crudServiceTemplate.search(indexName, pageable, type,

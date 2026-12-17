@@ -100,6 +100,12 @@ public class DefaultPasswordConfigurationService implements PasswordConfiguratio
         return passwordRepository.deleteAllForApplication(applicationId, organizationId);
     }
 
+    @Override
+    public Future<Void> deleteAllForOrganization(String organizationId) {
+        requireOwner(organizationId);
+        return passwordRepository.deleteAllForOrganization(organizationId);
+    }
+
     // whether turning existing off takes the password away from the users of an organization's own login or the system's
     private static boolean disables(PasswordConfiguration existing) {
         return existing != null && existing.isEnabled() && existing.getApplicationId() == null;

@@ -170,6 +170,13 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
     Future<Void> deleteAllForApplication(String organizationId, String applicationId);
 
     /**
+     * Deletes every identity scoped to organization {@code organizationId} or to one of its applications: their
+     * users, their machines and the delegates authorized in them, each with everything {@link #deleteById} deletes
+     * with an identity, and ends the connections they hold. Checks no participant.
+     */
+    Future<Void> deleteAllForOrganization(String organizationId);
+
+    /**
      * Creates a user of the kind {@code user} is, assigning id and dates and enabling it. A password given becomes
      * the user's credential; {@code null} creates a user that signs in by an OIDC binding, added with
      * {@link #bindOidcIdentity} or by {@link #createOidcUser}, or, {@link UserParticipantIdentity#isPending() pending}
