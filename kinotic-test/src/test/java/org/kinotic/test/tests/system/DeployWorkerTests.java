@@ -34,6 +34,7 @@ import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
@@ -458,6 +459,26 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                             && found.getFailureMessage().contains("could not be pulled"));
         assertTrue(waiting.getFailureMessage().contains("pull access denied for acme/api"), waiting.getFailureMessage());
         assertNotNull(waiting.getRestartAt());
+    }
+
+    @Test
+    public void aWorkloadWithNoTypeIsReplacedOnceItsNodeHasToStartItAgain() throws Exception {
+        String projectId = "worker-untyped";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String untyped = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        // a record written before workloads carried their type
+        Workload stored = await(workloads.findById(untyped));
+        await(workloads.saveSync(stored.setType(null)));
+
+        reportRestarting(untyped, null, new WorkloadFailure(WorkloadFailureType.NODE_LOST, "The host restarted"), System.currentTimeMillis());
+
+        MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), untyped);
+        assertNotEquals(untyped, replaced.getWorkloadId(), describe(replaced));
+        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(untyped)).getStatus());
+        Workload replacement = await(workloads.findById(replaced.getWorkloadId()));
+        assertEquals(WorkloadType.MICROSERVICE, replacement.getType());
+        assertNotNull(vmManager.issuedSecrets.get(replacement.getId()).get("KINOTIC_CLIENT_SECRET"));
     }
 
     @Test

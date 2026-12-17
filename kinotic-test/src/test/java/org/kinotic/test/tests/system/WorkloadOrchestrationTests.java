@@ -587,6 +587,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.RESTARTING, restarting.getStatus());
         assertEquals(restartAt, restarting.getRestartAt().getTime());
         assertEquals(WorkloadFailureType.EXITED, restarting.getFailure().type());
+        assertEquals(1, restarting.getExitCode());
         assertEquals(3, node().getFreeCpus(), "a restart keeps the workload's room");
 
         // the next run reports under the next restart count, and a late report of the run it replaced is declined
@@ -598,6 +599,8 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.RUNNING, running.getStatus());
         assertEquals(1, running.getRestartCount());
         assertNull(running.getRestartAt());
+        assertNull(running.getExitCode(), "a later run carries no exit code of the run it replaced");
+        assertNull(running.getFailure(), "a later run carries no failure of the run it replaced");
         assertEquals(3, node().getFreeCpus());
     }
 

@@ -12,8 +12,9 @@ export interface IWorkloadOrchestrationService {
      * nodeId is deployed to that node instead, failing when the node is not registered, not
      * taking workloads, or lacks the capacity the workload requires. When the workload is not
      * detached the returned Promise resolves only once the run has ended — STOPPED or FAILED,
-     * with the exit code set — and rejects when its node stops answering first; otherwise it
-     * resolves once the workload is assigned to its node, which starts it.
+     * with the exit code set — and rejects when its node stops answering first or has not started
+     * it within 15 minutes of the deploy; otherwise it resolves once the workload is assigned to its
+     * node, which starts it.
      * @param workload the workload configuration to deploy
      * @return a Promise resolving to the deployed workload (including assigned nodeId and id)
      */

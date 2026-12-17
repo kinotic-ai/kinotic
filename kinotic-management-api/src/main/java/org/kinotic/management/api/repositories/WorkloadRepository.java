@@ -41,16 +41,19 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     // The run's fields are the node's; the state the platform keeps is touched the way every other
     // write touches it, in the same shard operation. A write that keeps the status only adds detail to
     // it, an exit code or the node's account of a failure, so updated stays the time the status was
-    // reached
+    // reached. A later run starts with no outcome, so its first write replaces the exit code and failure
+    // of the run before it, absent ones included
     private static final String RECORD_RUN = """
+            boolean laterRun = params.restartCount != null
+                    && params.restartCount > (ctx._source.restartCount == null ? 0 : ctx._source.restartCount);
             if (ctx._source.status != params.status) {
                 ctx._source.updated = params.updated;
             }
             ctx._source.status = params.status;
-            if (params.exitCode != null) {
+            if (laterRun || params.exitCode != null) {
                 ctx._source.exitCode = params.exitCode;
             }
-            if (params.failure != null) {
+            if (laterRun || params.failure != null) {
                 ctx._source.failure = params.failure;
             }
             if (params.restartCount != null) {

@@ -39,6 +39,9 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     // How often a foreground deploy reads its workload's record while the node runs it
     private static final Duration FOREGROUND_POLL_INTERVAL = Duration.ofSeconds(1);
 
+    // How long a foreground workload may wait for its node to start it, image pull included
+    private static final Duration FOREGROUND_START_DEADLINE = Duration.ofMinutes(15);
+
     private final VmNodeOrchestrationService nodeOrchestrationService;
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private final VmManagerProxy vmManagerProxy;
@@ -91,8 +94,9 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     /**
      * The record of a foreground workload once it has ended, read again every
-     * {@link #FOREGROUND_POLL_INTERVAL} until then. A workload whose node is marked unreachable first is
-     * asked to stop, since nothing waits for its outcome any more, and the deploy fails.
+     * {@link #FOREGROUND_POLL_INTERVAL} until then. A workload whose node is marked unreachable first, or
+     * that its node has not started within {@link #FOREGROUND_START_DEADLINE} of its deploy, is asked to
+     * stop, since nothing waits for its outcome any more, and the deploy fails.
      */
     private Future<Workload> awaitEnd(String workloadId) {
         return workloadRepository.findById(workloadId)
@@ -107,6 +111,12 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                 .transform(_ -> Future.failedFuture(new IllegalStateException(
                                         "Node " + workload.getNodeId() + " stopped answering while workload " + workloadId
                                                 + " ran; the workload is asked to stop")));
+                    } else if (workload.getStatus() == WorkloadStatus.STARTING && workload.getCreated() != null
+                            && System.currentTimeMillis() - workload.getCreated().getTime() > FOREGROUND_START_DEADLINE.toMillis()) {
+                        ret = stopWorkload(workloadId)
+                                .transform(_ -> Future.failedFuture(new IllegalStateException(
+                                        "Node " + workload.getNodeId() + " did not start workload " + workloadId + " within "
+                                                + FOREGROUND_START_DEADLINE.toMinutes() + " minutes; the workload is asked to stop")));
                     } else {
                         ret = vertx.timer(FOREGROUND_POLL_INTERVAL.toMillis()).compose(id -> awaitEnd(workloadId));
                     }

@@ -60,6 +60,10 @@ export class DefaultVmManager implements IVmManager {
     // Passes run one at a time; a request made while one runs queues a single pass after it
     private queuedPass: Promise<void> | null = null
     private lastPass: Promise<void> = Promise.resolve()
+    // The starts a pass made and has not awaited, which endAll waits for before it lists what to stop
+    private readonly starts = new Set<Promise<void>>()
+    // Set by endAll, after which no pass runs
+    private ending = false
 
     @Scope
     get scope(): string {
@@ -88,9 +92,12 @@ export class DefaultVmManager implements IVmManager {
 
     /**
      * Runs a pass after any already running, and resolves once it has. Requests made before that
-     * pass starts share it.
+     * pass starts share it. Once {@link endAll} has been called a request resolves at once.
      */
     requestPass(): Promise<void> {
+        if (this.ending) {
+            return Promise.resolve()
+        }
         if (this.queuedPass === null) {
             this.queuedPass = this.lastPass.then(() => {
                 this.queuedPass = null
@@ -128,11 +135,19 @@ export class DefaultVmManager implements IVmManager {
 
     /**
      * Stops every workload this node holds, reports each one's end, and removes it, leaving
-     * nothing for a later vm-manager process to reattach to.
+     * nothing for a later vm-manager process to reattach to. From the call on the node runs no
+     * more passes and starts nothing again.
      *
      * @param reportTimeoutMs how long a report may wait on a server that may already be gone
      */
     async endAll(reportTimeoutMs: number): Promise<void> {
+        this.ending = true
+        for (const id of [...this.restarts.keys()]) {
+            this.cancelRestart(id)
+        }
+        // the pass under way and the starts it made finish first, so every VM they bring up is listed below
+        await this.lastPass
+        await Promise.allSettled([...this.starts])
         for (const workload of await this.provider.listWorkloads()) {
             const id = workload.id!
             try {
@@ -169,6 +184,10 @@ export class DefaultVmManager implements IVmManager {
     }
 
     private async pass(): Promise<void> {
+        // a pass queued before endAll was called
+        if (this.ending) {
+            return
+        }
         const assigned = await this.nodeOrchestrator.findAssignedWorkloads()
         const assignedById = new Map(assigned.map(workload => [workload.id!, workload]))
         const held = new Map((await this.provider.listWorkloads()).map(workload => [workload.id!, workload]))
@@ -276,7 +295,9 @@ export class DefaultVmManager implements IVmManager {
     // Not awaited by the pass, so a long image pull holds up no other workload. The provider
     // holds the workload from the call on, so the next pass sees it as starting.
     private start(workload: Workload, restartCount: number): void {
-        void this.startVm(workload, restartCount)
+        const started = this.startVm(workload, restartCount)
+        this.starts.add(started)
+        void started.finally(() => this.starts.delete(started))
     }
 
     private async startVm(workload: Workload, restartCount: number): Promise<void> {

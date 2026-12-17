@@ -29,7 +29,7 @@ public interface WorkloadOrchestrationService {
      * once the run has ended — the workload reached {@link WorkloadStatus#STOPPED} or
      * {@link WorkloadStatus#FAILED}, with its {@link Workload#getExitCode() exit code} set — and fails
      * when its node is marked {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE}
-     * first, asking for the workload to be stopped. Otherwise it completes once the workload is
+     * first, or has not started it within 15 minutes of the deploy, asking for the workload to be stopped. Otherwise it completes once the workload is
      * recorded, and the workload runs, started again by its node whenever its VM ends, until it is
      * stopped. Whichever way a workload ends, the node removes its VM and its room on the node is
      * released; the record stays with the outcome, and its logs stay in the log store under its id.

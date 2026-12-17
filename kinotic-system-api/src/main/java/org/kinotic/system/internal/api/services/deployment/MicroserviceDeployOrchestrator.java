@@ -211,8 +211,11 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private Future<Requeue> ensureWorkload(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                            ProjectDeployment target, MicroserviceArtifact artifact) {
         boolean open = workload != null && workload.getStatus().isOpen();
+        // a workload placed before workloads carried their type is issued no secrets, so a VM of one that its
+        // node has to start again cannot connect, and the workload is replaced instead
+        boolean restartable = workload == null || workload.getType() != null || workload.getStatus() != WorkloadStatus.RESTARTING;
         Future<Requeue> ret;
-        if (open && startedAs(current, artifact)) {
+        if (open && startedAs(current, artifact) && restartable) {
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
             ret = answerFrom(current, desired, workload);
         } else if (open) {
