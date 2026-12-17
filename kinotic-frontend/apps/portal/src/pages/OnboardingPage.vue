@@ -8,15 +8,15 @@
         <span class="text-xl font-semibold tracking-[-0.2px]">Onboarding</span>
       </div>
       <div class="flex items-center gap-4">
-        <button v-if="assistant === null && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
-        <span class="text-[13px] text-muted-color max-sm:hidden">{{ assistant === null ? 1 : 2 }} of 2</span>
+        <button v-if="assistantId === null && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
+        <span class="text-[13px] text-muted-color max-sm:hidden">{{ stepCount }}</span>
         <RouterLink to="/applications" :class="HEADER_BUTTON_CLASS">Skip to dashboard</RouterLink>
       </div>
     </header>
 
     <!-- Remounted for each exchange, so each one rises in as the conversation moves on -->
-    <main :key="assistant?.id ?? 'choose'" class="mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-6 px-6 pb-12 pt-10 sm:pt-[72px]">
-      <template v-if="assistant === null">
+    <main :key="assistantId ?? 'choose'" class="mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-6 px-6 pb-12 pt-10 sm:pt-[72px]">
+      <template v-if="assistantId === null">
         <div class="onboarding-rise flex items-start gap-3">
           <span :class="[KIN_MARK_CLASS, 'mt-2']" role="img" aria-label="Kin" />
           <div class="min-w-0">
@@ -32,8 +32,17 @@
             <span class="block text-[15px] font-semibold leading-5">{{ option.name }}</span>
             <span class="block text-xs leading-4 text-muted-color">{{ option.agent }}</span>
           </button>
+          <button v-if="kinOffered" type="button"
+                  class="onboarding-rise rounded-xl border border-surface-200 bg-surface-0 p-4 text-left transition-colors hover:border-surface-950 sm:col-span-3 dark:border-surface-700 dark:bg-surface-900 dark:hover:border-surface-0"
+                  :style="{ animationDelay: `${0.45 + ASSISTANTS.length * 0.08}s` }"
+                  @click="assistantId = KIN">
+            <span class="block text-[15px] font-semibold leading-5">I don't have anything</span>
+            <span class="block text-xs leading-4 text-muted-color">Build right here with Kin</span>
+          </button>
         </div>
       </template>
+
+      <OnboardingKinBuild v-else-if="assistant === null" :mark-class="KIN_MARK_CLASS" @back="assistantId = null" @question="kinQuestion = $event" />
 
       <template v-else>
         <div class="flex items-start gap-3">
@@ -144,6 +153,7 @@ import { DelegateType, type DelegatingParticipantIdentity, DeploymentStatusType,
          RepoHostType, type RepositoryHost } from '@kinotic-ai/management-api'
 import { apiUrl, createDebug } from '@kinotic-ai/frontend-common'
 import OnboardingIntro from '@/components/OnboardingIntro.vue'
+import OnboardingKinBuild from '@/components/OnboardingKinBuild.vue'
 import { repositoryHost } from '@/util/repositoryHost'
 
 /**
@@ -184,6 +194,8 @@ const HEADER_BUTTON_CLASS = 'inline-flex min-h-9 items-center rounded-lg border 
 const KIN_MARK_CLASS = 'kin-mark block h-[18px] w-5 shrink-0'
 
 type AssistantId = 'claude' | 'chatgpt' | 'grok'
+// The answer of a person who has no AI to build with, and builds with Kin
+const KIN = 'kin'
 
 interface Assistant {
   id: AssistantId
@@ -261,7 +273,12 @@ const introPlaying = ref(!reducedMotion && localStorage.getItem(INTRO_SEEN_KEY) 
 // Counts the intro's runs, so a replay asked for while it plays starts it again
 const introRun = ref(0)
 // The AI the person chose, null until they answer
-const assistantId = ref<AssistantId | null>(ASSISTANTS.find(option => option.id === route.query[ASSISTANT_PARAM])?.id ?? null)
+const assistantId = ref<AssistantId | typeof KIN | null>(
+    route.query[ASSISTANT_PARAM] === KIN ? KIN : ASSISTANTS.find(option => option.id === route.query[ASSISTANT_PARAM])?.id ?? null)
+// Whether the install offers Kin, so a person with no AI of their own can build with it
+const kinOffered = ref(false)
+// Which of Kin's two questions is shown, while the person builds with Kin
+const kinQuestion = ref(1)
 const installation = ref<GitHubAppInstallation | null>(null)
 const repoHost = ref<RepositoryHost | null>(null)
 const projects = ref<Project[]>([])
@@ -270,6 +287,17 @@ const mcpClient = ref<DelegatingParticipantIdentity | null>(null)
 const deploymentPhase = ref<DeploymentStatusType | null>(null)
 
 const assistant = computed(() => ASSISTANTS.find(option => option.id === assistantId.value) ?? null)
+
+/** Where the person is in the questions: two with an AI of their own, three building with Kin. */
+const stepCount = computed(() => {
+  let ret = '1 of 2'
+  if (assistantId.value === KIN) {
+    ret = `${kinQuestion.value + 1} of 3`
+  } else if (assistantId.value !== null) {
+    ret = '2 of 2'
+  }
+  return ret
+})
 
 watch(assistantId, id => {
   void router.replace({ query: id === null ? {} : { [ASSISTANT_PARAM]: id } })
@@ -490,6 +518,9 @@ async function poll(): Promise<void> {
 }
 
 onMounted(async () => {
+  Kinotic.organizationUse.isOffered()
+      .then(offered => { kinOffered.value = offered })
+      .catch(err => debug('Failed to read whether Kin is offered: %O', err))
   try {
     await Promise.all([loadInstallation(), refresh(), loadRepositoryHost()])
   } catch (err) {
@@ -509,7 +540,7 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
+<style>
 .kin-mark {
   background: linear-gradient(135deg, #28FEB4, #3B82F6 55%, #EC1F52);
   mask: url('@/assets/header-logo.svg') center / contain no-repeat;
