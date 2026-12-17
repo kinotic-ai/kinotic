@@ -5,7 +5,6 @@ import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.DelegatingParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
@@ -207,13 +206,6 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 termFilter("ownerId", ownerId),
                 scopeFilter(organizationId, applicationId))))
                 .map(page -> page.map(DelegatingParticipantIdentity.class::cast));
-    }
-
-    /** How many delegates of type {@code type} users authorized in organization {@code organizationId}'s own scope. */
-    public Future<Long> countDelegates(String organizationId, DelegateType type) {
-        return count(b -> b.query(composeFilter(
-                termFilter("delegateType", type.name()),
-                scopeFilter(organizationId, null))));
     }
 
     /** Every delegate owner {@code ownerId} authorized, in any scope. */
