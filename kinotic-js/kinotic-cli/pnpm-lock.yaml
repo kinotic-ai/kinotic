@@ -185,8 +185,8 @@ importers:
         specifier: 5.0.0-beta.6
         version: 5.0.0-beta.6
       '@kinotic-ai/management-api':
-        specifier: 5.0.0-beta.94
-        version: 5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)
+        specifier: 5.0.0-beta.95
+        version: 5.0.0-beta.95(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)
       '@kinotic-ai/persistence':
         specifier: 5.0.0-beta.23
         version: 5.0.0-beta.23(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)
@@ -629,8 +629,8 @@ packages:
   '@kinotic-ai/idl@5.0.0-beta.6':
     resolution: {integrity: sha512-GemJ94ptLbrZ642NEqqd7sWVkSyH1ybTGU2WKeiVhvHYDwARt3DKLA/MOcxls6QsafFRisJUl0irGgHC9huQpA==}
 
-  '@kinotic-ai/management-api@5.0.0-beta.94':
-    resolution: {integrity: sha512-1JWS/HsjrZUUQmyC8q2sZm84Ca5Ktmk1P8iHWmoHsX/D5KlIymOhwxhYSooiVcQ9Zz2EN++iUoXWE6Aroz7Pag==}
+  '@kinotic-ai/management-api@5.0.0-beta.95':
+    resolution: {integrity: sha512-5c4Bs7vSa7Ot6C1cqJ2O5oShjPf5X4yW6KY85dlDDea8tmbcekRpdanVbJr+wAnAuupSMqmJLnu0NJ97SebX5w==}
     peerDependencies:
       '@kinotic-ai/core': ^5.0.0-beta.32
 
@@ -1884,7 +1884,7 @@ snapshots:
 
   '@kinotic-ai/idl@5.0.0-beta.6': {}
 
-  '@kinotic-ai/management-api@5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)':
+  '@kinotic-ai/management-api@5.0.0-beta.95(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))(typescript@5.9.3)':
     dependencies:
       '@kinotic-ai/app-api': 5.0.0-beta.11(@kinotic-ai/core@5.0.0-beta.32(supports-color@8.1.1))
       '@kinotic-ai/core': 5.0.0-beta.32(supports-color@8.1.1)
