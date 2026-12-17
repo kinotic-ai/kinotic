@@ -1,13 +1,10 @@
 package org.kinotic.test.tests.core.application;
 
-import io.vertx.core.Future;
-import io.vertx.core.http.HttpServer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.domain.api.model.use.UseConversation;
-import org.kinotic.app.api.model.use.UseEvent;
-import org.kinotic.app.api.model.use.UseEventType;
+import org.kinotic.domain.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UseMessageRole;
 import org.kinotic.domain.api.model.use.UsePreference;
@@ -15,24 +12,16 @@ import org.kinotic.app.api.services.UseService;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Application;
-import org.kinotic.domain.api.model.llm.LlmConfiguration;
-import org.kinotic.domain.api.model.llm.LlmProviderType;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultApplicationParticipant;
 import org.kinotic.management.api.services.ApplicationService;
-import org.kinotic.system.api.services.LlmConfigurationService;
-import org.kinotic.test.support.kinotic.KinoticTestBase;
+import org.kinotic.test.support.kinotic.UseChatTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import reactor.core.publisher.Flux;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,11 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the experience refuses every call.
  */
 @SpringBootTest
-public class UseServiceTests extends KinoticTestBase {
+public class UseServiceTests extends UseChatTestBase {
 
-    // the configuration the User Specific Experience reads its model from
-    private static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
-    private static final String REPLY = "You have three late orders.";
     // a message the served model answers by calling the savePreference tool
     private static final String REMEMBER = "Remember that I want dates day first";
 
@@ -58,39 +44,10 @@ public class UseServiceTests extends KinoticTestBase {
     private UseService useService;
     @Autowired
     private ApplicationService applicationService;
-    @Autowired
-    private LlmConfigurationService llmConfigurations;
-
-    private HttpServer model;
 
     @BeforeEach
-    public void serveModel() throws Exception {
-        // answers a chat completion with REPLY, streamed in two chunks, except REMEMBER, which it answers with a
-        // call of savePreference until the completion carries the tool's answer
-        model = await(vertx.createHttpServer()
-                           .requestHandler(request -> request.body().onSuccess(body -> {
-                               String completion = body.toString();
-                               String chunks;
-                               if (completion.contains(REMEMBER) && !completion.contains("tool_call_id")) {
-                                   chunks = toolCallChunk("savePreference", "{\\\"text\\\":\\\"Dates day first\\\"}")
-                                            + chunk(null, "tool_calls");
-                               } else {
-                                   chunks = chunk("You have three ", null) + chunk("late orders.", null) + chunk(null, "stop");
-                               }
-                               request.response().putHeader("Content-Type", "text/event-stream").end(chunks + "data: [DONE]\n\n");
-                           }))
-                           .listen(0, "localhost"));
-        LlmConfiguration existing = await(llmConfigurations.findByName(LLM_CONFIGURATION_NAME));
-        LlmConfiguration configuration = existing != null ? existing : new LlmConfiguration().setName(LLM_CONFIGURATION_NAME);
-        await(llmConfigurations.save(configuration.setProvider(LlmProviderType.OPENAI)
-                                                  .setModel("test-model")
-                                                  .setEndpoint("http://localhost:" + model.actualPort() + "/v1"),
-                                     "sk-test-" + suffix()));
-    }
-
-    @AfterEach
-    public void stopModel() throws Exception {
-        await(model.close());
+    public void serveRemember() {
+        modelCallsTool(REMEMBER, "savePreference", "{\\\"text\\\":\\\"Dates day first\\\"}");
     }
 
     @Test
@@ -187,32 +144,5 @@ public class UseServiceTests extends KinoticTestBase {
                                                  Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
                                                         ParticipantConstants.PARTICIPANT_TYPE_USER),
                                                  List.of("USER"));
-    }
-
-    // the events of the turn the call returns, made as the user, once its stream has completed
-    private List<UseEvent> turn(ApplicationParticipant user, Supplier<Flux<UseEvent>> call) throws Exception {
-        CompletableFuture<List<UseEvent>> events =
-                await(runAs(user, () -> Future.succeededFuture(call.get().collectList().toFuture())));
-        return events.get(60, TimeUnit.SECONDS);
-    }
-
-    // one chat completion chunk of the OpenAI streaming wire format
-    private static String chunk(String content, String finishReason) {
-        String delta = content != null ? "{\"role\":\"assistant\",\"content\":\"" + content + "\"}" : "{}";
-        String finish = finishReason != null ? "\"" + finishReason + "\"" : "null";
-        return "data: {\"id\":\"chatcmpl-test\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"test-model\","
-               + "\"choices\":[{\"index\":0,\"delta\":" + delta + ",\"finish_reason\":" + finish + "}]}\n\n";
-    }
-
-    // one chat completion chunk in which the model calls a function with the arguments, given as escaped JSON
-    private static String toolCallChunk(String function, String escapedArguments) {
-        return "data: {\"id\":\"chatcmpl-test\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"test-model\","
-               + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_1\","
-               + "\"type\":\"function\",\"function\":{\"name\":\"" + function + "\",\"arguments\":\"" + escapedArguments
-               + "\"}}]},\"finish_reason\":null}]}\n\n";
-    }
-
-    private static String describe(List<UseEvent> events) {
-        return events.stream().map(event -> event.getType() + ":" + event.getText()).collect(Collectors.joining(", "));
     }
 }

@@ -80,7 +80,7 @@ turnstile_yaml="  managementServer:
       # deployment/terraform/azure/dev-server
       secretKey: \"\"
     metaConversions:
-      # Reports each new organization to Meta's Conversions API. Set enabled to true with the Meta
+      # Reports each new organization and its first deployment to Meta's Conversions API. Set enabled to true with the Meta
       # Pixel's id as datasetId and the access token from Events Manager (Settings, Conversions API)
       enabled: false
       datasetId: \"\"

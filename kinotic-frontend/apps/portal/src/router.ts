@@ -3,13 +3,13 @@ import { Kinotic } from '@kinotic-ai/core'
 import pagesRoutes from '@/pages/routes'
 
 /**
- * The page a signed-in member lands on: the quickstart until the organization has its first
+ * The page a signed-in member lands on: the onboarding until the organization has its first
  * project, then its applications.
  */
 async function landingPath(): Promise<string> {
     let ret: string
     try {
-        ret = await Kinotic.projects.count() > 0 ? '/applications' : '/quickstart'
+        ret = await Kinotic.projects.count() > 0 ? '/applications' : '/onboarding'
     } catch {
         // a rejected guard aborts the navigation and leaves a blank page
         ret = '/applications'

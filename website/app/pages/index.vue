@@ -4,6 +4,9 @@ definePageMeta({ layout: 'site', header: false, footer: false })
 
 usePageSeo({ title: 'Kinotic — Your AI builds it. Kinotic runs it.', description: 'The application platform underneath what you build with AI: data, services, sign-in, deployment and observability in one model. Try Kinotic Cloud free.' })
 
+// OpenAI reads this tag on the home page to verify kinotic.ai for ChatGPT Business.
+useHead({ meta: [{ name: 'business-profile-verification', content: 'Shnu-G8UK14f9a3qTe70u6nfqC5_KhcoisuayjZoaGE' }] })
+
 const ui = useSitePage()
 </script>
 

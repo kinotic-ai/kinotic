@@ -4,7 +4,10 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
+import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.services.OrganizationScopedCrudService;
 import org.kinotic.idl.api.annotations.McpTool;
 
@@ -68,5 +71,35 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * @return the providers; fails when the id names no application in the caller's organization
      */
     Future<List<ApplicationLoginProvider>> getLoginMethods(String applicationId);
+
+    /**
+     * Makes the given application's login take an email and a password, replacing the email and password sign-in it
+     * offered before, so {@link #getLoginMethods(String)} lists it as a provider of type {@code PASSWORD}.
+     *
+     * @param applicationId the id of the application
+     * @param signUp        whether a new person may sign up with an email and a password, verified by a link sent to
+     *                      the email; true only for an application whose tenants the system manages
+     *                      ({@link TenantManagement#SYSTEM}), which gives each new user a tenant of its own
+     * @return the application's email and password sign-in as saved; fails when the id names no application in the
+     *         caller's organization, or {@code signUp} is true and the application's tenants are not the system's to manage
+     */
+    Future<PasswordConfiguration> savePasswordLogin(String applicationId, boolean signUp);
+
+    /**
+     * Makes the given application's login offer a sign-in with {@code provider} through Kinotic's own registration
+     * with the provider, which needs no client of the organization's own, so {@link #getLoginMethods(String)} lists
+     * it as a provider of type {@code OIDC}. The new provider is enabled, and named as Kinotic's registration is
+     * (Google, Microsoft). An application that already has a provider of that kind keeps it as it is, whichever
+     * registration it signs in through and whether enabled or not.
+     *
+     * @param applicationId the id of the application
+     * @param provider      one of the kinds {@code OwnedOidcConfigurationService.findManagedProviders()} lists
+     * @param signUp        whether a person the provider verifies who has no user yet becomes one on their first
+     *                      sign-in; it signs people up only while the system manages the application's tenants
+     *                      ({@link TenantManagement#SYSTEM})
+     * @return the provider created, or the application's existing provider of that kind; fails when the id names no
+     *         application in the caller's organization, or Kinotic holds no registration with {@code provider}
+     */
+    Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp);
 
 }

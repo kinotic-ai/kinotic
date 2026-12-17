@@ -122,8 +122,8 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
 
         // The base create uses the ES create op-type, so the uniqueness check is atomic at
         // the shard — a concurrent duplicate fails instead of overwriting.
-        return requireNotDeleting(entityDefinition)
-                .compose(createOp)
+        return requireScope(entityDefinition)
+                .compose(v -> createOp.apply(entityDefinition))
                        .recover(ex -> AlreadyExistsException.isCause(ex)
                                ? Future.failedFuture(new IllegalArgumentException(
                                "EntityDefinition Application+Name must be unique, '" + entityDefinition.getId() + "' already exists."))
@@ -361,6 +361,17 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
         return crudServiceTemplate.deleteDataStream(itemIndex)
                                   .compose(v -> crudServiceTemplate.deleteIndexTemplate(itemIndex + "_tpl"))
                                   .compose(v -> crudServiceTemplate.deleteIndex(itemIndex));
+    }
+
+    // A new definition names an application of the caller's organization and one of that application's projects
+    private Future<Void> requireScope(EntityDefinition entityDefinition) {
+        String organizationId = requireOrganizationId();
+        // composed so that a blank id fails the returned future instead of throwing
+        return Future.succeededFuture()
+                     .compose(v -> applications.requireById(entityDefinition.getApplicationId(), organizationId))
+                           .compose(application -> projects.requireOfApplication(entityDefinition.getProjectId(),
+                                                                                entityDefinition.getApplicationId(),
+                                                                                organizationId));
     }
 
     // Neither an application nor a project being deleted takes new entity definitions or a change to those its

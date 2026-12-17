@@ -261,12 +261,6 @@ jobs:
           version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
           docker build -f deployment/docker-compose/sites-edge.Dockerfile -t "kinoticai/kinotic-sites-edge:${version}" deployment
 
-      # The compose stack's portal and system console, versioned and promoted with the servers
-      - name: Build the UI image
-        run: |
-          version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
-          docker build -f deployment/docker-compose/kinotic-ui.Dockerfile -t "kinoticai/kinotic-ui:${version}" .
-
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
@@ -274,14 +268,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Staged before the UI image is built, so a failing UI build still leaves the server images for the
+      # suites and for the npm release's pack job
       - name: Stage server images on ghcr.io
         run: |
           version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
-          for image in kinotic-server-management kinotic-server-system kinotic-server-app kinotic-server-test kinotic-sites-edge kinotic-ui; do
+          for image in kinotic-server-management kinotic-server-system kinotic-server-app kinotic-server-test kinotic-sites-edge; do
             staged="ghcr.io/${{ github.repository_owner }}/${image}:sha-${{ github.sha }}"
             docker tag "kinoticai/${image}:${version}" "$staged"
             docker push "$staged"
           done
+
+      # The compose stack's portal and system console, versioned and promoted with the servers
+      - name: Build and stage the UI image
+        run: |
+          version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
+          docker build -f deployment/docker-compose/kinotic-ui.Dockerfile -t "kinoticai/kinotic-ui:${version}" .
+          staged="ghcr.io/${{ github.repository_owner }}/kinotic-ui:sha-${{ github.sha }}"
+          docker tag "kinoticai/kinotic-ui:${version}" "$staged"
+          docker push "$staged"
 
   # The arm64 builds of every image the results job promotes, on a native arm64 runner, so Apple silicon and arm64
   # Linux run them without emulation. bootBuildImage builds for the platform of the Docker daemon it runs against.

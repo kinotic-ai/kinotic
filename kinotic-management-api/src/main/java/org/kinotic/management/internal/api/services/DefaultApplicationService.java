@@ -9,7 +9,10 @@ import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
+import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.LoginScope;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
@@ -23,6 +26,8 @@ import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
+import org.kinotic.domain.api.services.security.OidcConfigurationService;
+import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -44,6 +49,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
 
     private final ApplicationRepository applicationRepository;
     private final ApplicationSignUpService applicationSignUpService;
+    private final OidcConfigurationService oidcConfigurationService;
+    private final PasswordConfigurationService passwordConfigurationService;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final DeleteJobRunner deleteJobRunner;
     private final EntitlementService entitlementService;
@@ -51,6 +58,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
 
     public DefaultApplicationService(ApplicationRepository repository,
                                      ApplicationSignUpService applicationSignUpService,
+                                     OidcConfigurationService oidcConfigurationService,
+                                     PasswordConfigurationService passwordConfigurationService,
                                      UiDeploymentRepository uiDeploymentRepository,
                                      DeleteJobRunner deleteJobRunner,
                                      EntitlementService entitlementService,
@@ -59,6 +68,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         super(repository, securityContext);
         this.applicationRepository = repository;
         this.applicationSignUpService = applicationSignUpService;
+        this.oidcConfigurationService = oidcConfigurationService;
+        this.passwordConfigurationService = passwordConfigurationService;
         this.uiDeploymentRepository = uiDeploymentRepository;
         this.deleteJobRunner = deleteJobRunner;
         this.entitlementService = entitlementService;
@@ -111,15 +122,14 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                 : Future.failedFuture(ex));
     }
 
-    // The description CrudService gives its delete says nothing of what goes with an application, and the hints
-    // are restated because a method's own @McpTool is the declaration that describes it
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    // The description CrudService gives its delete says nothing of what goes with an application
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteById(String id) {
         return runDeleteJob(id);
     }
 
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return runDeleteJob(id);
@@ -219,6 +229,20 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
             Validate.isTrue(application != null, "The organization has no application %s", applicationId);
             return applicationSignUpService.findLoginProviders(new LoginScope(application, null));
         });
+    }
+
+    @Override
+    public Future<PasswordConfiguration> savePasswordLogin(String applicationId, boolean signUp) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        return passwordConfigurationService.save(new PasswordConfiguration().setOrganizationId(requireOrganizationId())
+                                                                            .setApplicationId(applicationId)
+                                                                            .setEnabled(true)
+                                                                            .setCreateUserOnSignIn(signUp));
+    }
+
+    @Override
+    public Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp) {
+        return oidcConfigurationService.createManagedIfNotExist(applicationId, provider, signUp);
     }
 
 }

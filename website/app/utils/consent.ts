@@ -1,5 +1,6 @@
 import { setClarityConsent } from '~/utils/clarity'
 import { setGoogleAnalyticsConsent } from '~/utils/googleAnalytics'
+import { setHubSpotConsent } from '~/utils/hubspot'
 import { setMetaPixelConsent } from '~/utils/metaPixel'
 
 /**
@@ -75,11 +76,12 @@ export function persistConsent(choice: ConsentChoice): void {
 }
 
 /**
- * Matches each provider to the visitor's choice: grants or revokes analytics and advertising storage for Clarity
- * and Google Analytics, and sets whether the Meta Pixel runs in Meta's Limited Data Use mode.
+ * Matches each provider to the visitor's choice: grants or revokes analytics and advertising storage for Clarity,
+ * Google Analytics and HubSpot, and sets whether the Meta Pixel runs in Meta's Limited Data Use mode.
  */
 export function applyConsent(choice: ConsentChoice): void {
   setClarityConsent(choice)
   setGoogleAnalyticsConsent(choice)
+  setHubSpotConsent(choice)
   setMetaPixelConsent(choice)
 }
