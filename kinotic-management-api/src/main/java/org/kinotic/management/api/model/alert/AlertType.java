@@ -18,6 +18,11 @@ public enum AlertType {
     /**
      * A {@link PlacementRefusedAlert}.
      */
-    PLACEMENT_REFUSED
+    PLACEMENT_REFUSED,
+
+    /**
+     * A {@link VerificationEmailFailedAlert}.
+     */
+    VERIFICATION_EMAIL_FAILED
 
 }

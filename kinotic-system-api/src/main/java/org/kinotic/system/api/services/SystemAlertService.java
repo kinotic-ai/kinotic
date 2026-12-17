@@ -5,6 +5,7 @@ import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
 
 /**
  * The alerts of the system: what needs a system user's attention, each kept while the problem it
@@ -36,5 +37,16 @@ public interface SystemAlertService {
      * @return a future completing once the alert is acknowledged
      */
     Future<Void> acknowledge(String alertId);
+
+    /**
+     * Sends the verification email of the sign-up a {@link AlertType#VERIFICATION_EMAIL_FAILED} alert is about
+     * again, clearing the alert once it is sent. A send that fails again keeps the alert, with the new failure as
+     * its reason.
+     *
+     * @param alertId a {@link AlertType#VERIFICATION_EMAIL_FAILED} alert of the system
+     * @return a future completing once the email is sent, or failing with why it was not: the send failed again,
+     *         or the sign-up was completed or has expired, which clears the alert
+     */
+    Future<Void> resendVerificationEmail(String alertId);
 
 }

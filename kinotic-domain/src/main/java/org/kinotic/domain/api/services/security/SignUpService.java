@@ -16,13 +16,13 @@ public interface SignUpService {
     /**
      * Starts an email/password sign-up: validates and stores a pending record and emails a
      * verification link. The founder's name, the organization name and the password are collected later, at
-     * completion. Fails while a sign-up is already pending for the email; a pending sign-up that has expired is
-     * replaced. The email is sent after the returned future completes, and a send that fails deletes the pending
-     * record, so the email can start signing up again.
+     * completion. An email/password sign-up already pending for the email is sent its link again; a sign-up pending
+     * through a provider fails the call, and a pending sign-up that has expired is replaced. The email is sent after
+     * the returned future completes, and a send that fails raises an alert of the system, from which a system user
+     * can {@link #resendVerificationEmail(String) resend} it.
      * <p>
      * When {@code kinotic.domain.email.enabled} is {@code false}, no email is sent and the verification link is
-     * returned for the caller to open, so the address is never proven to be the caller's; an email/password sign-up
-     * already pending for the email then returns its link again.
+     * returned for the caller to open, so the address is never proven to be the caller's.
      *
      * @param email           the email to verify
      * @param emailTemplate   the verification email to send in place of Kinotic's, whose UI's {@code /signup/verify}
@@ -32,6 +32,16 @@ public interface SignUpService {
      * @throws IllegalArgumentException when {@code emailTemplate} is not valid, as {@link EmailTemplate} describes
      */
     Future<String> initiateLocalSignUp(String email, EmailTemplate emailTemplate);
+
+    /**
+     * Sends the verification email of a pending email/password sign-up again, as it was first sent, and clears the
+     * alert its failed send raised. A send that fails again keeps the alert, with the new failure as its reason.
+     *
+     * @param pendingSignUpId the id of the pending sign-up, the subject of its alert
+     * @return a future completing once the email is sent, failing with the send's failure, or with
+     *         {@link IllegalArgumentException} when the sign-up was completed or has expired, whose alert is then cleared
+     */
+    Future<Void> resendVerificationEmail(String pendingSignUpId);
 
     /**
      * Stores a pending sign-up for an identity already verified by an OIDC provider, returning it

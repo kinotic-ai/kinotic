@@ -17,12 +17,14 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.services.security.SignUpService;
+import org.kinotic.domain.api.services.security.VerificationEmailAlertRecorder;
 import org.kinotic.domain.internal.api.repositories.PasswordConfigurationRepository;
 import org.kinotic.domain.internal.api.repositories.PendingSignUpRepository;
 import org.kinotic.domain.internal.api.services.EmailService;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -41,6 +43,7 @@ public class DefaultSignUpService implements SignUpService {
     private final EmailService emailService;
     private final KinoticDomainProperties domainProperties;
     private final OrganizationDnsRecordProvisioner dnsRecordProvisioner;
+    private final Optional<VerificationEmailAlertRecorder> alertRecorder;
 
     @Override
     public Future<String> initiateLocalSignUp(String email, EmailTemplate emailTemplate) {
@@ -55,7 +58,8 @@ public class DefaultSignUpService implements SignUpService {
                 .setAuthType(AuthType.PASSWORD)
                 .setVerificationToken(token)
                 .setCreated(now)
-                .setExpiresAt(new Date(now.getTime() + LOCAL_TTL_MS));
+                .setExpiresAt(new Date(now.getTime() + LOCAL_TTL_MS))
+                .setEmailTemplate(emailTemplate);
         return pendingSignUpRepository.findByEmail(email)
                 .compose(existing -> {
                     Future<String> ret;
@@ -67,10 +71,11 @@ public class DefaultSignUpService implements SignUpService {
                         // saveSync: a link the UI shows in place of an email is opened at once, and the record must
                         // be searchable by then, as it must for a repeated request to find it
                         ret = cleared.compose(v -> pendingSignUpRepository.saveSync(pending))
-                                     .compose(saved -> sendVerification(saved, emailTemplate));
-                    } else if (existing.getAuthType() == AuthType.PASSWORD && !domainProperties.getDomain().getEmail().isEnabled()) {
-                        // no email carries the link, so asking again is the only way back to it
-                        ret = emailService.sendVerificationEmail(existing.getEmail(), existing.getVerificationToken(), emailTemplate);
+                                     .compose(saved -> startVerification(saved, emailTemplate));
+                    } else if (existing.getAuthType() == AuthType.PASSWORD) {
+                        // asking again is the person's way back to the link, when its email never arrived or no
+                        // email carries it
+                        ret = startVerification(existing, emailTemplate);
                     } else {
                         ret = Future.failedFuture(new IllegalArgumentException(
                                 "You already started signing up with this email. Check your inbox for our link."));
@@ -79,23 +84,71 @@ public class DefaultSignUpService implements SignUpService {
                 });
     }
 
-    // an emailed link is sent after the caller is answered, so a slow send does not hold up the page; a send that
-    // fails deletes the pending sign-up, which would otherwise refuse the person's next try until it expires
-    private Future<String> sendVerification(PendingSignUp pending, EmailTemplate emailTemplate) {
-        Future<String> sent = emailService.sendVerificationEmail(pending.getEmail(), pending.getVerificationToken(), emailTemplate);
+    @Override
+    public Future<Void> resendVerificationEmail(String pendingSignUpId) {
+        Validate.notBlank(pendingSignUpId, "pendingSignUpId is required");
+        Date now = new Date();
+        return pendingSignUpRepository.findById(pendingSignUpId)
+                .compose(pending -> {
+                    Future<Void> ret;
+                    if (pending == null || pending.getAuthType() != AuthType.PASSWORD || pending.getExpiresAt().before(now)) {
+                        // no email can help a sign-up that is completed or expired, so its alert goes too
+                        ret = recordResolved(pendingSignUpId)
+                                .compose(v -> Future.failedFuture(new IllegalArgumentException(
+                                        "The sign-up is no longer pending: it was completed or has expired")));
+                    } else {
+                        ret = sendVerification(pending, pending.getEmailTemplate());
+                    }
+                    return ret;
+                });
+    }
+
+    // where email is enabled, the email is sent after the caller is answered, so a slow send does not hold up the
+    // page; a send that fails raises the pending sign-up's alert, from which a system user can resend it
+    private Future<String> startVerification(PendingSignUp pending, EmailTemplate emailTemplate) {
         Future<String> ret;
         if (domainProperties.getDomain().getEmail().isEnabled()) {
-            sent.onFailure(err -> {
-                log.warn("Could not send the verification email of pending sign-up {}: {}", pending.getId(), err.getMessage());
-                pendingSignUpRepository.deleteById(pending.getId())
-                                       .onFailure(deleteErr -> log.warn("Could not delete pending sign-up {}: {}",
-                                                                        pending.getId(), deleteErr.getMessage()));
-            });
+            sendVerification(pending, emailTemplate)
+                    .onFailure(err -> log.warn("Could not send the verification email of pending sign-up {}: {}",
+                                               pending.getId(), err.getMessage()));
             ret = Future.succeededFuture();
         } else {
-            ret = sent;
+            ret = emailService.sendVerificationEmail(pending.getEmail(), pending.getVerificationToken(), emailTemplate);
         }
         return ret;
+    }
+
+    // Sends the verification email, then raises or clears the pending sign-up's alert by the outcome; completes as the
+    // send did
+    private Future<Void> sendVerification(PendingSignUp pending, EmailTemplate emailTemplate) {
+        // composed onto a completed future so a send that throws, as one with no email endpoint configured does,
+        // fails the future and raises the alert like any other failed send
+        Future<String> sent = Future.succeededFuture().compose(v -> emailService.sendVerificationEmail(pending.getEmail(),
+                                                                                                        pending.getVerificationToken(),
+                                                                                                        emailTemplate));
+        return sent.transform(outcome -> outcome.succeeded()
+                                     ? recordResolved(pending.getId())
+                                     : recordFailed(pending, outcome.cause()))
+                   .transform(v -> sent.<Void>mapEmpty());
+    }
+
+    private Future<Void> recordFailed(PendingSignUp pending, Throwable sendFailure) {
+        return updateAlert(pending.getId(), recorder -> recorder.failed(pending, sendFailure.getMessage()));
+    }
+
+    private Future<Void> recordResolved(String pendingSignUpId) {
+        return updateAlert(pendingSignUpId, recorder -> recorder.resolved(pendingSignUpId));
+    }
+
+    // the alert serves system users, so a failure to update it leaves the sign-up's own outcome as it is
+    private Future<Void> updateAlert(String pendingSignUpId, Function<VerificationEmailAlertRecorder, Future<Void>> update) {
+        return alertRecorder.map(update)
+                            .orElseGet(Future::succeededFuture)
+                            .recover(err -> {
+                                log.warn("Could not update the verification email alert of pending sign-up {}: {}",
+                                         pendingSignUpId, err.getMessage());
+                                return Future.succeededFuture();
+                            });
     }
 
     @Override
@@ -120,7 +173,9 @@ public class DefaultSignUpService implements SignUpService {
         Validate.notBlank(orgName, "Organization name is required");
         Validate.notBlank(password, "Password is required");
 
-        return completeSignUp(token, pending -> createOrgWithFounder(orgName, orgDescription, pending.setDisplayName(displayName), password));
+        // a completed sign-up proves its email arrived, so any alert raised for the email goes
+        return completeSignUp(token, pending -> createOrgWithFounder(orgName, orgDescription, pending.setDisplayName(displayName), password)
+                .compose(founder -> recordResolved(pending.getId()).map(founder)));
     }
 
     @Override
