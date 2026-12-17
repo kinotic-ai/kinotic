@@ -474,13 +474,15 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
         assertEquals("application-delete", run.getName());
         assertEquals(appId, run.getApplicationId());
-        List<String> tasks = await(asAdministrator(() -> jobMonitoring.findTasks(run.getId(), Pageable.ofSize(100))))
-                .getContent().stream().map(TaskRecord::getDescription).toList();
-        assertTrue(tasks.contains("Close the application"), tasks.toString());
 
         // a watch attaches to the run while it executes and ends with it
         jobService.watchRun(run.getId()).blockLast(Duration.ofMinutes(2));
         assertEquals(ExecutionStatus.COMPLETED, await(asAdministrator(() -> jobMonitoring.findJobRun(run.getId()))).getStatus());
+        // read once the run has ended: a task record is searchable a moment after it is written, so the list read
+        // right after the start can still be empty
+        List<String> tasks = await(asAdministrator(() -> jobMonitoring.findTasks(run.getId(), Pageable.ofSize(100))))
+                .getContent().stream().map(TaskRecord::getDescription).toList();
+        assertTrue(tasks.contains("Close the application"), tasks.toString());
         assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
         assertEquals(0L, totalOf(projectRepository.findAllForApplication(appId, organization.getId(), Pageable.ofSize(1))));
 
