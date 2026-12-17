@@ -346,7 +346,13 @@ export class KinoticUseElement extends HTMLElement {
         this.setBusy(true)
         try {
             if (!this.conversation) {
-                this.conversation = await this.service.createConversation()
+                const service = this.service
+                const created = await service.createConversation()
+                // a conversation the service replaced meanwhile started is left out of the chat of the new one
+                if (service !== this.service) {
+                    return
+                }
+                this.conversation = created
             }
             this.follow(this.service.chat(this.conversation.id, message), true, () => void this.sendMessage(message))
         } catch (error) {
@@ -562,10 +568,15 @@ export class KinoticUseElement extends HTMLElement {
     }
 
     private async loadMenu(): Promise<void> {
+        const service = this.service
         try {
-            const [conversations, views, preferences] = await Promise.all([this.service.findConversations(Pageable.create(0, 20)),
+            const [conversations, views, preferences] = await Promise.all([service.findConversations(Pageable.create(0, 20)),
                                                                            this.views?.findViews(Pageable.create(0, 20)),
-                                                                           this.service.findPreferences()])
+                                                                           service.findPreferences()])
+            // what a service replaced meanwhile listed stays out of the menu of the new one
+            if (service !== this.service) {
+                return
+            }
             this.menu.append(element('h3', '', 'Chats'))
             for (const conversation of conversations.content ?? []) {
                 this.menu.append(this.chatRow(conversation))
