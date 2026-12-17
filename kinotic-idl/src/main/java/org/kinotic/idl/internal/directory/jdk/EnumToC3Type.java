@@ -1,6 +1,8 @@
 package org.kinotic.idl.internal.directory.jdk;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import org.apache.commons.lang3.Validate;
+import org.apache.commons.lang3.reflect.MethodUtils;
 import org.kinotic.idl.api.schema.EnumC3Type;
 import org.kinotic.idl.api.schema.C3Type;
 import org.kinotic.idl.api.directory.ConversionContext;
@@ -8,6 +10,8 @@ import org.kinotic.idl.api.directory.GenericTypeConverter;
 import org.springframework.core.ResolvableType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
+
+import java.lang.reflect.Method;
 
 /**
  * Created by Navíd Mitchell 🤪 on 4/13/23.
@@ -39,8 +43,25 @@ public class EnumToC3Type implements GenericTypeConverter {
 
         Validate.notNull(enumType, "Enum type cannot be resolved");
 
+        // the values are what Jackson writes and reads, which a @JsonValue accessor replaces the constant names with
+        Method jsonValue = MethodUtils.getMethodsListWithAnnotation(enumType, JsonValue.class, true, true)
+                                      .stream()
+                                      .filter(method -> method.getParameterCount() == 0
+                                              && method.getAnnotation(JsonValue.class).value())
+                                      .findFirst()
+                                      .orElse(null);
         for (Enum<?> enumConstant : enumType.getEnumConstants()) {
-            ret.addValue(enumConstant.name());
+            String value;
+            if (jsonValue != null) {
+                try {
+                    value = String.valueOf(jsonValue.invoke(enumConstant));
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Could not read the @JsonValue of " + enumConstant, e);
+                }
+            } else {
+                value = enumConstant.name();
+            }
+            ret.addValue(value);
         }
 
         return ret;
