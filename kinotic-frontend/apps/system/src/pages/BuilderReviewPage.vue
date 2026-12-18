@@ -4,12 +4,12 @@
       <template #eyebrow>
         <RouterLink to="/builder-reviews" class="hover:underline">Builder conversations</RouterLink>
         <i class="pi pi-chevron-right" :style="{ fontSize: '10px' }" />
-        <RouterLink :to="builderReviewsPath(organizationId)" class="hover:underline">{{ organizationId }}</RouterLink>
-        <i class="pi pi-chevron-right" :style="{ fontSize: '10px' }" />
-        <span class="truncate font-mono">{{ conversationId }}</span>
+        <RouterLink :to="builderReviewsPath(organizationId)" class="hover:underline">{{ organization?.name ?? organizationId }}</RouterLink>
       </template>
       <template #actions>
-        <Button :label="`Open ${organizationId}`" icon="pi pi-building" severity="secondary" outlined
+        <Button v-if="application?.primaryUiUrl" label="Open the app" icon="pi pi-external-link" severity="secondary" outlined
+                as="a" :href="application.primaryUiUrl" target="_blank" rel="noopener" />
+        <Button label="Organization" icon="pi pi-building" severity="secondary" outlined
                 @click="router.push(organizationPath(organizationId))" />
       </template>
     </PageHeader>
@@ -17,75 +17,75 @@
     <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
 
     <template v-if="opened">
-      <!-- what the conversation adds up to, and what answered it -->
-      <section class="mb-6 flex flex-wrap gap-x-10 gap-y-3 rounded-xl border border-surface-200 bg-surface-0 px-5 py-4 dark:border-surface-700 dark:bg-surface-800/30">
+      <!-- who built what, and where it lives -->
+      <div class="-mt-3 mb-5 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-color">
+        <span>Application
+          <RouterLink :to="applicationPath(organizationId, opened.review.applicationId)" class="font-medium text-primary hover:underline">{{ application?.name ?? opened.review.applicationId }}</RouterLink>
+        </span>
+        <span>Built by <span class="font-medium text-surface-900 dark:text-surface-0">{{ ownerName }}</span></span>
+        <span v-for="project in projects" :key="project.id ?? project.name">Repository
+          <a v-if="repositoryUrl(project)" :href="repositoryUrl(project) ?? undefined" target="_blank" rel="noopener" class="font-mono text-primary hover:underline">{{ project.repoFullName }}</a>
+          <span v-else class="font-mono">{{ project.repoFullName }}</span>
+        </span>
+        <span>{{ DatetimeUtil.formatDate(opened.review.created) }} to {{ DatetimeUtil.formatDate(opened.review.updated) }}</span>
+      </div>
+
+      <!-- what the conversation adds up to -->
+      <section class="mb-4 grid grid-cols-2 gap-x-8 gap-y-4 rounded-xl border border-surface-200 bg-surface-0 px-5 py-4 md:grid-cols-3 lg:grid-cols-6 dark:border-surface-700 dark:bg-surface-800/30">
         <div v-for="fact in summary" :key="fact.label" class="leading-tight">
           <div class="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">{{ fact.label }}</div>
-          <div :class="['mt-0.5 text-sm font-semibold text-surface-950 dark:text-surface-0', fact.mono ? 'font-mono' : 'tabular-nums']">{{ fact.value }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ fact.value }}</div>
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-color">
+            <span v-if="fact.alert" class="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden="true" />{{ fact.detail }}
+          </div>
         </div>
       </section>
 
-      <article v-for="(turn, index) in turns" :key="index" class="mb-6 rounded-xl border border-surface-200 dark:border-surface-700">
-        <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-200 px-5 py-3 dark:border-surface-700">
-          <span class="text-sm font-semibold text-surface-950 dark:text-surface-0">Turn {{ index + 1 }}</span>
-          <Tag :value="outcomeLabel(turn.record.outcome)" :severity="outcomeSeverity(turn.record.outcome)" />
-          <Tag v-for="flag in turn.flags" :key="flag" :value="FLAGS[flag].label" :severity="FLAGS[flag].severity"
-               v-tooltip.top="FLAGS[flag].description" />
-          <span class="ml-auto flex flex-wrap items-center gap-x-4 text-xs text-muted-color">
-            <span>{{ DatetimeUtil.formatDate(turn.record.started) }}</span>
-            <span>{{ formatDuration(turn.durationMs) }}</span>
-            <span>{{ plural(turn.record.modelCalls.length, 'answer') }}, {{ plural(turn.record.toolCalls, 'tool call') }}</span>
-            <span v-tooltip.top="tokenBreakdown(turn.record)">{{ formatTokens(totalTokens([turn.record])) }} tokens</span>
-            <span class="font-mono">{{ turn.record.model ?? 'no model' }}</span>
-            <RouterLink v-if="turn.record.traceId" :to="tracePath(turn.record)" class="text-primary hover:underline">Trace</RouterLink>
-          </span>
-        </header>
-
-        <div class="flex flex-col gap-3 px-5 py-4">
-          <div v-if="turn.message" class="self-end max-w-[80%] whitespace-pre-wrap rounded-xl bg-primary-50 px-4 py-2.5 text-sm text-surface-950 dark:bg-primary-900/30 dark:text-surface-0">{{ turn.message }}</div>
-
-          <!-- the answers of the model and the tool calls between them, in the order they started -->
-          <ol class="m-0 flex list-none flex-col gap-1.5 p-0">
-            <li v-for="(event, position) in turn.events" :key="position">
-              <div v-if="event.call" class="flex flex-wrap items-center gap-x-3 rounded-lg bg-surface-50 px-3 py-1.5 text-xs dark:bg-surface-800/50">
-                <BrainCircuit :size="14" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
-                <span class="font-medium text-surface-800 dark:text-surface-100">Model answered</span>
-                <Tag v-if="event.call.cutOff" value="Cut off" severity="warn" />
-                <Tag v-else-if="!event.call.finishReason" value="Failed" severity="danger" />
-                <span v-else class="font-mono text-muted-color">{{ event.call.finishReason }}</span>
-                <span class="ml-auto tabular-nums text-muted-color">
-                  {{ formatTokens(event.call.inputTokens) }} in, {{ formatTokens(event.call.cacheReadTokens) }} cached,
-                  {{ formatTokens(event.call.cacheWriteTokens) }} written, {{ formatTokens(event.call.outputTokens) }} out
-                </span>
-                <span class="w-16 text-right tabular-nums text-muted-color">{{ formatDuration(event.call.durationMs) }}</span>
-              </div>
-              <details v-else-if="event.step" class="rounded-lg border border-surface-200 px-3 py-1.5 text-xs dark:border-surface-700">
-                <summary class="flex cursor-pointer flex-wrap items-center gap-x-3">
-                  <Wrench :size="14" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
-                  <span class="font-mono font-medium text-surface-800 dark:text-surface-100">{{ event.step.tool }}</span>
-                  <Tag v-if="event.step.failed" value="Failed" severity="danger" />
-                  <span class="min-w-0 flex-1 truncate font-mono text-muted-color">{{ event.step.input }}</span>
-                  <span v-if="event.step.durationMs !== null" class="w-16 text-right tabular-nums text-muted-color">{{ formatDuration(event.step.durationMs) }}</span>
-                </summary>
-                <div class="mt-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Arguments</div>
-                <pre class="m-0 whitespace-pre-wrap break-words font-mono">{{ event.step.input }}</pre>
-                <div class="mt-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Answer</div>
-                <pre class="m-0 whitespace-pre-wrap break-words font-mono">{{ event.step.result }}</pre>
-              </details>
-            </li>
-          </ol>
-
-          <div v-if="turn.reply" class="max-w-[80%] whitespace-pre-wrap rounded-xl bg-surface-100 px-4 py-2.5 text-sm text-surface-950 dark:bg-surface-800 dark:text-surface-0">{{ turn.reply }}</div>
-
-          <div class="text-xs text-muted-color">
-            Configuration <span class="font-mono">{{ turn.record.llmConfiguration }}</span>,
-            prompt <span class="font-mono">{{ turn.record.promptHash }}</span>,
-            skills <span class="font-mono">{{ turn.record.skillsVersion }}</span>
-          </div>
+      <!-- every turn as a block as wide as the time it took, tinted when it has something to look at -->
+      <section v-if="turns.length > 1" class="mb-4">
+        <div class="flex h-7 gap-0.5">
+          <button v-for="turn in turns" :key="turn.number" type="button"
+                  :class="['flex min-w-5 cursor-pointer items-center justify-center rounded text-[0.6875rem] font-semibold hover:opacity-75', TURN_TINTS[turn.severity]]"
+                  :style="{ flexGrow: Math.max(turn.durationMs, 1) }"
+                  v-tooltip.top="`Turn ${turn.number}: ${formatSpan(turn.durationMs)}${turn.findings.length ? `, ${turn.findings.map(finding => finding.title).join(', ')}` : ''}`"
+                  @click="show(turn.number)">{{ turn.number }}</button>
         </div>
+        <div class="mt-1 text-xs text-muted-color">Each turn is as wide as the time it took, and opens when chosen. A tinted turn has something to look at.</div>
+      </section>
+
+      <div class="mb-2 flex items-center gap-4">
+        <h2 class="m-0 text-base font-semibold text-surface-950 dark:text-surface-0">Turns</h2>
+        <SelectButton v-if="flaggedTurns.length && flaggedTurns.length < turns.length" v-model="onlyFlagged" :options="turnFilters"
+                      option-label="label" option-value="value" :allow-empty="false" size="small" />
+        <button type="button" class="ml-auto cursor-pointer text-sm text-primary hover:underline" @click="toggleAll">
+          {{ open.size ? 'Collapse all' : 'Expand all' }}
+        </button>
+      </div>
+
+      <article v-for="turn in listedTurns" :id="`turn-${turn.number}`" :key="turn.number"
+               class="mb-2 scroll-mt-4 rounded-xl border border-surface-200 dark:border-surface-700">
+        <button type="button" class="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left" @click="toggle(turn.number)">
+          <ChevronRight :size="16" :class="['shrink-0 text-surface-400 transition-transform', open.has(turn.number) ? 'rotate-90' : '']" aria-hidden="true" />
+          <span class="w-6 shrink-0 text-sm font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ turn.number }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm text-surface-800 dark:text-surface-100">{{ turn.message || 'No message' }}</span>
+            <span v-if="turn.problem" class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-color">
+              <CircleAlert :size="13" :stroke-width="2" class="shrink-0 text-red-500" aria-hidden="true" />
+              <span class="truncate">{{ turn.problem }}</span>
+            </span>
+          </span>
+          <Tag v-if="turn.record.outcome !== UseTurnOutcome.ANSWERED" :value="outcomeLabel(turn.record.outcome)"
+               :severity="outcomeSeverity(turn.record.outcome)" class="shrink-0" />
+          <Tag v-for="flag in turn.flags" :key="flag" :value="FLAGS[flag].label" :severity="FLAGS[flag].severity" class="shrink-0"
+               v-tooltip.top="FLAGS[flag].description" />
+          <span v-if="turn.commits" class="shrink-0 text-xs text-muted-color">{{ plural(turn.commits, 'commit') }}</span>
+          <span class="w-16 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ formatSpan(turn.durationMs) }}</span>
+          <span v-if="hasCost" class="w-14 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record.costMicroDollars != null ? formatDollars(turn.record.costMicroDollars) : '' }}</span>
+        </button>
+        <BuilderReviewTurn v-if="open.has(turn.number)" :turn="turn" :member-name="ownerName" :commit-url="commitUrl" />
       </article>
 
-      <section class="text-xs text-muted-color">
+      <section class="mt-4 text-xs text-muted-color">
         <div class="mb-1 text-[0.6875rem] font-semibold uppercase tracking-wider">Opened by</div>
         <div v-for="read in opened.reads" :key="read.id">
           <span class="font-mono">{{ read.readerId }}</span> on {{ DatetimeUtil.formatDate(read.read) }}
@@ -96,104 +96,151 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
+import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { BrainCircuit, Wrench } from '@lucide/vue'
+import { ChevronRight, CircleAlert } from '@lucide/vue'
 
-import { Kinotic } from '@kinotic-ai/core'
-import type { UseStep } from '@kinotic-ai/app-api'
-import type { UseModelCall, UseReviewedConversation, UseTurnRecord } from '@kinotic-ai/system-api'
-import { DatetimeUtil, PageHeader } from '@kinotic-ai/frontend-common'
-import { formatDuration, traceWindowQuery } from '@kinotic-ai/frontend-common/management'
+import { Kinotic, Pageable } from '@kinotic-ai/core'
+import { UseTurnOutcome } from '@kinotic-ai/app-api'
+import { RepoHostType, type Application, type Organization, type OrganizationParticipantIdentity, type Project } from '@kinotic-ai/management-api'
+import { UseTurnFlagType, type UseReviewedConversation } from '@kinotic-ai/system-api'
+import { DatetimeUtil, PageHeader, TINTS } from '@kinotic-ai/frontend-common'
 
-import { builderReviewsPath, FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
-import { organizationPath } from '@/util/scope'
+import BuilderReviewTurn from '@/components/BuilderReviewTurn.vue'
+import {
+  builderReviewsPath, FLAGS, formatDollars, formatSpan, formatTokens, outcomeLabel, outcomeSeverity, plural, reviewTurns,
+  totalTokens, type ReviewedStep
+} from '@/util/builderReview'
+import { applicationPath, organizationPath } from '@/util/scope'
 
 /**
- * One conversation in which an application is built with Kin, opened from the list of them: each
- * turn with the user's message, the answers of the model and the tool calls between them in the
- * order they started, and Kin's reply. Opening the page records that the signed-in system user
- * read the conversation.
+ * One conversation in which an application is built with Kin, opened from the list of them. It
+ * leads with what the conversation adds up to and a map of its turns; the turns follow folded to
+ * one line each, a turn with something wrong saying what, and an opened turn shows its message,
+ * its steps and Kin's reply. Opening the page records that the signed-in system user read the
+ * conversation.
  */
 const props = defineProps<{
   organizationId: string
   conversationId: string
 }>()
 
-/** An answer of the model or a tool call, placed in its turn by when it started. */
-interface TurnEvent {
-  started: number
-  call?: UseModelCall
-  step?: UseStep
+// the most of an organization's applications, projects and members read to name those of the conversation
+const NAMED = Pageable.create(0, 200)
+// a turn with nothing to look at stays neutral, so the tinted ones are what the eye finds
+const TURN_TINTS: Record<string, string> = {
+  danger: TINTS.red,
+  warn: TINTS.orange,
+  info: TINTS.primary,
+  success: TINTS.ink
 }
 
 const router = useRouter()
 
 const opened = ref<UseReviewedConversation | null>(null)
 const failure = ref<string | null>(null)
+const organization = ref<Organization | null>(null)
+const application = ref<Application | null>(null)
+const owner = ref<OrganizationParticipantIdentity | null>(null)
+const ownerName = computed(() => owner.value?.displayName || owner.value?.email || opened.value?.review.ownerId || 'Member')
+const projects = ref<Project[]>([])
 
-const turns = computed(() => (opened.value?.review.turns ?? []).map(record => {
-  const messages = opened.value?.conversation?.messages ?? []
-  const reply = record.replyIndex !== null ? messages[record.replyIndex] : undefined
-  const events: TurnEvent[] = [
-    ...record.modelCalls.map(call => ({ started: Date.parse(call.started), call })),
-    // a step recorded before calls were timed sorts after the answers
-    ...(reply?.steps ?? []).map(step => ({ started: step.started ? Date.parse(step.started) : Number.MAX_SAFE_INTEGER, step }))
-  ].sort((a, b) => a.started - b.started)
-  return {
-    record,
-    // the outcome's own flag says what the outcome tag beside it already does
-    flags: FLAG_ORDER.filter(flag => record.flags.includes(flag) && flag as string !== record.outcome),
-    durationMs: Date.parse(record.ended) - Date.parse(record.started),
-    message: messages[record.messageIndex]?.text,
-    reply: reply?.text,
-    events
-  }
-}))
+const open = ref(new Set<number>())
+const onlyFlagged = ref(false)
+
+const turns = computed(() => opened.value ? reviewTurns(opened.value) : [])
+const flaggedTurns = computed(() => turns.value.filter(turn => turn.findings.length))
+const listedTurns = computed(() => onlyFlagged.value ? flaggedTurns.value : turns.value)
+const turnFilters = computed(() => [
+  { label: `All ${turns.value.length}`, value: false },
+  { label: `Need a look ${flaggedTurns.value.length}`, value: true }
+])
+const hasCost = computed(() => turns.value.some(turn => turn.record.costMicroDollars != null))
 
 const summary = computed(() => {
-  const records = opened.value?.review.turns ?? []
-  const distinct = (values: Array<string | null>) => [...new Set(values.filter(value => value))].join(', ') || '—'
+  const records = turns.value.map(turn => turn.record)
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+  const tokens = totalTokens(records)
+  const cached = sum(records.map(record => record.cacheReadTokens))
+  const cost = sum(records.map(record => record.costMicroDollars ?? 0))
+  const elapsed = records.length ? Date.parse(records[records.length - 1]!.ended) - Date.parse(records[0]!.started) : 0
+  const commits = sum(turns.value.map(turn => turn.commits))
+  const deployments = sum(turns.value.map(turn => turn.deployments))
+  const problemCalls = sum(turns.value.map(turn => turn.problemCalls))
+  const nudges = records.filter(record => record.flags.some(flag => flag === UseTurnFlagType.CONTINUED || flag === UseTurnFlagType.RETRIED)).length
   return [
-    { label: 'Application', value: opened.value?.review.applicationId ?? '', mono: true },
-    { label: 'Turns', value: String(records.length) },
-    { label: 'Time answering', value: formatDuration(turns.value.reduce((sum, turn) => sum + turn.durationMs, 0)) },
-    { label: 'Tokens', value: formatTokens(totalTokens(records)) },
-    { label: 'Model', value: distinct(records.map(record => record.model)), mono: true },
-    { label: 'Prompt', value: distinct(records.map(record => record.promptHash)), mono: true },
-    { label: 'Skills', value: distinct(records.map(record => record.skillsVersion)), mono: true }
+    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} need a look`, alert: false },
+    { label: 'Kin worked', value: formatSpan(sum(turns.value.map(turn => turn.durationMs))), detail: `over ${formatSpan(elapsed)}`, alert: false },
+    hasCost.value
+        ? { label: 'Cost', value: formatDollars(cost), detail: `${formatTokens(tokens)} tokens, ${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false }
+        : { label: 'Tokens', value: formatTokens(tokens), detail: `${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false },
+    { label: 'Commits', value: String(commits), detail: deployments < commits ? `${commits - deployments} not deployed` : 'all deployed', alert: deployments < commits },
+    { label: 'Tool calls', value: String(sum(records.map(record => record.toolCalls))), detail: `${problemCalls} failed`, alert: problemCalls > 0 },
+    { label: 'Nudges', value: String(nudges), detail: 'said continue or sent again', alert: false }
   ]
 })
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`
+function repositoryUrl(project: Project): string | null {
+  return project.repoHost === RepoHostType.GITHUB ? `https://github.com/${project.repoFullName}` : null
 }
 
-function tokenBreakdown(record: UseTurnRecord): string {
-  return `${record.inputTokens} input, ${record.cacheReadTokens} read from the cache, `
-      + `${record.cacheWriteTokens} written to the cache, ${record.outputTokens} output`
+function commitUrl(step: ReviewedStep): string | null {
+  const project = projects.value.find(candidate => candidate.id === step.projectId)
+  const repository = project ? repositoryUrl(project) : null
+  return repository && step.commitSha ? `${repository}/commit/${step.commitSha}` : null
 }
 
-// Kin's turns are traced by the management server, whose traces the system's Observability reads
-function tracePath(record: UseTurnRecord) {
-  return {
-    path: `/observability/traces/${record.traceId}`,
-    query: traceWindowQuery({ start: Date.parse(record.started) - 60_000, end: Date.parse(record.ended) + 60_000 })
+function toggle(turn: number) {
+  if (!open.value.delete(turn)) {
+    open.value.add(turn)
   }
 }
 
-async function open() {
+function toggleAll() {
+  open.value = new Set(open.value.size ? [] : listedTurns.value.map(turn => turn.number))
+}
+
+async function show(turn: number) {
+  open.value.add(turn)
+  await nextTick()
+  document.getElementById(`turn-${turn}`)?.scrollIntoView({ behavior: 'smooth' })
+}
+
+// the names are read beside the conversation, which shows with its ids until they arrive or when one is gone
+async function readNames() {
+  const organizations = Kinotic.systemOrganizations
+  const [foundOrganization, applications, foundProjects, members] = await Promise.allSettled([
+    organizations.findOrganizationById(props.organizationId),
+    organizations.findApplications(props.organizationId, NAMED),
+    organizations.findProjects(props.organizationId, NAMED),
+    organizations.findMembers(props.organizationId, NAMED)
+  ])
+  const review = opened.value?.review
+  organization.value = foundOrganization.status === 'fulfilled' ? foundOrganization.value : null
+  application.value = applications.status === 'fulfilled'
+      ? applications.value.content?.find(candidate => candidate.id === review?.applicationId) ?? null : null
+  projects.value = foundProjects.status === 'fulfilled'
+      ? foundProjects.value.content?.filter(project => project.applicationId === review?.applicationId) ?? [] : []
+  owner.value = members.status === 'fulfilled' ? members.value.content?.find(member => member.id === review?.ownerId) ?? null : null
+}
+
+async function load() {
   opened.value = null
   failure.value = null
   try {
-    opened.value = await Kinotic.useReviews.readConversation(props.organizationId, props.conversationId)
+    const conversation = await Kinotic.useReviews.readConversation(props.organizationId, props.conversationId)
+    opened.value = conversation
+    // a conversation of one turn has nothing to choose between
+    open.value = new Set(conversation.review.turns.length === 1 ? [1] : [])
+    readNames()
   } catch (err) {
     failure.value = err instanceof Error ? err.message : String(err)
   }
 }
 
-watch(() => [props.organizationId, props.conversationId], open, { immediate: true })
+watch(() => [props.organizationId, props.conversationId], load, { immediate: true })
 </script>

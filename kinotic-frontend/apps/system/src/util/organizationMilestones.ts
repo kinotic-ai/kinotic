@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { BrainCircuit, CloudUpload, Hammer, LayoutGrid, UserPlus } from '@lucide/vue'
+import { BrainCircuit, CloudUpload, FolderGit2, Hammer, LayoutGrid, UserPlus } from '@lucide/vue'
 import type { OrganizationActivity } from '@kinotic-ai/system-api'
 
 /** A step an organization takes after it signs up, with when it took it, or null while it has yet to. */
@@ -13,6 +13,7 @@ export interface OrganizationMilestone {
 export function milestonesOf(activity: OrganizationActivity): OrganizationMilestone[] {
     return [
         { label: 'First app', icon: LayoutGrid, date: activity.firstApplicationCreated },
+        { label: 'First project with code', icon: FolderGit2, date: activity.firstProjectCreated },
         { label: 'First build with Kin', icon: Hammer, date: activity.firstBuiltWithKin },
         { label: 'First deploy', icon: CloudUpload, date: activity.firstDeployed },
         { label: 'First app user', icon: UserPlus, date: activity.firstApplicationUserCreated },
