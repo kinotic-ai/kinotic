@@ -122,6 +122,7 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
                          // a tool call is the turn's business, and what it leads to is streamed in its place
                          .filter(response -> !hasToolCalls(response))
                          .concatWith(Flux.defer(() -> {
+                             turn.recordAnswer(asked.get(), said(answer.get()));
                              turn.recordModelCall(asked.get(), reported.get(), finishReason(answer.get()), isCutOff(answer.get()));
                              Flux<ChatClientResponse> ret;
                              if (isCutOff(answer.get())) {
@@ -132,7 +133,7 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
                                  } else {
                                      turn.reportProgress("The answer was cut off; carrying on in smaller steps");
                                      List<Message> next = new ArrayList<>(messages);
-                                     String said = answer.get().chatResponse().getResult().getOutput().getText();
+                                     String said = said(answer.get());
                                      if (StringUtils.isNotBlank(said)) {
                                          next.add(new AssistantMessage(said));
                                      }
@@ -170,6 +171,13 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
         ChatResponse chatResponse = response != null ? response.chatResponse() : null;
         Generation result = chatResponse != null ? chatResponse.getResult() : null;
         return result != null ? StringUtils.trimToNull(result.getMetadata().getFinishReason()) : null;
+    }
+
+    // the words of the answer, or null when it has none
+    private static String said(ChatClientResponse response) {
+        ChatResponse chatResponse = response != null ? response.chatResponse() : null;
+        Generation result = chatResponse != null ? chatResponse.getResult() : null;
+        return result != null ? result.getOutput().getText() : null;
     }
 
     private static boolean hasToolCalls(ChatClientResponse response) {

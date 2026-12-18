@@ -72,6 +72,12 @@ public class UseTurnRecord {
     private int toolCalls;
 
     /**
+     * The tool calls that failed, in the order the assistant made them; empty for a turn recorded before failed
+     * calls were kept.
+     */
+    private List<UseToolFailure> failures = new ArrayList<>();
+
+    /**
      * The tokens of the turn's prompts that were neither read from the provider's cache nor written to it.
      */
     private long inputTokens;

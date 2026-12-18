@@ -1,7 +1,9 @@
 import { SYSTEM_API_ZONE } from '@kinotic-ai/management-api'
 import type { IKinotic, IServiceProxy, Page, Pageable } from '@kinotic-ai/core'
 import type { UseConversationReview } from '@/api/model/use/UseConversationReview'
+import type { UseProblemSummary } from '@/api/model/use/UseProblemSummary'
 import type { UseReviewedConversation } from '@/api/model/use/UseReviewedConversation'
+import type { UseTranscriptEntry } from '@/api/model/use/UseTranscriptEntry'
 import type { UseTurnFlagType } from '@/api/model/use/UseTurnFlagType'
 
 /**
@@ -28,6 +30,26 @@ export interface ISystemUseReviewService {
      */
     readConversation(organizationId: string, conversationId: string): Promise<UseReviewedConversation>
 
+    /**
+     * Returns everything Kin said and did in one turn of a conversation in which an application is built, in
+     * full and in the order Kin said and did it: the words of each answer of the model, and each tool call with
+     * all of its arguments and all of its answer. Empty when none is kept for the turn, as for one that ran more
+     * than about thirty days ago.
+     * @param organizationId the organization the conversation belongs to
+     * @param conversationId the id of the conversation
+     * @param turn the position of the turn in the turns of the conversation's review
+     */
+    findTurnTranscript(organizationId: string, conversationId: string, turn: number): Promise<UseTranscriptEntry[]>
+
+    /**
+     * Returns what went wrong in the turns of every organization's builds that started at or after a time, the
+     * problems that most turns did not get past first: each flag a turn carries, and each way a tool call failed.
+     * A failed call is told apart by its tool and by what it answered, with the names, paths, ids and numbers of
+     * the answer left out.
+     * @param since the earliest start of a turn to count, as an ISO-8601 instant
+     */
+    findProblems(since: string): Promise<UseProblemSummary[]>
+
 }
 
 export class SystemUseReviewService implements ISystemUseReviewService {
@@ -44,6 +66,14 @@ export class SystemUseReviewService implements ISystemUseReviewService {
 
     public readConversation(organizationId: string, conversationId: string): Promise<UseReviewedConversation> {
         return this.serviceProxy.invoke('readConversation', [organizationId, conversationId])
+    }
+
+    public findTurnTranscript(organizationId: string, conversationId: string, turn: number): Promise<UseTranscriptEntry[]> {
+        return this.serviceProxy.invoke('findTurnTranscript', [organizationId, conversationId, turn])
+    }
+
+    public findProblems(since: string): Promise<UseProblemSummary[]> {
+        return this.serviceProxy.invoke('findProblems', [since])
     }
 
 }

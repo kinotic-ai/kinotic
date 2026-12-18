@@ -16,6 +16,9 @@ import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UseModelCall;
 import org.kinotic.domain.api.model.use.UseStep;
+import org.kinotic.domain.api.model.use.UseToolFailure;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.model.use.UseViewInfo;
@@ -30,6 +33,7 @@ import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -47,6 +51,10 @@ public class UseTurn {
 
     private static final String AGENT_NAME = "Kin";
     private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
+    // what a recorded step keeps of a call's arguments and of its answer, and a recorded failure of its answer
+    private static final int MAX_STEP_INPUT = 300;
+    private static final int MAX_STEP_RESULT = 600;
+    private static final int MAX_FAILURE_ERROR = 300;
 
     /**
      * The participant of the chat call, whom every tool call is made as.
@@ -72,6 +80,7 @@ public class UseTurn {
     private final AtomicLong cacheReadTokens = new AtomicLong();
     private final AtomicLong cacheWriteTokens = new AtomicLong();
     private final List<UseStep> steps = new CopyOnWriteArrayList<>();
+    private final List<UseTranscriptEntry> transcript = new CopyOnWriteArrayList<>();
     private final List<UseModelCall> modelCalls = new CopyOnWriteArrayList<>();
     private final Instant started = Instant.now();
 
@@ -201,8 +210,26 @@ public class UseTurn {
         return modelCalls.size();
     }
 
-    void recordStep(UseStep step) {
-        steps.add(step);
+    /**
+     * Adds what the assistant said in one answer of the model to the turn's transcript.
+     *
+     * @param asked when the model was asked
+     * @param said  the words of the answer, which may be none
+     */
+    public void recordAnswer(Instant asked, String said) {
+        if (StringUtils.isNotBlank(said)) {
+            transcript.add(new UseTranscriptEntry().setType(UseTranscriptEntryType.ANSWER)
+                                                   .setStarted(Date.from(asked))
+                                                   .setText(said));
+        }
+    }
+
+    // the call goes into the transcript whole and into the steps with the start of its arguments and of its answer
+    void recordStep(UseTranscriptEntry call) {
+        transcript.add(call);
+        steps.add(new UseStep(call.getTool(), StringUtils.abbreviate(call.getInput(), MAX_STEP_INPUT),
+                              StringUtils.abbreviate(call.getResult(), MAX_STEP_RESULT), call.getStarted(),
+                              call.getDurationMs(), call.isFailed()));
     }
 
     /**
@@ -210,6 +237,13 @@ public class UseTurn {
      */
     public List<UseStep> steps() {
         return List.copyOf(steps);
+    }
+
+    /**
+     * @return what the assistant has said and done in the turn so far, in full and in the order it did
+     */
+    public List<UseTranscriptEntry> transcript() {
+        return List.copyOf(transcript);
     }
 
     /**
@@ -224,11 +258,31 @@ public class UseTurn {
                                   .setTraceId(span.getSpanContext().isValid() ? span.getSpanContext().getTraceId() : null)
                                   .setModel(model)
                                   .setToolCalls(steps.size())
+                                  .setFailures(failures())
                                   .setInputTokens(usage.input())
                                   .setCacheReadTokens(usage.cacheRead())
                                   .setCacheWriteTokens(usage.cacheWrite())
                                   .setOutputTokens(usage.output())
                                   .setModelCalls(List.copyOf(modelCalls));
+    }
+
+    // each failed call of the turn so far, with whether a later call of the same tool worked
+    private List<UseToolFailure> failures() {
+        List<UseTranscriptEntry> calls = transcript.stream()
+                                                   .filter(entry -> entry.getType() == UseTranscriptEntryType.TOOL_CALL)
+                                                   .toList();
+        List<UseToolFailure> ret = new ArrayList<>();
+        for (int i = 0; i < calls.size(); i++) {
+            UseTranscriptEntry call = calls.get(i);
+            if (call.isFailed()) {
+                boolean recovered = calls.subList(i + 1, calls.size()).stream()
+                                         .anyMatch(later -> later.getTool().equals(call.getTool()) && !later.isFailed());
+                String error = StringUtils.abbreviate(StringUtils.substringBefore(StringUtils.strip(call.getResult()), "\n"),
+                                                      MAX_FAILURE_ERROR);
+                ret.add(new UseToolFailure(call.getTool(), call.getTitle(), error, recovered));
+            }
+        }
+        return ret;
     }
 
     private static long orZero(Number tokens) {

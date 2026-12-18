@@ -134,7 +134,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                          Future<UseAssistant> ret;
                          if (conversation.getApplicationId() == null) {
                              ret = Future.succeededFuture(new UseAssistant(answerClient, prompt + questionsPrompt, tools, true,
-                                                                           turn -> Future.succeededFuture()));
+                                                                           (turn, transcript) -> Future.succeededFuture()));
                          } else {
                              tools.addAll(builderTools.writeTools());
                              String buildPrompt = prompt + "\nThis conversation is about the application " + conversation.getApplicationId()
@@ -142,12 +142,12 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                                   + buildingPrompt;
                              String skillsVersion = skills.version();
                              if (buildClient == null) {
-                                 ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, turn ->
+                                 ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, (turn, transcript) ->
                                          reviewService.recordTurn(conversation, turn.setLlmConfiguration(UseChatClientFactory.LLM_CONFIGURATION_NAME)
-                                                                           .setSkillsVersion(skillsVersion))));
+                                                                           .setSkillsVersion(skillsVersion), transcript)));
                              } else {
                                  ret = buildBudgetService.requireBudget(organizationId)
-                                                  .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, turn -> {
+                                                  .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, (turn, transcript) -> {
                                                       UseTokenUsage usage = new UseTokenUsage(turn.getInputTokens(), turn.getCacheReadTokens(),
                                                                                               turn.getCacheWriteTokens(), turn.getOutputTokens());
                                                       buildBudgetService.recordSpend(organizationId, usage)
@@ -155,7 +155,8 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                                                                                  organizationId, e));
                                                       return reviewService.recordTurn(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
                                                                                                .setSkillsVersion(skillsVersion)
-                                                                                               .setCostMicroDollars(buildBudgetService.costOf(usage)));
+                                                                                               .setCostMicroDollars(buildBudgetService.costOf(usage)),
+                                                                               transcript);
                                                   }));
                              }
                          }

@@ -4,9 +4,14 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.ee.model.use.UseProblemSummary;
 import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
+
+import java.util.Date;
+import java.util.List;
 
 /**
  * Lets system users review the conversations in which organizations build applications with Kin, so that the
@@ -35,4 +40,26 @@ public interface SystemUseReviewService {
      * @return the conversation with its review; fails when the organization has no such conversation
      */
     Future<UseReviewedConversation> readConversation(String organizationId, String conversationId);
+
+    /**
+     * Returns everything Kin said and did in one turn of a conversation in which an application is built, in full:
+     * the words of each answer of the model, and each tool call with all of its arguments and all of its answer.
+     *
+     * @param organizationId the organization the conversation belongs to
+     * @param conversationId the id of the conversation
+     * @param turn           the position of the turn in the turns of the conversation's review
+     * @return the turn's transcript in the order Kin said and did it; empty when none is kept for the turn, as for
+     * one that ran more than about thirty days ago
+     */
+    Future<List<UseTranscriptEntry>> findTurnTranscript(String organizationId, String conversationId, int turn);
+
+    /**
+     * Returns what went wrong in the turns of every organization's builds that started at or after a time: each
+     * flag a turn carries, and each way a tool call failed. A failed call is told apart by its tool and by what it
+     * answered, with the names, paths, ids and numbers of the answer left out.
+     *
+     * @param since the earliest start of a turn to count
+     * @return the problems, those that most turns did not get past first
+     */
+    Future<List<UseProblemSummary>> findProblems(Date since);
 }

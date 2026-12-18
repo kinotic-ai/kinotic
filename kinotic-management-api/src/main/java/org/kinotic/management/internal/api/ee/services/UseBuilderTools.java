@@ -260,11 +260,15 @@ public class UseBuilderTools {
         return project(input, turn).compose(project -> awaitDeployment(project, commitSha, deadline, turn, null))
                                  .compose(deployment -> {
                                      Future<String> ret;
+                                     // a deployment that failed or did not finish fails the call, so the turn records
+                                     // it among its failed calls
                                      if (deployment == null) {
-                                         ret = Future.succeededFuture("The deployment of commit " + commitSha + " has not finished after "
-                                                                      + DEPLOYMENT_TIMEOUT.toMinutes() + " minutes");
+                                         ret = Future.failedFuture(new IllegalStateException(
+                                                 "The deployment of commit " + commitSha + " has not finished after "
+                                                 + DEPLOYMENT_TIMEOUT.toMinutes() + " minutes"));
                                      } else if (deployment.getState().getObserved().phase() == DeploymentStatusType.FAILED) {
-                                         ret = Future.succeededFuture("The deployment failed: " + deployment.getFailureMessage());
+                                         ret = Future.failedFuture(new IllegalStateException(
+                                                 "The deployment failed: " + deployment.getFailureMessage()));
                                      } else {
                                          ret = awaitUis(deployment, commitSha, deadline, turn, false);
                                      }
