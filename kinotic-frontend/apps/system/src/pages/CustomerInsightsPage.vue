@@ -16,7 +16,7 @@
 
     <div class="flex flex-col gap-4">
       <!-- the funnel: each card counts the organizations that reached its step, and lists them in the table below -->
-      <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         <StatCard v-for="step in funnel" :key="step.label" :icon="step.icon" :tint="step.tint" :label="step.label"
                   :value="step.count" :detail="step.detail" :loading="step.count === null && !error"
                   :to="{ query: { ...route.query, step: step.type ?? undefined } }"
@@ -46,6 +46,7 @@
               <th class="px-5 py-2 font-medium">Ad</th>
               <th class="px-3 py-2 text-right font-medium">Sign-ups</th>
               <th class="px-3 py-2 text-right font-medium">App</th>
+              <th class="px-3 py-2 text-right font-medium">Project</th>
               <th class="px-3 py-2 text-right font-medium">Kin build</th>
               <th class="px-3 py-2 text-right font-medium">Own LLM</th>
               <th class="px-5 py-2 text-right font-medium">Active</th>
@@ -56,12 +57,13 @@
               <td class="px-5 py-2.5 text-surface-700 dark:text-surface-200">{{ adLabel(ad) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums font-medium text-surface-950 dark:text-surface-0">{{ ad.funnel.organizationCount }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.withApplicationCount, ad.funnel) }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.withProjectCount, ad.funnel) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.builtWithKinCount, ad.funnel) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.llmConnectedCount, ad.funnel) }}</td>
               <td class="px-5 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.activeLast7DaysCount, ad.funnel) }}</td>
             </tr>
             <tr v-if="(summary?.funnelByCampaign ?? []).length === 0">
-              <td colspan="6" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
+              <td colspan="7" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
             </tr>
           </tbody>
         </table>
@@ -114,7 +116,10 @@
       </template>
 
       <template #item.applicationCount="{ item }">
-        <TableChip :icon="LayoutGrid">{{ item.applicationCount }} {{ item.applicationCount === 1 ? 'app' : 'apps' }}</TableChip>
+        <TableChip :icon="LayoutGrid"
+                   v-tooltip.top="`${item.projectCount} ${item.projectCount === 1 ? 'project' : 'projects'} with code, ${item.entityDefinitionCount} entities`">
+          {{ item.applicationCount }} {{ item.applicationCount === 1 ? 'app' : 'apps' }}
+        </TableChip>
       </template>
 
       <template #item.builderTurnsLast7Days="{ item }">
@@ -162,7 +167,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
@@ -290,6 +295,7 @@ const funnel = computed<FunnelStep[]>(() => {
   return [
     { type: null, label: 'Signed up', icon: Building2, tint: TINTS.ink, count: value?.organizationCount ?? null, detail: value ? 'Founders who created an organization' : undefined },
     { type: ActivityFunnelStepType.WITH_APPLICATION, label: 'Created an app', icon: LayoutGrid, tint: TINTS.blue, count: value?.withApplicationCount ?? null, detail: share(value?.withApplicationCount) },
+    { type: ActivityFunnelStepType.WITH_PROJECT, label: 'Project with code', icon: FolderGit2, tint: TINTS.sky, count: value?.withProjectCount ?? null, detail: share(value?.withProjectCount) },
     { type: ActivityFunnelStepType.BUILT_WITH_KIN, label: 'Built with Kin', icon: Hammer, tint: TINTS.orange, count: value?.builtWithKinCount ?? null, detail: share(value?.builtWithKinCount) },
     { type: ActivityFunnelStepType.LLM_CONNECTED, label: 'Connected own LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
     { type: ActivityFunnelStepType.ACTIVE_LAST_7_DAYS, label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
