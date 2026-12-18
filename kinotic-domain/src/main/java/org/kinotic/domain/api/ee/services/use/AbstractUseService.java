@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The conversations and preferences of a published User Specific Experience service, for the user who calls it.
@@ -67,25 +68,24 @@ public abstract class AbstractUseService<P extends ScopedParticipant> {
     }
 
     public Flux<UseEvent> chat(String conversationId, String message) {
-        P caller = caller();
-        return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
-                   .thenMany(Flux.defer(() -> conversationService.chat(caller, conversationId, message,
-                                                                       conversation -> assistantFor(caller, conversation))))
-                   .onErrorResume(e -> UseConversationService.failure(conversationId, e));
+        return turnEvents(conversationId, caller -> conversationService.chat(caller, conversationId, message,
+                                                                             conversation -> assistantFor(caller, conversation)));
     }
 
     public Flux<UseEvent> followRunningTurn(String conversationId) {
-        P caller = caller();
-        return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
-                   .thenMany(Flux.defer(() -> conversationService.followRunningTurn(caller, conversationId)))
-                   .onErrorResume(e -> UseConversationService.failure(conversationId, e));
+        return turnEvents(conversationId, caller -> conversationService.followRunningTurn(caller, conversationId));
     }
 
     public Flux<UseEvent> decideApproval(String conversationId, String approvalId, boolean approved) {
+        return turnEvents(conversationId, caller -> conversationService.decideApproval(caller, conversationId, approvalId, approved,
+                                                                                       conversation -> assistantFor(caller, conversation)));
+    }
+
+    // the events of a turn of the caller's conversation, or the one event that says why there are none
+    private Flux<UseEvent> turnEvents(String conversationId, Function<P, Flux<UseEvent>> events) {
         P caller = caller();
         return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
-                   .thenMany(Flux.defer(() -> conversationService.decideApproval(caller, conversationId, approvalId, approved,
-                                                                                 conversation -> assistantFor(caller, conversation))))
+                   .thenMany(Flux.defer(() -> events.apply(caller)))
                    .onErrorResume(e -> UseConversationService.failure(conversationId, e));
     }
 

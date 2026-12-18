@@ -354,7 +354,7 @@ public class UseConversationService {
         String key = conversationKey(conversation);
         Flux<UseEvent> answer =
                 // a message over the daily limit is refused before it is recorded in the conversation; a decision is
-                // no message, and changes nothing in the conversation until the turn ends
+                // no message
                 Mono.fromCompletionStage(() -> (carriedOn == null ? countMessage(participant).compose(counted -> save(conversation))
                                                                   : Future.succeededFuture())
                             .compose(saved -> Future.all(assistant.apply(conversation), preferenceService.findPreferences(participant)))
@@ -363,13 +363,25 @@ public class UseConversationService {
                         UseAssistant answering = found.resultAt(0);
                         answeredBy.set(answering);
                         turn.setConfirmingChanges(answering.confirmingChanges());
-                        return answering.chatClient()
-                                        .prompt()
-                                        .messages(promptFor(answering.systemPrompt(), conversation, found.resultAt(1)))
-                                        .tools(answering.tools().toArray())
-                                        .advisors(new UseToolAdvisor(turn, answering.tools()))
-                                        .stream()
-                                        .content();
+                        // built from the reply as it waits, which names the call the turn starts from
+                        List<Message> prompt = promptFor(answering.systemPrompt(), conversation, found.resultAt(1));
+                        Flux<String> content = answering.chatClient()
+                                                        .prompt()
+                                                        .messages(prompt)
+                                                        .tools(answering.tools().toArray())
+                                                        .advisors(new UseToolAdvisor(turn, answering.tools()))
+                                                        .stream()
+                                                        .content();
+                        Flux<String> ret;
+                        if (carriedOn == null) {
+                            ret = content;
+                        } else {
+                            // the approval is taken off the stored reply before the action is taken, so a decision
+                            // is acted on once: a turn that fails from here on leaves no approval to decide again
+                            carriedOn.setApproval(null);
+                            ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage()).thenMany(content);
+                        }
+                        return ret;
                     })
                     .map(UseEvent::text)
                     .onErrorResume(e -> {
