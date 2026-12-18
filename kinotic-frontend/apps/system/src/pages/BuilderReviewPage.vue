@@ -84,13 +84,6 @@
         </button>
         <BuilderReviewTurn v-if="open.has(turn.number)" :turn="turn" :member-name="ownerName" :commit-url="commitUrl" />
       </article>
-
-      <section class="mt-4 text-xs text-muted-color">
-        <div class="mb-1 text-[0.6875rem] font-semibold uppercase tracking-wider">Opened by</div>
-        <div v-for="read in opened.reads" :key="read.id">
-          <span class="font-mono">{{ read.readerId }}</span> on {{ DatetimeUtil.formatDate(read.read) }}
-        </div>
-      </section>
     </template>
   </div>
 </template>
@@ -121,8 +114,7 @@ import { applicationPath, organizationPath } from '@/util/scope'
  * One conversation in which an application is built with Kin, opened from the list of them. It
  * leads with what the conversation adds up to and a map of its turns; the turns follow folded to
  * one line each, a turn with something wrong saying what, and an opened turn shows its message,
- * its steps and Kin's reply. Opening the page records that the signed-in system user read the
- * conversation.
+ * its steps and Kin's reply.
  */
 const props = defineProps<{
   organizationId: string

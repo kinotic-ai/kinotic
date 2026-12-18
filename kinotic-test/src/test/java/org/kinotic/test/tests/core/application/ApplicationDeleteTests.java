@@ -29,7 +29,6 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UsePreference;
-import org.kinotic.domain.api.model.use.UseReviewRead;
 import org.kinotic.domain.api.model.use.UseView;
 import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
@@ -37,7 +36,6 @@ import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
-import org.kinotic.domain.api.ee.repositories.UseReviewReadRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
 import org.kinotic.domain.api.services.OrganizationService;
@@ -193,9 +191,6 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     private UseConversationReviewRepository useConversationReviews;
 
     @Autowired
-    private UseReviewReadRepository useReviewReads;
-
-    @Autowired
     private UsePreferenceRepository usePreferences;
 
     @Autowired
@@ -306,12 +301,6 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                                          .setApplicationId(appId)
                                                                          .setOwnerId(ownerId),
                                               organization.getId()));
-        await(useReviewReads.saveSync(new UseReviewRead().setId("read-" + suffix())
-                                                         .setOrganizationId(organization.getId())
-                                                         .setApplicationId(appId)
-                                                         .setConversationId("conversation-" + suffix())
-                                                         .setReaderId("reviewer"),
-                                      organization.getId()));
         await(usePreferences.saveSync(new UsePreference().setId("preference-" + suffix())
                                                          .setOrganizationId(organization.getId())
                                                          .setApplicationId(appId)
@@ -358,7 +347,6 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(useViewHistories.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(useConversationReviews.countForApplication(appId, organization.getId())));
-        assertEquals(0L, await(useReviewReads.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(usePreferences.countForApplication(appId, organization.getId())));
         assertEquals(0L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
         assertEquals(0L, totalOf(alerts.findAllForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));

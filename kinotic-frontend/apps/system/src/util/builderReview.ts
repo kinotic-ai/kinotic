@@ -85,6 +85,12 @@ export enum ReviewStepType {
     SERVICE = 'SERVICE'
 }
 
+/** One argument of a tool call, as the record kept it. */
+export interface ReviewedArgument {
+    name: string
+    value: string
+}
+
 /** A tool call of a turn, read for a reviewer. */
 export interface ReviewedStep {
     step: UseStep
@@ -98,6 +104,10 @@ export interface ReviewedStep {
     /** The commit the call made, read or waited for. */
     commitSha: string | null
     projectId: string | null
+    /** The call's arguments by name; the files of a commit are named by their paths. */
+    arguments: ReviewedArgument[]
+    /** The turn's first wait for the deployment of the commit the call made. */
+    deployment?: ReviewedStep
 }
 
 /** An answer of the model or a tool call, placed in its turn by when it started. */
@@ -172,6 +182,71 @@ function listArgument(input: string, name: string): { values: string[], cutOff: 
     return ret
 }
 
+// the files of a commit are told by their paths, which say what it touched in far less room than their content
+function argumentText(value: unknown): string {
+    let ret: string
+    if (typeof value === 'string') {
+        ret = value
+    } else if (Array.isArray(value) && value.length && value.every(item => typeof item?.path === 'string')) {
+        ret = value.map(item => item.path).join('\n')
+    } else {
+        ret = JSON.stringify(value, null, 2)
+    }
+    return ret
+}
+
+const STRING_ARGUMENT = /"((?:[^"\\]|\\.)*)"/y
+const ARGUMENT_NAME = /\s*[{,]?\s*"(\w+)"\s*:\s*/y
+const FILE_PATH = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/g
+
+function unescaped(text: string): string {
+    let ret = text
+    try {
+        ret = JSON.parse(`"${text}"`)
+    } catch {
+        // an escape cut in half is shown as it was kept
+    }
+    return ret
+}
+
+// arguments cut off at the record's limit are no longer JSON: the leading string arguments are read by name, and
+// the first argument that is not a whole string takes what is left, as the paths in it when it names files
+function keptArguments(input: string): ReviewedArgument[] {
+    const ret: ReviewedArgument[] = []
+    let at = 0
+    let more = true
+    while (more) {
+        ARGUMENT_NAME.lastIndex = at
+        const name = ARGUMENT_NAME.exec(input)
+        if (name) {
+            STRING_ARGUMENT.lastIndex = ARGUMENT_NAME.lastIndex
+            const text = STRING_ARGUMENT.exec(input)
+            if (text) {
+                ret.push({ name: name[1] ?? '', value: unescaped(text[1] ?? '') })
+                at = STRING_ARGUMENT.lastIndex
+            } else {
+                const rest = input.slice(ARGUMENT_NAME.lastIndex)
+                const paths = [...rest.matchAll(FILE_PATH)].map(match => unescaped(match[1] ?? ''))
+                ret.push({ name: name[1] ?? '', value: paths.length ? paths.join('\n') : rest })
+                more = false
+            }
+        } else {
+            more = false
+        }
+    }
+    return ret
+}
+
+function reviewArguments(input: string): ReviewedArgument[] {
+    let ret: ReviewedArgument[]
+    try {
+        ret = Object.entries(JSON.parse(input) as Record<string, unknown>).map(([name, value]) => ({ name, value: argumentText(value) }))
+    } catch {
+        ret = keptArguments(input)
+    }
+    return ret
+}
+
 function firstLine(text: string): string {
     return text.split('\n', 1)[0] ?? ''
 }
@@ -186,7 +261,7 @@ export function reviewStep(step: UseStep): ReviewedStep {
     const result = step.result ?? ''
     const ret: ReviewedStep = {
         step, type: ReviewStepType.SERVICE, label: step.tool, detail: '', problem: step.failed,
-        commitSha: argument(input, 'commitSha'), projectId: argument(input, 'projectId')
+        commitSha: argument(input, 'commitSha'), projectId: argument(input, 'projectId'), arguments: reviewArguments(input)
     }
     const commit = ret.commitSha ? shortSha(ret.commitSha) : ''
     switch (step.tool) {
@@ -226,15 +301,15 @@ export function reviewStep(step: UseStep): ReviewedStep {
         case 'waitForDeployment':
             ret.type = ReviewStepType.DEPLOYMENT
             if (result.startsWith('The deployment is running')) {
-                ret.label = `Deployed ${commit}`
-                ret.detail = result.split('\n').slice(1).join(', ')
                 ret.problem = step.failed || result.includes('not serving this commit yet')
+                ret.label = ret.problem ? 'Deployed, not serving yet' : 'Deployed'
+                ret.detail = result.split('\n').slice(1).join(', ')
             } else if (result.startsWith('The deployment failed')) {
-                ret.label = `Deployment of ${commit} failed`
+                ret.label = 'Deployment failed'
                 ret.detail = result.slice('The deployment failed: '.length)
                 ret.problem = true
             } else {
-                ret.label = `Deployment of ${commit} did not finish`
+                ret.label = 'Deployment did not finish'
                 ret.problem = true
             }
             break
@@ -255,10 +330,22 @@ function reviewTurn(number: number, record: UseTurnRecord, opened: UseReviewedCo
     const messages = opened.conversation.messages ?? []
     const reply = record.replyIndex !== null ? messages[record.replyIndex] : undefined
     const steps = (reply?.steps ?? []).map(reviewStep)
+    // the first wait for a commit's deployment is told with that commit, and has no row of its own
+    const rows: ReviewedStep[] = []
+    for (const step of steps) {
+        const commit = step.type === ReviewStepType.DEPLOYMENT
+            ? rows.find(row => row.type === ReviewStepType.COMMIT && !!row.commitSha && row.commitSha === step.commitSha && !row.deployment)
+            : undefined
+        if (commit) {
+            commit.deployment = step
+        } else {
+            rows.push(step)
+        }
+    }
     const events: ReviewedEvent[] = [
         ...record.modelCalls.map(call => ({ started: Date.parse(call.started), call })),
         // a step recorded before calls were timed sorts after the answers
-        ...steps.map(step => ({ started: step.step.started ? Date.parse(step.step.started) : Number.MAX_SAFE_INTEGER, step }))
+        ...rows.map(step => ({ started: step.step.started ? Date.parse(step.step.started) : Number.MAX_SAFE_INTEGER, step }))
     ].sort((a, b) => a.started - b.started)
     const problems = steps.filter(step => step.problem)
     const findings: ReviewFinding[] = [

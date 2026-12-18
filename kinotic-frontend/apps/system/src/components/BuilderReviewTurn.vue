@@ -47,24 +47,41 @@
               <span class="w-16 text-right tabular-nums text-muted-color">{{ formatSpan(event.call.durationMs) }}</span>
             </div>
             <details v-else-if="event.step"
-                     :class="['rounded-lg border px-3 py-1.5 text-xs', event.step.problem ? FAILED_STEP : 'border-surface-200 dark:border-surface-700']">
-              <summary class="flex cursor-pointer items-center gap-x-3">
-                <component :is="STEP_ICONS[event.step.type]" :size="14" :stroke-width="1.75" aria-hidden="true"
-                           :class="['shrink-0', event.step.problem ? 'text-red-500' : 'text-surface-400']" />
-                <span :class="['shrink-0 font-medium', event.step.problem ? 'text-red-700 dark:text-red-400' : 'text-surface-800 dark:text-surface-100']">{{ event.step.label }}</span>
-                <a v-if="event.step.type === ReviewStepType.COMMIT && commitUrl(event.step)" :href="commitUrl(event.step) ?? undefined" target="_blank" rel="noopener"
-                   class="shrink-0 text-primary hover:underline" @click.stop>View commit</a>
-                <span class="min-w-0 flex-1 truncate text-muted-color">{{ event.step.detail }}</span>
-                <span v-if="event.step.step.durationMs !== null" class="w-16 shrink-0 text-right tabular-nums text-muted-color">{{ formatSpan(event.step.step.durationMs) }}</span>
+                     :class="['rounded-lg border px-3 py-1.5 text-xs', hasProblem(event.step) ? FAILED_STEP : 'border-surface-200 dark:border-surface-700']">
+              <summary class="flex cursor-pointer flex-col gap-1">
+                <div class="flex items-center gap-x-3">
+                  <component :is="STEP_ICONS[event.step.type]" :size="14" :stroke-width="1.75" aria-hidden="true"
+                             :class="['shrink-0', hasProblem(event.step) ? 'text-red-500' : 'text-surface-400']" />
+                  <span :class="['shrink-0 font-medium', event.step.problem ? 'text-red-700 dark:text-red-400' : 'text-surface-800 dark:text-surface-100']">{{ event.step.label }}</span>
+                  <span v-if="event.step.type === ReviewStepType.DEPLOYMENT && event.step.commitSha" class="shrink-0 font-mono text-muted-color">{{ shortSha(event.step.commitSha) }}</span>
+                  <span class="min-w-0 flex-1 truncate text-muted-color">{{ event.step.detail }}</span>
+                  <span v-if="event.step.deployment" class="flex shrink-0 items-center gap-1.5 text-muted-color">
+                    <span :class="['h-2 w-2 rounded-full', event.step.deployment.problem ? 'bg-red-500' : 'bg-green-500']" />
+                    {{ deploymentStatus(event.step.deployment) }}
+                  </span>
+                  <a v-if="event.step.type === ReviewStepType.COMMIT && commitUrl(event.step)" :href="commitUrl(event.step) ?? undefined" target="_blank" rel="noopener"
+                     class="shrink-0 text-primary hover:underline" @click.stop>View commit</a>
+                  <span v-if="!event.step.deployment && event.step.step.durationMs !== null" class="w-16 shrink-0 text-right tabular-nums text-muted-color">{{ formatSpan(event.step.step.durationMs) }}</span>
+                </div>
+                <!-- why a commit's deployment went wrong, which the row's own line gives to the commit's message -->
+                <div v-if="event.step.deployment?.problem && event.step.deployment.detail" class="line-clamp-2 pl-[26px] text-red-700 dark:text-red-400">{{ event.step.deployment.detail }}</div>
               </summary>
-              <div class="mt-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">
-                {{ event.step.step.tool }} arguments{{ event.step.step.input.endsWith('...') ? ', the first 300 characters' : '' }}
-              </div>
-              <pre class="m-0 max-h-60 overflow-y-auto whitespace-pre-wrap break-words font-mono">{{ formatted(event.step.step.input) }}</pre>
-              <div class="mt-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">
-                Answer{{ event.step.step.result.endsWith('...') ? ', the first 600 characters' : '' }}
-              </div>
-              <pre class="m-0 max-h-60 overflow-y-auto whitespace-pre-wrap break-words font-mono">{{ event.step.step.result }}</pre>
+              <dl class="m-0 mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-surface-200 pt-2 dark:border-surface-700">
+                <dt class="text-muted-color">Tool</dt>
+                <dd class="m-0 font-mono text-surface-800 dark:text-surface-100">{{ event.step.step.tool }}</dd>
+                <template v-for="field in fields(event.step)" :key="field.name">
+                  <dt class="text-muted-color">{{ field.name }}</dt>
+                  <dd class="m-0 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-surface-800 dark:text-surface-100">
+                    <template v-for="(part, index) in linked(field.value)" :key="index">
+                      <a v-if="part.url" :href="part.text" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ part.text }}</a>
+                      <template v-else>{{ part.text }}</template>
+                    </template>
+                  </dd>
+                </template>
+              </dl>
+              <p v-if="isCutOff(event.step)" class="m-0 mt-2 text-muted-color">
+                The record keeps the first 300 characters of a call's arguments and the first 600 of its answer.
+              </p>
             </details>
           </li>
         </ol>
@@ -94,7 +111,9 @@ import { BookOpen, BrainCircuit, FileText, GitCommitHorizontal, Rocket, Wrench }
 import { DatetimeUtil } from '@kinotic-ai/frontend-common'
 import { traceWindowQuery } from '@kinotic-ai/frontend-common/management'
 
-import { formatSpan, formatTokens, plural, ReviewStepType, type ReviewedEvent, type ReviewedStep, type ReviewedTurn } from '@/util/builderReview'
+import {
+  formatSpan, formatTokens, plural, ReviewStepType, shortSha, type ReviewedArgument, type ReviewedEvent, type ReviewedStep, type ReviewedTurn
+} from '@/util/builderReview'
 
 /**
  * One turn of a builder conversation, opened and laid out as the chat it was: the member's message
@@ -150,13 +169,30 @@ const tracePath = computed(() => ({
   query: traceWindowQuery({ start: Date.parse(props.turn.record.started) - 60_000, end: Date.parse(props.turn.record.ended) + 60_000 })
 }))
 
-function formatted(input: string): string {
-  let ret = input
-  try {
-    ret = JSON.stringify(JSON.parse(input), null, 2)
-  } catch {
-    // arguments cut off at their limit are no longer JSON, and are shown as they were kept
-  }
-  return ret
+function hasProblem(step: ReviewedStep): boolean {
+  return step.problem || !!step.deployment?.problem
+}
+
+function deploymentStatus(deployment: ReviewedStep): string {
+  const took = deployment.step.durationMs
+  return deployment.problem || took === null ? deployment.label : `Deployed in ${formatSpan(took)}`
+}
+
+// a call's arguments by name, then what the tool answered and what the wait for its deployment answered
+function fields(step: ReviewedStep): ReviewedArgument[] {
+  return [
+    ...step.arguments,
+    { name: 'Answer', value: step.step.result },
+    ...(step.deployment ? [{ name: 'Deployment', value: step.deployment.step.result }] : [])
+  ].filter(field => field.value)
+}
+
+function isCutOff(step: ReviewedStep): boolean {
+  return [step.step, step.deployment?.step].some(kept => !!kept && (kept.input.endsWith('...') || kept.result.endsWith('...')))
+}
+
+// the addresses in a tool's answer, such as where a deployment serves, open as links
+function linked(text: string): { text: string, url: boolean }[] {
+  return text.split(/(https?:\/\/[^\s,)"']+)/).filter(part => part).map(part => ({ text: part, url: /^https?:\/\//.test(part) }))
 }
 </script>

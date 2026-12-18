@@ -7,10 +7,8 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
-import org.kinotic.domain.api.ee.repositories.UseReviewReadRepository;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseConversationReview;
-import org.kinotic.domain.api.model.use.UseReviewRead;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
@@ -21,22 +19,19 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * The record kept of the conversations in which applications are built with Kin, for the system's reviewers: what
- * each turn did, and who opened a conversation to read it. Only a conversation with a recorded turn can be opened
- * here. Does not check who the reader is: the caller answers for the reader being a system user.
+ * each turn did. Only a conversation with a recorded turn can be opened here. Does not check who the reader is: the
+ * caller answers for the reader being a system user.
  */
 @Component
 @RequiredArgsConstructor
 public class UseReviewService {
 
-    private static final int LATEST_READS = 20;
     private static final int SUMMARY_PAGE_SIZE = 50;
 
     private final UseConversationReviewRepository reviewRepository;
-    private final UseReviewReadRepository readRepository;
     private final UseConversationRepository conversationRepository;
 
     /**
@@ -117,39 +112,21 @@ public class UseReviewService {
     }
 
     /**
-     * Opens a reviewed conversation, and records that the reader did.
+     * Opens a reviewed conversation.
      *
-     * @param readerId       the id of the system user who opens the conversation
      * @param organizationId the organization the conversation belongs to
      * @param conversationId the id of the conversation
-     * @return the conversation with its review and its latest reads; fails when the organization has no reviewed
-     * conversation with the id
+     * @return the conversation with its review; fails when the organization has no reviewed conversation with the id
      */
-    public Future<UseReviewedConversation> readConversation(String readerId, String organizationId, String conversationId) {
-        Validate.notBlank(readerId, "readerId is required");
+    public Future<UseReviewedConversation> readConversation(String organizationId, String conversationId) {
         Validate.notBlank(conversationId, "conversationId is required");
         return reviewRepository.findById(conversationId, organizationId).compose(review -> {
             Validate.isTrue(review != null, "The organization has no reviewed conversation %s", conversationId);
-            UseReviewRead read = new UseReviewRead().setId(UUID.randomUUID().toString())
-                                                    .setOrganizationId(organizationId)
-                                                    .setApplicationId(review.getApplicationId())
-                                                    .setConversationId(conversationId)
-                                                    .setReaderId(readerId)
-                                                    .setRead(new Date());
-            // the read is recorded before anything of the conversation is returned, and refreshed so that it is
-            // among the reads returned with it
-            return readRepository.createSync(read, organizationId)
-                                 .compose(recorded -> Future.all(conversationRepository.findById(conversationId, organizationId),
-                                                                 readRepository.findAllForConversation(conversationId, organizationId,
-                                                                                                       Pageable.ofSize(LATEST_READS))))
-                                 .map(found -> {
-                                     UseConversation conversation = found.resultAt(0);
-                                     // its owner deleted the conversation while it was being opened
-                                     Validate.isTrue(conversation != null, "The organization has no reviewed conversation %s",
-                                                     conversationId);
-                                     return new UseReviewedConversation(review, conversation,
-                                                                        found.<Page<UseReviewRead>>resultAt(1).getContent());
-                                 });
+            return conversationRepository.findById(conversationId, organizationId).map(conversation -> {
+                // its owner deleted the conversation while it was being opened
+                Validate.isTrue(conversation != null, "The organization has no reviewed conversation %s", conversationId);
+                return new UseReviewedConversation(review, conversation);
+            });
         });
     }
 }
