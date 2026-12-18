@@ -1,5 +1,6 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.use.UseConversation;
 import io.vertx.core.Future;
 import org.kinotic.app.api.services.UseService;
@@ -11,7 +12,6 @@ import org.kinotic.domain.api.ee.services.use.UseAssistant;
 import org.kinotic.domain.api.ee.services.use.UseChatClientFactory;
 import org.kinotic.domain.api.ee.services.use.UseConversationService;
 import org.kinotic.domain.api.ee.services.use.UsePreferenceService;
-import org.kinotic.domain.api.ee.services.use.UseUnavailableException;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
@@ -110,6 +110,6 @@ public class DefaultUseService extends AbstractUseService<ApplicationParticipant
     protected Future<UseAssistant> assistantFor(ApplicationParticipant caller, UseConversation conversation) {
         ApplicationKey application = new ApplicationKey(caller.getOrganizationId(), caller.getApplicationId());
         return Future.all(chatClientFactory.chatClient(), toolCatalog.findTools(application))
-                     .map(found -> new UseAssistant(found.resultAt(0), systemPrompt, found.resultAt(1)));
+                     .map(found -> new UseAssistant(found.resultAt(0), systemPrompt, found.resultAt(1), true, turn -> Future.succeededFuture()));
     }
 }

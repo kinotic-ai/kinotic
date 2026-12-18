@@ -18,6 +18,10 @@ public class UseApproval {
      * Names the approval in the user's decision.
      */
     private String id;
+    /**
+     * The name of the tool the action calls.
+     */
+    private String tool;
 
     /**
      * The display title of the action, such as the service and function it calls.

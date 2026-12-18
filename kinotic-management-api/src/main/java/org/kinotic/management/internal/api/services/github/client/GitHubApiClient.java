@@ -1,7 +1,8 @@
 package org.kinotic.management.internal.api.services.github.client;
 
-import org.kinotic.management.internal.api.services.GitFile;
-import org.kinotic.management.internal.api.services.GitTree;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
@@ -42,6 +43,19 @@ public interface GitHubApiClient {
      * @return the SHA of the commit {@code branch} of {@code repoFullName} is at
      */
     Future<String> findHead(String installationToken, String repoFullName, String branch);
+
+    /**
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @param limit             the most commits to return
+     * @return the latest commits of {@code branch} of {@code repoFullName}, the newest first
+     */
+    Future<List<GitCommit>> findCommits(String installationToken, String repoFullName, String branch, int limit);
+
+    /**
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @return what the commit {@code commitSha} of {@code repoFullName} changed in its parent, as a unified diff
+     */
+    Future<String> findCommitDiff(String installationToken, String repoFullName, String commitSha);
 
     /**
      * Commits {@code files} to {@code branch} of {@code repoFullName} in one commit on top of {@code parentSha}. A

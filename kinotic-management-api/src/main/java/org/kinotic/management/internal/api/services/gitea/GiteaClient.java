@@ -15,8 +15,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.config.GiteaProperties;
-import org.kinotic.management.internal.api.services.GitFile;
-import org.kinotic.management.internal.api.services.GitTree;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -258,6 +259,23 @@ public class GiteaClient {
             }
             return ret;
         });
+    }
+
+    /** The latest commits of {@code branch} of the repository, the newest first and at most {@code limit} of them. */
+    public Future<List<GitCommit>> findCommits(String fullName, String branch, int limit) {
+        String uri = "/repos/" + fullName + "/commits?sha=" + URLEncoder.encode(branch, StandardCharsets.UTF_8)
+                     + "&limit=" + limit + "&stat=false&verification=false";
+        return send(HttpMethod.GET, uri, null)
+                .compose(response -> expect(response, "list the commits of " + fullName, 200)
+                        .map(v -> response.bodyAsJsonArray().stream().map(JsonObject.class::cast).map(GitCommit::of).toList()));
+    }
+
+    /** What the commit {@code commitSha} of the repository changed in its parent, as a unified diff. */
+    public Future<String> findCommitDiff(String fullName, String commitSha) {
+        String uri = "/repos/" + fullName + "/git/commits/" + URLEncoder.encode(commitSha, StandardCharsets.UTF_8) + ".diff";
+        return send(HttpMethod.GET, uri, null)
+                .compose(response -> expect(response, "read the commit " + commitSha + " of " + fullName, 200)
+                        .map(v -> response.bodyAsString()));
     }
 
     /**

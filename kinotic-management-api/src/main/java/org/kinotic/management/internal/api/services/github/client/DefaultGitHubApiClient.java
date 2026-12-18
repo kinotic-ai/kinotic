@@ -21,8 +21,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.management.api.model.github.GitHubToken;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.management.internal.api.services.GitFile;
-import org.kinotic.management.internal.api.services.GitTree;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.springframework.stereotype.Component;
 
@@ -51,6 +52,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     private static final String ACCEPT = "application/vnd.github+json";
     // answers a file's content itself, in place of a JSON description of the file
     private static final String ACCEPT_RAW = "application/vnd.github.raw+json";
+    private static final String ACCEPT_DIFF = "application/vnd.github.diff";
     private static final String API_HOST = "api.github.com";
     private static final int API_PORT = 443;
     private static final String API_VERSION = "2022-11-28";
@@ -177,6 +179,37 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     public Future<String> findHead(String installationToken, String repoFullName, String branch) {
         return getJson("findHead", "/repos/" + repoFullName + "/git/ref/" + RepoTreePath.toUrlPath("heads/" + branch), installationToken)
                 .map(head -> head.getJsonObject("object").getString("sha"));
+    }
+
+    @Override
+    public Future<List<GitCommit>> findCommits(String installationToken, String repoFullName, String branch, int limit) {
+        String commits = "/repos/" + repoFullName + "/commits";
+        String uri = commits + "?sha=" + URLEncoder.encode(branch, StandardCharsets.UTF_8) + "&per_page=" + limit;
+        return request(HttpMethod.GET, uri, installationToken)
+                .send()
+                .compose(resp -> resp.statusCode() == 200
+                        ? Future.succeededFuture(resp.bodyAsJsonArray())
+                        : Future.<JsonArray>failedFuture(httpError("findCommits", resp)))
+                .compose(listed -> {
+                    // GitHub names the files a commit changed only when the commit is read by itself
+                    List<Future<GitCommit>> read = listed.stream()
+                            .map(JsonObject.class::cast)
+                            .map(commit -> getJson("findCommits", commits + "/" + commit.getString("sha"), installationToken)
+                                    .map(GitCommit::of))
+                            .toList();
+                    return Future.all(read).map(done -> read.stream().map(Future::result).toList());
+                });
+    }
+
+    @Override
+    public Future<String> findCommitDiff(String installationToken, String repoFullName, String commitSha) {
+        String uri = "/repos/" + repoFullName + "/commits/" + URLEncoder.encode(commitSha, StandardCharsets.UTF_8);
+        return request(HttpMethod.GET, uri, installationToken)
+                .putHeader(HttpHeaders.ACCEPT.toString(), ACCEPT_DIFF)
+                .send()
+                .compose(resp -> resp.statusCode() == 200
+                        ? Future.succeededFuture(resp.bodyAsString())
+                        : Future.<String>failedFuture(httpError("findCommitDiff", resp)));
     }
 
     // the entries that change the base tree into one holding the files: an existing file keeps its mode, and a file

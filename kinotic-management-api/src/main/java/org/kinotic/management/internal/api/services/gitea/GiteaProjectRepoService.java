@@ -11,8 +11,9 @@ import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.services.GiteaGitAccessService;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
-import org.kinotic.management.internal.api.services.GitFile;
-import org.kinotic.management.internal.api.services.GitTree;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -80,6 +81,16 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, ProjectR
     @Override
     public Future<String> findFile(Project project, String commitSha, String path) {
         return giteaClient.findFile(project.getRepoFullName(), commitSha, path);
+    }
+
+    @Override
+    public Future<List<GitCommit>> findCommits(Project project, int limit) {
+        return giteaClient.findCommits(project.getRepoFullName(), project.getRepoDefaultBranch(), limit);
+    }
+
+    @Override
+    public Future<String> findCommitDiff(Project project, String commitSha) {
+        return giteaClient.findCommitDiff(project.getRepoFullName(), commitSha);
     }
 
     @Override

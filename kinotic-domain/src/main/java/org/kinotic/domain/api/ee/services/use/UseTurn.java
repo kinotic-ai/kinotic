@@ -1,5 +1,7 @@
 package org.kinotic.domain.api.ee.services.use;
 
+import org.kinotic.domain.api.ee.exceptions.UseTurnPausedException;
+import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.trace.Span;
@@ -12,6 +14,10 @@ import lombok.Getter;
 import lombok.Setter;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseModelCall;
+import org.kinotic.domain.api.model.use.UseStep;
+import org.kinotic.domain.api.model.use.UseTurnOutcome;
+import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.model.use.UseViewInfo;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
@@ -23,14 +29,16 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * One chat turn, as the assistant's tools see it: the signed-in user it acts for, where the tools report what they
- * are doing, the approvals the turn waits on, and the trace of the turn. The turn's span and each tool call's span
+ * are doing, the user's decision the turn carries on from, and the trace and the record of the turn. The turn's span and each tool call's span
  * follow the OpenTelemetry GenAI semantic conventions, and carry the organization and participant the turn acts
  * for, with the application and tenant of an application's user. The turn's span also carries the model that
  * answered and the tokens the turn's calls to it added up to.
@@ -38,7 +46,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public class UseTurn {
 
     private static final String AGENT_NAME = "Kin";
-    private static final Duration APPROVAL_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
 
     /**
@@ -58,11 +65,22 @@ public class UseTurn {
     private final Vertx vertx;
     private final Span span;
     private final Sinks.Many<UseEvent> toolEvents = Sinks.many().unicast().onBackpressureBuffer();
-    private final ConcurrentMap<String, Promise<Boolean>> approvals = new ConcurrentHashMap<>();
+    private volatile UseApproval decided;
+    private volatile boolean approved;
     private final AtomicLong inputTokens = new AtomicLong();
     private final AtomicLong outputTokens = new AtomicLong();
     private final AtomicLong cacheReadTokens = new AtomicLong();
     private final AtomicLong cacheWriteTokens = new AtomicLong();
+    private final List<UseStep> steps = new CopyOnWriteArrayList<>();
+    private final List<UseModelCall> modelCalls = new CopyOnWriteArrayList<>();
+    private final Instant started = Instant.now();
+
+    /**
+     * Whether a tool call that creates or replaces something, and so removes nothing, waits for the user's approval.
+     */
+    @Getter
+    @Setter
+    private volatile boolean confirmingChanges = true;
 
     /**
      * The model that gave the turn's latest answer, as the provider names it, or null before the first answer.
@@ -76,7 +94,7 @@ public class UseTurn {
      * @param participant    the participant of the chat call
      * @param conversationId the id of the conversation the turn belongs to
      * @param telemetry      what the turn reports its trace and its tokens through
-     * @param vertx          times the turn's approvals and tool calls out
+     * @param vertx          times the turn's tool calls out
      */
     public UseTurn(ScopedParticipant participant, String conversationId, UseTelemetry telemetry, Vertx vertx) {
         this.participant = participant;
@@ -109,17 +127,19 @@ public class UseTurn {
     }
 
     /**
-     * Starts the span of one tool call of the turn, a child of the turn's span, for the caller to end.
+     * Starts one tool call of the turn and its span, a child of the turn's span, for the caller to end.
      *
      * @param toolName the tool's name
-     * @return the started span
+     * @param input    the arguments the tool is called with, as JSON
+     * @return the started call
      */
-    public Span startToolSpan(String toolName) {
-        return telemetry.tracer().spanBuilder("execute_tool " + toolName)
-                     .setParent(Context.current().with(span))
-                     .setAttribute("gen_ai.operation.name", "execute_tool")
-                     .setAttribute("gen_ai.tool.name", toolName)
-                     .startSpan();
+    public UseTurnStep startStep(String toolName, String input) {
+        Span toolSpan = telemetry.tracer().spanBuilder("execute_tool " + toolName)
+                                 .setParent(Context.current().with(span))
+                                 .setAttribute("gen_ai.operation.name", "execute_tool")
+                                 .setAttribute("gen_ai.tool.name", toolName)
+                                 .startSpan();
+        return new UseTurnStep(this, toolName, input, toolSpan);
     }
 
     /**
@@ -130,21 +150,31 @@ public class UseTurn {
     }
 
     /**
-     * Adds what one answer of a model used to the turn's totals, and counts its tokens for the model that gave it.
+     * Records one answer of a model, adds what it used to the turn's totals, and counts its tokens for the model
+     * that gave it.
      *
-     * @param answer the metadata of the answer that carries its usage
+     * @param asked        when the model was asked
+     * @param answer       the metadata of the answer that carries its usage, or null for an answer that failed
+     *                     before the provider reported any
+     * @param finishReason why the model stopped, as the provider names it, or null for an answer that failed
+     * @param cutOff       whether the answer reached the model's output limit
      */
-    public void recordUsage(ChatResponseMetadata answer) {
-        if (StringUtils.isNotBlank(answer.getModel())) {
+    public void recordModelCall(Instant asked, ChatResponseMetadata answer, String finishReason, boolean cutOff) {
+        UseModelCall call = new UseModelCall().setStarted(Date.from(asked))
+                                              .setDurationMs(Duration.between(asked, Instant.now()).toMillis())
+                                              .setFinishReason(finishReason)
+                                              .setCutOff(cutOff);
+        if (answer != null && StringUtils.isNotBlank(answer.getModel())) {
             model = answer.getModel();
         }
-        Usage usage = answer.getUsage();
+        Usage usage = answer != null ? answer.getUsage() : null;
         if (usage != null && model != null) {
             long cacheRead = orZero(usage.getCacheReadInputTokens());
             long cacheWrite = orZero(usage.getCacheWriteInputTokens());
             // the provider's prompt tokens include what was read from the cache and written to it
             long input = orZero(usage.getPromptTokens()) - cacheRead - cacheWrite;
             long output = orZero(usage.getCompletionTokens());
+            call.setInputTokens(input).setCacheReadTokens(cacheRead).setCacheWriteTokens(cacheWrite).setOutputTokens(output);
             inputTokens.addAndGet(input);
             outputTokens.addAndGet(output);
             cacheReadTokens.addAndGet(cacheRead);
@@ -154,6 +184,7 @@ public class UseTurn {
             countTokens("cache_write", cacheWrite);
             countTokens("output", output);
         }
+        modelCalls.add(call);
     }
 
     /**
@@ -161,6 +192,43 @@ public class UseTurn {
      */
     public UseTokenUsage usage() {
         return new UseTokenUsage(inputTokens.get(), cacheReadTokens.get(), cacheWriteTokens.get(), outputTokens.get());
+    }
+
+    /**
+     * @return how many answers the model has given in the turn so far
+     */
+    public int modelCalls() {
+        return modelCalls.size();
+    }
+
+    void recordStep(UseStep step) {
+        steps.add(step);
+    }
+
+    /**
+     * @return the tool calls the assistant has made in the turn so far, in the order it made them
+     */
+    public List<UseStep> steps() {
+        return List.copyOf(steps);
+    }
+
+    /**
+     * @param outcome how the turn ended
+     * @return what the turn did from its start until now
+     */
+    public UseTurnRecord record(UseTurnOutcome outcome) {
+        UseTokenUsage usage = usage();
+        return new UseTurnRecord().setStarted(Date.from(started))
+                                  .setEnded(new Date())
+                                  .setOutcome(outcome)
+                                  .setTraceId(span.getSpanContext().isValid() ? span.getSpanContext().getTraceId() : null)
+                                  .setModel(model)
+                                  .setToolCalls(steps.size())
+                                  .setInputTokens(usage.input())
+                                  .setCacheReadTokens(usage.cacheRead())
+                                  .setCacheWriteTokens(usage.cacheWrite())
+                                  .setOutputTokens(usage.output())
+                                  .setModelCalls(List.copyOf(modelCalls));
     }
 
     private static long orZero(Number tokens) {
@@ -196,30 +264,41 @@ public class UseTurn {
     }
 
     /**
-     * Streams the approval to the user.
+     * Has the turn carry on from the user's decision on an action an earlier turn of the conversation ended at.
      *
-     * @return whether the user approved, once they decide; false when the user declined, did not decide within
-     * ten minutes, or the turn ended
+     * @param approval the action the user decided on
+     * @param approved whether the assistant may take it
      */
-    public Future<Boolean> awaitApproval(UseApproval approval) {
-        Promise<Boolean> decision = Promise.promise();
-        approvals.put(approval.getId(), decision);
-        toolEvents.emitNext(UseEvent.approvalRequired(approval), retryConcurrentEmit());
-        long expiry = vertx.setTimer(APPROVAL_TIMEOUT.toMillis(), timer -> decision.tryComplete(false));
-        return decision.future().onComplete(decided -> {
-            vertx.cancelTimer(expiry);
-            approvals.remove(approval.getId());
-        });
+    public void carryOnFrom(UseApproval approval, boolean approved) {
+        this.decided = approval;
+        this.approved = approved;
     }
 
     /**
-     * Gives the user's decision to the tool waiting on the approval.
+     * Asks whether the user approved an action. The decision the turn carries on from answers the one call it was
+     * made on.
      *
-     * @return false when the turn waits on no approval with the id
+     * @return whether the user approved the action, when the turn carries on from their decision on it; otherwise a
+     * failure with a {@link UseTurnPausedException}, which ends the turn waiting for that decision
      */
-    public boolean decide(String approvalId, boolean approved) {
-        Promise<Boolean> decision = approvals.get(approvalId);
-        return decision != null && decision.tryComplete(approved);
+    public Future<Boolean> decisionOn(UseApproval asked) {
+        Future<Boolean> ret;
+        if (carriesDecisionOn(asked.getTool(), asked.getArguments())) {
+            decided = null;
+            ret = Future.succeededFuture(approved);
+        } else {
+            ret = Future.failedFuture(new UseTurnPausedException(asked));
+        }
+        return ret;
+    }
+
+    /**
+     * @return whether the turn carries on from the user's decision on this call of the tool, which
+     * {@link #decisionOn} has yet to answer with
+     */
+    public boolean carriesDecisionOn(String tool, String arguments) {
+        UseApproval answered = decided;
+        return answered != null && answered.getTool().equals(tool) && answered.getArguments().equals(arguments);
     }
 
     /**
@@ -246,10 +325,9 @@ public class UseTurn {
     }
 
     /**
-     * Ends the turn's tool events and its span, and declines every approval still waiting.
+     * Ends the turn's tool events and its span.
      */
     public void end() {
-        approvals.values().forEach(decision -> decision.tryComplete(false));
         toolEvents.emitComplete(retryConcurrentEmit());
         // a turn refused or failed before the model answered used nothing
         if (model != null) {

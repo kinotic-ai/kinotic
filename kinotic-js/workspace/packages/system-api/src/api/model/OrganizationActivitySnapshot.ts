@@ -39,7 +39,10 @@ export interface OrganizationActivitySnapshot extends Identifiable<string> {
     /** The number of tool calls the organization's connected LLM assistants made in the 7 days before the rollup. */
     llmCallsLast7Days: number
 
-    /** The number of turns of the assistant in the organization's applications in the 7 days before the rollup. */
-    assistantTurnsLast7Days: number
+    /** The number of turns Kin took building the organization's applications in the 7 days before the rollup. */
+    builderTurnsLast7Days: number
+
+    /** The number of those turns a reviewer should look at, such as one that failed or was cut off. */
+    flaggedBuilderTurnsLast7Days: number
 
 }

@@ -1,5 +1,8 @@
 package org.kinotic.management.internal.api.services;
 
+import org.kinotic.management.internal.api.model.GitTree;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitCommit;
 import io.vertx.core.Future;
 import java.util.List;
 import org.kinotic.management.api.model.Project;
@@ -34,6 +37,18 @@ public interface ProjectRepoFiles {
      * @throws IllegalArgumentException when the path resolves outside the repository's root
      */
     Future<String> findFile(Project project, String commitSha, String path);
+
+    /**
+     * @param limit the most commits to return
+     * @return the latest commits of the project's default branch, the newest first
+     */
+    Future<List<GitCommit>> findCommits(Project project, int limit);
+
+    /**
+     * @param commitSha a commit of the project's repository
+     * @return what the commit changed in its parent, as a unified diff
+     */
+    Future<String> findCommitDiff(Project project, String commitSha);
 
     /**
      * Commits the files to the project's default branch in one commit, which deploys the project. The files are

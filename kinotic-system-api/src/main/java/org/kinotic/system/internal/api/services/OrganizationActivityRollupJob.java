@@ -7,6 +7,8 @@ import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.ee.services.use.UseBuildBudgetService;
+import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
@@ -15,6 +17,7 @@ import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummar
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
@@ -56,14 +59,14 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequiredArgsConstructor
 public class OrganizationActivityRollupJob {
 
-    // each organization of a page is rolled up concurrently, with eight queries apiece
+    // each organization of a page is rolled up concurrently, with eleven queries apiece
     private static final int PAGE_SIZE = 20;
+    private static final Duration WEEK = Duration.ofDays(7);
+    private static final Duration MONTH = Duration.ofDays(30);
     // the service calls each participant of an organization made, from the span metrics Tempo derives from the
     // servers' invocation spans; %s is the window
     private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_participant_type, kinotic_participant_scope, kinotic_delegate_type) "
             + "(increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", kinotic_organization_id!=\"\"}[%s]))";
-    private static final String ASSISTANT_TURNS_QUERY = "sum by (kinotic_organization_id) "
-            + "(increase(traces_spanmetrics_calls_total{span_name=~\"invoke_agent .*\", kinotic_organization_id!=\"\"}[%s]))";
 
     private final FeatureFlagService featureFlagService;
     private final OrganizationService organizationService;
@@ -76,6 +79,8 @@ public class OrganizationActivityRollupJob {
     private final MimirClient mimirClient;
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
+    private final UseReviewService reviewService;
+    private final UseBuildBudgetService buildBudgetService;
 
     @Bean
     public JobDefinition organizationActivityRollup() {
@@ -102,8 +107,8 @@ public class OrganizationActivityRollupJob {
 
     private Future<Long> rollUpAll(Date now) {
         AtomicLong rolledUp = new AtomicLong();
-        Future<Map<String, OrganizationCalls>> week = findCalls(Duration.ofDays(7), now);
-        Future<Map<String, OrganizationCalls>> month = findCalls(Duration.ofDays(30), now);
+        Future<Map<String, OrganizationCalls>> week = findCalls(WEEK, now);
+        Future<Map<String, OrganizationCalls>> month = findCalls(MONTH, now);
         return Future.all(week, month)
                      .compose(v -> CursorPaging.forEachPage(organizationService::findAll, PAGE_SIZE, Sort.by(Order.asc("id")),
                                                             organizations -> {
@@ -142,7 +147,11 @@ public class OrganizationActivityRollupJob {
         Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
         Future<OrganizationIdentitySummary> identities = participantIdentityService.summarizeOrganization(organizationId);
         Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
-        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, firstDeploy))
+        Future<UseTurnSummary> builtInWeek = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(WEEK)));
+        Future<UseTurnSummary> builtInMonth = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(MONTH)));
+        Future<Long> buildSpend = buildBudgetService.findSpendThisWeek(organizationId);
+        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, firstDeploy,
+                                  builtInWeek, builtInMonth, buildSpend))
                      .compose(v -> {
                          OrganizationIdentitySummary identitySummary = identities.result();
                          OrganizationActivity before = previous.result();
@@ -161,8 +170,13 @@ public class OrganizationActivityRollupJob {
                                  .setApplicationUserCallsLast30Days(month.applicationUser())
                                  .setLlmCallsLast7Days(week.llm())
                                  .setLlmCallsLast30Days(month.llm())
-                                 .setAssistantTurnsLast7Days(week.assistantTurns())
-                                 .setAssistantTurnsLast30Days(month.assistantTurns())
+                                 .setBuilderTurnsLast7Days(builtInWeek.result().turns())
+                                 .setBuilderTurnsLast30Days(builtInMonth.result().turns())
+                                 .setFlaggedBuilderTurnsLast7Days(builtInWeek.result().flaggedTurns())
+                                 .setFlaggedBuilderTurnsLast30Days(builtInMonth.result().flaggedTurns())
+                                 .setBuilderTokensLast7Days(builtInWeek.result().tokens())
+                                 .setBuilderTokensLast30Days(builtInMonth.result().tokens())
+                                 .setBuildSpendThisWeekMicroDollars(buildSpend.result())
                                  .setActive(!week.equals(OrganizationCalls.NONE))
                                  .setLlmConnectionCount(identitySummary.mcpClientCount())
                                  .setLlmFirstConnected(identitySummary.firstMcpClientAuthorized())
@@ -175,6 +189,9 @@ public class OrganizationActivityRollupJob {
                          // deploy runs are swept after 30 days, so the earliest one still kept may be later than one recorded before
                          activity.setFirstDeployed(firstOf(before != null ? before.getFirstDeployed() : null,
                                                            firstDeploy.result() != null ? firstDeploy.result().getStarted() : null));
+                         // a review is deleted with its conversation, so the earliest turn still kept may be later than one recorded before
+                         activity.setFirstBuiltWithKin(firstOf(before != null ? before.getFirstBuiltWithKin() : null,
+                                                               builtInMonth.result().firstStarted()));
                          // an organization that signed up before kinotic.cloud was on has no sign-up record
                          if (signUp.result() != null) {
                              activity.setCountry(signUp.result().getCountry())
@@ -205,7 +222,8 @@ public class OrganizationActivityRollupJob {
                                                  .setMemberCallsLast7Days(activity.getMemberCallsLast7Days())
                                                  .setApplicationUserCallsLast7Days(activity.getApplicationUserCallsLast7Days())
                                                  .setLlmCallsLast7Days(activity.getLlmCallsLast7Days())
-                                                 .setAssistantTurnsLast7Days(activity.getAssistantTurnsLast7Days());
+                                                 .setBuilderTurnsLast7Days(activity.getBuilderTurnsLast7Days())
+                                                 .setFlaggedBuilderTurnsLast7Days(activity.getFlaggedBuilderTurnsLast7Days());
     }
 
     private static Date firstOf(Date a, Date b) {
@@ -223,20 +241,12 @@ public class OrganizationActivityRollupJob {
     /** The calls of each organization, by its id, in the {@code window} before {@code now}. */
     private Future<Map<String, OrganizationCalls>> findCalls(Duration window, Date now) {
         String range = window.toDays() + "d";
-        Future<JsonArray> calls = queryAt(CALLS_QUERY.formatted(range), now);
-        Future<JsonArray> turns = queryAt(ASSISTANT_TURNS_QUERY.formatted(range), now);
-        return Future.all(calls, turns).map(v -> {
+        return queryAt(CALLS_QUERY.formatted(range), now).map(calls -> {
             Map<String, OrganizationCalls> ret = new HashMap<>();
-            for (Object entry : calls.result()) {
+            for (Object entry : calls) {
                 JsonObject series = (JsonObject) entry;
                 JsonObject labels = series.getJsonObject("metric");
                 ret.merge(labels.getString("kinotic_organization_id"), callsOf(labels, valueOf(series)), OrganizationCalls::plus);
-            }
-            for (Object entry : turns.result()) {
-                JsonObject series = (JsonObject) entry;
-                ret.merge(series.getJsonObject("metric").getString("kinotic_organization_id"),
-                          new OrganizationCalls(0, 0, 0, valueOf(series)),
-                          OrganizationCalls::plus);
             }
             return ret;
         });
@@ -250,9 +260,9 @@ public class OrganizationActivityRollupJob {
         OrganizationCalls ret;
         if (ParticipantConstants.PARTICIPANT_TYPE_DELEGATE.equals(type)
                 && DelegateType.MCP_CLIENT.name().equals(labels.getString("kinotic_delegate_type"))) {
-            ret = new OrganizationCalls(0, 0, count, 0);
+            ret = new OrganizationCalls(0, 0, count);
         } else if (ParticipantConstants.PARTICIPANT_TYPE_USER.equals(type)) {
-            ret = inApplication ? new OrganizationCalls(0, count, 0, 0) : new OrganizationCalls(count, 0, 0, 0);
+            ret = inApplication ? new OrganizationCalls(0, count, 0) : new OrganizationCalls(count, 0, 0);
         } else {
             ret = OrganizationCalls.NONE;
         }

@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.ee.services.skills;
+package org.kinotic.management.internal.api.ee.services;
 
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
@@ -6,9 +6,12 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
+import org.kinotic.management.internal.api.ee.model.Skill;
+import org.kinotic.management.internal.api.ee.model.SkillSet;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
 import org.kinotic.management.internal.api.services.template.TemplateTarball;
 import org.springframework.core.io.Resource;
@@ -26,6 +29,7 @@ import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * The skills of Kinotic's agent plugin, the guides a coding agent follows to build a Kinotic application, for
@@ -35,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class AgentPluginSkills {
+public class AgentPluginSkillService {
 
     private static final String PLUGIN_REPOSITORY = "kinotic-ai/agent-plugin";
     // where the build keeps its copy of the plugin: its manifest, and its skills laid out as in the repository
@@ -65,11 +69,21 @@ public class AgentPluginSkills {
      * @return the skills as last read. Once they were read fifteen minutes ago, the plugin's repository is read
      * again in the background, and a later call returns what that read found.
      */
-    public SkillSet skills() {
+    public SkillSet findSkills() {
         if (System.nanoTime() - refreshedAt > REFRESH_INTERVAL.toNanos()) {
             refresh();
         }
         return current;
+    }
+
+    /**
+     * @param skillSet the skills to list
+     * @return one line per skill, naming it and saying what it covers
+     */
+    public String catalogOf(SkillSet skillSet) {
+        return skillSet.skills().values().stream()
+                       .map(skill -> "- " + skill.name() + ": " + skill.description())
+                       .collect(Collectors.joining("\n"));
     }
 
     /**
@@ -84,7 +98,29 @@ public class AgentPluginSkills {
                         + "\"The skill's name\"}, \"file\": {\"type\": \"string\", \"description\": \"A file of the skill, "
                         + "as an earlier call listed it. Leave it out for the skill's main file.\"}}, \"required\": [\"skill\"]}",
                 CALL_TIMEOUT,
-                (input, turn) -> Future.succeededFuture(skills().read((String) input.get("skill"), (String) input.get("file"))));
+                (input, turn) -> Future.succeededFuture(readSkill((String) input.get("skill"), (String) input.get("file"))));
+    }
+
+    // the file's content followed by the paths of the skill's other files; a blank file is the skill's SKILL.md, and
+    // an unknown skill or file answers with the names there are instead
+    private String readSkill(String skillName, String file) {
+        SkillSet skillSet = findSkills();
+        Skill skill = skillSet.skills().get(StringUtils.strip(skillName));
+        String path = StringUtils.isBlank(file) ? Skill.SKILL_FILE : Strings.CS.removeStart(file.strip(), "/");
+        String ret;
+        if (skill == null) {
+            ret = "Unknown skill. The skills are: " + String.join(", ", skillSet.skills().keySet());
+        } else if (!skill.files().containsKey(path)) {
+            ret = "The skill " + skill.name() + " has no file " + path + ". Its files are:\n"
+                  + String.join("\n", skill.files().keySet());
+        } else {
+            String others = skill.files().keySet().stream()
+                                 .filter(other -> !other.equals(path))
+                                 .collect(Collectors.joining("\n"));
+            ret = skill.files().get(path)
+                  + (others.isEmpty() ? "" : "\n\nThe skill's other files:\n" + others);
+        }
+        return ret;
     }
 
     // one read at a time; a failed read keeps the skills read before it and is tried again after the interval

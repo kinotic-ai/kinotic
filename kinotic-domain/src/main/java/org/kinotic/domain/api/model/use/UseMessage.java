@@ -26,4 +26,18 @@ public class UseMessage {
      * message of the user.
      */
     private List<String> viewIds = new ArrayList<>();
+
+    /**
+     * The tool calls the assistant made in the reply, in the order it made them; empty for a message of the user.
+     */
+    private List<UseStep> steps = new ArrayList<>();
+
+    /**
+     * How the turn that produced the reply ended; null for a message of the user.
+     */
+    private UseTurnOutcome outcome;
+    /**
+     * The action the reply waits on the user's decision for; null when it waits on none.
+     */
+    private UseApproval approval;
 }

@@ -1,10 +1,10 @@
 package org.kinotic.app.internal.api.ee.services;
 
-import org.kinotic.domain.api.ee.services.use.UseUnavailableException;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.use.UseViewInfo;
 import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.api.ee.model.use.UseViewVersion;

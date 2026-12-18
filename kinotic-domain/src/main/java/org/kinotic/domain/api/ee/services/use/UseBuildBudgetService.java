@@ -1,5 +1,7 @@
 package org.kinotic.domain.api.ee.services.use;
 
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
+import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
@@ -20,7 +22,7 @@ import java.time.temporal.IsoFields;
  */
 @Component
 @RequiredArgsConstructor
-public class UseBuildBudget {
+public class UseBuildBudgetService {
 
     private static final BigDecimal MICRO_DOLLARS = BigDecimal.valueOf(1_000_000);
     private static final BigDecimal TOKENS_PRICED = BigDecimal.valueOf(1_000_000);
@@ -78,6 +80,13 @@ public class UseBuildBudget {
         return cost > 0
                 ? spendRepository.addSpend(organizationId, week(LocalDate.now(ZoneOffset.UTC)), cost)
                 : Future.succeededFuture();
+    }
+
+    /**
+     * @return what the organization's builds cost so far this week, in millionths of a dollar
+     */
+    public Future<Long> findSpendThisWeek(String organizationId) {
+        return spendRepository.findSpend(organizationId, week(LocalDate.now(ZoneOffset.UTC)));
     }
 
     private static String week(LocalDate day) {

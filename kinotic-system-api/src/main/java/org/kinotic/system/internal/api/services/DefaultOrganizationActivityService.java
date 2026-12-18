@@ -15,6 +15,7 @@ import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.system.api.model.ActivityFunnel;
+import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
@@ -48,19 +49,19 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     private final OrganizationActivitySnapshotRepository snapshotRepository;
 
     @Override
-    public Future<Page<OrganizationActivity>> findAll(Date signedUpSince, Pageable pageable) {
-        return activityRepository.search(null, signedUpSince, pageable);
+    public Future<Page<OrganizationActivity>> findAll(Date signedUpSince, ActivityFunnelStepType reached, Pageable pageable) {
+        return activityRepository.search(null, signedUpSince, reached, pageable);
     }
 
     @Override
-    public Future<Page<OrganizationActivity>> search(String searchText, Date signedUpSince, Pageable pageable) {
-        return activityRepository.search(searchText, signedUpSince, pageable);
+    public Future<Page<OrganizationActivity>> search(String searchText, Date signedUpSince, ActivityFunnelStepType reached, Pageable pageable) {
+        return activityRepository.search(searchText, signedUpSince, reached, pageable);
     }
 
     @Override
     public Future<OrganizationActivitySummary> findSummary(Date signedUpSince) {
         Future<Boolean> enabled = featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
-        Future<List<OrganizationActivity>> activities = CursorPaging.readAll(pageable -> activityRepository.search(null, signedUpSince, pageable),
+        Future<List<OrganizationActivity>> activities = CursorPaging.readAll(pageable -> activityRepository.search(null, signedUpSince, null, pageable),
                                                                                SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")));
         return Future.all(enabled, activities)
                      .map(v -> summarize(activities.result()).setEnabled(enabled.result()));
@@ -159,6 +160,9 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         funnel.setOrganizationCount(funnel.getOrganizationCount() + 1);
         if (activity.getLlmConnectionCount() > 0) {
             funnel.setLlmConnectedCount(funnel.getLlmConnectedCount() + 1);
+        }
+        if (activity.getFirstBuiltWithKin() != null) {
+            funnel.setBuiltWithKinCount(funnel.getBuiltWithKinCount() + 1);
         }
         if (activity.getApplicationCount() > 0) {
             funnel.setWithApplicationCount(funnel.getWithApplicationCount() + 1);

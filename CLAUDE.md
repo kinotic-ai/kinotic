@@ -90,6 +90,12 @@ Both Java and TypeScript modules follow the same layout convention. The rule is:
 
 The `internal/api/` structure mirrors `api/` for implementations. Example: `api/services/ITodoService` -> `internal/api/services/DefaultTodoService`. 
 
+A package holds only what its name says. A `services/` package holds services and nothing else. A type that only carries data (a record, a DTO, a parameter or result type of a service method) is a model and lives in a `model/` package, never beside the service that takes or returns it: `api/model/` when another module uses it, `internal/api/model/` when none does. An exception lives in `exceptions/` (`api/exceptions/`). The `ee` tree mirrors each of these (`api/ee/model/`, `api/ee/exceptions/`, `internal/api/ee/model/`). The package is always the one in the type's own module: a type is never moved to another module to find it a home when that would add a dependency.
+
+The one kind of class that shares a services package without being a service is a working class of those services that holds live collaborators instead of data: `UseAssistant`, which hands a turn its chat client, tools and callbacks, and `UseTurn`, a turn while it runs, stay in `api/ee/services/use` with the services that run them. What decides is what the type holds, never its Java kind: `UseAssistant` is a record and is not a model.
+
+Name a class for what it is. A bean that does work ends in the role it plays, such as `Service`, `Repository` or `Factory` (`UseBuildBudgetService`, `UseConversationRepository`, `UseChatClientFactory`). The bare name of the thing it manages (`UseBuildBudget` for the service that keeps the build budget) is the name of a model, never of a service.
+
 When creating code to store data, call it a Repository, not a Store. If there is advanced logic needed outside of CRUD, create a Service that delegates to the Repository.
 
 Configuration follows the same split: `api/config/` contains `@ConfigurationProperties` classes and settings POJOs meant to be configured by users, while `internal/config/` contains Spring `@Configuration` classes that wire beans internally. This applies to all modules.

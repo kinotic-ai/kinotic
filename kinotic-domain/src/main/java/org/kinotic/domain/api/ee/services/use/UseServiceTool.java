@@ -1,9 +1,11 @@
 package org.kinotic.domain.api.ee.services.use;
 
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.StatusCode;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
+import org.kinotic.core.api.event.CRI;
+import org.kinotic.domain.api.ee.exceptions.UseTurnPausedException;
+import org.kinotic.idl.api.utils.IdlUtil;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.domain.api.model.McpCallToolResult;
@@ -20,7 +22,10 @@ import java.util.function.BiFunction;
 /**
  * One function of a service the turn's user may call, offered to the assistant as a tool. A call is made
  * as the user of the {@link UseTurn} it belongs to, to the function {@code callable} resolves for that
- * turn and the call's arguments; a function not hinted read-only is called only once that user approves it.
+ * turn and the call's arguments. A function hinted read-only is called at once. In a turn that is not
+ * {@link UseTurn#isConfirmingChanges() confirming changes} so is one that creates or replaces what it is given, which
+ * leaves only a function that may remove something waiting for approval; in any other turn every function that
+ * changes something is called only once that user approves it.
  */
 @RequiredArgsConstructor
 public class UseServiceTool implements UseTool {
@@ -45,46 +50,62 @@ public class UseServiceTool implements UseTool {
 
     @Override
     public Future<String> call(String toolInput, UseTurn turn) {
-        Span span = turn.startToolSpan(tool.getName());
+        UseTurnStep step = turn.startStep(tool.getName(), toolInput);
         // the function is resolved before the approval is decided, so the hints that decide it are those of the
         // function that is then called, whatever the listed tool said of an earlier registration
         return callable.apply(turn, toolInput)
                        .compose(resolved -> {
                            Future<String> ret;
                            if (resolved == null) {
-                               span.setStatus(StatusCode.ERROR, "unavailable");
+                               step.fail("unavailable");
                                ret = Future.succeededFuture("The function failed: This function is no longer available");
                            } else {
-                               ret = callResolved(resolved, toolInput, turn, span);
+                               ret = callResolved(resolved, toolInput, turn, step);
                            }
                            return ret;
                        })
                        .recover(e -> {
-                           span.recordException(e).setStatus(StatusCode.ERROR);
-                           return Future.succeededFuture("The function failed: " + e.getMessage());
+                           Future<String> ret;
+                           if (e instanceof UseTurnPausedException) {
+                               ret = Future.failedFuture(e);
+                           } else {
+                               step.fail(e);
+                               ret = Future.succeededFuture("The function failed: " + e.getMessage());
+                           }
+                           return ret;
                        })
-                       .onComplete(done -> span.end());
+                       // recorded before the returned future completes, so the steps keep the order the calls were
+                       // made in; the only failure left is the turn ending at the call's approval
+                       .andThen(done -> {
+                           if (done.succeeded()) {
+                               step.end(done.result());
+                           } else {
+                               step.cancel();
+                           }
+                       });
     }
 
-    private Future<String> callResolved(McpToolDefinition resolved, String toolInput, UseTurn turn, Span span) {
+    private Future<String> callResolved(McpToolDefinition resolved, String toolInput, UseTurn turn, UseTurnStep step) {
         String title = resolved.getTitle() != null ? resolved.getTitle() : resolved.getName();
-        span.setAttribute("kinotic.tool.title", title);
+        step.setAttribute("kinotic.tool.title", title);
         Future<String> ret;
-        if (resolved.getAnnotations().isReadOnlyHint()) {
-            span.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
+        // a call the user already decided on is answered by that decision, whatever the function's hints say now
+        if (!turn.carriesDecisionOn(tool.getName(), toolInput)
+            && (resolved.getAnnotations().isReadOnlyHint() || (!turn.isConfirmingChanges() && keepsState(resolved)))) {
+            step.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
             turn.reportProgress(title);
-            ret = dispatch(resolved, toolInput, turn, span);
+            ret = dispatch(resolved, toolInput, turn, step);
         } else {
-            ret = turn.awaitApproval(new UseApproval(UUID.randomUUID().toString(), title, toolInput,
-                                                            resolved.getAnnotations().isDestructiveHint()))
+            ret = turn.decisionOn(new UseApproval(UUID.randomUUID().toString(), tool.getName(), title, toolInput,
+                                                           resolved.getAnnotations().isDestructiveHint()))
                       .compose(approved -> {
                           Future<String> answer;
                           if (approved) {
-                              span.setAttribute(APPROVAL_ATTRIBUTE, "approved");
+                              step.setAttribute(APPROVAL_ATTRIBUTE, "approved");
                               turn.reportProgress(title);
-                              answer = dispatch(resolved, toolInput, turn, span);
+                              answer = dispatch(resolved, toolInput, turn, step);
                           } else {
-                              span.setAttribute(APPROVAL_ATTRIBUTE, "declined");
+                              step.setAttribute(APPROVAL_ATTRIBUTE, "declined");
                               answer = Future.succeededFuture(DECLINED);
                           }
                           return answer;
@@ -93,7 +114,23 @@ public class UseServiceTool implements UseTool {
         return ret;
     }
 
-    private Future<String> dispatch(McpToolDefinition resolved, String toolInput, UseTurn turn, Span span) {
+    // whether a call of the function leaves everything it does not replace in place: one not hinted destructive, or
+    // one whose name says it replaces state and names no removal. A destructive function with any other name,
+    // or behind no function at all, is taken to remove.
+    private static boolean keepsState(McpToolDefinition resolved) {
+        boolean ret;
+        if (!resolved.getAnnotations().isDestructiveHint()) {
+            ret = true;
+        } else if (resolved.getCri() == null) {
+            ret = false;
+        } else {
+            String functionName = StringUtils.removeStart(CRI.create(resolved.getCri()).path(), "/");
+            ret = IdlUtil.replacesState(functionName) && !IdlUtil.removesState(functionName);
+        }
+        return ret;
+    }
+
+    private Future<String> dispatch(McpToolDefinition resolved, String toolInput, UseTurn turn, UseTurnStep step) {
         Future<McpCallToolResult> reply;
         try {
             reply = toolDispatcher.dispatch(resolved, (ObjectNode) jsonMapper.readTree(toolInput), turn.getParticipant());
@@ -104,7 +141,7 @@ public class UseServiceTool implements UseTool {
                    .map(result -> {
                        String ret;
                        if (result.isError()) {
-                           span.setStatus(StatusCode.ERROR, result.textContent());
+                           step.fail(result.textContent());
                            ret = "The function failed: " + result.textContent();
                        } else {
                            ret = result.textContent();
@@ -114,10 +151,9 @@ public class UseServiceTool implements UseTool {
                    .recover(e -> {
                        String ret;
                        if (e instanceof TimeoutException) {
-                           span.setStatus(StatusCode.ERROR, "timeout");
-                           ret = "The function did not answer within " + CALL_TIMEOUT.toSeconds() + " seconds";
+                           ret = step.timedOut(CALL_TIMEOUT);
                        } else {
-                           span.recordException(e).setStatus(StatusCode.ERROR);
+                           step.fail(e);
                            ret = "The function failed: " + e.getMessage();
                        }
                        return Future.succeededFuture(ret);

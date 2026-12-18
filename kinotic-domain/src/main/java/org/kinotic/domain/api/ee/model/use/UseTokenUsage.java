@@ -1,4 +1,4 @@
-package org.kinotic.domain.api.ee.services.use;
+package org.kinotic.domain.api.ee.model.use;
 
 /**
  * The tokens answers of a model used, split into the types a provider prices apart, which add up to all of them.

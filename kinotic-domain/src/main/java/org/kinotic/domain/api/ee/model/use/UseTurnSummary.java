@@ -1,0 +1,28 @@
+package org.kinotic.domain.api.ee.model.use;
+
+import org.kinotic.domain.api.model.use.UseTurnFlagType;
+import org.kinotic.domain.api.model.use.UseTurnRecord;
+import java.util.Date;
+
+/**
+ * What the recorded turns of a set of conversations add up to.
+ *
+ * @param turns        the number of turns
+ * @param flaggedTurns the number of those turns that carry a {@link UseTurnFlagType}
+ * @param tokens       the tokens the turns used: those of their prompts, read from the provider's cache or written
+ *                     to it or neither, and those the model generated
+ * @param firstStarted when the earliest of the turns started, or null when there are none
+ */
+public record UseTurnSummary(long turns, long flaggedTurns, long tokens, Date firstStarted) {
+
+    public static final UseTurnSummary NONE = new UseTurnSummary(0, 0, 0, null);
+
+    /**
+     * @return this summary with the turn counted in
+     */
+    public UseTurnSummary plus(UseTurnRecord turn) {
+        long used = turn.getInputTokens() + turn.getCacheReadTokens() + turn.getCacheWriteTokens() + turn.getOutputTokens();
+        Date started = firstStarted == null || turn.getStarted().before(firstStarted) ? turn.getStarted() : firstStarted;
+        return new UseTurnSummary(turns + 1, flaggedTurns + (turn.getFlags().isEmpty() ? 0 : 1), tokens + used, started);
+    }
+}

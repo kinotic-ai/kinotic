@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.ee.services.skills;
+package org.kinotic.management.internal.api.ee.model;
 
 import java.util.SortedMap;
 

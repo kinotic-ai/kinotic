@@ -14,6 +14,7 @@ import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -31,12 +32,16 @@ public abstract class UseChatTestBase extends KinoticTestBase {
     protected static final String REPLY = "You have three late orders.";
     // the configuration the User Specific Experience reads its model from
     private static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
+    // words of the message a model is sent after an answer of it was cut off
+    private static final String CUT_OFF_NOTICE = "reached the output limit";
 
     @Autowired
     private LlmConfigurationService llmConfigurations;
 
     // the tool call chunk the model answers a message with, by the message
     private final Map<String, String> toolCalls = new ConcurrentHashMap<>();
+    // the messages the model's first answer to is cut off at its output limit
+    private final Set<String> cutOffs = ConcurrentHashMap.newKeySet();
     // the completion the model was last sent a tool's answer in
     private volatile String toolAnswerCompletion;
     private HttpServer model;
@@ -51,7 +56,9 @@ public abstract class UseChatTestBase extends KinoticTestBase {
                                                           .map(Map.Entry::getValue)
                                                           .findFirst().orElse(null);
                                String chunks;
-                               if (toolCall != null && !completion.contains("tool_call_id")) {
+                               if (cutOffs.stream().anyMatch(completion::contains) && !completion.contains(CUT_OFF_NOTICE)) {
+                                   chunks = chunk("I will ", null) + chunk(null, "length");
+                               } else if (toolCall != null && !completion.contains("tool_call_id")) {
                                    chunks = toolCall + chunk(null, "tool_calls");
                                } else {
                                    if (completion.contains("tool_call_id")) {
@@ -99,6 +106,15 @@ public abstract class UseChatTestBase extends KinoticTestBase {
      */
     protected void modelCallsTool(String message, String function, String escapedArguments) {
         toolCalls.put(message, toolCallChunk(function, escapedArguments));
+    }
+
+    /**
+     * Has the served model's first answer to a message stop at its output limit, and its next answer be the reply.
+     *
+     * @param message text of the user's message
+     */
+    protected void modelIsCutOff(String message) {
+        cutOffs.add(message);
     }
 
     /**

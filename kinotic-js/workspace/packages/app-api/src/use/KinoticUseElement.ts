@@ -421,6 +421,10 @@ export class KinoticUseElement extends HTMLElement {
                 }
             }
         }
+        const waitingOn = messages[messages.length - 1]?.approval
+        if (waitingOn) {
+            this.showApproval(waitingOn)
+        }
         if (conversation) {
             this.follow(this.service.followRunningTurn(conversation.id), false)
         }
@@ -611,24 +615,22 @@ export class KinoticUseElement extends HTMLElement {
                            element('span', 'value', typeof value === 'string' ? value : JSON.stringify(value)))
         }
         const actions = element('div', 'actions')
-        const decide = async (approved: boolean): Promise<void> => {
-            const result = element('div', 'result' + (approved ? ' approved' : ''))
-            try {
-                await this.service.decideApproval(this.conversation!.id, approval.id, approved)
+        // the reply carries on in the turn the decision starts, which says so when Kin no longer waits on it
+        const decide = (approved: boolean): void => {
+            if (!this.busy) {
+                const result = element('div', 'result' + (approved ? ' approved' : ''))
                 if (approved) {
                     result.innerHTML = icon(ICON_CHECK, 14)
                     result.append('Approved')
                 } else {
                     result.textContent = 'Declined. Nothing was changed.'
                 }
-            } catch (error) {
-                result.className = 'result'
-                result.textContent = 'Kin is no longer waiting on this decision.'
+                actions.replaceWith(result)
+                this.follow(this.service.decideApproval(this.conversation!.id, approval.id, approved), true)
             }
-            actions.replaceWith(result)
         }
-        actions.append(button(approval.destructive ? 'danger' : 'primary', 'Approve', () => void decide(true)),
-                       button('', 'Cancel', () => void decide(false)))
+        actions.append(button(approval.destructive ? 'danger' : 'primary', 'Approve', () => decide(true)),
+                       button('', 'Cancel', () => decide(false)))
         card.append(head, details, actions)
         this.add(card)
     }

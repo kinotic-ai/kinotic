@@ -3,7 +3,8 @@ package org.kinotic.test.tests.core.application;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import java.util.List;
-import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -149,6 +150,13 @@ class GiteaProjectRepoServiceIntegrationTest {
                 new GitFile("absent.txt", null))));
 
         assertEquals(changed, await(repoService.findHead(project)));
+        GitCommit latest = await(repoService.findCommits(project, 1)).getFirst();
+        assertEquals(changed, latest.sha());
+        assertEquals("Change the files", latest.message().strip());
+        assertTrue(latest.changes().stream().anyMatch(change -> change.endsWith(" first.txt")), latest.changes().toString());
+        assertEquals(List.of(changed, first), await(repoService.findCommits(project, 2)).stream().map(GitCommit::sha).toList());
+        String diff = await(repoService.findCommitDiff(project, changed));
+        assertTrue(diff.contains("+changed") && diff.contains("src/new file.txt"), diff);
         assertEquals(List.of("first.txt", "src/new file.txt"), await(repoService.findFiles(project)).paths().stream().sorted().toList());
         assertEquals("changed", await(repoService.findFile(project, changed, "first.txt")));
         assertEquals("new", await(repoService.findFile(project, changed, "src/new file.txt")));

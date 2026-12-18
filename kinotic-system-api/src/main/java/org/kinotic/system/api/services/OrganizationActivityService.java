@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
@@ -22,23 +23,27 @@ import java.util.List;
 public interface OrganizationActivityService {
 
     /**
-     * Returns the latest activity of the organizations that signed up at or after the given time.
+     * Returns the latest activity of the organizations that signed up at or after the given time and reached the
+     * given step.
      *
      * @param signedUpSince the earliest sign-up to include, or null to include every organization
+     * @param reached       the step an organization must have reached, or null to include every organization
      * @param pageable      the page settings to use
      * @return a page of {@link OrganizationActivity}s
      */
-    Future<Page<OrganizationActivity>> findAll(Date signedUpSince, Pageable pageable);
+    Future<Page<OrganizationActivity>> findAll(Date signedUpSince, ActivityFunnelStepType reached, Pageable pageable);
 
     /**
-     * Searches the latest activity of the organizations that signed up at or after the given time.
+     * Searches the latest activity of the organizations that signed up at or after the given time and reached the
+     * given step.
      *
      * @param searchText    the text to match the activity against, such as an organization's name or country
      * @param signedUpSince the earliest sign-up to include, or null to include every organization
+     * @param reached       the step an organization must have reached, or null to include every organization
      * @param pageable      the page settings to use
      * @return a page of matching {@link OrganizationActivity}s
      */
-    Future<Page<OrganizationActivity>> search(String searchText, Date signedUpSince, Pageable pageable);
+    Future<Page<OrganizationActivity>> search(String searchText, Date signedUpSince, ActivityFunnelStepType reached, Pageable pageable);
 
     /**
      * Returns, for the organizations that signed up at or after the given time, how many reached each
