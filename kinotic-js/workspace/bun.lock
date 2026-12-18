@@ -132,7 +132,7 @@
     },
     "packages/system-api": {
       "name": "@kinotic-ai/system-api",
-      "version": "5.0.0-beta.71",
+      "version": "5.0.0-beta.72",
       "dependencies": {
         "@kinotic-ai/app-api": "workspace:*",
       },
@@ -149,7 +149,7 @@
     },
     "packages/vm-manager": {
       "name": "@kinotic-ai/vm-manager",
-      "version": "5.0.0-beta.60",
+      "version": "5.0.0-beta.61",
       "bin": {
         "kinotic-vm-manager": "./bin/kinotic-vm-manager.js",
       },

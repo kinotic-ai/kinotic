@@ -28,13 +28,11 @@ public interface SystemUseReviewService {
     Future<Page<UseConversationReview>> findReviews(String organizationId, UseTurnFlagType flag, Pageable pageable);
 
     /**
-     * Opens a conversation in which an application is built, with what was said in it, and records that the
-     * calling system user opened it.
+     * Opens a conversation in which an application is built, with what was said in it.
      *
      * @param organizationId the organization the conversation belongs to
      * @param conversationId the id of the conversation
-     * @return the conversation with its review and the latest times it was opened; fails when the organization has
-     * no such conversation
+     * @return the conversation with its review; fails when the organization has no such conversation
      */
     Future<UseReviewedConversation> readConversation(String organizationId, String conversationId);
 }

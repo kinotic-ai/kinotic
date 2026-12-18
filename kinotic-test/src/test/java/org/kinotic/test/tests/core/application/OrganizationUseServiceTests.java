@@ -13,7 +13,6 @@ import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipan
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
 import org.kinotic.domain.api.model.use.UseConversationReview;
-import org.kinotic.domain.api.model.use.UseReviewRead;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
@@ -313,8 +312,6 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseStep step = reviewed.conversation().getMessages().getLast().getSteps().getFirst();
         assertTrue(step.isFailed());
         assertNotNull(step.getStarted());
-        // opening the conversation was recorded against the system user who did
-        assertEquals(List.of(REVIEWER.getId()), reviewed.reads().stream().map(UseReviewRead::getReaderId).toList());
 
         List<String> flagged = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.findReviews(TEST_ORG_ID, UseTurnFlagType.TOOL_FAILED, Pageable.ofSize(100))))

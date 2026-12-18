@@ -21,8 +21,8 @@ export interface ISystemUseReviewService {
     findReviews(organizationId: string | null, flag: UseTurnFlagType | null, pageable: Pageable): Promise<Page<UseConversationReview>>
 
     /**
-     * Opens a conversation in which an application is built, with what was said in it, and records that the
-     * signed-in system user opened it. Rejects when the organization has no such conversation.
+     * Opens a conversation in which an application is built, with what was said in it. Rejects when the
+     * organization has no such conversation.
      * @param organizationId the organization the conversation belongs to
      * @param conversationId the id of the conversation
      */
