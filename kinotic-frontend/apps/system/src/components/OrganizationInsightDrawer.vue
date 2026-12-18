@@ -156,7 +156,7 @@ const option = computed(() => {
     legend: chartLegend(dark),
     xAxis: {
       type: 'category',
-      data: history.value.map(snapshot => DatetimeUtil.formatDayLabel(snapshot.day)),
+      data: history.value.map(snapshot => DatetimeUtil.formatDayLabel(snapshot['@timestamp'])),
       axisLine: { lineStyle: { color: chartGridColor(dark) } },
       axisTick: { show: false },
       axisLabel: { color: chartTextColor(dark), fontSize: 11 }
