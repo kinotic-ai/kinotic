@@ -1,1 +1,0 @@
-{"id":"bfd49b1d759b83b3074f9edf4965dc8b.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.NamedParameterQueryTest.whenParameterNestedInObjectLiteral_thenResolvedInPlace","name":"whenParameterNestedInObjectLiteral_thenResolvedInPlace()","status":"passed","testResultsByEnv":{"default":"880947fa90301a1c0a2ffa09c8eb0ba1"}}
