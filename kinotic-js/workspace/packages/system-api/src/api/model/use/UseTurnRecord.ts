@@ -1,5 +1,6 @@
 import type { UseTurnOutcome } from '@kinotic-ai/app-api'
 import type { UseModelCall } from '@/api/model/use/UseModelCall'
+import type { UseToolFailure } from '@/api/model/use/UseToolFailure'
 import type { UseTurnFlagType } from '@/api/model/use/UseTurnFlagType'
 
 /**
@@ -65,6 +66,12 @@ export interface UseTurnRecord {
      * How many tool calls the assistant made.
      */
     toolCalls: number
+
+    /**
+     * The tool calls that failed, in the order the assistant made them; empty for a turn recorded before failed
+     * calls were kept.
+     */
+    failures: UseToolFailure[]
 
     /**
      * The tokens of the turn's prompts that were neither read from the provider's cache nor written to it.

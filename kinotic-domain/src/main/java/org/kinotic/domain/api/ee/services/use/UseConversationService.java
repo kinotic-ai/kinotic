@@ -17,6 +17,7 @@ import org.kinotic.domain.api.ee.exceptions.UseTurnStoppedException;
 import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
+import org.kinotic.domain.api.ee.repositories.UseTurnTranscriptRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.config.UseProperties;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
@@ -41,6 +42,7 @@ import reactor.util.retry.Retry;
 import org.kinotic.domain.api.model.use.UseModelCall;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseStep;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
@@ -96,6 +98,7 @@ public class UseConversationService {
 
     private final UseConversationRepository conversationRepository;
     private final UseConversationReviewRepository reviewRepository;
+    private final UseTurnTranscriptRepository transcriptRepository;
     private final UsePreferenceService preferenceService;
     private final UseMessageCountRepository messageCountRepository;
     private final KinoticDomainProperties properties;
@@ -187,19 +190,21 @@ public class UseConversationService {
     }
 
     /**
-     * Deletes a conversation of the user, with the review kept of it. Fails while a turn of the conversation is running, and for an id that
-     * names no conversation of the user.
+     * Deletes a conversation of the user, with the review and the transcripts kept of it. Fails while a turn of the
+     * conversation is running, and for an id that names no conversation of the user.
      */
     public Future<Void> deleteConversation(ScopedParticipant participant, String conversationId) {
         String key = conversationKey(participant.getScope().organizationId(), conversationId);
         Future<Void> ret;
         if (heldConversations.add(key)) {
             ret = requireOwned(participant, conversationId)
-                    // the review goes first, so a delete that fails after it can be tried again while the
-                    // conversation is still there to name its owner
-                    .compose(conversation -> reviewRepository.deleteById(conversation.getId(), conversation.getOrganizationId())
-                                                             .compose(deleted -> conversationRepository.deleteByIdSync(
-                                                                     conversation.getId(), conversation.getOrganizationId())))
+                    // the transcripts and the review go first, so a delete that fails after them can be tried again
+                    // while the conversation is still there to name its owner
+                    .compose(conversation -> transcriptRepository.deleteAllForConversation(conversation.getId(), conversation.getOrganizationId())
+                                                                 .compose(deleted -> reviewRepository.deleteById(
+                                                                         conversation.getId(), conversation.getOrganizationId()))
+                                                                 .compose(deleted -> conversationRepository.deleteByIdSync(
+                                                                         conversation.getId(), conversation.getOrganizationId())))
                     .onComplete(deleted -> heldConversations.remove(key));
         } else {
             ret = Future.failedFuture(new IllegalStateException(TURN_RUNNING + "; delete the conversation once it is done"));
@@ -453,7 +458,7 @@ public class UseConversationService {
                             record.setReplyIndex(messages.size() - 1);
                         }
                         record.setFlags(flags(record, turn.steps(), message, retried, reply.isEmpty()));
-                        return recordTurn(key, record, answeredBy.get());
+                        return recordTurn(key, record, turn.transcript(), answeredBy.get());
                     }))
                     .doOnTerminate(() -> {
                         runningTurns.remove(key);
@@ -466,9 +471,10 @@ public class UseConversationService {
         return events;
     }
 
-    // logs the turn's end and gives its record to what answered it; completes empty once the record is taken,
-    // whether or not it could be kept
-    private Mono<UseEvent> recordTurn(String key, UseTurnRecord record, UseAssistant answeredBy) {
+    // logs the turn's end and gives its record and its transcript to what answered it; completes empty once they
+    // are taken, whether or not they could be kept
+    private Mono<UseEvent> recordTurn(String key, UseTurnRecord record, List<UseTranscriptEntry> transcript,
+                                      UseAssistant answeredBy) {
         log.info("Chat turn of conversation {} ended {} after {} s: {} answers of {}, {} tool calls, "
                  + "{} input, {} cache read, {} cache write and {} output tokens",
                  key, record.getOutcome(),
@@ -481,7 +487,7 @@ public class UseConversationService {
             ret = Mono.empty();
         } else {
             ret = Mono.fromCompletionStage(() -> answeredBy.turnRecorder()
-                                                           .apply(record.setPromptHash(promptHash(answeredBy.systemPrompt())))
+                                                           .apply(record.setPromptHash(promptHash(answeredBy.systemPrompt())), transcript)
                                                            .toCompletionStage())
                       .then(Mono.<UseEvent>empty())
                       .onErrorResume(e -> {

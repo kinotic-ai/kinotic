@@ -4,12 +4,17 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.ee.model.use.UseProblemSummary;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.system.api.services.SystemUseReviewService;
 import org.springframework.stereotype.Component;
+
+import java.util.Date;
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -25,5 +30,15 @@ public class DefaultSystemUseReviewService implements SystemUseReviewService {
     @Override
     public Future<UseReviewedConversation> readConversation(String organizationId, String conversationId) {
         return reviewService.readConversation(organizationId, conversationId);
+    }
+
+    @Override
+    public Future<List<UseTranscriptEntry>> findTurnTranscript(String organizationId, String conversationId, int turn) {
+        return reviewService.findTurnTranscript(organizationId, conversationId, turn);
+    }
+
+    @Override
+    public Future<List<UseProblemSummary>> findProblems(Date since) {
+        return reviewService.findProblems(since);
     }
 }

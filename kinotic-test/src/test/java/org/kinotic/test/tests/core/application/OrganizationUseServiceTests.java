@@ -12,8 +12,12 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
+import org.kinotic.domain.api.ee.model.use.UseProblemOccurrence;
 import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
+import org.kinotic.domain.api.model.use.UseToolFailure;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.system.api.services.SystemUseReviewService;
@@ -34,8 +38,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Duration;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Predicate;
@@ -312,6 +318,34 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseStep step = reviewed.conversation().getMessages().getLast().getSteps().getFirst();
         assertTrue(step.isFailed());
         assertNotNull(step.getStarted());
+        UseToolFailure failure = turn.getFailures().getFirst();
+        assertEquals("writeProjectFiles", failure.getTool());
+        assertTrue(failure.getError().contains("The organization has no project no-such-project"), failure.getError());
+        assertFalse(failure.isRecovered());
+
+        // the turn's transcript holds the call with all of its arguments, then what Kin said after it
+        List<UseTranscriptEntry> transcript = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.findTurnTranscript(TEST_ORG_ID, building.getId(), 0))),
+                found -> !found.isEmpty());
+        assertEquals(List.of(UseTranscriptEntryType.TOOL_CALL, UseTranscriptEntryType.ANSWER),
+                     transcript.stream().map(UseTranscriptEntry::getType).toList());
+        assertEquals("writeProjectFiles", transcript.getFirst().getTool());
+        assertTrue(transcript.getFirst().getInput().contains("h1{}"), transcript.getFirst().getInput());
+        assertTrue(transcript.getFirst().isFailed());
+        assertEquals("You have three late orders.", transcript.getLast().getText());
+
+        // the failed commit is a problem of the builds, told apart by its tool and what it answered
+        UseProblemOccurrence occurrence = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.findProblems(new Date(0)))).stream()
+                        .filter(summary -> "writeProjectFiles".equals(summary.problem().tool())
+                                           && "The organization has no project no-such-project".equals(summary.problem().signature()))
+                        .flatMap(summary -> summary.occurrences().stream())
+                        .filter(found -> found.conversationId().equals(building.getId()))
+                        .findFirst().orElse(null),
+                Objects::nonNull);
+        assertEquals(0, occurrence.turn());
+        assertFalse(occurrence.recovered());
+        assertTrue(occurrence.latestTurn());
 
         List<String> flagged = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.findReviews(TEST_ORG_ID, UseTurnFlagType.TOOL_FAILED, Pageable.ofSize(100))))
@@ -322,10 +356,11 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         assertThrows(ExecutionException.class,
                      () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, asking.getId()))));
 
-        // the review goes with the conversation its owner deletes
+        // the review and the transcript go with the conversation its owner deletes
         await(runAs(member, () -> useService.deleteConversation(building.getId())));
         assertThrows(ExecutionException.class,
                      () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))));
+        assertTrue(await(runAs(REVIEWER, () -> reviewService.findTurnTranscript(TEST_ORG_ID, building.getId(), 0))).isEmpty());
     }
 
     @Test

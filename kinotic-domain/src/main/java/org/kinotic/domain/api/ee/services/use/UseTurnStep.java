@@ -5,8 +5,8 @@ import io.opentelemetry.api.trace.StatusCode;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
-import org.apache.commons.lang3.StringUtils;
-import org.kinotic.domain.api.model.use.UseStep;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -14,15 +14,11 @@ import java.util.Date;
 
 /**
  * One tool call of a chat turn while it runs. The tool that makes the call says what happened to it here, which
- * goes on the call's span and, when the call {@link #end ends}, into the turn's record of its steps, which keeps
- * the start of the call's arguments and of its answer.
+ * goes on the call's span and, when the call {@link #end ends}, into the turn's record of its steps and its
+ * transcript.
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class UseTurnStep {
-
-    // what a recorded step keeps of a call's arguments and of its answer
-    private static final int MAX_STEP_INPUT = 300;
-    private static final int MAX_STEP_RESULT = 600;
 
     private final UseTurn turn;
     private final String tool;
@@ -30,6 +26,7 @@ public class UseTurnStep {
     private final Span span;
     private final Instant started = Instant.now();
 
+    private volatile String title;
     private volatile boolean failed;
 
     /**
@@ -37,6 +34,14 @@ public class UseTurnStep {
      */
     public void setAttribute(String key, String value) {
         span.setAttribute(key, value);
+    }
+
+    /**
+     * Names the call for a person to read, on its span and in the turn's transcript.
+     */
+    public void setTitle(String title) {
+        this.title = title;
+        span.setAttribute("kinotic.tool.title", title);
     }
 
     /**
@@ -83,9 +88,14 @@ public class UseTurnStep {
      * @param result what the call answered the model
      */
     public void end(String result) {
-        turn.recordStep(new UseStep(tool, StringUtils.abbreviate(input, MAX_STEP_INPUT),
-                                    StringUtils.abbreviate(result, MAX_STEP_RESULT), Date.from(started),
-                                    Duration.between(started, Instant.now()).toMillis(), failed));
+        turn.recordStep(new UseTranscriptEntry().setType(UseTranscriptEntryType.TOOL_CALL)
+                                                .setStarted(Date.from(started))
+                                                .setTool(tool)
+                                                .setTitle(title)
+                                                .setInput(input)
+                                                .setResult(result)
+                                                .setDurationMs(Duration.between(started, Instant.now()).toMillis())
+                                                .setFailed(failed));
         span.end();
     }
 }

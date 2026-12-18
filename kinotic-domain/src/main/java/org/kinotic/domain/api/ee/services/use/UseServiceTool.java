@@ -87,7 +87,7 @@ public class UseServiceTool implements UseTool {
 
     private Future<String> callResolved(McpToolDefinition resolved, String toolInput, UseTurn turn, UseTurnStep step) {
         String title = resolved.getTitle() != null ? resolved.getTitle() : resolved.getName();
-        step.setAttribute("kinotic.tool.title", title);
+        step.setTitle(title);
         Future<String> ret;
         // a call the user already decided on is answered by that decision, whatever the function's hints say now
         if (!turn.carriesDecisionOn(tool.getName(), toolInput)

@@ -9,6 +9,9 @@ import org.kinotic.domain.api.ee.exceptions.UseTurnPausedException;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UseEventType;
+import org.kinotic.domain.api.model.use.UseToolFailure;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.core.api.directory.McpToolAnnotations;
 import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.core.api.directory.ServiceDirectory;
@@ -38,7 +41,8 @@ import static org.mockito.Mockito.when;
 /**
  * Covers when {@link UseServiceTool} calls its function: a function hinted read-only is called at once, and
  * any other only after the turn's user approves it, with the call pending until then; a turn that confirms no
- * changes asks only before a function that may remove something. Every call is dispatched as the turn's participant.
+ * changes asks only before a function that may remove something. Every call is dispatched as the turn's participant,
+ * and recorded with its turn.
  */
 class UseServiceToolTest {
 
@@ -163,6 +167,32 @@ class UseServiceToolTest {
         assertEquals("\"done\"", created);
         assertEquals("\"done\"", saved);
         assertEquals(List.of(UseEventType.PROGRESS, UseEventType.PROGRESS), events.stream().map(UseEvent::getType).toList());
+    }
+
+    @Test
+    void aFailedCallIsRecordedInFullWithWhetherALaterCallOfTheToolWorked() throws Exception {
+        String refusal = "Order 42 is locked\n" + "x".repeat(1_000);
+        when(toolDispatcher.dispatch(any(), any(), any())).thenReturn(Future.succeededFuture(McpCallToolResult.error(refusal)),
+                                                                      Future.succeededFuture(McpCallToolResult.text("\"done\"")));
+        UseServiceTool tool = tool(new McpToolAnnotations().setReadOnlyHint(true));
+
+        tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+
+        UseToolFailure failure = turn.record(UseTurnOutcome.ANSWERED).getFailures().getFirst();
+        assertEquals(TOOL_NAME, failure.getTool());
+        assertEquals("Order Service: Delete Order", failure.getTitle());
+        assertEquals("The function failed: Order 42 is locked", failure.getError());
+        assertFalse(failure.isRecovered());
+        // the transcript keeps the whole answer, and the step its start
+        UseTranscriptEntry call = turn.transcript().getFirst();
+        assertEquals(ARGUMENTS, call.getInput());
+        assertEquals("The function failed: " + refusal, call.getResult());
+        assertTrue(call.isFailed());
+        assertEquals(600, turn.steps().getFirst().getResult().length());
+
+        tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+
+        assertEquals(List.of(true), turn.record(UseTurnOutcome.ANSWERED).getFailures().stream().map(UseToolFailure::isRecovered).toList());
     }
 
     @Test
