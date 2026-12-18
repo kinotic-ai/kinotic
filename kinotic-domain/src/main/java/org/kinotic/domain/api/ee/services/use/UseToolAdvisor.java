@@ -32,7 +32,9 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Runs the tools the model calls in one chat turn, and sends their answers back to the model until it answers
  * without calling a tool. An answer the model's output limit cut off is asked for again in smaller steps. A turn
- * that keeps being cut off, or calls tools without end, fails with {@link UseTurnStoppedException}. A call that waits, on the user's approval or on a build, holds no thread while it does.
+ * that keeps being cut off, or calls tools without end, fails with {@link UseTurnStoppedException}. A call that
+ * needs the user's approval ends the turn with a {@link UseTurnPausedException}, and a turn whose messages end with
+ * that call carries on from it. A call that waits, as on a deployment, holds no thread while it does.
  * Takes the place of the tool calling a {@code ChatClient} does itself, which blocks a thread for each call.
  */
 @RequiredArgsConstructor
@@ -71,7 +73,26 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
 
     @Override
     public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
-        return streamRound(request, chain, request.prompt().getInstructions(), 0, 0);
+        List<Message> messages = request.prompt().getInstructions();
+        Flux<ChatClientResponse> ret;
+        // a turn that carries on from the user's decision on a call is given the call as its last message
+        if (messages.getLast() instanceof AssistantMessage called && called.hasToolCalls()) {
+            ret = streamAfterTools(request, chain, messages.subList(0, messages.size() - 1), called, 0);
+        } else {
+            ret = streamRound(request, chain, messages, 0, 0);
+        }
+        return ret;
+    }
+
+    // runs the calls of an answer of the model to the messages, then the rounds their answers lead to
+    private Flux<ChatClientResponse> streamAfterTools(ChatClientRequest request, StreamAdvisorChain chain, List<Message> messages,
+                                                      AssistantMessage called, int round) {
+        return callTools(called).flatMapMany(responses -> {
+            List<Message> next = new ArrayList<>(messages);
+            next.add(called);
+            next.add(ToolResponseMessage.builder().responses(responses).build());
+            return streamRound(request, chain, next, round + 1, 0);
+        });
     }
 
     // one answer of the model to the messages, followed by the rounds its tool calls lead to; cutOffs counts the
@@ -126,13 +147,7 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
                                                                  .filter(AssistantMessage::hasToolCalls)
                                                                  .findFirst()
                                                                  .orElseThrow();
-                                 ret = callTools(called)
-                                         .flatMapMany(responses -> {
-                                             List<Message> next = new ArrayList<>(messages);
-                                             next.add(called);
-                                             next.add(ToolResponseMessage.builder().responses(responses).build());
-                                             return streamRound(request, chain, next, round + 1, 0);
-                                         });
+                                 ret = streamAfterTools(request, chain, messages, called, round);
                              }
                              return ret;
                          }));

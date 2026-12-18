@@ -36,6 +36,7 @@ import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
 import org.kinotic.domain.api.model.use.UseModelCall;
+import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseStep;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
@@ -73,6 +74,7 @@ public class UseConversationService {
 
     private static final String INSTRUMENTATION_SCOPE = "org.kinotic.domain.use";
     private static final String TURN_RUNNING = "Kin is still working on your last message";
+    private static final String NOT_WAITING = "Kin is no longer waiting on this decision";
     private static final String TURN_FAILED = "Something went wrong. Please try again.";
     private static final String NO_CONVERSATION = "This conversation no longer exists";
     // the most recent messages of the conversation a turn sends the model
@@ -219,7 +221,8 @@ public class UseConversationService {
             ret = Flux.just(UseEvent.error("The message is empty"));
         } else {
             // the turn starts when the stream is subscribed, so a stream never subscribed starts nothing
-            ret = Flux.defer(() -> admitTurn(participant, conversationId, message, assistant));
+            ret = Flux.defer(() -> admitTurn(participant, conversationId,
+                                             conversation -> answer(participant, conversation, message, assistant)));
         }
         return ret;
     }
@@ -238,17 +241,18 @@ public class UseConversationService {
     }
 
     /**
-     * Approves or declines an action a running turn of the user's conversation waits on.
+     * Approves or declines the action the last reply of the user's conversation waits on, and streams the turn that
+     * carries the reply on from it as {@link #chat} streams a turn: an approved action is taken first, and a
+     * declined one is told to the assistant. The stream ends with an {@link UseEventType#ERROR} event when the
+     * conversation waits on no approval with the id.
      *
-     * @return a future that fails when no running turn of the conversation waits on the approval
+     * @param assistant answers what a turn of the conversation is answered with
+     * @return the turn's events
      */
-    public Future<Void> decideApproval(ScopedParticipant participant, String conversationId, String approvalId, boolean approved) {
-        Validate.notBlank(approvalId, "approvalId is required");
-        return requireOwned(participant, conversationId).map(conversation -> {
-            UseTurn turn = runningTurns.get(conversationKey(conversation));
-            Validate.validState(turn != null && turn.decide(approvalId, approved), "Kin is no longer waiting on this decision");
-            return null;
-        });
+    public Flux<UseEvent> decideApproval(ScopedParticipant participant, String conversationId, String approvalId, boolean approved,
+                                         Function<UseConversation, Future<UseAssistant>> assistant) {
+        return Flux.defer(() -> admitTurn(participant, conversationId,
+                                          conversation -> carryOn(participant, conversation, approvalId, approved, assistant)));
     }
 
     /**
@@ -269,8 +273,8 @@ public class UseConversationService {
     }
 
     // holds the conversation for the turn, then reads it and starts the turn, which releases it when it ends
-    private Flux<UseEvent> admitTurn(ScopedParticipant participant, String conversationId, String message,
-                                     Function<UseConversation, Future<UseAssistant>> assistant) {
+    private Flux<UseEvent> admitTurn(ScopedParticipant participant, String conversationId,
+                                     Function<UseConversation, Flux<UseEvent>> start) {
         String key = conversationKey(participant.getScope().organizationId(), conversationId);
         Flux<UseEvent> ret;
         if (heldConversations.add(key)) {
@@ -285,7 +289,7 @@ public class UseConversationService {
                           }
                       })
                       .flatMapMany(conversation -> handedOver.compareAndSet(false, true)
-                              ? startTurn(participant, conversation, message, assistant)
+                              ? start.apply(conversation)
                               : Flux.<UseEvent>empty())
                       .onErrorResume(e -> failure(conversationId, e));
         } else {
@@ -294,31 +298,65 @@ public class UseConversationService {
         return ret;
     }
 
-    private Flux<UseEvent> startTurn(ScopedParticipant participant, UseConversation conversation, String message,
-                                     Function<UseConversation, Future<UseAssistant>> assistant) {
+    // records the user's message in the conversation and starts the turn that answers it
+    private Flux<UseEvent> answer(ScopedParticipant participant, UseConversation conversation, String message,
+                                  Function<UseConversation, Future<UseAssistant>> assistant) {
         List<UseMessage> messages = conversation.getMessages();
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
         boolean retried = last != null && last.getRole() == UseMessageRole.USER && message.equals(last.getText());
         if (!retried) {
-            messages.add(new UseMessage(UseMessageRole.USER, message, List.of(), List.of(), null));
+            if (last != null) {
+                // the user wrote on in place of deciding, so the action the reply waited on is never taken
+                last.setApproval(null);
+            }
+            messages.add(new UseMessage(UseMessageRole.USER, message, List.of(), List.of(), null, null));
         }
-        int messageIndex = messages.size() - 1;
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
-        StringBuilder reply = new StringBuilder();
+        return runTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, retried, assistant);
+    }
+
+    // starts the turn that carries the conversation's last reply on from the user's decision on the action it waits on
+    private Flux<UseEvent> carryOn(ScopedParticipant participant, UseConversation conversation, String approvalId, boolean approved,
+                                   Function<UseConversation, Future<UseAssistant>> assistant) {
+        List<UseMessage> messages = conversation.getMessages();
+        UseApproval waitingOn = messages.isEmpty() ? null : messages.getLast().getApproval();
+        Flux<UseEvent> ret;
+        if (waitingOn != null && waitingOn.getId().equals(approvalId)) {
+            UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
+            turn.carryOnFrom(waitingOn, approved);
+            ret = runTurn(conversation, turn, null, false, assistant);
+        } else {
+            heldConversations.remove(conversationKey(conversation));
+            ret = Flux.just(UseEvent.error(NOT_WAITING));
+        }
+        return ret;
+    }
+
+    // runs a turn of the conversation and releases the conversation when it ends. The turn answers the message, which
+    // is the conversation's last, or with no message carries the conversation's last reply on from the decision the
+    // turn was given.
+    private Flux<UseEvent> runTurn(UseConversation conversation, UseTurn turn, String message, boolean retried,
+                                   Function<UseConversation, Future<UseAssistant>> assistant) {
+        ScopedParticipant participant = turn.getParticipant();
+        List<UseMessage> messages = conversation.getMessages();
+        UseMessage carriedOn = message == null ? messages.getLast() : null;
+        int messageIndex = messages.size() - (carriedOn == null ? 1 : 2);
+        StringBuilder reply = new StringBuilder(carriedOn == null ? "" : carriedOn.getText());
         // a view the turn changed more than once is shown once, where it was first shown
-        Set<String> viewIds = new LinkedHashSet<>();
-        AtomicBoolean stepSinceText = new AtomicBoolean();
+        Set<String> viewIds = new LinkedHashSet<>(carriedOn == null ? List.of() : carriedOn.getViewIds());
+        AtomicBoolean stepSinceText = new AtomicBoolean(carriedOn != null);
         AtomicReference<UseTurnOutcome> outcome = new AtomicReference<>(UseTurnOutcome.ANSWERED);
+        AtomicReference<UseApproval> waitingOn = new AtomicReference<>();
         AtomicReference<UseAssistant> answeredBy = new AtomicReference<>();
         String key = conversationKey(conversation);
-        UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
         Flux<UseEvent> answer =
-                // a message over the daily limit is refused before it is recorded in the conversation
-                Mono.fromCompletionStage(() -> countMessage(participant)
-                            .compose(counted -> save(conversation))
+                // a message over the daily limit is refused before it is recorded in the conversation; a decision is
+                // no message, and changes nothing in the conversation until the turn ends
+                Mono.fromCompletionStage(() -> (carriedOn == null ? countMessage(participant).compose(counted -> save(conversation))
+                                                                  : Future.succeededFuture())
                             .compose(saved -> Future.all(assistant.apply(conversation), preferenceService.findPreferences(participant)))
                             .toCompletionStage())
                     .flatMapMany(found -> {
@@ -335,13 +373,18 @@ public class UseConversationService {
                     })
                     .map(UseEvent::text)
                     .onErrorResume(e -> {
-                        turn.recordFailure(e.getClass().getSimpleName());
                         Flux<UseEvent> ret;
-                        if (e instanceof UseTurnStoppedException stopped) {
+                        if (e instanceof UseTurnPausedException paused) {
+                            outcome.set(UseTurnOutcome.AWAITING_APPROVAL);
+                            waitingOn.set(paused.getApproval());
+                            ret = Flux.just(UseEvent.approvalRequired(paused.getApproval()));
+                        } else if (e instanceof UseTurnStoppedException stopped) {
+                            turn.recordFailure(e.getClass().getSimpleName());
                             // told as the end of the reply, so the conversation records why the work is unfinished
                             outcome.set(stopped.getOutcome());
                             ret = Flux.just(UseEvent.progress("Stopped"), UseEvent.text(stopped.getMessage()));
                         } else {
+                            turn.recordFailure(e.getClass().getSimpleName());
                             outcome.set(UseTurnOutcome.FAILED);
                             ret = failure(conversation.getId(), e);
                         }
@@ -369,9 +412,16 @@ public class UseConversationService {
                     })
                     // the reply is saved before the stream completes, so a client that reads the conversation or sends
                     // its next message on completion finds the reply recorded and the turn over
-                    .concatWith(Mono.defer(() -> recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(),
-                                                                                           List.copyOf(viewIds), turn.steps(),
-                                                                                           outcome.get()))))
+                    .concatWith(Mono.defer(() -> {
+                        List<UseStep> steps = new ArrayList<>(carriedOn == null ? List.of() : carriedOn.getSteps());
+                        steps.addAll(turn.steps());
+                        if (carriedOn != null) {
+                            // a reply carried on is recorded as one reply, in the place of the one that waited
+                            messages.remove(carriedOn);
+                        }
+                        return recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(), List.copyOf(viewIds),
+                                                                        steps, outcome.get(), waitingOn.get()));
+                    }))
                     // recorded while the conversation is still held, so a delete or the next turn finds the record
                     // of this one written
                     .concatWith(Mono.defer(() -> {
@@ -428,7 +478,7 @@ public class UseConversationService {
             case CUT_OFF -> ret.add(UseTurnFlagType.CUT_OFF);
             case STEP_LIMIT -> ret.add(UseTurnFlagType.STEP_LIMIT);
             case FAILED -> ret.add(UseTurnFlagType.FAILED);
-            case ANSWERED -> { }
+            case ANSWERED, AWAITING_APPROVAL -> { }
         }
         if (record.getModelCalls().stream().anyMatch(UseModelCall::isCutOff)) {
             ret.add(UseTurnFlagType.ANSWER_CUT_OFF);
@@ -466,7 +516,7 @@ public class UseConversationService {
     // reply that could not be saved after its retries ends the turn with an error event
     private Mono<UseEvent> recordReply(UseConversation conversation, UseMessage reply) {
         Mono<UseEvent> ret;
-        if (reply.getText().isEmpty() && reply.getSteps().isEmpty()) {
+        if (reply.getText().isEmpty() && reply.getSteps().isEmpty() && reply.getApproval() == null) {
             ret = Mono.empty();
         } else {
             conversation.getMessages().add(reply);
@@ -538,9 +588,21 @@ public class UseConversationService {
                     .collect(Collectors.joining("\n"))));
         }
         for (UseMessage message : messages.subList(from, messages.size())) {
-            ret.add(message.getRole() == UseMessageRole.USER
-                            ? new UserMessage(message.getText())
-                            : new AssistantMessage(message.getText() + stepRecord(message)));
+            Message added;
+            if (message.getRole() == UseMessageRole.USER) {
+                added = new UserMessage(message.getText());
+            } else if (message.getApproval() == null) {
+                added = new AssistantMessage(message.getText() + stepRecord(message));
+            } else {
+                // the reply the turn carries on: it ends with the call that waits, for UseToolAdvisor to start from
+                UseApproval waitingOn = message.getApproval();
+                added = AssistantMessage.builder()
+                                        .content(message.getText() + stepRecord(message))
+                                        .toolCalls(List.of(new AssistantMessage.ToolCall(waitingOn.getId(), "function", waitingOn.getTool(),
+                                                                                         waitingOn.getArguments())))
+                                        .build();
+            }
+            ret.add(added);
         }
         return ret;
     }
@@ -549,7 +611,8 @@ public class UseConversationService {
     // called no tool and finished
     private static String stepRecord(UseMessage reply) {
         StringBuilder ret = new StringBuilder();
-        boolean unfinished = reply.getOutcome() != null && reply.getOutcome() != UseTurnOutcome.ANSWERED;
+        // a reply that still waits on its approval is the one the turn carries on
+        boolean unfinished = reply.getOutcome() != null && reply.getOutcome() != UseTurnOutcome.ANSWERED && reply.getApproval() == null;
         if (!reply.getSteps().isEmpty() || unfinished) {
             ret.append("\n\n[Recorded by Kinotic, not written by you; never write a record like it. ");
             if (reply.getSteps().isEmpty()) {

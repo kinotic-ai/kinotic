@@ -9,6 +9,10 @@ public enum UseTurnOutcome {
      */
     ANSWERED,
     /**
+     * The assistant wants to take an action the user has to approve, and the reply carries on once they decide.
+     */
+    AWAITING_APPROVAL,
+    /**
      * The model's answers kept reaching its output limit, so the turn stopped with work left to do.
      */
     CUT_OFF,

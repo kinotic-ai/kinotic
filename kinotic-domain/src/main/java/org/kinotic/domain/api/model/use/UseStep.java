@@ -37,7 +37,7 @@ public class UseStep {
     private Date started;
 
     /**
-     * How long the call took to answer, in milliseconds, which includes the time it waited for the user's approval.
+     * How long the call took to answer, in milliseconds.
      */
     private Long durationMs;
 

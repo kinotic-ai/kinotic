@@ -64,11 +64,24 @@ public class UseServiceTool implements UseTool {
                            return ret;
                        })
                        .recover(e -> {
-                           step.fail(e);
-                           return Future.succeededFuture("The function failed: " + e.getMessage());
+                           Future<String> ret;
+                           if (e instanceof UseTurnPausedException) {
+                               ret = Future.failedFuture(e);
+                           } else {
+                               step.fail(e);
+                               ret = Future.succeededFuture("The function failed: " + e.getMessage());
+                           }
+                           return ret;
                        })
-                       // recorded before the returned future completes, so the steps keep the order the calls were made in
-                   .andThen(done -> step.end(done.succeeded() ? done.result() : String.valueOf(done.cause())));
+                       // recorded before the returned future completes, so the steps keep the order the calls were
+                       // made in; the only failure left is the turn ending at the call's approval
+                       .andThen(done -> {
+                           if (done.succeeded()) {
+                               step.end(done.result());
+                           } else {
+                               step.cancel();
+                           }
+                       });
     }
 
     private Future<String> callResolved(McpToolDefinition resolved, String toolInput, UseTurn turn, UseTurnStep step) {
@@ -80,8 +93,8 @@ public class UseServiceTool implements UseTool {
             turn.reportProgress(title);
             ret = dispatch(resolved, toolInput, turn, step);
         } else {
-            ret = turn.awaitApproval(new UseApproval(UUID.randomUUID().toString(), title, toolInput,
-                                                            resolved.getAnnotations().isDestructiveHint()))
+            ret = turn.decisionOn(new UseApproval(UUID.randomUUID().toString(), tool.getName(), title, toolInput,
+                                                           resolved.getAnnotations().isDestructiveHint()))
                       .compose(approved -> {
                           Future<String> answer;
                           if (approved) {

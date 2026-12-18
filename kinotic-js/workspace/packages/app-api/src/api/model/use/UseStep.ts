@@ -24,8 +24,7 @@ export interface UseStep {
     started: string | null
 
     /**
-     * How long the call took to answer, in milliseconds, which includes the time it waited for the user's
-     * approval; null for a call recorded before calls were timed.
+     * How long the call took to answer, in milliseconds; null for a call recorded before calls were timed.
      */
     durationMs: number | null
 

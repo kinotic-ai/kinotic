@@ -19,12 +19,14 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -76,69 +78,62 @@ class UseServiceToolTest {
     }
 
     @Test
-    void callsAChangingFunctionOnceTheUserApproves() throws Exception {
+    void endsTheTurnAtAChangingFunctionAndCallsItOnceTheUserApproves() throws Exception {
         UseServiceTool tool = tool(new McpToolAnnotations().setDestructiveHint(true));
 
-        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
-        UseApproval approval = awaitApproval();
+        UseApproval approval = pausedAt(tool.call(ARGUMENTS, turn));
         verify(toolDispatcher, never()).dispatch(any(), any(), any());
+        assertEquals(TOOL_NAME, approval.getTool());
         assertEquals("Order Service: Delete Order", approval.getTitle());
         assertEquals(ARGUMENTS, approval.getArguments());
         assertTrue(approval.isDestructive());
+        assertTrue(turn.steps().isEmpty());
 
-        assertTrue(turn.decide(approval.getId(), true));
+        turn.carryOnFrom(approval, true);
 
-        assertEquals("\"done\"", result.get(10, TimeUnit.SECONDS));
+        assertEquals("\"done\"", tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
         verify(toolDispatcher).dispatch(any(), any(ObjectNode.class), org.mockito.ArgumentMatchers.same(participant));
     }
 
     @Test
-    void asksBeforeAFunctionThatCarriesNoHint() throws Exception {
-        UseServiceTool tool = tool(new McpToolAnnotations());
-
-        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
-        UseApproval approval = awaitApproval();
-        assertFalse(approval.isDestructive());
-        turn.decide(approval.getId(), true);
-
-        assertEquals("\"done\"", result.get(10, TimeUnit.SECONDS));
+    void asksBeforeAFunctionThatCarriesNoHint() {
+        assertFalse(pausedAt(tool(new McpToolAnnotations()).call(ARGUMENTS, turn)).isDestructive());
     }
 
     @Test
-    void asksBeforeAFunctionThatStoppedBeingReadOnlySinceItWasListed() throws Exception {
+    void asksBeforeAFunctionThatStoppedBeingReadOnlySinceItWasListed() {
         UseServiceTool tool = tool(new McpToolAnnotations().setReadOnlyHint(true));
         when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
                 .thenReturn(Future.succeededFuture(definition(new McpToolAnnotations().setDestructiveHint(true))));
 
-        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
-
-        assertTrue(awaitApproval().isDestructive());
+        assertTrue(pausedAt(tool.call(ARGUMENTS, turn)).isDestructive());
         verify(toolDispatcher, never()).dispatch(any(), any(), any());
-        turn.decide(events.getFirst().getApproval().getId(), false);
-        assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
     }
 
     @Test
     void neverCallsAFunctionTheUserDeclines() throws Exception {
         UseServiceTool tool = tool(new McpToolAnnotations());
 
-        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
-        turn.decide(awaitApproval().getId(), false);
+        turn.carryOnFrom(pausedAt(tool.call(ARGUMENTS, turn)), false);
+        String result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
 
-        assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
+        assertTrue(result.startsWith("The user declined"));
         verify(toolDispatcher, never()).dispatch(any(), any(), any());
     }
 
     @Test
-    void neverCallsAFunctionStillWaitingWhenTheTurnEnds() throws Exception {
+    void aDecisionAnswersTheOneCallItWasMadeOn() throws Exception {
         UseServiceTool tool = tool(new McpToolAnnotations());
+        UseApproval approval = pausedAt(tool.call(ARGUMENTS, turn));
 
-        CompletableFuture<String> result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
-        awaitApproval();
-        turn.end();
+        // a call with other arguments is another action
+        turn.carryOnFrom(approval, true);
+        pausedAt(tool.call("{\"id\":\"another\"}", turn));
+        tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+        // and the same call made again asks again
+        pausedAt(tool.call(ARGUMENTS, turn));
 
-        assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
-        verify(toolDispatcher, never()).dispatch(any(), any(), any());
+        verify(toolDispatcher).dispatch(any(), any(), any());
     }
 
     @Test
@@ -156,24 +151,14 @@ class UseServiceToolTest {
     }
 
     @Test
-    void asksBeforeAFunctionThatMayRemoveInATurnThatConfirmsNoChanges() throws Exception {
+    void asksBeforeAFunctionThatMayRemoveInATurnThatConfirmsNoChanges() {
         turn.setConfirmingChanges(false);
 
         // one names a removal, the other is destructive under a name that says nothing of how
         for (String functionName : List.of("deleteOrder", "moveOrders")) {
-            events.clear();
-            CompletableFuture<String> result = tool(new McpToolAnnotations().setDestructiveHint(true), functionName)
-                    .call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture();
-            UseApproval approval = awaitApproval();
+            pausedAt(tool(new McpToolAnnotations().setDestructiveHint(true), functionName).call(ARGUMENTS, turn));
             verify(toolDispatcher, never()).dispatch(any(), any(), any());
-            turn.decide(approval.getId(), false);
-            assertTrue(result.get(10, TimeUnit.SECONDS).startsWith("The user declined"));
         }
-    }
-
-    @Test
-    void refusesADecisionOnAnApprovalTheTurnDoesNotWaitOn() {
-        assertFalse(turn.decide("unknown", true));
     }
 
     // a tool whose function the directory resolves, at call time, with the annotations
@@ -201,13 +186,11 @@ class UseServiceToolTest {
                                       .setAnnotations(annotations);
     }
 
-    private UseApproval awaitApproval() throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 10_000;
-        while (events.isEmpty() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10);
-        }
-        assertEquals(UseEventType.APPROVAL_REQUIRED, events.getFirst().getType());
-        return events.getFirst().getApproval();
+    // the approval a call ended the turn at
+    private static UseApproval pausedAt(Future<String> call) {
+        ExecutionException failed = assertThrows(ExecutionException.class,
+                                                 () -> call.toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS));
+        return assertInstanceOf(UseTurnPausedException.class, failed.getCause()).getApproval();
     }
 
     private static ApplicationParticipant participant() {

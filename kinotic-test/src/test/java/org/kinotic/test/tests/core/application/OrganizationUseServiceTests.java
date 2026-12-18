@@ -18,6 +18,7 @@ import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.system.api.services.SystemUseReviewService;
+import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UseEventType;
@@ -68,6 +69,9 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     // a message the served model answers by committing to a project the organization does not have
     private static final String CHANGE_CODE = "Turn the title blue";
 
+    // a message the served model answers by acknowledging an alert, which changes something
+    private static final String ACKNOWLEDGE = "Acknowledge the disk alert";
+
     // a message the served model's first answer to is cut off at its output limit
     private static final String LONG_ANSWER = "Write the whole storefront";
 
@@ -93,7 +97,48 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         modelCallsTool(CHANGE_CODE, "writeProjectFiles",
                        "{\\\"projectId\\\":\\\"no-such-project\\\",\\\"message\\\":\\\"Blue title\\\","
                        + "\\\"files\\\":[{\\\"path\\\":\\\"a.css\\\",\\\"content\\\":\\\"h1{}\\\"}]}");
+        modelCallsTool(ACKNOWLEDGE,
+                       KinoticUtil.mcpToolName(DomainUtil.MANAGEMENT_API_ZONE + "~" + AlertService.class.getName(), "acknowledge"),
+                       "{\\\"alertId\\\":\\\"no-such-alert\\\"}");
         modelIsCutOff(LONG_ANSWER);
+    }
+
+    @Test
+    public void aReplyWaitsInTheConversationForTheMembersDecisionAndCarriesOnFromIt() throws Exception {
+        OrganizationParticipant member = member();
+        UseConversation conversation = await(runAs(member, useService::createConversation));
+
+        List<UseEvent> asked = turn(member, () -> useService.chat(conversation.getId(), ACKNOWLEDGE));
+
+        // the turn ends at the action, which is not taken
+        assertEquals(UseEventType.APPROVAL_REQUIRED, asked.getLast().getType(), describe(asked));
+        UseApproval approval = asked.getLast().getApproval();
+        assertNull(toolAnswerCompletion());
+        UseMessage waiting = await(runAs(member, () -> useService.findConversation(conversation.getId()))).getMessages().getLast();
+        assertEquals(UseTurnOutcome.AWAITING_APPROVAL, waiting.getOutcome());
+        assertEquals(approval.getId(), waiting.getApproval().getId());
+
+        List<UseEvent> unknown = turn(member, () -> useService.decideApproval(conversation.getId(), "another-approval", true));
+        assertEquals(UseEventType.ERROR, unknown.getLast().getType(), describe(unknown));
+
+        List<UseEvent> declined = turn(member, () -> useService.decideApproval(conversation.getId(), approval.getId(), false));
+
+        // the model is told of the decision and answers, and the reply that waited is the one that carries on
+        assertEquals(REPLY, declined.stream().filter(event -> event.getType() == UseEventType.TEXT)
+                                    .map(UseEvent::getText).collect(Collectors.joining()), describe(declined));
+        assertTrue(toolAnswerCompletion().contains("The user declined this action"), toolAnswerCompletion());
+        UseConversation stored = await(runAs(member, () -> useService.findConversation(conversation.getId())));
+        assertEquals(List.of(UseMessageRole.USER, UseMessageRole.ASSISTANT),
+                     stored.getMessages().stream().map(UseMessage::getRole).toList());
+        UseMessage carriedOn = stored.getMessages().getLast();
+        assertEquals(REPLY, carriedOn.getText());
+        assertEquals(UseTurnOutcome.ANSWERED, carriedOn.getOutcome());
+        assertNull(carriedOn.getApproval());
+        assertEquals(1, carriedOn.getSteps().size());
+
+        // a decision is taken once
+        List<UseEvent> again = turn(member, () -> useService.decideApproval(conversation.getId(), approval.getId(), true));
+        assertEquals(UseEventType.ERROR, again.getLast().getType(), describe(again));
     }
 
     @Test

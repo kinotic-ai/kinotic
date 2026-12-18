@@ -81,10 +81,12 @@ public abstract class AbstractUseService<P extends ScopedParticipant> {
                    .onErrorResume(e -> UseConversationService.failure(conversationId, e));
     }
 
-    public Future<Void> decideApproval(String conversationId, String approvalId, boolean approved) {
+    public Flux<UseEvent> decideApproval(String conversationId, String approvalId, boolean approved) {
         P caller = caller();
-        return requireOffered(caller)
-                .compose(v -> conversationService.decideApproval(caller, conversationId, approvalId, approved));
+        return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
+                   .thenMany(Flux.defer(() -> conversationService.decideApproval(caller, conversationId, approvalId, approved,
+                                                                                 conversation -> assistantFor(caller, conversation))))
+                   .onErrorResume(e -> UseConversationService.failure(conversationId, e));
     }
 
     public Future<List<UsePreference>> findPreferences() {

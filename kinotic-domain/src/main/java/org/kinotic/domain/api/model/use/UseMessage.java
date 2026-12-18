@@ -36,4 +36,8 @@ public class UseMessage {
      * How the turn that produced the reply ended; null for a message of the user.
      */
     private UseTurnOutcome outcome;
+    /**
+     * The action the reply waits on the user's decision for; null when it waits on none.
+     */
+    private UseApproval approval;
 }

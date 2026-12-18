@@ -30,15 +30,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * One chat turn, as the assistant's tools see it: the signed-in user it acts for, where the tools report what they
- * are doing, the approvals the turn waits on, and the trace and the record of the turn. The turn's span and each tool call's span
+ * are doing, the user's decision the turn carries on from, and the trace and the record of the turn. The turn's span and each tool call's span
  * follow the OpenTelemetry GenAI semantic conventions, and carry the organization and participant the turn acts
  * for, with the application and tenant of an application's user. The turn's span also carries the model that
  * answered and the tokens the turn's calls to it added up to.
@@ -46,7 +44,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public class UseTurn {
 
     private static final String AGENT_NAME = "Kin";
-    private static final Duration APPROVAL_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
 
     /**
@@ -66,7 +63,8 @@ public class UseTurn {
     private final Vertx vertx;
     private final Span span;
     private final Sinks.Many<UseEvent> toolEvents = Sinks.many().unicast().onBackpressureBuffer();
-    private final ConcurrentMap<String, Promise<Boolean>> approvals = new ConcurrentHashMap<>();
+    private volatile UseApproval decided;
+    private volatile boolean approved;
     private final AtomicLong inputTokens = new AtomicLong();
     private final AtomicLong outputTokens = new AtomicLong();
     private final AtomicLong cacheReadTokens = new AtomicLong();
@@ -94,7 +92,7 @@ public class UseTurn {
      * @param participant    the participant of the chat call
      * @param conversationId the id of the conversation the turn belongs to
      * @param telemetry      what the turn reports its trace and its tokens through
-     * @param vertx          times the turn's approvals and tool calls out
+     * @param vertx          times the turn's tool calls out
      */
     public UseTurn(ScopedParticipant participant, String conversationId, UseTelemetry telemetry, Vertx vertx) {
         this.participant = participant;
@@ -264,30 +262,33 @@ public class UseTurn {
     }
 
     /**
-     * Streams the approval to the user.
+     * Has the turn carry on from the user's decision on an action an earlier turn of the conversation ended at.
      *
-     * @return whether the user approved, once they decide; false when the user declined, did not decide within
-     * ten minutes, or the turn ended
+     * @param approval the action the user decided on
+     * @param approved whether the assistant may take it
      */
-    public Future<Boolean> awaitApproval(UseApproval approval) {
-        Promise<Boolean> decision = Promise.promise();
-        approvals.put(approval.getId(), decision);
-        toolEvents.emitNext(UseEvent.approvalRequired(approval), retryConcurrentEmit());
-        long expiry = vertx.setTimer(APPROVAL_TIMEOUT.toMillis(), timer -> decision.tryComplete(false));
-        return decision.future().onComplete(decided -> {
-            vertx.cancelTimer(expiry);
-            approvals.remove(approval.getId());
-        });
+    public void carryOnFrom(UseApproval approval, boolean approved) {
+        this.decided = approval;
+        this.approved = approved;
     }
 
     /**
-     * Gives the user's decision to the tool waiting on the approval.
+     * Asks whether the user approved an action. The decision the turn carries on from answers the one call it was
+     * made on.
      *
-     * @return false when the turn waits on no approval with the id
+     * @return whether the user approved the action, when the turn carries on from their decision on it; otherwise a
+     * failure with a {@link UseTurnPausedException}, which ends the turn waiting for that decision
      */
-    public boolean decide(String approvalId, boolean approved) {
-        Promise<Boolean> decision = approvals.get(approvalId);
-        return decision != null && decision.tryComplete(approved);
+    public Future<Boolean> decisionOn(UseApproval asked) {
+        UseApproval answered = decided;
+        Future<Boolean> ret;
+        if (answered != null && answered.getTool().equals(asked.getTool()) && answered.getArguments().equals(asked.getArguments())) {
+            decided = null;
+            ret = Future.succeededFuture(approved);
+        } else {
+            ret = Future.failedFuture(new UseTurnPausedException(asked));
+        }
+        return ret;
     }
 
     /**
@@ -314,10 +315,9 @@ public class UseTurn {
     }
 
     /**
-     * Ends the turn's tool events and its span, and declines every approval still waiting.
+     * Ends the turn's tool events and its span.
      */
     public void end() {
-        approvals.values().forEach(decision -> decision.tryComplete(false));
         toolEvents.emitComplete(retryConcurrentEmit());
         // a turn refused or failed before the model answered used nothing
         if (model != null) {

@@ -70,6 +70,14 @@ public class UseTurnStep {
     }
 
     /**
+     * Ends the call without recording it as a step of the turn: it waits for the user's approval, and is made
+     * again once they decide.
+     */
+    public void cancel() {
+        span.end();
+    }
+
+    /**
      * Ends the call and records it as the turn's next step.
      *
      * @param result what the call answered the model
