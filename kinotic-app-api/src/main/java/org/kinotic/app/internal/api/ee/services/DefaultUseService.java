@@ -1,5 +1,6 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.use.UseConversation;
 import io.vertx.core.Future;
 import org.kinotic.app.api.services.UseService;
@@ -11,7 +12,6 @@ import org.kinotic.domain.api.ee.services.use.UseAssistant;
 import org.kinotic.domain.api.ee.services.use.UseChatClientFactory;
 import org.kinotic.domain.api.ee.services.use.UseConversationService;
 import org.kinotic.domain.api.ee.services.use.UsePreferenceService;
-import org.kinotic.domain.api.ee.services.use.UseUnavailableException;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;

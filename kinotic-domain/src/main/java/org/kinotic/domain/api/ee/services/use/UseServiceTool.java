@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.kinotic.core.api.event.CRI;
+import org.kinotic.domain.api.ee.exceptions.UseTurnPausedException;
 import org.kinotic.idl.api.utils.IdlUtil;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.core.api.directory.McpToolDefinition;

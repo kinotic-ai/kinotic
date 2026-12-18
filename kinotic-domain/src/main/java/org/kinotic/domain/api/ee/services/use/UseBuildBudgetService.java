@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.ee.services.use;
 
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +22,7 @@ import java.time.temporal.IsoFields;
  */
 @Component
 @RequiredArgsConstructor
-public class UseBuildBudget {
+public class UseBuildBudgetService {
 
     private static final BigDecimal MICRO_DOLLARS = BigDecimal.valueOf(1_000_000);
     private static final BigDecimal TOKENS_PRICED = BigDecimal.valueOf(1_000_000);

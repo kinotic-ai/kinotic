@@ -1,4 +1,4 @@
-package org.kinotic.domain.api.ee.services.use;
+package org.kinotic.domain.api.ee.exceptions;
 
 import lombok.Getter;
 import org.kinotic.domain.api.model.use.UseApproval;

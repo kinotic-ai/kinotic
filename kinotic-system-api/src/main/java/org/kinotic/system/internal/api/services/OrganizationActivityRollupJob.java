@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.security.ParticipantConstants;
-import org.kinotic.domain.api.ee.services.use.UseBuildBudget;
+import org.kinotic.domain.api.ee.services.use.UseBuildBudgetService;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Organization;
@@ -80,7 +80,7 @@ public class OrganizationActivityRollupJob {
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
     private final UseReviewService reviewService;
-    private final UseBuildBudget buildBudget;
+    private final UseBuildBudgetService buildBudgetService;
 
     @Bean
     public JobDefinition organizationActivityRollup() {
@@ -149,7 +149,7 @@ public class OrganizationActivityRollupJob {
         Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
         Future<UseTurnSummary> builtInWeek = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(WEEK)));
         Future<UseTurnSummary> builtInMonth = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(MONTH)));
-        Future<Long> buildSpend = buildBudget.findSpendThisWeek(organizationId);
+        Future<Long> buildSpend = buildBudgetService.findSpendThisWeek(organizationId);
         return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, firstDeploy,
                                   builtInWeek, builtInMonth, buildSpend))
                      .compose(v -> {

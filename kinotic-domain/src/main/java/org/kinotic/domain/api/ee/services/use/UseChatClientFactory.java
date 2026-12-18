@@ -3,6 +3,7 @@ package org.kinotic.domain.api.ee.services.use;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import okhttp3.Interceptor;
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.llm.LlmConfiguration;
 import org.kinotic.domain.internal.api.repositories.LlmApiKeyRepository;
 import org.kinotic.domain.internal.api.repositories.LlmConfigurationRepository;

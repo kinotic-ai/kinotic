@@ -3,6 +3,8 @@ package org.kinotic.domain.api.ee.services.use;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.kinotic.domain.api.ee.exceptions.UseTurnPausedException;
+import org.kinotic.domain.api.ee.exceptions.UseTurnStoppedException;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.springframework.ai.chat.client.ChatClientMessageAggregator;
 import org.springframework.ai.chat.client.ChatClientRequest;

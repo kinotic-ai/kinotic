@@ -2,7 +2,8 @@ package org.kinotic.management.internal.api.ee.services;
 
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.domain.api.ee.services.use.UseBuildBudget;
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
+import org.kinotic.domain.api.ee.services.use.UseBuildBudgetService;
 import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
@@ -19,13 +20,11 @@ import org.kinotic.domain.api.ee.services.use.UsePreferenceTools;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.ee.services.use.UseTool;
-import org.kinotic.domain.api.ee.services.use.UseUnavailableException;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.management.api.services.OrganizationUseService;
-import org.kinotic.management.internal.api.ee.services.skills.AgentPluginSkills;
-import org.kinotic.management.internal.api.ee.services.skills.SkillSet;
+import org.kinotic.management.internal.api.ee.model.SkillSet;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -40,9 +39,9 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
     private final UseChatClientFactory chatClientFactory;
     private final UseDirectoryTools directoryTools;
     private final UsePreferenceTools preferenceTools;
-    private final AgentPluginSkills agentPluginSkills;
+    private final AgentPluginSkillService agentPluginSkillService;
     private final UseBuilderTools builderTools;
-    private final UseBuildBudget buildBudget;
+    private final UseBuildBudgetService buildBudgetService;
     private final ApplicationRepository applicationRepository;
     private final UseConversationService conversationService;
     private final UseReviewService reviewService;
@@ -61,9 +60,9 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                          UseChatClientFactory chatClientFactory,
                                          UseDirectoryTools directoryTools,
                                          UsePreferenceTools preferenceTools,
-                                         AgentPluginSkills agentPluginSkills,
+                                         AgentPluginSkillService agentPluginSkillService,
                                          UseBuilderTools builderTools,
-                                         UseBuildBudget buildBudget,
+                                         UseBuildBudgetService buildBudgetService,
                                          ApplicationRepository applicationRepository,
                                          UseReviewService reviewService) {
         super(conversationService, preferenceService);
@@ -72,9 +71,9 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
         this.chatClientFactory = chatClientFactory;
         this.directoryTools = directoryTools;
         this.preferenceTools = preferenceTools;
-        this.agentPluginSkills = agentPluginSkills;
+        this.agentPluginSkillService = agentPluginSkillService;
         this.builderTools = builderTools;
-        this.buildBudget = buildBudget;
+        this.buildBudgetService = buildBudgetService;
         this.applicationRepository = applicationRepository;
         this.conversationService = conversationService;
         this.reviewService = reviewService;
@@ -129,9 +128,10 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                          ChatClient buildClient = found.resultAt(2);
                          List<UseTool> tools = new ArrayList<>(found.<List<UseTool>>resultAt(1));
                          tools.addAll(preferenceTools.tools());
-                         tools.add(agentPluginSkills.tool());
+                         tools.add(agentPluginSkillService.tool());
                          tools.addAll(builderTools.readTools());
-                         String prompt = systemPrompt + "\n" + agentPluginSkills.skills().catalog() + "\n";
+                         SkillSet skills = agentPluginSkillService.findSkills();
+                         String prompt = systemPrompt + "\n" + agentPluginSkillService.catalogOf(skills) + "\n";
                          Future<UseAssistant> ret;
                          if (conversation.getApplicationId() == null) {
                              ret = Future.succeededFuture(new UseAssistant(answerClient, prompt + questionsPrompt, tools, true,
@@ -141,13 +141,13 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                              String buildPrompt = prompt + "\nThis conversation is about the application " + conversation.getApplicationId()
                                                   + ", which the user is building with you. Find its projects before you read or change its code.\n"
                                                   + buildingPrompt;
-                             String skillsVersion = agentPluginSkills.skills().version();
+                             String skillsVersion = skills.version();
                              if (buildClient == null) {
                                  ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, turn ->
                                          reviewService.recordTurn(conversation, turn.setLlmConfiguration(UseChatClientFactory.LLM_CONFIGURATION_NAME)
                                                                            .setSkillsVersion(skillsVersion))));
                              } else {
-                                 ret = buildBudget.requireBudget(organizationId)
+                                 ret = buildBudgetService.requireBudget(organizationId)
                                                   .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, turn -> {
                                                       recordBuildSpend(organizationId, turn);
                                                       return reviewService.recordTurn(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
@@ -162,7 +162,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
     private void recordBuildSpend(String organizationId, UseTurnRecord turn) {
         UseTokenUsage usage = new UseTokenUsage(turn.getInputTokens(), turn.getCacheReadTokens(), turn.getCacheWriteTokens(),
                                                 turn.getOutputTokens());
-        buildBudget.recordSpend(organizationId, usage)
+        buildBudgetService.recordSpend(organizationId, usage)
                    .onFailure(e -> log.warn("Could not record what a build of organization {} cost", organizationId, e));
     }
 
