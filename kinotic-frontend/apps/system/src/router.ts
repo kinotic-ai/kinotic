@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, User, Users, Waypoints } from '@lucide/vue'
+import { Activity, Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, User, Users, Waypoints } from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -184,6 +184,12 @@ const routes: RouteRecordRaw[] = [
                 path: 'organizations',
                 component: () => import('./pages/OrganizationsPage.vue'),
                 meta: { sidebar: consoleItem('Organizations', Building2, 70, 'Tenants') }
+            },
+            {
+                name: 'customer-insights',
+                path: 'customer-insights',
+                component: () => import('./pages/CustomerInsightsPage.vue'),
+                meta: { sidebar: consoleItem('Customer insights', Activity, 75, 'Tenants') }
             },
             // The system's own members: MembersPage with no scope lists the system users
             {
