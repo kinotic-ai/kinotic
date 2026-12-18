@@ -126,6 +126,8 @@ public class OrganizationActivity implements Identifiable<String> {
     /** When the rollups first counted an application of the organization, or {@code null} when none has. */
     private Date firstApplicationCreated;
 
+    /** When the rollups first counted a project of the organization, or {@code null} when none has. */
+    private Date firstProjectCreated;
     /** When the organization's first project deploy started, or {@code null} when none has. */
     private Date firstDeployed;
 

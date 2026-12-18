@@ -24,6 +24,9 @@ public class ActivityFunnel {
     /** The number of organizations with at least one application. */
     private long withApplicationCount;
 
+    /** The number of organizations with at least one project, which holds the code of an application in its repository. */
+    private long withProjectCount;
+
     /** The number of organizations that were {@link OrganizationActivity#isActive() active} in the last 7 days. */
     private long activeLast7DaysCount;
 }

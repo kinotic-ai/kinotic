@@ -4,6 +4,8 @@
 export enum ActivityFunnelStepType {
     /** The organization has at least one application. */
     WITH_APPLICATION = 'WITH_APPLICATION',
+    /** The organization has at least one project, which holds the code of an application in its repository. */
+    WITH_PROJECT = 'WITH_PROJECT',
     /** Kin took a turn building one of the organization's applications. */
     BUILT_WITH_KIN = 'BUILT_WITH_KIN',
     /** The organization's users connected an LLM assistant. */

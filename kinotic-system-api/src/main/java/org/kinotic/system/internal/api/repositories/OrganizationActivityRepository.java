@@ -46,6 +46,7 @@ public class OrganizationActivityRepository extends AbstractRepository<Organizat
     private Query reachedFilter(ActivityFunnelStepType step) {
         return switch (step) {
             case WITH_APPLICATION -> atLeastOne("applicationCount");
+            case WITH_PROJECT -> atLeastOne("projectCount");
             case BUILT_WITH_KIN -> existsFilter("firstBuiltWithKin");
             case LLM_CONNECTED -> atLeastOne("llmConnectionCount");
             case ACTIVE_LAST_7_DAYS -> termFilter("active", true);
