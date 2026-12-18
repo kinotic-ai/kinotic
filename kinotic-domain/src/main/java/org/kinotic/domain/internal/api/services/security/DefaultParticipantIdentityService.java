@@ -18,6 +18,7 @@ import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIden
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.SystemParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.OidcBinding;
+import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.identity.ScopedParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
@@ -447,6 +448,29 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     public Future<Boolean> hasPassword(String identityId) {
         Validate.notBlank(identityId, "identityId cannot be blank");
         return credentialRepository.findById(identityId).map(Objects::nonNull);
+    }
+
+    @Override
+    public Future<Void> recordSignIn(String identityId) {
+        return identityRepository.recordSignIn(identityId);
+    }
+
+    @Override
+    public Future<OrganizationIdentitySummary> summarizeOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Future<Long> members = identityRepository.countOrganizationUsers(organizationId);
+        Future<Long> applicationUsers = identityRepository.countApplicationUsersOfOrganization(organizationId);
+        Future<Long> mcpClients = identityRepository.countDelegates(organizationId, DelegateType.MCP_CLIENT);
+        Future<DelegatingParticipantIdentity> firstMcpClient = identityRepository.findFirstDelegate(organizationId, DelegateType.MCP_CLIENT);
+        Future<OrganizationParticipantIdentity> latestSignIn = identityRepository.findLatestSignedInOrganizationUser(organizationId);
+        Future<ApplicationParticipantIdentity> firstApplicationUser = identityRepository.findFirstApplicationUserOfOrganization(organizationId);
+        return Future.all(members, applicationUsers, mcpClients, firstMcpClient, latestSignIn, firstApplicationUser)
+                     .map(v -> new OrganizationIdentitySummary(members.result(),
+                                                               applicationUsers.result(),
+                                                               mcpClients.result(),
+                                                               firstMcpClient.result() != null ? firstMcpClient.result().getCreated() : null,
+                                                               latestSignIn.result() != null ? latestSignIn.result().getLastSignedIn() : null,
+                                                               firstApplicationUser.result() != null ? firstApplicationUser.result().getCreated() : null));
     }
 
     @Override

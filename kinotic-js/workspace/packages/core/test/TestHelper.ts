@@ -13,7 +13,6 @@ export interface AuthHeaders {
     clientId: string
     clientSecret: string
     organizationId?: string
-    applicationId?: string
 }
 
 const DEFAULT_AUTH_HEADERS: AuthHeaders = {
@@ -76,7 +75,6 @@ export function testCredentials(authHeaders?: Partial<AuthHeaders> | (() => Prom
             const merged = {...DEFAULT_AUTH_HEADERS, ...overrides}
             const headers: Record<string, string> = {clientId: merged.clientId, clientSecret: merged.clientSecret}
             if (merged.organizationId != null) headers.organizationId = merged.organizationId
-            if (merged.applicationId != null) headers.applicationId = merged.applicationId
             return {authHeaders: headers}
         }
     }

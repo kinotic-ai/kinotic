@@ -2,6 +2,7 @@ package org.kinotic.core.internal.api.service.invoker;
 
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanBuilder;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.Tracer;
@@ -19,6 +20,8 @@ import org.kinotic.core.api.exceptions.RpcInvocationException;
 import org.kinotic.core.api.exceptions.RpcMissingMethodException;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.core.api.security.Participant;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.core.api.security.ParticipantTelemetryAttributes;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.service.ServiceDescriptor;
 import org.kinotic.core.api.service.FunctionDescriptor;
@@ -81,6 +84,7 @@ public class ServiceInvocationSupervisor {
     private final ServiceDescriptor serviceDescriptor;
     private final TextMapPropagator propagator;
     private final TraceLogFilter traceLogFilter;
+    private final ParticipantTelemetryAttributes participantTelemetryAttributes;
     private final Tracer tracer;
     private final Vertx vertx;
 
@@ -103,6 +107,7 @@ public class ServiceInvocationSupervisor {
                                        Vertx vertx,
                                        SecurityContext securityContext,
                                        OpenTelemetry openTelemetry,
+                                       ParticipantTelemetryAttributes participantTelemetryAttributes,
                                        TraceLogFilter traceLogFilter) {
 
         Validate.notNull(serviceDescriptor, "ServiceDescriptor must not be null");
@@ -115,6 +120,7 @@ public class ServiceInvocationSupervisor {
         Validate.notNull(vertx, "vertx must not be null");
         Validate.notNull(securityContext, "securityContext must not be null");
         Validate.notNull(openTelemetry, "openTelemetry must not be null");
+        Validate.notNull(participantTelemetryAttributes, "participantTelemetryAttributes must not be null");
         Validate.notNull(traceLogFilter, "traceLogFilter must not be null");
 
         this.serviceDescriptor = serviceDescriptor;
@@ -126,6 +132,7 @@ public class ServiceInvocationSupervisor {
         this.reactiveAdapterRegistry = reactiveAdapterRegistry;
         this.vertx = vertx;
         this.traceLogFilter = traceLogFilter;
+        this.participantTelemetryAttributes = participantTelemetryAttributes;
         this.tracer = openTelemetry.getTracer(INSTRUMENTATION_NAME);
         this.propagator = openTelemetry.getPropagators().getTextMapPropagator();
 
@@ -495,13 +502,22 @@ public class ServiceInvocationSupervisor {
         // The path is the method id, carrying the leading / the method map is keyed by
         String methodName = incomingEvent.cri().path().substring(1);
         String serviceName = serviceDescriptor.serviceIdentifier().qualifiedName();
-        return tracer.spanBuilder(serviceDescriptor.serviceIdentifier().name() + "/" + methodName)
-                     .setParent(parent)
-                     .setSpanKind(SpanKind.SERVER)
-                     .setAttribute(TelemetryUtil.RPC_SYSTEM, TelemetryUtil.SYSTEM_VALUE)
-                     .setAttribute(TelemetryUtil.RPC_SERVICE, serviceName)
-                     .setAttribute(TelemetryUtil.RPC_METHOD, methodName)
-                     .startSpan();
+        SpanBuilder ret = tracer.spanBuilder(serviceDescriptor.serviceIdentifier().name() + "/" + methodName)
+                                .setParent(parent)
+                                .setSpanKind(SpanKind.SERVER)
+                                .setAttribute(TelemetryUtil.RPC_SYSTEM, TelemetryUtil.SYSTEM_VALUE)
+                                .setAttribute(TelemetryUtil.RPC_SERVICE, serviceName)
+                                .setAttribute(TelemetryUtil.RPC_METHOD, methodName);
+        Participant participant = incomingEvent.sender();
+        if (participant != null) {
+            Map<String, String> metadata = participant.getMetadata();
+            String type = metadata != null ? metadata.get(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY) : null;
+            if (type != null) {
+                ret.setAttribute(TelemetryUtil.PARTICIPANT_TYPE, type);
+            }
+            ret.setAllAttributes(participantTelemetryAttributes.of(participant));
+        }
+        return ret.startSpan();
     }
 
     private void failSpan(Span span, Throwable throwable){

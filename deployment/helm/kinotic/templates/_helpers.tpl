@@ -110,7 +110,6 @@ KINOTIC_DOMAIN_USE_BUILD_{{ upper $name }}: "{{ $value }}"
 KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY: "{{ .siteKey }}"
 {{- end }}
 {{- with .metaConversions }}
-KINOTIC_MANAGEMENTSERVER_METACONVERSIONS_ENABLED: "{{ .enabled }}"
 KINOTIC_MANAGEMENTSERVER_METACONVERSIONS_DATASETID: "{{ .datasetId }}"
 {{- end }}
 {{- end }}

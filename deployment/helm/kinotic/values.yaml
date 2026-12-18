@@ -25,10 +25,10 @@ servers:
       turnstile:
         siteKey: ""
       # kinotic.managementServer.metaConversions.*: reports each new organization to Meta's Conversions API
-      # as a Lead event, and its first deployment as a CompleteRegistration; nothing is sent unless enabled, with the dataset id and the access token,
-      # which is mounted with metaConversions set below
+      # as a Lead event, and its first deployment as a
+      # CompleteRegistration, while the system's kinotic.cloud feature flag is on; nothing is sent without
+      # the dataset id and the access token, which is mounted with metaConversions set below
       metaConversions:
-        enabled: false
         # the Meta Pixel's id, which is also its dataset's
         datasetId: ""
     # The Secret holding this server's certificate when tls.enabled
