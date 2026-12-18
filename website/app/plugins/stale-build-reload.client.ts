@@ -9,8 +9,10 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (error instanceof Error && error.message.startsWith('Unable to preload CSS')) stylesheetMissing = true
   })
 
-  useRouter().beforeResolve((to) => {
-    if (!stylesheetMissing) return
+  useRouter().beforeResolve((to, from) => {
+    // A move within the page (a hash or query change) loads no stylesheet, and the page on screen
+    // has its styles, since a page whose stylesheet failed is reloaded before it renders.
+    if (!stylesheetMissing || to.path === from.path) return
     reloadNuxtApp({ path: to.fullPath, force: true })
     return false
   })
