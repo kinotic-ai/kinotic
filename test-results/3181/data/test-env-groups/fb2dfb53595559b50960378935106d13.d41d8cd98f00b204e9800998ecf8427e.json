@@ -1,1 +1,0 @@
-{"id":"fb2dfb53595559b50960378935106d13.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.aFailingMicroserviceHasAnAlertUntilItIsRemoved","name":"aFailingMicroserviceHasAnAlertUntilItIsRemoved()","status":"passed","testResultsByEnv":{"default":"bd826d8e4d5367d9f118ccec06bfc4d9"}}
