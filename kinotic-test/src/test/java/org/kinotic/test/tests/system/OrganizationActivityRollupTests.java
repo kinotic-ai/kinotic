@@ -196,6 +196,10 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(Date.from(now.minus(Duration.ofDays(10))), activity.getFirstBuiltWithKin(),
                      "the earliest turn of the 30 days dates the organization's first build");
         assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getBuiltWithKinCount() >= 1);
+        List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
+        assertEquals(1, history.size());
+        assertEquals(1, history.getFirst().getBuilderTurnsLast7Days(), "the day's snapshot carries the week's builder turns");
+        assertEquals(1, history.getFirst().getFlaggedBuilderTurnsLast7Days());
     }
 
     private static UseTurnRecord turn(Instant started, long outputTokens) {

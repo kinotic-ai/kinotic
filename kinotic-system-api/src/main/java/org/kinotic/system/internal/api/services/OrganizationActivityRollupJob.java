@@ -221,7 +221,9 @@ public class OrganizationActivityRollupJob {
                                                  .setLlmConnectionCount(activity.getLlmConnectionCount())
                                                  .setMemberCallsLast7Days(activity.getMemberCallsLast7Days())
                                                  .setApplicationUserCallsLast7Days(activity.getApplicationUserCallsLast7Days())
-                                                 .setLlmCallsLast7Days(activity.getLlmCallsLast7Days());
+                                                 .setLlmCallsLast7Days(activity.getLlmCallsLast7Days())
+                                                 .setBuilderTurnsLast7Days(activity.getBuilderTurnsLast7Days())
+                                                 .setFlaggedBuilderTurnsLast7Days(activity.getFlaggedBuilderTurnsLast7Days());
     }
 
     private static Date firstOf(Date a, Date b) {

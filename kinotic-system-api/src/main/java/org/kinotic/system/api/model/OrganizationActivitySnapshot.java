@@ -53,4 +53,10 @@ public class OrganizationActivitySnapshot implements Identifiable<String> {
     /** The number of tool calls the organization's connected LLM assistants made in the 7 days before the rollup. */
     private long llmCallsLast7Days;
 
+    /** The number of turns Kin took building the organization's applications in the 7 days before the rollup. */
+    private long builderTurnsLast7Days;
+
+    /** The number of the {@link #builderTurnsLast7Days} a reviewer should look at, such as one that failed or was cut off. */
+    private long flaggedBuilderTurnsLast7Days;
+
 }

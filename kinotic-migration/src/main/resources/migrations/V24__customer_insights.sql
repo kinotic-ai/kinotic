@@ -37,8 +37,14 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_activity (
     applicationUserCallsLast30Days LONG,
     llmCallsLast7Days LONG,
     llmCallsLast30Days LONG,
-    assistantTurnsLast7Days LONG,
-    assistantTurnsLast30Days LONG,
+    builderTurnsLast7Days LONG,
+    builderTurnsLast30Days LONG,
+    flaggedBuilderTurnsLast7Days LONG,
+    flaggedBuilderTurnsLast30Days LONG,
+    builderTokensLast7Days LONG,
+    builderTokensLast30Days LONG,
+    buildSpendThisWeekMicroDollars LONG,
+    firstBuiltWithKin DATE,
     llmConnectionCount LONG,
     llmFirstConnected DATE,
     lastSignedIn DATE,
@@ -63,5 +69,6 @@ CREATE DATA STREAM kinotic_organization_activity_snapshot (
     memberCallsLast7Days LONG,
     applicationUserCallsLast7Days LONG,
     llmCallsLast7Days LONG,
-    assistantTurnsLast7Days LONG
+    builderTurnsLast7Days LONG,
+    flaggedBuilderTurnsLast7Days LONG
 ) WITH (DATA_RETENTION = '730d') ;
