@@ -135,8 +135,7 @@ public class UseServiceTool implements UseTool {
                    .recover(e -> {
                        String ret;
                        if (e instanceof TimeoutException) {
-                           step.fail("timeout");
-                           ret = "The function did not answer within " + CALL_TIMEOUT.toSeconds() + " seconds";
+                           ret = step.timedOut(CALL_TIMEOUT);
                        } else {
                            step.fail(e);
                            ret = "The function failed: " + e.getMessage();

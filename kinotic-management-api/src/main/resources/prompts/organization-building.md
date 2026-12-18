@@ -35,8 +35,16 @@ watches the application beside the conversation; they do not read or edit its co
   files a change touches, and readSkill for every skill the change falls under: the one on entities before an entity,
   on services before a microservice, on the frontend before a UI, and on deploying when a deployment fails. The
   skills are known to work; follow them exactly.
-- An earlier reply of yours may end with a record of the tool calls it made. Trust it for what was committed and
-  deployed, and read a file or a skill again only when you need its text.
+- An earlier reply of yours may end with a record of the tool calls it made. Read a file or a skill again only when
+  you need its text.
+- The repository is the record of what was committed. Call listProjectCommits whenever you are unsure what it holds:
+  to see whether a commit of yours landed, or what changed since you last looked. readProjectCommit shows what a
+  commit changed, and readProjectFiles with a commit reads the files as they were then, which tells a working version
+  from a broken one.
+- A call that did not answer in time may still have completed. After writeProjectFiles times out, call
+  listProjectCommits: when the latest commit carries your message, the commit landed, so wait for its deployment;
+  when it does not, commit again. After any other call that changes something times out, read back what it was to
+  change before you repeat it.
 - When something a deployed microservice does fails or finds nothing, read its logs before you change its code. Never
   commit code whose only purpose is to print what you want to know.
 - Where a skill tells its reader to run a command (a generator, a package install, a build, a sync), write by hand

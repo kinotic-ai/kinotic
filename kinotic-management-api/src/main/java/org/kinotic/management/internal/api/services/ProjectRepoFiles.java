@@ -36,6 +36,18 @@ public interface ProjectRepoFiles {
     Future<String> findFile(Project project, String commitSha, String path);
 
     /**
+     * @param limit the most commits to return
+     * @return the latest commits of the project's default branch, the newest first
+     */
+    Future<List<GitCommit>> findCommits(Project project, int limit);
+
+    /**
+     * @param commitSha a commit of the project's repository
+     * @return what the commit changed in its parent, as a unified diff
+     */
+    Future<String> findCommitDiff(Project project, String commitSha);
+
+    /**
      * Commits the files to the project's default branch in one commit, which deploys the project. The files are
      * taken to change the repository as it was at {@code parentSha}: the commit fails when the branch has since
      * changed a file it writes, and a host may refuse it whenever the branch has moved at all. A file that exists

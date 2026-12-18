@@ -14,6 +14,7 @@ import org.kinotic.management.api.services.github.GitHubProjectRepoService;
 import org.kinotic.management.internal.api.repositories.GitHubAppInstallationRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
+import org.kinotic.management.internal.api.services.GitCommit;
 import org.kinotic.management.internal.api.services.GitFile;
 import org.kinotic.management.internal.api.services.GitTree;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
@@ -66,6 +67,21 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
                                                                            project.getRepoFullName(),
                                                                            commitSha,
                                                                            path));
+    }
+
+    @Override
+    public Future<List<GitCommit>> findCommits(Project project, int limit) {
+        return issueReadToken(project).compose(token -> apiClient.findCommits(token.getToken(),
+                                                                              project.getRepoFullName(),
+                                                                              project.getRepoDefaultBranch(),
+                                                                              limit));
+    }
+
+    @Override
+    public Future<String> findCommitDiff(Project project, String commitSha) {
+        return issueReadToken(project).compose(token -> apiClient.findCommitDiff(token.getToken(),
+                                                                                 project.getRepoFullName(),
+                                                                                 commitSha));
     }
 
     @Override

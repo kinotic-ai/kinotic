@@ -134,7 +134,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         // a call that fails is answered to the model as text, so the answer it was sent tells the two apart
         assertNotNull(toolAnswerCompletion());
         assertFalse(toolAnswerCompletion().contains("The function failed: ")
-                    || toolAnswerCompletion().contains("The function did not answer within"), toolAnswerCompletion());
+                    || toolAnswerCompletion().contains("The call did not answer within"), toolAnswerCompletion());
     }
 
     @Test

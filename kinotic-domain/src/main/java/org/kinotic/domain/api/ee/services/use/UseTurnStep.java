@@ -58,6 +58,18 @@ public class UseTurnStep {
     }
 
     /**
+     * Marks the call failed because it did not answer in time.
+     *
+     * @param timeout how long the call was given
+     * @return what to answer the model in the call's place
+     */
+    public String timedOut(Duration timeout) {
+        fail("timeout");
+        return "The call did not answer within " + timeout.toSeconds() + " seconds. It may still have completed: check "
+               + "whether it did what it was called for before you call it again or report that it failed.";
+    }
+
+    /**
      * Ends the call and records it as the turn's next step.
      *
      * @param result what the call answered the model

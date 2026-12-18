@@ -60,8 +60,7 @@ public class UseFunctionTool implements UseTool {
                    .recover(e -> {
                        String ret;
                        if (e instanceof TimeoutException) {
-                           step.fail("timeout");
-                           ret = "The call did not answer within " + timeout.toSeconds() + " seconds";
+                           ret = step.timedOut(timeout);
                        } else {
                            step.fail(e);
                            ret = "The call failed: " + e.getMessage();

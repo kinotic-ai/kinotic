@@ -20,6 +20,7 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
+import org.kinotic.management.internal.api.services.GitCommit;
 import org.kinotic.management.internal.api.services.GitFile;
 import org.springframework.stereotype.Component;
 
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -50,6 +52,9 @@ public class UseBuilderTools {
     private static final int MAX_FILES_READ = 30;
     private static final int MAX_CHARACTERS_READ = 200_000;
     private static final String PROJECT_ID = "\"projectId\": {\"type\": \"string\", \"description\": \"The id of the project\"}";
+    private static final int DEFAULT_COMMITS_LISTED = 10;
+    private static final int MAX_COMMITS_LISTED = 30;
+    private static final Pattern COMMIT_SHA = Pattern.compile("[0-9a-fA-F]{7,64}");
     private static final String PATH = "{\"type\": \"string\", \"description\": \"The file's path in the repository, such as packages/ui/src/App.vue\"}";
 
     private final Vertx vertx;
@@ -71,7 +76,7 @@ public class UseBuilderTools {
     }
 
     /**
-     * @return the tools that read a project's files
+     * @return the tools that read a project's files and commits
      */
     public List<UseTool> readTools() {
         return List.of(
@@ -85,11 +90,35 @@ public class UseBuilderTools {
                                                                         + (tree.truncated() ? "\n(the repository holds more files than are listed)" : ""))),
                 new UseFunctionTool(
                         "readProjectFiles", "Reading the project's files",
-                        "Reads files of a project's repository, returning each file's content under a header naming it.",
+                        "Reads files of a project's repository, returning each file's content under a header naming it. "
+                                + "The files are read as they are on the default branch now, or as they were at a commit.",
                         "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"paths\": {\"type\": \"array\", \"items\": " + PATH
-                                + ", \"description\": \"The files to read, at most " + MAX_FILES_READ + "\"}}, \"required\": [\"projectId\", \"paths\"]}",
+                                + ", \"description\": \"The files to read, at most " + MAX_FILES_READ + "\"}, \"commitSha\": {\"type\": \"string\", "
+                                + "\"description\": \"The commit to read the files at; leave it out to read the latest\"}}, "
+                                + "\"required\": [\"projectId\", \"paths\"]}",
                         CALL_TIMEOUT,
-                        this::readFiles));
+                        this::readFiles),
+                new UseFunctionTool(
+                        "listProjectCommits", "Looking at the project's commits",
+                        "Lists the latest commits on the default branch of a project's repository, the newest first: each "
+                                + "commit's SHA, when it was made, who wrote it, its message and the files it changed. The "
+                                + "first one listed is what the branch is at now.",
+                        "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"limit\": {\"type\": \"integer\", "
+                                + "\"description\": \"How many commits to list, at most " + MAX_COMMITS_LISTED + "; "
+                                + DEFAULT_COMMITS_LISTED + " when left out\"}}, \"required\": [\"projectId\"]}",
+                        CALL_TIMEOUT,
+                        this::listCommits),
+                new UseFunctionTool(
+                        "readProjectCommit", "Reading a commit's changes",
+                        "Reads what one commit of a project's repository changed, as a unified diff.",
+                        "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"commitSha\": {\"type\": \"string\", "
+                                + "\"description\": \"The commit's SHA\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
+                        CALL_TIMEOUT,
+                        (input, turn) -> project(input, turn)
+                                .compose(project -> host(project).findCommitDiff(project, commitSha(input.get("commitSha"))))
+                                .map(diff -> diff.length() > MAX_CHARACTERS_READ
+                                        ? diff.substring(0, MAX_CHARACTERS_READ) + "\n(the rest of the diff is left out; read the files it names)"
+                                        : diff)));
     }
 
     /**
@@ -132,8 +161,10 @@ public class UseBuilderTools {
     private Future<String> readFiles(Map<String, Object> input, UseTurn turn) {
         List<String> paths = strings(input.get("paths"));
         Validate.isTrue(!paths.isEmpty() && paths.size() <= MAX_FILES_READ, "Name 1 to %d files to read", MAX_FILES_READ);
+        String asked = (String) input.get("commitSha");
         // every file is read at one commit, so files read together fit together
-        return project(input, turn).compose(project -> host(project).findHead(project).compose(head -> {
+        return project(input, turn).compose(project -> (asked != null ? Future.succeededFuture(commitSha(asked))
+                                                                      : host(project).findHead(project)).compose(head -> {
             List<Future<String>> contents = paths.stream().map(path -> host(project).findFile(project, head, path)).toList();
             return Future.all(contents).map(read -> {
                 StringBuilder ret = new StringBuilder();
@@ -152,6 +183,28 @@ public class UseBuilderTools {
                 return ret.toString();
             });
         }));
+    }
+
+    private Future<String> listCommits(Map<String, Object> input, UseTurn turn) {
+        int limit = input.get("limit") instanceof Number asked ? asked.intValue() : DEFAULT_COMMITS_LISTED;
+        Validate.inclusiveBetween(1, MAX_COMMITS_LISTED, limit, "limit is 1 to " + MAX_COMMITS_LISTED);
+        return project(input, turn).compose(project -> host(project).findCommits(project, limit)).map(commits -> {
+            StringBuilder ret = new StringBuilder();
+            for (GitCommit commit : commits) {
+                ret.append("=== ").append(commit.sha()).append(" ").append(commit.committed())
+                   .append(" by ").append(commit.author()).append(" ===\n")
+                   .append(commit.message().strip()).append("\n");
+                commit.changes().forEach(change -> ret.append("  ").append(change).append("\n"));
+            }
+            return ret.toString();
+        });
+    }
+
+    // a commit's SHA as a model gave it, which is written into the path of a URL of the repository host's API
+    private static String commitSha(Object given) {
+        Validate.isTrue(given instanceof String sha && COMMIT_SHA.matcher(sha).matches(),
+                        "commitSha is a commit's SHA, such as the one listProjectCommits lists");
+        return (String) given;
     }
 
     private Future<String> writeFiles(Map<String, Object> input, UseTurn turn) {
