@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { Activity, Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, Network, ScrollText, Server, User, Users, Waypoints } from '@lucide/vue'
+import { Activity, Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, MessagesSquare, Network, ScrollText, Server, User, Users, Waypoints } from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -160,6 +160,19 @@ const routes: RouteRecordRaw[] = [
                 path: 'change-log',
                 component: () => import('./pages/ChangeLogPage.vue'),
                 meta: { sidebar: consoleItem('Change log', ScrollText, 65, 'System') }
+            },
+            {
+                name: 'builder-reviews',
+                path: 'builder-reviews',
+                component: () => import('./pages/BuilderReviewsPage.vue'),
+                meta: { sidebar: consoleItem('Builder conversations', MessagesSquare, 66, 'System') }
+            },
+            {
+                name: 'builder-review',
+                path: 'builder-reviews/:organizationId/:conversationId',
+                component: () => import('./pages/BuilderReviewPage.vue'),
+                props: true,
+                meta: { sidebarGroup: 'console' }
             },
             {
                 name: 'llm-configurations',
