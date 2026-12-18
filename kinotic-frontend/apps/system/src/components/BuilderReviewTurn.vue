@@ -6,7 +6,7 @@
         <span class="font-semibold text-surface-900 dark:text-surface-0">{{ memberName }}</span>
         <span class="ml-2">{{ DatetimeUtil.formatDate(turn.record.started) }}</span>
       </div>
-      <div class="max-h-48 max-w-[80%] overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tr-md bg-primary-100 px-4 py-2.5 text-sm text-surface-950 dark:bg-primary-500/15 dark:text-surface-0">{{ turn.message }}</div>
+      <div class="max-h-48 max-w-[80%] overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tr-md bg-primary-50 px-4 py-2.5 text-sm text-surface-950 dark:bg-primary-500/15 dark:text-surface-0">{{ turn.message }}</div>
     </div>
 
     <!-- Kin's side: what it did, then what it answered -->
@@ -40,18 +40,18 @@
           <li v-for="event in shown" :key="turn.events.indexOf(event)">
             <div v-if="event.call" class="flex items-center gap-x-3 rounded-lg px-3 py-1.5 text-xs">
               <BrainCircuit :size="14" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
-              <span :class="event.call.cutOff || !event.call.finishReason ? 'font-medium text-orange-600 dark:text-orange-300' : 'text-muted-color'">
+              <span :class="event.call.cutOff || !event.call.finishReason ? 'font-medium text-red-700 dark:text-red-400' : 'text-muted-color'">
                 {{ event.call.cutOff ? 'Answer cut off at the output limit' : event.call.finishReason ? 'Model answered' : 'Model call failed' }}
               </span>
               <span class="ml-auto tabular-nums text-muted-color">{{ formatTokens(event.call.outputTokens) }} out</span>
               <span class="w-16 text-right tabular-nums text-muted-color">{{ formatSpan(event.call.durationMs) }}</span>
             </div>
             <details v-else-if="event.step"
-                     :class="['rounded-lg border px-3 py-1.5 text-xs', event.step.problem ? 'border-orange-200 bg-orange-50/60 dark:border-orange-500/30 dark:bg-orange-500/10' : 'border-surface-200 dark:border-surface-700']">
+                     :class="['rounded-lg border px-3 py-1.5 text-xs', event.step.problem ? FAILED_STEP : 'border-surface-200 dark:border-surface-700']">
               <summary class="flex cursor-pointer items-center gap-x-3">
                 <component :is="STEP_ICONS[event.step.type]" :size="14" :stroke-width="1.75" aria-hidden="true"
-                           :class="['shrink-0', event.step.problem ? 'text-orange-500' : 'text-surface-400']" />
-                <span :class="['shrink-0 font-medium', event.step.problem ? 'text-orange-700 dark:text-orange-300' : 'text-surface-800 dark:text-surface-100']">{{ event.step.label }}</span>
+                           :class="['shrink-0', event.step.problem ? 'text-red-500' : 'text-surface-400']" />
+                <span :class="['shrink-0 font-medium', event.step.problem ? 'text-red-700 dark:text-red-400' : 'text-surface-800 dark:text-surface-100']">{{ event.step.label }}</span>
                 <a v-if="event.step.type === ReviewStepType.COMMIT && commitUrl(event.step)" :href="commitUrl(event.step) ?? undefined" target="_blank" rel="noopener"
                    class="shrink-0 text-primary hover:underline" @click.stop>View commit</a>
                 <span class="min-w-0 flex-1 truncate text-muted-color">{{ event.step.detail }}</span>
@@ -71,7 +71,7 @@
       </div>
 
       <div v-if="turn.reply" class="max-h-72 self-start overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tl-md bg-surface-100 px-4 py-2.5 text-sm text-surface-950 dark:bg-surface-800 dark:text-surface-0">{{ turn.reply }}</div>
-      <p v-else class="m-0 text-sm font-medium text-orange-600 dark:text-orange-300">Kin sent no reply. The turn ended here.</p>
+      <p v-else class="m-0 text-sm font-medium text-red-700 dark:text-red-400">Kin sent no reply. The turn ended here.</p>
     </div>
 
     <div class="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-surface-100 pt-3 text-xs text-muted-color dark:border-surface-800">
@@ -118,6 +118,9 @@ const STEP_ICONS: Record<ReviewStepType, Component> = {
   [ReviewStepType.SERVICE]: Wrench
 }
 
+// the tinted row the console's job and trace views give a failure
+const FAILED_STEP = 'border-red-100 bg-red-50/60 dark:border-red-500/25 dark:bg-red-500/[0.07]'
+
 const showAll = ref(false)
 
 function isKey(event: ReviewedEvent): boolean {
@@ -134,10 +137,10 @@ const timeParts = computed(() => {
   // calls that ran side by side add up to more than the turn took, so the shares are of their sum
   const total = time.model + time.tools + time.deployment + time.other
   return [
-    { label: 'Model', ms: time.model, bar: 'bg-blue-300 dark:bg-blue-400/60' },
-    { label: 'Tools', ms: time.tools, bar: 'bg-sky-500 dark:bg-sky-400' },
-    { label: 'Waiting on deployments', ms: time.deployment, bar: 'bg-purple-300 dark:bg-purple-400/60' },
-    { label: 'Between calls', ms: time.other, bar: 'bg-surface-300 dark:bg-surface-600' }
+    { label: 'Model', ms: time.model, bar: 'bg-primary-500' },
+    { label: 'Tools', ms: time.tools, bar: 'bg-primary-300 dark:bg-primary-300/70' },
+    { label: 'Waiting on deployments', ms: time.deployment, bar: 'bg-surface-400 dark:bg-surface-500' },
+    { label: 'Between calls', ms: time.other, bar: 'bg-surface-200 dark:bg-surface-700' }
   ].filter(part => part.ms > 0).map(part => ({ ...part, share: total ? part.ms / total * 100 : 0 }))
 })
 

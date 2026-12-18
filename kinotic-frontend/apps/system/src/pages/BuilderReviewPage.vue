@@ -35,7 +35,9 @@
         <div v-for="fact in summary" :key="fact.label" class="leading-tight">
           <div class="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">{{ fact.label }}</div>
           <div class="mt-1 text-xl font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ fact.value }}</div>
-          <div :class="['mt-0.5 text-xs', fact.alert ? 'font-semibold text-orange-600 dark:text-orange-300' : 'text-muted-color']">{{ fact.detail }}</div>
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-color">
+            <span v-if="fact.alert" class="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden="true" />{{ fact.detail }}
+          </div>
         </div>
       </section>
 
@@ -67,7 +69,10 @@
           <span class="w-6 shrink-0 text-sm font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ turn.number }}</span>
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm text-surface-800 dark:text-surface-100">{{ turn.message || 'No message' }}</span>
-            <span v-if="turn.problem" class="mt-0.5 block truncate text-xs text-orange-600 dark:text-orange-300">{{ turn.problem }}</span>
+            <span v-if="turn.problem" class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-color">
+              <CircleAlert :size="13" :stroke-width="2" class="shrink-0 text-red-500" aria-hidden="true" />
+              <span class="truncate">{{ turn.problem }}</span>
+            </span>
           </span>
           <Tag v-if="turn.record.outcome !== UseTurnOutcome.ANSWERED" :value="outcomeLabel(turn.record.outcome)"
                :severity="outcomeSeverity(turn.record.outcome)" class="shrink-0" />
@@ -97,7 +102,7 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { ChevronRight } from '@lucide/vue'
+import { ChevronRight, CircleAlert } from '@lucide/vue'
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { UseTurnOutcome } from '@kinotic-ai/app-api'
@@ -130,7 +135,7 @@ const NAMED = Pageable.create(0, 200)
 const TURN_TINTS: Record<string, string> = {
   danger: TINTS.red,
   warn: TINTS.orange,
-  info: TINTS.sky,
+  info: TINTS.primary,
   success: TINTS.ink
 }
 
@@ -168,14 +173,14 @@ const summary = computed(() => {
   const problemCalls = sum(turns.value.map(turn => turn.problemCalls))
   const nudges = records.filter(record => record.flags.some(flag => flag === UseTurnFlagType.CONTINUED || flag === UseTurnFlagType.RETRIED)).length
   return [
-    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} need a look`, alert: flaggedTurns.value.length > 0 },
+    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} need a look`, alert: false },
     { label: 'Kin worked', value: formatSpan(sum(turns.value.map(turn => turn.durationMs))), detail: `over ${formatSpan(elapsed)}`, alert: false },
     hasCost.value
         ? { label: 'Cost', value: formatDollars(cost), detail: `${formatTokens(tokens)} tokens, ${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false }
         : { label: 'Tokens', value: formatTokens(tokens), detail: `${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false },
     { label: 'Commits', value: String(commits), detail: deployments < commits ? `${commits - deployments} not deployed` : 'all deployed', alert: deployments < commits },
     { label: 'Tool calls', value: String(sum(records.map(record => record.toolCalls))), detail: `${problemCalls} failed`, alert: problemCalls > 0 },
-    { label: 'Nudges', value: String(nudges), detail: 'said continue or sent again', alert: nudges > 0 }
+    { label: 'Nudges', value: String(nudges), detail: 'said continue or sent again', alert: false }
   ]
 })
 
