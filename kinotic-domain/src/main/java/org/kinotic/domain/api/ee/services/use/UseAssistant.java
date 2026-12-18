@@ -2,10 +2,11 @@ package org.kinotic.domain.api.ee.services.use;
 
 import org.springframework.ai.chat.client.ChatClient;
 
+import io.vertx.core.Future;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * What answers one chat turn: the model, what it is told about its job, and the tools it may call.
@@ -15,8 +16,10 @@ import java.util.function.Consumer;
  * @param tools             the tools the model may call in the turn, each as the turn's user
  * @param confirmingChanges whether a tool call that creates or replaces something, and so removes nothing, waits
  *                          for the user's approval
- * @param turnRecorder      given the record of the turn once the turn has ended, however it ended
+ * @param turnRecorder      given the record of the turn once the turn has ended, however it ended; the turn's
+ *                          stream completes and its conversation takes its next message once the returned future
+ *                          has, whether it succeeds or fails
  */
 public record UseAssistant(ChatClient chatClient, String systemPrompt, List<UseTool> tools, boolean confirmingChanges,
-                           Consumer<UseTurnRecord> turnRecorder) {
+                           Function<UseTurnRecord, Future<Void>> turnRecorder) {
 }

@@ -135,7 +135,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                          Future<UseAssistant> ret;
                          if (conversation.getApplicationId() == null) {
                              ret = Future.succeededFuture(new UseAssistant(answerClient, prompt + questionsPrompt, tools, true,
-                                                                           turn -> { }));
+                                                                           turn -> Future.succeededFuture()));
                          } else {
                              tools.addAll(builderTools.writeTools());
                              String buildPrompt = prompt + "\nThis conversation is about the application " + conversation.getApplicationId()
@@ -144,14 +144,14 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                              String skillsVersion = agentPluginSkills.skills().version();
                              if (buildClient == null) {
                                  ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, turn ->
-                                         recordForReview(conversation, turn.setLlmConfiguration(UseChatClientFactory.LLM_CONFIGURATION_NAME)
+                                         reviewService.recordTurn(conversation, turn.setLlmConfiguration(UseChatClientFactory.LLM_CONFIGURATION_NAME)
                                                                            .setSkillsVersion(skillsVersion))));
                              } else {
                                  ret = buildBudget.requireBudget(organizationId)
                                                   .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, turn -> {
                                                       recordBuildSpend(organizationId, turn);
-                                                      recordForReview(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
-                                                                                        .setSkillsVersion(skillsVersion));
+                                                      return reviewService.recordTurn(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
+                                                                                               .setSkillsVersion(skillsVersion));
                                                   }));
                              }
                          }
@@ -164,12 +164,6 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                                 turn.getOutputTokens());
         buildBudget.recordSpend(organizationId, usage)
                    .onFailure(e -> log.warn("Could not record what a build of organization {} cost", organizationId, e));
-    }
-
-    private void recordForReview(UseConversation conversation, UseTurnRecord turn) {
-        reviewService.recordTurn(conversation, turn)
-                     .onFailure(e -> log.warn("Could not record a turn of conversation {} of organization {} for review",
-                                              conversation.getId(), conversation.getOrganizationId(), e));
     }
 
 }

@@ -68,6 +68,7 @@ public class UseFunctionTool implements UseTool {
                        }
                        return Future.succeededFuture(ret);
                    })
-                   .onComplete(done -> step.end(done.succeeded() ? done.result() : String.valueOf(done.cause())));
+                   // recorded before the returned future completes, so the steps keep the order the calls were made in
+                   .andThen(done -> step.end(done.succeeded() ? done.result() : String.valueOf(done.cause())));
     }
 }

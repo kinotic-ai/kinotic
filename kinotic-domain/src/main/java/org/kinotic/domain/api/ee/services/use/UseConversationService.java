@@ -188,10 +188,11 @@ public class UseConversationService {
         Future<Void> ret;
         if (heldConversations.add(key)) {
             ret = requireOwned(participant, conversationId)
-                    .compose(conversation -> conversationRepository.deleteByIdSync(conversation.getId(),
-                                                                                   conversation.getOrganizationId())
-                                                                   .compose(deleted -> reviewRepository.deleteById(
-                                                                           conversation.getId(), conversation.getOrganizationId())))
+                    // the review goes first, so a delete that fails after it can be tried again while the
+                    // conversation is still there to name its owner
+                    .compose(conversation -> reviewRepository.deleteById(conversation.getId(), conversation.getOrganizationId())
+                                                             .compose(deleted -> conversationRepository.deleteByIdSync(
+                                                                     conversation.getId(), conversation.getOrganizationId())))
                     .onComplete(deleted -> heldConversations.remove(key));
         } else {
             ret = Future.failedFuture(new IllegalStateException(TURN_RUNNING + "; delete the conversation once it is done"));
@@ -371,31 +372,52 @@ public class UseConversationService {
                     .concatWith(Mono.defer(() -> recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(),
                                                                                            List.copyOf(viewIds), turn.steps(),
                                                                                            outcome.get()))))
-                    .doOnTerminate(() -> {
-                        runningTurns.remove(key);
-                        heldConversations.remove(key);
+                    // recorded while the conversation is still held, so a delete or the next turn finds the record
+                    // of this one written
+                    .concatWith(Mono.defer(() -> {
                         UseTurnRecord record = turn.record(outcome.get()).setMessageIndex(messageIndex);
-                        // a reply that was recorded is the conversation's last message
+                        // a reply that was saved is the conversation's last message
                         if (messages.getLast().getRole() == UseMessageRole.ASSISTANT && messages.size() - 1 > messageIndex) {
                             record.setReplyIndex(messages.size() - 1);
                         }
                         record.setFlags(flags(record, turn.steps(), message, retried, reply.isEmpty()));
-                        log.info("Chat turn of conversation {} ended {} after {} s: {} answers of {}, {} tool calls, "
-                                 + "{} input, {} cache read, {} cache write and {} output tokens",
-                                 key, record.getOutcome(),
-                                 TimeUnit.MILLISECONDS.toSeconds(record.getEnded().getTime() - record.getStarted().getTime()),
-                                 record.getModelCalls().size(), record.getModel(), record.getToolCalls(),
-                                 record.getInputTokens(), record.getCacheReadTokens(), record.getCacheWriteTokens(),
-                                 record.getOutputTokens());
-                        if (answeredBy.get() != null) {
-                            answeredBy.get().turnRecorder().accept(record.setPromptHash(promptHash(answeredBy.get().systemPrompt())));
-                        }
+                        return recordTurn(key, record, answeredBy.get());
+                    }))
+                    .doOnTerminate(() -> {
+                        runningTurns.remove(key);
+                        heldConversations.remove(key);
                     })
                     .replay();
         turn.setEvents(events);
         runningTurns.put(key, turn);
         events.connect();
         return events;
+    }
+
+    // logs the turn's end and gives its record to what answered it; completes empty once the record is taken,
+    // whether or not it could be kept
+    private Mono<UseEvent> recordTurn(String key, UseTurnRecord record, UseAssistant answeredBy) {
+        log.info("Chat turn of conversation {} ended {} after {} s: {} answers of {}, {} tool calls, "
+                 + "{} input, {} cache read, {} cache write and {} output tokens",
+                 key, record.getOutcome(),
+                 TimeUnit.MILLISECONDS.toSeconds(record.getEnded().getTime() - record.getStarted().getTime()),
+                 record.getModelCalls().size(), record.getModel(), record.getToolCalls(),
+                 record.getInputTokens(), record.getCacheReadTokens(), record.getCacheWriteTokens(),
+                 record.getOutputTokens());
+        Mono<UseEvent> ret;
+        if (answeredBy == null) {
+            ret = Mono.empty();
+        } else {
+            ret = Mono.fromCompletionStage(() -> answeredBy.turnRecorder()
+                                                           .apply(record.setPromptHash(promptHash(answeredBy.systemPrompt())))
+                                                           .toCompletionStage())
+                      .then(Mono.<UseEvent>empty())
+                      .onErrorResume(e -> {
+                          log.warn("The record of a turn of conversation {} could not be kept", key, e);
+                          return Mono.empty();
+                      });
+        }
+        return ret;
     }
 
     // what a reviewer should look at in the turn
@@ -453,6 +475,8 @@ public class UseConversationService {
                       .then(Mono.<UseEvent>empty())
                       .onErrorResume(e -> {
                           log.error("The conversation {} could not be saved", conversationKey(conversation), e);
+                          // a reply that was never saved is no message of the conversation
+                          conversation.getMessages().remove(reply);
                           return Mono.just(UseEvent.error("Kin answered, but the answer could not be saved to this chat"));
                       });
         }

@@ -67,7 +67,8 @@ public class UseServiceTool implements UseTool {
                            step.fail(e);
                            return Future.succeededFuture("The function failed: " + e.getMessage());
                        })
-                       .onComplete(done -> step.end(done.succeeded() ? done.result() : String.valueOf(done.cause())));
+                       // recorded before the returned future completes, so the steps keep the order the calls were made in
+                   .andThen(done -> step.end(done.succeeded() ? done.result() : String.valueOf(done.cause())));
     }
 
     private Future<String> callResolved(McpToolDefinition resolved, String toolInput, UseTurn turn, UseTurnStep step) {

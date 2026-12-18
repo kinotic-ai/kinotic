@@ -46,8 +46,8 @@ public class UseReviewService {
     public Future<Void> recordTurn(UseConversation conversation, UseTurnRecord turn) {
         Validate.notNull(conversation.getApplicationId(), "The conversation is about no application");
         String organizationId = conversation.getOrganizationId();
-        // read and saved without a lock: a conversation's turns run one at a time, and each takes far longer to
-        // answer than the turn before it takes to be saved here
+        // read and saved without a lock: a conversation's turns run one at a time, and each is recorded here
+        // before the conversation takes its next
         return reviewRepository.findById(conversation.getId(), organizationId)
                                .compose(found -> {
                                    UseConversationReview review = found != null ? found : new UseConversationReview()
@@ -104,8 +104,14 @@ public class UseReviewService {
                                  .compose(recorded -> Future.all(conversationRepository.findById(conversationId, organizationId),
                                                                  readRepository.findAllForConversation(conversationId, organizationId,
                                                                                                        Pageable.ofSize(LATEST_READS))))
-                                 .map(found -> new UseReviewedConversation(review, found.resultAt(0),
-                                                                           found.<Page<UseReviewRead>>resultAt(1).getContent()));
+                                 .map(found -> {
+                                     UseConversation conversation = found.resultAt(0);
+                                     // its owner deleted the conversation while it was being opened
+                                     Validate.isTrue(conversation != null, "The organization has no reviewed conversation %s",
+                                                     conversationId);
+                                     return new UseReviewedConversation(review, conversation,
+                                                                        found.<Page<UseReviewRead>>resultAt(1).getContent());
+                                 });
         });
     }
 }
