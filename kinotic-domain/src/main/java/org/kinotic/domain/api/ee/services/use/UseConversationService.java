@@ -80,6 +80,8 @@ public class UseConversationService {
     // the most recent messages of the conversation a turn sends the model
     private static final String OPEN_LOCK_PREFIX = "use.conversation.open:";
     private static final Duration OPEN_LOCK_TIMEOUT = Duration.ofSeconds(2);
+    private static final String DECIDE_LOCK_PREFIX = "use.conversation.decide:";
+    private static final Duration DECIDE_LOCK_TIMEOUT = Duration.ofSeconds(5);
     private static final int MAX_HISTORY_MESSAGES = 40;
     private static final int MAX_TITLE_LENGTH = 80;
     private static final int REPLY_SAVE_RETRIES = 4;
@@ -376,10 +378,8 @@ public class UseConversationService {
                         if (carriedOn == null) {
                             ret = content;
                         } else {
-                            // the approval is taken off the stored reply before the action is taken, so a decision
-                            // is acted on once: a turn that fails from here on leaves no approval to decide again
-                            carriedOn.setApproval(null);
-                            ret = Mono.fromCompletionStage(() -> save(conversation).toCompletionStage()).thenMany(content);
+                            ret = Mono.fromCompletionStage(() -> claimApproval(conversation, carriedOn).toCompletionStage())
+                                      .thenMany(content);
                         }
                         return ret;
                     })
@@ -427,12 +427,19 @@ public class UseConversationService {
                     .concatWith(Mono.defer(() -> {
                         List<UseStep> steps = new ArrayList<>(carriedOn == null ? List.of() : carriedOn.getSteps());
                         steps.addAll(turn.steps());
-                        if (carriedOn != null) {
-                            // a reply carried on is recorded as one reply, in the place of the one that waited
-                            messages.remove(carriedOn);
+                        Mono<UseEvent> ret;
+                        if (carriedOn != null && carriedOn.getApproval() != null) {
+                            // the turn failed before it claimed the approval, so the reply waits on as it was
+                            ret = Mono.empty();
+                        } else {
+                            if (carriedOn != null) {
+                                // a reply carried on is recorded as one reply, in the place of the one that waited
+                                messages.remove(carriedOn);
+                            }
+                            ret = recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(), List.copyOf(viewIds),
+                                                                           steps, outcome.get(), waitingOn.get()));
                         }
-                        return recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(), List.copyOf(viewIds),
-                                                                        steps, outcome.get(), waitingOn.get()));
+                        return ret;
                     }))
                     // recorded while the conversation is still held, so a delete or the next turn finds the record
                     // of this one written
@@ -576,6 +583,30 @@ public class UseConversationService {
                                         });
         }
         return ret;
+    }
+
+    // takes the approval off the stored reply before the action it approves is taken, so a decision is acted on once:
+    // a turn that fails from here on leaves no approval to decide again. Fails when another node claimed it first.
+    private Future<Void> claimApproval(UseConversation conversation, UseMessage waiting) {
+        String approvalId = waiting.getApproval().getId();
+        // conversations are held per node, so two decisions on one approval that reach two nodes are told apart
+        // here: under a cluster lock, the one that still finds the approval stored takes it
+        return vertx.sharedData()
+                    .getLockWithTimeout(DECIDE_LOCK_PREFIX + conversationKey(conversation), DECIDE_LOCK_TIMEOUT.toMillis())
+                    .recover(e -> Future.failedFuture(new UseUnavailableException(NOT_WAITING)))
+                    .compose(lock -> conversationRepository
+                            .findById(conversation.getId(), conversation.getOrganizationId())
+                            .compose(stored -> {
+                                List<UseMessage> messages = stored == null ? List.of() : stored.getMessages();
+                                UseApproval pending = messages.isEmpty() ? null : messages.getLast().getApproval();
+                                if (pending == null || !pending.getId().equals(approvalId)) {
+                                    throw new UseUnavailableException(NOT_WAITING);
+                                }
+                                waiting.setApproval(null);
+                                return save(conversation);
+                            })
+                            .onComplete(claimed -> lock.release())
+                            .<Void>mapEmpty());
     }
 
     private Future<UseConversation> save(UseConversation conversation) {

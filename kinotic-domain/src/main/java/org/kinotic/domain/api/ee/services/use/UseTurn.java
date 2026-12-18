@@ -280,15 +280,23 @@ public class UseTurn {
      * failure with a {@link UseTurnPausedException}, which ends the turn waiting for that decision
      */
     public Future<Boolean> decisionOn(UseApproval asked) {
-        UseApproval answered = decided;
         Future<Boolean> ret;
-        if (answered != null && answered.getTool().equals(asked.getTool()) && answered.getArguments().equals(asked.getArguments())) {
+        if (carriesDecisionOn(asked.getTool(), asked.getArguments())) {
             decided = null;
             ret = Future.succeededFuture(approved);
         } else {
             ret = Future.failedFuture(new UseTurnPausedException(asked));
         }
         return ret;
+    }
+
+    /**
+     * @return whether the turn carries on from the user's decision on this call of the tool, which
+     * {@link #decisionOn} has yet to answer with
+     */
+    public boolean carriesDecisionOn(String tool, String arguments) {
+        UseApproval answered = decided;
+        return answered != null && answered.getTool().equals(tool) && answered.getArguments().equals(arguments);
     }
 
     /**

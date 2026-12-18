@@ -88,7 +88,9 @@ public class UseServiceTool implements UseTool {
         String title = resolved.getTitle() != null ? resolved.getTitle() : resolved.getName();
         step.setAttribute("kinotic.tool.title", title);
         Future<String> ret;
-        if (resolved.getAnnotations().isReadOnlyHint() || (!turn.isConfirmingChanges() && keepsState(resolved))) {
+        // a call the user already decided on is answered by that decision, whatever the function's hints say now
+        if (!turn.carriesDecisionOn(tool.getName(), toolInput)
+            && (resolved.getAnnotations().isReadOnlyHint() || (!turn.isConfirmingChanges() && keepsState(resolved)))) {
             step.setAttribute(APPROVAL_ATTRIBUTE, "not_required");
             turn.reportProgress(title);
             ret = dispatch(resolved, toolInput, turn, step);

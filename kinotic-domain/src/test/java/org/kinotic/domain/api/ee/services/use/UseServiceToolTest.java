@@ -122,6 +122,20 @@ class UseServiceToolTest {
     }
 
     @Test
+    void neverCallsADeclinedFunctionThatBecameReadOnlyWhileItWaited() throws Exception {
+        UseServiceTool tool = tool(new McpToolAnnotations());
+        UseApproval approval = pausedAt(tool.call(ARGUMENTS, turn));
+        when(serviceDirectory.findMcpToolByName(TOOL_NAME, ORGANIZATION, APPLICATION))
+                .thenReturn(Future.succeededFuture(definition(new McpToolAnnotations().setReadOnlyHint(true))));
+
+        turn.carryOnFrom(approval, false);
+        String result = tool.call(ARGUMENTS, turn).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+
+        assertTrue(result.startsWith("The user declined"));
+        verify(toolDispatcher, never()).dispatch(any(), any(), any());
+    }
+
+    @Test
     void aDecisionAnswersTheOneCallItWasMadeOn() throws Exception {
         UseServiceTool tool = tool(new McpToolAnnotations());
         UseApproval approval = pausedAt(tool.call(ARGUMENTS, turn));

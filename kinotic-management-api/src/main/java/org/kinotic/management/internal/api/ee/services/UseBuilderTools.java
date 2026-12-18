@@ -54,6 +54,7 @@ public class UseBuilderTools {
     private static final String PROJECT_ID = "\"projectId\": {\"type\": \"string\", \"description\": \"The id of the project\"}";
     private static final int DEFAULT_COMMITS_LISTED = 10;
     private static final int MAX_COMMITS_LISTED = 30;
+    private static final int MAX_CHANGES_LISTED = 100;
     private static final Pattern COMMIT_SHA = Pattern.compile("[0-9a-fA-F]{7,64}");
     private static final String PATH = "{\"type\": \"string\", \"description\": \"The file's path in the repository, such as packages/ui/src/App.vue\"}";
 
@@ -194,7 +195,11 @@ public class UseBuilderTools {
                 ret.append("=== ").append(commit.sha()).append(" ").append(commit.committed())
                    .append(" by ").append(commit.author()).append(" ===\n")
                    .append(commit.message().strip()).append("\n");
-                commit.changes().forEach(change -> ret.append("  ").append(change).append("\n"));
+                commit.changes().stream().limit(MAX_CHANGES_LISTED).forEach(change -> ret.append("  ").append(change).append("\n"));
+                // a host names only so many of a large commit's files, so a full list is never called the whole of it
+                if (commit.changes().size() >= MAX_CHANGES_LISTED) {
+                    ret.append("  (the commit may change more files; readProjectCommit shows its diff)\n");
+                }
             }
             return ret.toString();
         });

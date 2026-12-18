@@ -42,9 +42,10 @@ watches the application beside the conversation; they do not read or edit its co
   commit changed, and readProjectFiles with a commit reads the files as they were then, which tells a working version
   from a broken one.
 - A call that did not answer in time may still have completed. After writeProjectFiles times out, call
-  listProjectCommits: when the latest commit carries your message, the commit landed, so wait for its deployment;
-  when it does not, commit again. After any other call that changes something times out, read back what it was to
-  change before you repeat it.
+  listProjectCommits: when a commit carries your message, the commit landed, so wait for its deployment. When none
+  does, the commit may still be on its way: read the files you were changing again and list the commits once more
+  before you commit again, and write only what the files still lack. After any other call that changes something
+  times out, read back what it was to change before you repeat it.
 - When something a deployed microservice does fails or finds nothing, read its logs before you change its code. Never
   commit code whose only purpose is to print what you want to know.
 - Where a skill tells its reader to run a command (a generator, a package install, a build, a sync), write by hand
