@@ -1,0 +1,1 @@
+{"id":"2081cc8b6f39c8d429b9be19e75d07c8.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.NamedParameterQueryTest.whenDeleteBindsParameter_thenMatchedDocumentRemoved","name":"whenDeleteBindsParameter_thenMatchedDocumentRemoved()","status":"passed","testResultsByEnv":{"default":"2474f024d4e58060c0d3e3a9a3e6c700"}}
