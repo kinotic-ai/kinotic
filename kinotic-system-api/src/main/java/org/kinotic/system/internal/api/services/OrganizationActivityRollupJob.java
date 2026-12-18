@@ -188,7 +188,7 @@ public class OrganizationActivityRollupJob {
                                      .setFounderName(user.getDisplayName());
                          }
                          return activityRepository.save(activity)
-                                                  .compose(saved -> snapshotRepository.save(snapshotOf(saved)).map(saved));
+                                                  .compose(saved -> snapshotRepository.record(snapshotOf(saved)).map(saved));
                      });
     }
 

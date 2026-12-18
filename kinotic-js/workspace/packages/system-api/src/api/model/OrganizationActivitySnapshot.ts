@@ -13,7 +13,7 @@ export interface OrganizationActivitySnapshot extends Identifiable<string> {
     organizationId: string
 
     /** The start of the day, in UTC, the snapshot is of. */
-    day: string
+    '@timestamp': string
 
     /** Whether the organization was active in the 7 days before the rollup. */
     active: boolean

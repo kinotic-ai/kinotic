@@ -49,12 +49,12 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_activity (
     rolledUp DATE
 );
 
--- Each organization's activity on each day the rollup ran (OrganizationActivitySnapshot), keyed by
--- <organizationId>:<yyyy-MM-dd>, so the system's customer insights can follow activity over time.
-CREATE TABLE IF NOT EXISTS kinotic_organization_activity_snapshot (
+-- Each organization's activity on each day the rollup ran (OrganizationActivitySnapshot), entered under
+-- <organizationId>:<yyyy-MM-dd>, so the system's customer insights can follow activity over time. The day is the
+-- stream's @timestamp; about the last two years are kept.
+CREATE DATA STREAM kinotic_organization_activity_snapshot (
     id KEYWORD,
     organizationId KEYWORD,
-    day DATE,
     active BOOLEAN,
     applicationCount LONG,
     memberCount LONG,
@@ -64,4 +64,4 @@ CREATE TABLE IF NOT EXISTS kinotic_organization_activity_snapshot (
     applicationUserCallsLast7Days LONG,
     llmCallsLast7Days LONG,
     assistantTurnsLast7Days LONG
-);
+) WITH (DATA_RETENTION = '730d') ;

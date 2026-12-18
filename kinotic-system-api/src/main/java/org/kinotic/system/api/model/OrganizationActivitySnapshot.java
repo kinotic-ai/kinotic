@@ -1,5 +1,6 @@
 package org.kinotic.system.api.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -24,7 +25,8 @@ public class OrganizationActivitySnapshot implements Identifiable<String> {
     /** The organization's id. */
     private String organizationId;
 
-    /** The start of the day, in UTC, the snapshot is of. */
+    /** The start of the day, in UTC, the snapshot is of, sent as {@code @timestamp}. */
+    @JsonProperty("@timestamp")
     private Date day;
 
     /** Whether the organization was active in the 7 days before the rollup, as {@link OrganizationActivity#isActive()}. */

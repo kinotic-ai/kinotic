@@ -30,6 +30,7 @@ import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.services.OrganizationActivityService;
@@ -86,7 +87,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     private OrganizationActivityRepository activityRepository;
 
     @Autowired
-    private OrganizationActivitySnapshotRepository snapshotRepository;
+    private CrudServiceTemplate crudServiceTemplate;
 
     @Autowired
     private TaskRecordRepository taskRecords;
@@ -118,9 +119,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     public void turnKinoticCloudOffAndRemoveTheActivity() throws Exception {
         await(asSystem(() -> organizationFeatureFlags.deleteById(FeatureFlag.idOf(DomainUtil.SYSTEM_ID, null, null, FeatureFlag.KINOTIC_CLOUD))));
         await(activityRepository.deleteByIdSync(organization.getId()));
-        for (OrganizationActivitySnapshot snapshot : await(organizationActivities.findHistory(organization.getId(), new Date(0)))) {
-            await(snapshotRepository.deleteByIdSync(snapshot.getId()));
-        }
+        await(crudServiceTemplate.deleteByQuerySync(OrganizationActivitySnapshotRepository.DATA_STREAM,
+                                                    b -> b.query(crudServiceTemplate.termFilter("organizationId", organization.getId()))));
         for (String id : started) {
             for (TaskRecord record : await(jobRuns.findTasks(id))) {
                 await(taskRecords.deleteByIdSync(record.getId()));
@@ -240,7 +240,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         started.add(run.getId());
         assertEquals(ExecutionStatus.COMPLETED, awaitFinished(run.getId()).getStatus());
         await(activityRepository.syncIndex());
-        await(snapshotRepository.syncIndex());
+        await(crudServiceTemplate.syncIndex(OrganizationActivitySnapshotRepository.DATA_STREAM));
     }
 
     // the job manager starts the rollup when this context starts, and a run started while that one executes is refused
