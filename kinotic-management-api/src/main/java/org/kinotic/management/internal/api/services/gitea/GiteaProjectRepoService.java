@@ -11,9 +11,9 @@ import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.services.GiteaGitAccessService;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
-import org.kinotic.management.internal.api.services.GitCommit;
-import org.kinotic.management.internal.api.services.GitFile;
-import org.kinotic.management.internal.api.services.GitTree;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 

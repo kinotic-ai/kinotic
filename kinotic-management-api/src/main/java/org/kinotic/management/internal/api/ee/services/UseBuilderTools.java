@@ -20,8 +20,8 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
-import org.kinotic.management.internal.api.services.GitCommit;
-import org.kinotic.management.internal.api.services.GitFile;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;

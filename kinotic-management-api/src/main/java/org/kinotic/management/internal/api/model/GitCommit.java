@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.services;
+package org.kinotic.management.internal.api.model;
 
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;

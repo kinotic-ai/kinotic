@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.services;
+package org.kinotic.management.internal.api.model;
 
 /**
  * A file of a commit to a project's repository.

@@ -14,7 +14,7 @@ import org.kinotic.domain.api.model.use.UseReviewRead;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseTurnSummary;
+import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;

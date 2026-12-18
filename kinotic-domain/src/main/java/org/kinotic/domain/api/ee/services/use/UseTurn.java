@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.ee.services.use;
 
+import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.trace.Span;

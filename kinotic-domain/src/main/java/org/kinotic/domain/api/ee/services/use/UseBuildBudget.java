@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.ee.services.use;
 
+import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.domain.api.config.KinoticDomainProperties;

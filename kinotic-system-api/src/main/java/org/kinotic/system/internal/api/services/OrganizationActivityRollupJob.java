@@ -17,7 +17,7 @@ import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummar
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
-import org.kinotic.domain.api.model.use.UseTurnSummary;
+import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;

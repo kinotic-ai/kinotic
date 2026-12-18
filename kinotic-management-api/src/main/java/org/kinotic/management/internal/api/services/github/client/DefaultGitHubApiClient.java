@@ -21,9 +21,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.management.api.model.github.GitHubToken;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.management.internal.api.services.GitCommit;
-import org.kinotic.management.internal.api.services.GitFile;
-import org.kinotic.management.internal.api.services.GitTree;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.springframework.stereotype.Component;
 

@@ -3,7 +3,7 @@ package org.kinotic.management.internal.api.ee.services;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.ee.services.use.UseBuildBudget;
-import org.kinotic.domain.api.ee.services.use.UseTokenUsage;
+import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.springframework.ai.chat.client.ChatClient;

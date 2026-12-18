@@ -1,5 +1,8 @@
 package org.kinotic.management.internal.api.services;
 
+import org.kinotic.management.internal.api.model.GitTree;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitCommit;
 import io.vertx.core.Future;
 import java.util.List;
 import org.kinotic.management.api.model.Project;

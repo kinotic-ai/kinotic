@@ -2,7 +2,7 @@ package org.kinotic.test.tests.core.application;
 
 import org.junit.jupiter.api.Test;
 import org.kinotic.domain.api.ee.services.use.UseBuildBudget;
-import org.kinotic.domain.api.ee.services.use.UseTokenUsage;
+import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import org.kinotic.domain.api.ee.services.use.UseUnavailableException;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
