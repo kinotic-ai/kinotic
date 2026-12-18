@@ -71,15 +71,22 @@ public class UseBuildBudgetService {
      * that builds.
      */
     public Future<Void> recordSpend(String organizationId, UseTokenUsage usage) {
-        UseBuildProperties build = properties.getDomain().getUse().getBuild();
-        long cost = microDollars(build.getInputTokenPrice().multiply(BigDecimal.valueOf(usage.input()))
-                                      .add(build.getCacheReadTokenPrice().multiply(BigDecimal.valueOf(usage.cacheRead())))
-                                      .add(build.getCacheWriteTokenPrice().multiply(BigDecimal.valueOf(usage.cacheWrite())))
-                                      .add(build.getOutputTokenPrice().multiply(BigDecimal.valueOf(usage.output())))
-                                      .divide(TOKENS_PRICED));
+        long cost = costOf(usage);
         return cost > 0
                 ? spendRepository.addSpend(organizationId, week(LocalDate.now(ZoneOffset.UTC)), cost)
                 : Future.succeededFuture();
+    }
+
+    /**
+     * @return what the usage costs at the installation's prices for the model that builds, in millionths of a dollar
+     */
+    public long costOf(UseTokenUsage usage) {
+        UseBuildProperties build = properties.getDomain().getUse().getBuild();
+        return microDollars(build.getInputTokenPrice().multiply(BigDecimal.valueOf(usage.input()))
+                                 .add(build.getCacheReadTokenPrice().multiply(BigDecimal.valueOf(usage.cacheRead())))
+                                 .add(build.getCacheWriteTokenPrice().multiply(BigDecimal.valueOf(usage.cacheWrite())))
+                                 .add(build.getOutputTokenPrice().multiply(BigDecimal.valueOf(usage.output())))
+                                 .divide(TOKENS_PRICED));
     }
 
     /**
