@@ -1,6 +1,7 @@
 package org.kinotic.domain.api.ee.services.use;
 
 import io.vertx.core.Future;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.kinotic.core.api.event.CRI;
@@ -11,10 +12,15 @@ import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.domain.api.model.McpCallToolResult;
 import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
@@ -25,7 +31,8 @@ import java.util.function.BiFunction;
  * turn and the call's arguments. A function hinted read-only is called at once. In a turn that is not
  * {@link UseTurn#isConfirmingChanges() confirming changes} so is one that creates or replaces what it is given, which
  * leaves only a function that may remove something waiting for approval; in any other turn every function that
- * changes something is called only once that user approves it.
+ * changes something is called only once that user approves it. The tool's input schema states the shape of every
+ * type an argument has in the place the argument is declared.
  */
 @RequiredArgsConstructor
 public class UseServiceTool implements UseTool {
@@ -33,20 +40,21 @@ public class UseServiceTool implements UseTool {
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(90);
     private static final String APPROVAL_ATTRIBUTE = "kinotic.tool.approval";
     private static final String DECLINED = "The user declined this action. Do not try it again unless they ask.";
+    private static final String DEFINITIONS = "$defs";
+    private static final String REFERENCE = "$ref";
+    private static final String DEFINITION_POINTER = "#/" + DEFINITIONS + "/";
 
     private final McpToolDefinition tool;
     private final BiFunction<UseTurn, String, Future<McpToolDefinition>> callable;
     private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
 
-    @Override
-    public ToolDefinition getToolDefinition() {
-        return ToolDefinition.builder()
-                             .name(tool.getName())
-                             .description(tool.getDescription())
-                             .inputSchema(tool.getInputSchema().toString())
-                             .build();
-    }
+    @Getter(lazy = true)
+    private final ToolDefinition toolDefinition = ToolDefinition.builder()
+                                                                .name(tool.getName())
+                                                                .description(tool.getDescription())
+                                                                .inputSchema(selfContained(tool.getInputSchema()).toString())
+                                                                .build();
 
     @Override
     public Future<String> call(String toolInput, UseTurn turn) {
@@ -110,6 +118,53 @@ public class UseServiceTool implements UseTool {
                           }
                           return answer;
                       });
+        }
+        return ret;
+    }
+
+    // Spring AI's Anthropic model sends a tool's properties and required names and nothing else of its schema, so
+    // a type left under $defs never reaches the model, which then has to guess the shape of the argument
+    private static ObjectNode selfContained(ObjectNode inputSchema) {
+        ObjectNode ret = (ObjectNode) resolved(inputSchema, inputSchema.path(DEFINITIONS), new HashSet<>());
+        ret.remove(DEFINITIONS);
+        return ret;
+    }
+
+    // a copy of the schema with each reference replaced by the definition it points at
+    private static JsonNode resolved(JsonNode schema, JsonNode definitions, Set<String> resolving) {
+        JsonNode ret;
+        if (schema.isObject() && schema.has(REFERENCE)) {
+            String name = StringUtils.removeStart(schema.get(REFERENCE).asString(), DEFINITION_POINTER);
+            ObjectNode definition;
+            if (definitions.path(name).isObject() && resolving.add(name)) {
+                definition = (ObjectNode) resolved(definitions.get(name), definitions, resolving);
+                resolving.remove(name);
+            } else {
+                // a type that holds itself is stated once: its nested occurrence, like a reference that names no
+                // definition, is left an open object
+                definition = JsonNodeFactory.instance.objectNode().put("type", "object");
+            }
+            // what stands beside a reference describes this use of the type, such as a parameter's description
+            for (var keyword : schema.properties()) {
+                if (!keyword.getKey().equals(REFERENCE)) {
+                    definition.set(keyword.getKey(), keyword.getValue());
+                }
+            }
+            ret = definition;
+        } else if (schema.isObject()) {
+            ObjectNode copy = JsonNodeFactory.instance.objectNode();
+            for (var field : schema.properties()) {
+                copy.set(field.getKey(), resolved(field.getValue(), definitions, resolving));
+            }
+            ret = copy;
+        } else if (schema.isArray()) {
+            ArrayNode copy = JsonNodeFactory.instance.arrayNode();
+            for (JsonNode element : schema) {
+                copy.add(resolved(element, definitions, resolving));
+            }
+            ret = copy;
+        } else {
+            ret = schema;
         }
         return ret;
     }

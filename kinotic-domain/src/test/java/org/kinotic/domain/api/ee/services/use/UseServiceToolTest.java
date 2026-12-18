@@ -42,7 +42,8 @@ import static org.mockito.Mockito.when;
  * Covers when {@link UseServiceTool} calls its function: a function hinted read-only is called at once, and
  * any other only after the turn's user approves it, with the call pending until then; a turn that confirms no
  * changes asks only before a function that may remove something. Every call is dispatched as the turn's participant,
- * and recorded with its turn.
+ * and recorded with its turn. Also covers the input schema the tool gives the assistant, which states each type an
+ * argument refers to in the argument's own place.
  */
 class UseServiceToolTest {
 
@@ -207,6 +208,59 @@ class UseServiceToolTest {
     }
 
     // a tool whose function the directory resolves, at call time, with the annotations
+    @Test
+    void statesEachReferencedTypeInTheArgumentThatRefersToIt() {
+        String inputSchema = toolWithInputSchema("""
+                {"type": "object",
+                 "properties": {"applicationId": {"type": "string"},
+                                "pageable": {"$ref": "#/$defs/Pageable", "description": "The page to return"}},
+                 "required": ["applicationId"],
+                 "$defs": {"Order": {"type": "object", "properties": {"property": {"type": "string"}}},
+                           "Pageable": {"type": "object",
+                                        "properties": {"pageSize": {"type": "integer"}, "sort": {"$ref": "#/$defs/Sort"}},
+                                        "required": ["pageSize"]},
+                           "Sort": {"type": "object",
+                                    "properties": {"orders": {"type": "array", "items": {"$ref": "#/$defs/Order"}}}}}}
+                """).getToolDefinition().inputSchema();
+
+        assertEquals(jsonMapper.readTree("""
+                {"type": "object",
+                 "properties": {"applicationId": {"type": "string"},
+                                "pageable": {"type": "object",
+                                             "properties": {"pageSize": {"type": "integer"},
+                                                            "sort": {"type": "object",
+                                                                     "properties": {"orders": {"type": "array",
+                                                                                               "items": {"type": "object",
+                                                                                                         "properties": {"property": {"type": "string"}}}}}}},
+                                             "required": ["pageSize"],
+                                             "description": "The page to return"}},
+                 "required": ["applicationId"]}
+                """), jsonMapper.readTree(inputSchema));
+    }
+
+    @Test
+    void statesATypeThatHoldsItselfOnceAndLeavesItsNestedOccurrenceOpen() {
+        String inputSchema = toolWithInputSchema("""
+                {"type": "object",
+                 "properties": {"folder": {"$ref": "#/$defs/Folder"}},
+                 "$defs": {"Folder": {"type": "object",
+                                      "properties": {"name": {"type": "string"},
+                                                     "children": {"type": "array", "items": {"$ref": "#/$defs/Folder"}}}}}}
+                """).getToolDefinition().inputSchema();
+
+        assertEquals(jsonMapper.readTree("""
+                {"type": "object",
+                 "properties": {"folder": {"type": "object",
+                                           "properties": {"name": {"type": "string"},
+                                                          "children": {"type": "array", "items": {"type": "object"}}}}}}
+                """), jsonMapper.readTree(inputSchema));
+    }
+
+    private UseServiceTool toolWithInputSchema(String inputSchema) {
+        McpToolDefinition definition = definition(new McpToolAnnotations()).setInputSchema((ObjectNode) jsonMapper.readTree(inputSchema));
+        return new UseServiceTool(definition, (turn, toolInput) -> Future.succeededFuture(definition), toolDispatcher, jsonMapper);
+    }
+
     private UseServiceTool tool(McpToolAnnotations annotations) {
         return tool(annotations, "deleteOrder");
     }
