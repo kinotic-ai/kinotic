@@ -35,6 +35,7 @@ import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.services.OrganizationActivityService;
@@ -160,6 +161,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
         assertEquals(1, history.size(), "the rollup records one snapshot of the day");
         assertEquals(1, history.getFirst().getApplicationCount());
+        assertTrue(reached(ActivityFunnelStepType.WITH_APPLICATION), "the organization is listed among those with an application");
+        assertFalse(reached(ActivityFunnelStepType.ACTIVE_LAST_7_DAYS), "it is not listed among the active ones");
+        assertFalse(reached(ActivityFunnelStepType.BUILT_WITH_KIN), "Kin took no turn building for it");
         assertTrue(await(organizationActivities.findActiveTrend(new Date(0))).stream()
                                                                              .anyMatch(point -> point.getOrganizationCount() >= 1));
 
@@ -196,10 +200,18 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(Date.from(now.minus(Duration.ofDays(10))), activity.getFirstBuiltWithKin(),
                      "the earliest turn of the 30 days dates the organization's first build");
         assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getBuiltWithKinCount() >= 1);
+        assertTrue(reached(ActivityFunnelStepType.BUILT_WITH_KIN), "the organization is listed among those that built with Kin");
+        assertFalse(reached(ActivityFunnelStepType.LLM_CONNECTED), "none of its users connected an LLM assistant");
         List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
         assertEquals(1, history.size());
         assertEquals(1, history.getFirst().getBuilderTurnsLast7Days(), "the day's snapshot carries the week's builder turns");
         assertEquals(1, history.getFirst().getFlaggedBuilderTurnsLast7Days());
+    }
+
+    // whether the list of the organizations that reached the step names the fixture's organization
+    private boolean reached(ActivityFunnelStepType step) throws Exception {
+        return await(organizationActivities.search(organization.getName(), null, step, Pageable.create(0, 100, null)))
+                .getContent().stream().anyMatch(activity -> activity.getId().equals(organization.getId()));
     }
 
     private static UseTurnRecord turn(Instant started, long outputTokens) {
@@ -270,12 +282,12 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         Date afterSignUp = Date.from(Instant.now().plus(Duration.ofDays(1)));
         Pageable pageable = Pageable.create(0, 100, null);
 
-        assertTrue(await(organizationActivities.findAll(beforeSignUp, pageable)).getContent().stream()
+        assertTrue(await(organizationActivities.findAll(beforeSignUp, null, pageable)).getContent().stream()
                                                                                  .anyMatch(a -> a.getId().equals(organization.getId())),
                    "a period that starts before the sign-up includes the organization");
-        assertTrue(await(organizationActivities.findAll(afterSignUp, pageable)).getContent().isEmpty(),
+        assertTrue(await(organizationActivities.findAll(afterSignUp, null, pageable)).getContent().isEmpty(),
                    "a period that starts after every sign-up includes no organization");
-        assertTrue(await(organizationActivities.search(organization.getName(), beforeSignUp, pageable)).getContent().stream()
+        assertTrue(await(organizationActivities.search(organization.getName(), beforeSignUp, null, pageable)).getContent().stream()
                                                                                                          .anyMatch(a -> a.getId().equals(organization.getId())));
         assertEquals(0, await(organizationActivities.findSummary(afterSignUp)).getFunnel().getOrganizationCount());
         assertTrue(await(organizationActivities.findSummary(beforeSignUp)).getFunnel().getOrganizationCount() >= 1);
