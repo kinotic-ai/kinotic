@@ -106,20 +106,15 @@
       </template>
 
       <template #item.llmFirstConnected="{ item }">
-        <TableChip :icon="BrainCircuit">
-          <span :class="['h-2 w-2 rounded-full', item.llmConnectionCount > 0 ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
-          {{ item.llmConnectionCount > 0 ? item.llmConnectionCount + ' connected' : 'Not connected' }}
+        <TableChip v-if="item.llmConnectionCount > 0" :icon="BrainCircuit">
+          <span class="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />
+          {{ item.llmConnectionCount }} connected
         </TableChip>
+        <span v-else class="text-xs text-muted-color">None</span>
       </template>
 
       <template #item.applicationCount="{ item }">
         <TableChip :icon="LayoutGrid">{{ item.applicationCount }} {{ item.applicationCount === 1 ? 'app' : 'apps' }}</TableChip>
-      </template>
-
-      <template #item.applicationUserCallsLast7Days="{ item }">
-        <TableChip :icon="Users" v-tooltip.top="`Calls by ${item.memberCount} members and ${item.applicationUserCount} app users`">
-          {{ item.memberCallsLast7Days }} / {{ item.applicationUserCallsLast7Days }}
-        </TableChip>
       </template>
 
       <template #item.builderTurnsLast7Days="{ item }">
@@ -136,7 +131,8 @@
       </template>
 
       <template #item.active="{ item }">
-        <TableChip :icon="Activity" v-tooltip.top="`${item.llmCallsLast7Days} LLM tool calls`">
+        <TableChip :icon="Activity"
+                   v-tooltip.top="`In the last 7 days: ${item.memberCallsLast7Days} calls by its ${item.memberCount} members, ${item.applicationUserCallsLast7Days} by its ${item.applicationUserCount} app users, ${item.llmCallsLast7Days} LLM tool calls`">
           <span :class="['h-2 w-2 rounded-full', item.active ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
           {{ item.active ? 'Active' : 'Idle' }}
         </TableChip>
@@ -166,7 +162,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
@@ -244,16 +240,16 @@ const TREND_DAYS = 30
 // the newest organizations first
 const DEFAULT_SORT = [new Order('created', Direction.DESC)]
 
+// eight columns are what fit beside the sidebar with every label and pill on one line
 const headers: CrudHeader[] = [
-  { field: 'organizationName', header: 'Organization', sortable: true, width: '20%' },
-  { field: 'created', header: 'Signed up', sortable: true, optional: true, width: '10%' },
-  { field: 'milestones', header: 'Milestones', sortable: false, width: '8%' },
-  { field: 'applicationCount', header: 'Apps', sortable: true, optional: true, width: '7%' },
+  { field: 'organizationName', header: 'Organization', sortable: true, width: '19%' },
+  { field: 'created', header: 'Signed up', sortable: true, optional: true, width: '15%' },
+  { field: 'milestones', header: 'Milestones', sortable: false, width: '9%' },
+  { field: 'applicationCount', header: 'Apps', sortable: true, optional: true, width: '8%' },
   { field: 'builderTurnsLast7Days', header: 'Kin builds 7d', sortable: true, optional: true, width: '14%' },
-  { field: 'llmFirstConnected', header: 'Own LLM', sortable: true, optional: true, width: '11%' },
-  { field: 'applicationUserCallsLast7Days', header: 'Member / app user calls 7d', sortable: true, optional: true, width: '11%' },
-  { field: 'active', header: 'Last 7 days', sortable: true, optional: true, width: '9%' },
-  { field: 'lastSignedIn', header: 'Last sign-in', sortable: true, optional: true, width: '10%' }
+  { field: 'llmFirstConnected', header: 'Own LLM', sortable: true, optional: true, width: '12%' },
+  { field: 'active', header: 'Activity', sortable: true, optional: true, width: '8%' },
+  { field: 'lastSignedIn', header: 'Last sign-in', sortable: true, optional: true, width: '15%' }
 ]
 
 const route = useRoute()

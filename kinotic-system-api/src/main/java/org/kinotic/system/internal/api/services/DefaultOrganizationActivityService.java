@@ -167,6 +167,9 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         if (activity.getApplicationCount() > 0) {
             funnel.setWithApplicationCount(funnel.getWithApplicationCount() + 1);
         }
+        if (activity.getProjectCount() > 0) {
+            funnel.setWithProjectCount(funnel.getWithProjectCount() + 1);
+        }
         if (activity.isActive()) {
             funnel.setActiveLast7DaysCount(funnel.getActiveLast7DaysCount() + 1);
         }

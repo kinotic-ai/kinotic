@@ -114,6 +114,9 @@ export interface OrganizationActivity extends Identifiable<string> {
     /** When the rollups first counted an application of the organization, or null when none has. */
     firstApplicationCreated: string | null
 
+    /** When the rollups first counted a project of the organization, or null when none has. */
+    firstProjectCreated: string | null
+
     /** When the organization's first project deploy started, or null when none has. */
     firstDeployed: string | null
 

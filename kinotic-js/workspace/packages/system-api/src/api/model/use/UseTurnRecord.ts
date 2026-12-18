@@ -87,6 +87,12 @@ export interface UseTurnRecord {
     outputTokens: number
 
     /**
+     * What the turn's tokens cost at the installation's prices for the model that builds, in millionths of a
+     * dollar; null for a turn answered through another LLM configuration.
+     */
+    costMicroDollars: number | null
+
+    /**
      * The answers the model gave in the turn, in the order it was asked for them; empty in a list of reviews.
      */
     modelCalls: UseModelCall[]
