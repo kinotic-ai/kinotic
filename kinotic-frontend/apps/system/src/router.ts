@@ -185,31 +185,31 @@ const routes: RouteRecordRaw[] = [
                 name: 'system-users',
                 path: 'members/users',
                 component: () => import('./pages/MembersPage.vue'),
-                meta: { sidebar: consoleItem('Users', Users, 80, 'Access') }
+                meta: { sidebar: consoleItem('Users', Users, 80, 'Security') }
             },
             {
                 name: 'system-machines',
                 path: 'members/machines',
                 component: () => import('./pages/MachinesPage.vue'),
-                meta: { sidebar: consoleItem('Machines', Cpu, 85, 'Access') }
+                meta: { sidebar: consoleItem('Machines', Cpu, 85, 'Security') }
             },
             {
                 name: 'sign-in-providers',
                 path: 'sign-in-providers',
                 component: () => import('./pages/SignInProvidersPage.vue'),
-                meta: { sidebar: consoleItem('Sign-in providers', LogIn, 90, 'Access') }
+                meta: { sidebar: consoleItem('Sign-in providers', LogIn, 90, 'Security') }
+            },
+            {
+                name: 'advisories',
+                path: 'advisories',
+                component: () => import('./pages/AdvisoriesPage.vue'),
+                meta: { sidebar: consoleItem('Advisory database', Database, 95, 'Security') }
             },
             {
                 name: 'llm-configurations',
                 path: 'llm-configurations',
                 component: () => import('./pages/LlmConfigurationsPage.vue'),
                 meta: { sidebar: consoleItem('LLM configurations', BrainCircuit, 100, 'Settings') }
-            },
-            {
-                name: 'advisories',
-                path: 'advisories',
-                component: () => import('./pages/AdvisoriesPage.vue'),
-                meta: { sidebar: consoleItem('Advisory database', Database, 105, 'Settings') }
             },
             {
                 name: 'license',
