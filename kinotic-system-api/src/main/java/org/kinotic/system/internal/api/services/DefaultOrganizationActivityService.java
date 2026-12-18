@@ -27,10 +27,12 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -70,9 +72,9 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         Validate.notNull(since, "since cannot be null");
         return CursorPaging.readAll(pageable -> snapshotRepository.findSince(organizationId, since, pageable),
                                     SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")))
-                           .map(snapshots -> snapshots.stream()
-                                                      .sorted(Comparator.comparing(OrganizationActivitySnapshot::getDay))
-                                                      .toList());
+                           .map(snapshots -> oneOfEachDay(snapshots).stream()
+                                                                     .sorted(Comparator.comparing(OrganizationActivitySnapshot::getDay))
+                                                                     .toList());
     }
 
     @Override
@@ -80,10 +82,20 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         Validate.notNull(since, "since cannot be null");
         return CursorPaging.readAll(pageable -> snapshotRepository.findSince(null, since, pageable),
                                     SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")))
-                           .map(DefaultOrganizationActivityService::trendOf);
+                           .map(snapshots -> trendOf(oneOfEachDay(snapshots)));
     }
 
-    private static List<OrganizationActivityTrendPoint> trendOf(List<OrganizationActivitySnapshot> snapshots) {
+    // the stream refuses a repeated id only within its write index, so a rerun after a rollover can append a
+    // second snapshot of the same organization and day; the first one read is kept
+    private static Collection<OrganizationActivitySnapshot> oneOfEachDay(List<OrganizationActivitySnapshot> snapshots) {
+        Map<String, OrganizationActivitySnapshot> byId = new LinkedHashMap<>();
+        for (OrganizationActivitySnapshot snapshot : snapshots) {
+            byId.putIfAbsent(snapshot.getId(), snapshot);
+        }
+        return byId.values();
+    }
+
+    private static List<OrganizationActivityTrendPoint> trendOf(Collection<OrganizationActivitySnapshot> snapshots) {
         Map<Date, OrganizationActivityTrendPoint> byDay = new TreeMap<>();
         for (OrganizationActivitySnapshot snapshot : snapshots) {
             OrganizationActivityTrendPoint point = byDay.computeIfAbsent(snapshot.getDay(),
