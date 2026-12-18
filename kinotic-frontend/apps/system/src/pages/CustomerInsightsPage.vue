@@ -15,10 +15,12 @@
     <Message v-if="error" severity="error" class="mb-4" :closable="false">{{ error }}</Message>
 
     <div class="flex flex-col gap-4">
-      <!-- the funnel: each card counts the organizations that reached its step -->
-      <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <!-- the funnel: each card counts the organizations that reached its step, and lists them in the table below -->
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <StatCard v-for="step in funnel" :key="step.label" :icon="step.icon" :tint="step.tint" :label="step.label"
-                  :value="step.count" :detail="step.detail" :loading="step.count === null && !error" />
+                  :value="step.count" :detail="step.detail" :loading="step.count === null && !error"
+                  :to="{ query: { ...route.query, step: step.type ?? undefined } }"
+                  :class="step.type === stepFilter ? 'ring-2 ring-primary-400' : ''" />
       </div>
 
       <!-- where and on what the founders signed up -->
@@ -43,8 +45,9 @@
             <tr>
               <th class="px-5 py-2 font-medium">Ad</th>
               <th class="px-3 py-2 text-right font-medium">Sign-ups</th>
-              <th class="px-3 py-2 text-right font-medium">LLM</th>
               <th class="px-3 py-2 text-right font-medium">App</th>
+              <th class="px-3 py-2 text-right font-medium">Kin build</th>
+              <th class="px-3 py-2 text-right font-medium">Own LLM</th>
               <th class="px-5 py-2 text-right font-medium">Active</th>
             </tr>
           </thead>
@@ -52,12 +55,13 @@
             <tr v-for="ad in summary?.funnelByCampaign ?? []" :key="adLabel(ad)">
               <td class="px-5 py-2.5 text-surface-700 dark:text-surface-200">{{ adLabel(ad) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums font-medium text-surface-950 dark:text-surface-0">{{ ad.funnel.organizationCount }}</td>
-              <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.llmConnectedCount, ad.funnel) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.withApplicationCount, ad.funnel) }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.builtWithKinCount, ad.funnel) }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.llmConnectedCount, ad.funnel) }}</td>
               <td class="px-5 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.activeLast7DaysCount, ad.funnel) }}</td>
             </tr>
             <tr v-if="(summary?.funnelByCampaign ?? []).length === 0">
-              <td colspan="5" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
+              <td colspan="6" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
             </tr>
           </tbody>
         </table>
@@ -65,6 +69,11 @@
 
       <ActiveOrganizationsChart :points="trend" :days="TREND_DAYS" />
 
+    <div ref="organizations" class="flex scroll-mt-4 flex-col gap-3">
+    <div v-if="stepFilter" class="flex items-center gap-2 text-sm">
+      <span class="text-muted-color">Only the organizations that reached</span>
+      <Chip :label="funnel.find(step => step.type === stepFilter)?.label" removable @remove="stepFilter = null" />
+    </div>
     <CrudTable
       ref="crudTable"
       :headers="headers"
@@ -92,6 +101,10 @@
         <TimePill :date="item.created" />
       </template>
 
+      <template #item.milestones="{ item }">
+        <TableChip :icon="Milestone" v-tooltip.top="'Milestones reached after signing up'">{{ milestonesReached(item) }}</TableChip>
+      </template>
+
       <template #item.llmFirstConnected="{ item }">
         <TableChip :icon="BrainCircuit">
           <span :class="['h-2 w-2 rounded-full', item.llmConnectionCount > 0 ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
@@ -109,8 +122,21 @@
         </TableChip>
       </template>
 
+      <template #item.builderTurnsLast7Days="{ item }">
+        <RouterLink v-if="item.firstBuiltWithKin" :to="builderReviewsPath(item.id)" class="hover:underline" @click.stop>
+          <TableChip :icon="Hammer"
+                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. Opens its builder conversations.`">
+            {{ item.builderTurnsLast7Days }} {{ item.builderTurnsLast7Days === 1 ? 'turn' : 'turns' }}
+            <span v-if="item.flaggedBuilderTurnsLast7Days > 0" class="font-semibold text-orange-600 dark:text-orange-300">
+              · {{ item.flaggedBuilderTurnsLast7Days }} flagged
+            </span>
+          </TableChip>
+        </RouterLink>
+        <span v-else class="text-xs text-muted-color">None</span>
+      </template>
+
       <template #item.active="{ item }">
-        <TableChip :icon="Activity" v-tooltip.top="`${item.llmCallsLast7Days} LLM tool calls, ${item.assistantTurnsLast7Days} assistant turns`">
+        <TableChip :icon="Activity" v-tooltip.top="`${item.llmCallsLast7Days} LLM tool calls`">
           <span :class="['h-2 w-2 rounded-full', item.active ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
           {{ item.active ? 'Active' : 'Idle' }}
         </TableChip>
@@ -122,9 +148,11 @@
       </template>
     </CrudTable>
     </div>
+    </div>
 
     <OrganizationInsightDrawer :activity="selected" @close="selected = null"
-                               @open="id => router.push(organizationPath(id))" />
+                               @open="id => router.push(organizationPath(id))"
+                               @reviews="id => router.push(builderReviewsPath(id))" />
 
     <p v-if="summary?.rolledUp" class="mt-3 text-xs text-muted-color">
       Rolled up <TimePill :date="summary.rolledUp" />
@@ -133,14 +161,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Component } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Globe, LayoutGrid, Megaphone, MonitorSmartphone, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
-import { DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
+import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
 import {
   CrudTable,
   DashboardSection,
@@ -158,9 +187,13 @@ import {
 
 import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
+import { builderReviewsPath, formatDollars, formatTokens } from '@/util/builderReview'
+import { milestonesReached } from '@/util/organizationMilestones'
 import { organizationPath } from '@/util/scope'
 
 interface FunnelStep {
+  /** The step the card lists the organizations of, or null for every organization that signed up. */
+  type: ActivityFunnelStepType | null
   label: string
   icon: Component
   tint: string
@@ -212,16 +245,27 @@ const TREND_DAYS = 30
 const DEFAULT_SORT = [new Order('created', Direction.DESC)]
 
 const headers: CrudHeader[] = [
-  { field: 'organizationName', header: 'Organization', sortable: true, width: '24%' },
-  { field: 'created', header: 'Signed up', sortable: true, optional: true, width: '12%' },
-  { field: 'llmFirstConnected', header: 'LLM', sortable: true, optional: true, width: '14%' },
-  { field: 'applicationCount', header: 'Apps', sortable: true, optional: true, width: '10%' },
-  { field: 'applicationUserCallsLast7Days', header: 'Member / app user calls 7d', sortable: true, optional: true, width: '14%' },
-  { field: 'active', header: 'Last 7 days', sortable: true, optional: true, width: '13%' },
-  { field: 'lastSignedIn', header: 'Last sign-in', sortable: true, optional: true, width: '13%' }
+  { field: 'organizationName', header: 'Organization', sortable: true, width: '20%' },
+  { field: 'created', header: 'Signed up', sortable: true, optional: true, width: '10%' },
+  { field: 'milestones', header: 'Milestones', sortable: false, width: '8%' },
+  { field: 'applicationCount', header: 'Apps', sortable: true, optional: true, width: '7%' },
+  { field: 'builderTurnsLast7Days', header: 'Kin builds 7d', sortable: true, optional: true, width: '14%' },
+  { field: 'llmFirstConnected', header: 'Own LLM', sortable: true, optional: true, width: '11%' },
+  { field: 'applicationUserCallsLast7Days', header: 'Member / app user calls 7d', sortable: true, optional: true, width: '11%' },
+  { field: 'active', header: 'Last 7 days', sortable: true, optional: true, width: '9%' },
+  { field: 'lastSignedIn', header: 'Last sign-in', sortable: true, optional: true, width: '10%' }
 ]
 
+const route = useRoute()
 const router = useRouter()
+const organizations = ref<HTMLElement | null>(null)
+
+// the funnel step whose organizations the table lists, kept in the address so a card links to it
+const stepFilter = computed<ActivityFunnelStepType | null>({
+  get: () => Object.values(ActivityFunnelStepType).includes(route.query.step as ActivityFunnelStepType)
+      ? route.query.step as ActivityFunnelStepType : null,
+  set: value => { router.replace({ query: { ...route.query, step: value ?? undefined } }) }
+})
 const summary = ref<OrganizationActivitySummary | null>(null)
 const error = ref<string | null>(null)
 const period = ref<Period>(PERIODS[PERIODS.length - 1]!)
@@ -238,8 +282,8 @@ const { tableSearch, dataSource, refreshTable } = useCrudTablePage(load)
 async function load(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
   const since = signedUpSince()
   const page = searchText
-      ? await Kinotic.organizationActivities.search(searchText, since, pageable)
-      : await Kinotic.organizationActivities.findAll(since, pageable)
+      ? await Kinotic.organizationActivities.search(searchText, since, stepFilter.value, pageable)
+      : await Kinotic.organizationActivities.findAll(since, stepFilter.value, pageable)
   const rows: Page<DescriptiveIdentifiable> = { content: page.content ?? [], totalElements: page.totalElements, cursor: undefined }
   return new FunctionalIterablePage(pageable, rows, (next: Pageable) => load(next, searchText))
 }
@@ -248,10 +292,11 @@ const funnel = computed<FunnelStep[]>(() => {
   const value = summary.value?.funnel
   const share = (count: number | undefined) => value ? `${percentOf(count ?? 0, value)} of sign-ups` : undefined
   return [
-    { label: 'Signed up', icon: Building2, tint: TINTS.ink, count: value?.organizationCount ?? null, detail: value ? 'Founders who created an organization' : undefined },
-    { label: 'Connected an LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
-    { label: 'Created an app', icon: LayoutGrid, tint: TINTS.blue, count: value?.withApplicationCount ?? null, detail: share(value?.withApplicationCount) },
-    { label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
+    { type: null, label: 'Signed up', icon: Building2, tint: TINTS.ink, count: value?.organizationCount ?? null, detail: value ? 'Founders who created an organization' : undefined },
+    { type: ActivityFunnelStepType.WITH_APPLICATION, label: 'Created an app', icon: LayoutGrid, tint: TINTS.blue, count: value?.withApplicationCount ?? null, detail: share(value?.withApplicationCount) },
+    { type: ActivityFunnelStepType.BUILT_WITH_KIN, label: 'Built with Kin', icon: Hammer, tint: TINTS.orange, count: value?.builtWithKinCount ?? null, detail: share(value?.builtWithKinCount) },
+    { type: ActivityFunnelStepType.LLM_CONNECTED, label: 'Connected own LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
+    { type: ActivityFunnelStepType.ACTIVE_LAST_7_DAYS, label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
   ]
 })
 
@@ -316,6 +361,13 @@ async function loadSummary() {
 watch(period, () => {
   void loadSummary()
   refreshTable()
+})
+
+// a card lists its organizations in the table, which is below the charts, so bring it into view
+watch(() => route.query.step, async () => {
+  refreshTable()
+  await nextTick()
+  organizations.value?.scrollIntoView({ behavior: 'smooth' })
 })
 
 async function loadTrend() {

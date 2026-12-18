@@ -1,0 +1,185 @@
+<template>
+  <div class="flex flex-col">
+    <PageHeader title="Builder conversations"
+                description="Every conversation in which an organization builds an application with Kin, the most recently continued first. Opening one is recorded.">
+      <template #actions>
+        <Button label="Refresh" icon="pi pi-refresh" severity="secondary" outlined @click="refresh" />
+      </template>
+    </PageHeader>
+
+    <div v-if="organizationFilter" class="mb-3 flex items-center gap-2 text-sm">
+      <span class="text-muted-color">Only the conversations of</span>
+      <Chip :label="organizationFilter" removable @remove="organizationFilter = null" />
+    </div>
+
+    <StatusChips v-model="flagFilter" :chips="chips" class="mb-4" />
+
+    <CrudTable
+      ref="crudTable"
+      :headers="headers"
+      :data-source="dataSource"
+      :search="tableSearch"
+      @update:search="tableSearch = $event"
+      :is-show-add-new="false"
+      :disable-modifications="true"
+      empty-state-text="No builder conversations"
+      @on-row-click="row => router.push(builderReviewPath((row as ReviewRow).organizationId, row.id))"
+    >
+      <template #item.title="{ item }">
+        <span class="block min-w-0">
+          <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0" v-tooltip.top="item.title">{{ item.title }}</span>
+          <span class="block truncate text-xs text-muted-color">{{ item.organizationId }} / {{ item.applicationId }}</span>
+        </span>
+      </template>
+
+      <template #item.turns="{ item }">
+        <TableChip :icon="MessagesSquare">{{ item.turns }} {{ item.turns === 1 ? 'turn' : 'turns' }}</TableChip>
+      </template>
+
+      <template #item.lastOutcome="{ item }">
+        <Tag :value="outcomeLabel(item.lastOutcome)" :severity="outcomeSeverity(item.lastOutcome)" />
+      </template>
+
+      <template #item.flags="{ item }">
+        <span class="flex flex-wrap gap-1">
+          <Tag v-for="flag in item.flags" :key="flag" :value="FLAGS[flag as UseTurnFlagType].label"
+               :severity="FLAGS[flag as UseTurnFlagType].severity" v-tooltip.top="FLAGS[flag as UseTurnFlagType].description" />
+        </span>
+      </template>
+
+      <template #item.tokens="{ item }">
+        <span class="tabular-nums">{{ formatTokens(item.tokens) }}</span>
+      </template>
+
+      <template #item.updated="{ item }">
+        <TimePill :date="item.updated" />
+      </template>
+    </CrudTable>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Button from 'primevue/button'
+import Chip from 'primevue/chip'
+import Tag from 'primevue/tag'
+import { MessagesSquare } from '@lucide/vue'
+
+import { Kinotic, Pageable } from '@kinotic-ai/core'
+import type { UseTurnOutcome } from '@kinotic-ai/app-api'
+import { UseTurnFlagType, type UseConversationReview } from '@kinotic-ai/system-api'
+import {
+  CrudTable,
+  filteredPageLoader,
+  pageNumberOf,
+  PageHeader,
+  StatusChips,
+  TableChip,
+  TimePill,
+  useCrudTablePage,
+  type CrudHeader,
+  type DescriptiveIdentifiable,
+  type StatusChip
+} from '@kinotic-ai/frontend-common'
+
+import { builderReviewPath, FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
+
+/**
+ * The conversations in which applications are built with Kin, across every organization, for the
+ * system users who improve the builder. A chip narrows the list to the conversations with a turn
+ * that carries its flag, and the {@code organization} query parameter to one organization's.
+ */
+
+/** One row: a conversation with what its turns add up to. */
+interface ReviewRow extends DescriptiveIdentifiable {
+  id: string
+  organizationId: string
+  applicationId: string
+  title: string
+  turns: number
+  lastOutcome: UseTurnOutcome
+  flags: UseTurnFlagType[]
+  tokens: number
+  updated: string
+}
+
+const headers: CrudHeader[] = [
+  { field: 'title', header: 'Conversation', sortable: false, width: '30%' },
+  { field: 'turns', header: 'Turns', sortable: false, optional: true, width: '10%' },
+  { field: 'lastOutcome', header: 'Last turn', sortable: false, width: '12%' },
+  { field: 'flags', header: 'Flags', sortable: false, width: '22%' },
+  { field: 'tokens', header: 'Tokens', sortable: false, optional: true, width: '8%' },
+  { field: 'updated', header: 'Updated', sortable: false, optional: true, width: '18%' }
+]
+
+const route = useRoute()
+const router = useRouter()
+
+const flagFilter = computed<UseTurnFlagType | null>({
+  get: () => FLAG_ORDER.includes(route.query.flag as UseTurnFlagType) ? route.query.flag as UseTurnFlagType : null,
+  set: value => { router.replace({ query: { ...route.query, flag: value ?? undefined } }) }
+})
+
+const organizationFilter = computed<string | null>({
+  get: () => typeof route.query.organization === 'string' && route.query.organization ? route.query.organization : null,
+  set: value => { router.replace({ query: { ...route.query, organization: value ?? undefined } }) }
+})
+
+/** How many conversations there are in all, and with each flag. */
+const counts = ref<{ total: number, byFlag: Record<string, number> } | null>(null)
+
+const chips = computed<StatusChip[]>(() => [
+  { label: 'All', value: null, count: counts.value?.total },
+  ...FLAG_ORDER.map(flag => ({
+    label: FLAGS[flag].label,
+    value: flag,
+    count: counts.value?.byFlag[flag],
+    severity: FLAGS[flag].severity
+  }))
+])
+
+// The search narrows the page the server returned; the server orders the reviews itself, the most recently
+// continued first
+const { tableSearch, dataSource, refreshTable } = useCrudTablePage(
+  filteredPageLoader((pageable: Pageable) => Kinotic.useReviews.findReviews(organizationFilter.value, flagFilter.value,
+                                                                           Pageable.create(pageNumberOf(pageable), pageable.pageSize)),
+                     toRow,
+                     row => [row.title, row.organizationId, row.applicationId])
+)
+
+function toRow(review: UseConversationReview): ReviewRow {
+  return {
+    id: review.id,
+    organizationId: review.organizationId,
+    applicationId: review.applicationId,
+    title: review.title ?? 'Untitled',
+    turns: review.turns.length,
+    lastOutcome: review.turns[review.turns.length - 1].outcome,
+    flags: FLAG_ORDER.filter(flag => review.flags.includes(flag)),
+    tokens: totalTokens(review.turns),
+    updated: review.updated
+  }
+}
+
+// One-row pages, whose totalElements carries the whole count
+async function count() {
+  const firstPage = Pageable.create(0, 1)
+  try {
+    const [total, ...byFlag] = await Promise.all([null, ...FLAG_ORDER].map(
+        flag => Kinotic.useReviews.findReviews(organizationFilter.value, flag, firstPage).then(page => page.totalElements ?? 0)))
+    counts.value = { total, byFlag: Object.fromEntries(FLAG_ORDER.map((flag, index) => [flag, byFlag[index]])) }
+  } catch {
+    // The chips keep their last counts; the table reports the failure itself
+  }
+}
+
+function refresh() {
+  refreshTable()
+  count()
+}
+
+watch(flagFilter, refreshTable)
+watch(organizationFilter, refresh)
+onMounted(count)
+</script>
