@@ -66,7 +66,7 @@ public class OpenFgaService {
     // how long a listing is waited on before it is given up: past the engine's deadline by the time a whole listing
     // takes to arrive. The client's own timeout ends with the response's headers, so it bounds no listing the engine
     // has begun to answer
-    private static final long LIST_TIMEOUT_MILLIS = 5_000;
+    static final long LIST_TIMEOUT_MILLIS = 5_000;
 
     private final OpenFgaApi api;
     private final CancellableStreamedListObjectsApi streamedListObjectsApi;

@@ -314,7 +314,7 @@ class OpenFgaIntegrationTest {
         RelationshipTuple bob = new RelationshipTuple("user:bob", "member", "tenant:" + store);
         DefaultAuthzStoreService elsewhere = new DefaultAuthzStoreService(fga, properties, vertx, engineStores);
         DefaultRelationshipService relationshipsElsewhere = new DefaultRelationshipService(fga, elsewhere, locks, eventService, vertx);
-        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere);
+        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere, new DefaultRolePermissionsService(fga, elsewhere));
         String storeId = await(storeService.ensureStore(store));
         String modelId = await(storeService.ensureModel(store, model));
         await(relationshipService.ensure(store, List.of(bob)));
@@ -346,7 +346,7 @@ class OpenFgaIntegrationTest {
     void aCheckOnARelationTheKeptVersionLacksIsAnsweredByTheNewest() throws Exception {
         String store = "grown-" + System.nanoTime();
         DefaultAuthzStoreService elsewhere = new DefaultAuthzStoreService(fga, properties, vertx, engineStores);
-        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere);
+        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere, new DefaultRolePermissionsService(fga, elsewhere));
         await(storeService.ensureStore(store));
         String modelId = await(storeService.ensureModel(store, generator.applicationModel(List.of(), List.of())));
         // another node read the store's version before the model grew
@@ -747,7 +747,8 @@ class OpenFgaIntegrationTest {
         KinoticAuthzProperties proxied = new KinoticAuthzProperties();
         proxied.getAuthz().setApiUrl("http://127.0.0.1:" + proxy.actualPort());
         OpenFgaService proxiedFga = new OpenFgaService(proxied);
-        return new DefaultAccessCheckService(proxiedFga, new DefaultAuthzStoreService(proxiedFga, proxied, vertx, engineStores));
+        DefaultAuthzStoreService stores = new DefaultAuthzStoreService(proxiedFga, proxied, vertx, engineStores);
+        return new DefaultAccessCheckService(proxiedFga, stores, new DefaultRolePermissionsService(proxiedFga, stores));
     }
 
     // An HTTP server passing every request to the engine and its answer back, but a listing while a fault is set;
@@ -1026,8 +1027,8 @@ class OpenFgaIntegrationTest {
         String tenant = "tenant:north-unannounced";
         await(relationshipService.ensure(store, List.of(new RelationshipTuple("application:crm-unannounced", "application", tenant))));
         // a node that consumes no event, as one the announcement of a grant fails to reach
-        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(
-                fga, new DefaultAuthzStoreService(fga, properties, vertx, engineStores));
+        DefaultAuthzStoreService elsewhere = new DefaultAuthzStoreService(fga, properties, vertx, engineStores);
+        DefaultAccessCheckService checksElsewhere = new DefaultAccessCheckService(fga, elsewhere, new DefaultRolePermissionsService(fga, elsewhere));
         RelationshipTuple reads = new RelationshipTuple("user:sally-unannounced", "entity_definition_can_read", tenant);
         // the node lists the roles the user holds, none, and keeps the list
         assertFalse(await(checksElsewhere.explain(store, model, reads, List.of(), List.of())).allowed());
@@ -1248,6 +1249,38 @@ class OpenFgaIntegrationTest {
         assertTrue(holdsOnRows(store, "user:bob-named", "can_delete", "crm.item", "north"));
         // in step already: nothing is written
         await(rolePermissions.ensureRole(store, "tenant.accountant", edited));
+        await(storeService.deleteStore(store));
+    }
+
+    @Test
+    void aListingHoldsTheDefinitionsARoleNamesForItsPermission() throws Exception {
+        String store = "acme.crm-listed-named";
+        await(storeService.ensureStore(store));
+        await(rolePermissions.ensureModelWithRoles(store, generator.applicationModel(List.of(entitiesRepository()), List.of())));
+        String application = "application:crm-listed-named";
+        await(relationshipService.ensure(store, List.of(new RelationshipTuple("user:*", "placed", application),
+                                                        new RelationshipTuple(application, "application", "entity_definition:crm.invoice"),
+                                                        new RelationshipTuple(application, "application", "entity_definition:crm.item"),
+                                                        new RelationshipTuple(application, "application", "entity_definition:crm.order"))));
+        await(rolePermissions.ensureRole(store, "tenant.accountant",
+                                         new RolePermissions(Set.of(), Map.of("crm.invoice", Set.of("entity_definition_can_read"),
+                                                                              "crm.item", Set.of("entity_definition_can_read"),
+                                                                              // named for another permission, so not listed
+                                                                              "crm.order", Set.of("entity_definition_can_edit")), Set.of())));
+        await(rolePermissions.ensureRole(store, "tenant.reader", new RolePermissions(Set.of("entity_definition_can_read"), Map.of(), Set.of())));
+        await(relationshipService.bind(store, "tenant.accountant", "user:bob-listed-named", application));
+        await(relationshipService.bind(store, "tenant.reader", "user:rae-listed-named", application));
+        List<String> named = List.of("entity_definition:crm.invoice", "entity_definition:crm.item");
+        List<String> every = List.of("entity_definition:crm.invoice", "entity_definition:crm.item", "entity_definition:crm.order");
+        // the listing holds what a check of each object answers
+        for (String definition : every) {
+            assertEquals(named.contains(definition), await(accessChecks.check(
+                    store, new RelationshipTuple("user:bob-listed-named", "entity_definition_can_read", definition), Consistency.HIGHER_CONSISTENCY)));
+        }
+        assertEquals(every, await(accessChecks.listObjects(store, "user:rae-listed-named", "entity_definition_can_read", "entity_definition",
+                                                           Consistency.HIGHER_CONSISTENCY)).stream().sorted().toList());
+        assertEquals(named, await(accessChecks.listObjects(store, "user:bob-listed-named", "entity_definition_can_read", "entity_definition",
+                                                           Consistency.HIGHER_CONSISTENCY)).stream().sorted().toList());
         await(storeService.deleteStore(store));
     }
 

@@ -23,6 +23,8 @@ import org.kinotic.authz.api.model.Resource;
 import org.kinotic.authz.api.model.Subject;
 import org.kinotic.authz.api.model.SubjectType;
 import org.kinotic.authz.api.services.AccessCheckService;
+import org.kinotic.authz.api.services.AuthzStoreService;
+import org.kinotic.authz.api.services.RolePermissionsService;
 import org.kinotic.core.api.annotations.KinoticConsumer;
 import org.kinotic.core.api.event.EventDelivery;
 import org.kinotic.core.api.utils.KinoticUtil;
@@ -34,14 +36,17 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 @Slf4j
 @Component
@@ -55,6 +60,7 @@ public class DefaultAccessCheckService implements AccessCheckService {
 
     private final OpenFgaService fga;
     private final DefaultAuthzStoreService stores;
+    private final RolePermissionsService rolePermissions;
     // The ids of the roles a user holds on anything in a store, as last listed, by heldRolesKey. A check names them
     // so the engine reads the bindings of those roles alone. A membership that gives a user roles drops the user's
     // list on every server (handleHeldRolesChanged), and a role the user no longer holds names a binding the user
@@ -413,7 +419,53 @@ public class DefaultAccessCheckService implements AccessCheckService {
     public Future<List<String>> listObjects(String store, String user, String relation, String type, Consistency consistency) {
         // a listing names the roles the user holds as they are now
         return stores.modelId(store).compose(modelId -> listHeldRoles(store, modelId, user)
-                .compose(heldRoleIds -> listObjects(store, modelId, user, relation, type, preference(consistency), heldRoleIds)));
+                .compose(heldRoleIds -> listObjects(store, modelId, user, relation, type, preference(consistency), heldRoleIds)
+                        .compose(listed -> listNamedDefinitions(store, modelId, new RelationshipTuple(user, relation, type), consistency, heldRoleIds)
+                                .map(named -> {
+                                    Set<String> objects = new LinkedHashSet<>(listed);
+                                    objects.addAll(named);
+                                    return List.copyOf(objects);
+                                }))));
+    }
+
+    // A role bundling a permission for the definitions it names holds it under a condition comparing the one
+    // definition asked about, and a listing asks about none, so each definition a role the user holds names is
+    // checked on its own: for whichever permission the role names it, since another permission may imply the one
+    // listed. Only an application's roles name definitions
+    private Future<List<String>> listNamedDefinitions(String store,
+                                                      String modelId,
+                                                      RelationshipTuple listed,
+                                                      Consistency consistency,
+                                                      Set<String> heldRoleIds) {
+        Future<List<String>> ret;
+        if (AuthzConstants.ENTITY_DEFINITION_TYPE.equals(listed.object()) && !AuthzStoreService.SYSTEM.equals(store)) {
+            // the requests are begun sixteen at a time, and none is begun past the deadline
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(OpenFgaService.LIST_TIMEOUT_MILLIS);
+            ret = OpenFgaService.requestEach(List.copyOf(heldRoleIds),
+                                             roleId -> beforeDeadline(deadline, listed, () -> rolePermissions.findRolePermissions(store, roleId)))
+                                .compose(ofRoles -> {
+                                    Set<String> named = new TreeSet<>();
+                                    ofRoles.forEach(ofRole -> named.addAll(ofRole.definitionPermissions().keySet()));
+                                    return OpenFgaService.requestEach(List.copyOf(named), definition -> {
+                                        RelationshipTuple asked = new RelationshipTuple(listed.user(), listed.relation(),
+                                                                                        AuthzNameUtil.object(listed.object(), definition));
+                                        return beforeDeadline(deadline, listed,
+                                                              () -> check(store, modelId, checkRequest(asked, consistency, List.of(), definition, heldRoleIds), asked))
+                                                .map(held -> held ? asked.object() : null);
+                                    });
+                                })
+                                .map(held -> held.stream().filter(Objects::nonNull).toList());
+        } else {
+            ret = Future.succeededFuture(List.of());
+        }
+        return ret;
+    }
+
+    private static <T> Future<T> beforeDeadline(long deadline, RelationshipTuple listed, Supplier<Future<T>> request) {
+        return System.nanoTime() < deadline
+                ? request.get()
+                : Future.failedFuture(new IllegalStateException("The definitions %s holds %s on through the roles naming them were not all checked within %d ms"
+                                                                        .formatted(listed.user(), listed.relation(), OpenFgaService.LIST_TIMEOUT_MILLIS)));
     }
 
     private Future<List<String>> listObjects(String store,

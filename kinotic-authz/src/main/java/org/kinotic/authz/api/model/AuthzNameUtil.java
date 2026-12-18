@@ -24,7 +24,8 @@ public final class AuthzNameUtil {
     }
 
     /**
-     * An object in a store, {@code type:id}: a resource, an identity, a role or a binding.
+     * An object in a store, {@code type:id}: a resource, an identity, a role or a binding. The engine holds an
+     * object of at most 256 characters, its type and id together, and a user of at most 512.
      */
     public static String object(String type, String id) {
         return type + ":" + id;

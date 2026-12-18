@@ -973,7 +973,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         RelationshipTuple editing = tuple(alice, "project_can_edit", hotObject());
         row(measure("first check of a node (list stores + read model + check)", 1, 30, () -> {
             DefaultAuthzStoreService node = new DefaultAuthzStoreService(fga, authzProperties, vertx, storeRecords);
-            return new DefaultAccessCheckService(fga, node).check(AuthzStoreService.SYSTEM, editing, Consistency.MINIMIZE_LATENCY);
+            return new DefaultAccessCheckService(fga, node, new DefaultRolePermissionsService(fga, node)).check(AuthzStoreService.SYSTEM, editing, Consistency.MINIMIZE_LATENCY);
         }));
 
         // a node that has resolved the store and keeps no roles for the user, asked about it by checks made together
@@ -981,7 +981,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         await(resolved.modelId(AuthzStoreService.SYSTEM));
         for (int together : List.of(1, 8, 32)) {
             row(measure("checks made together of a user whose roles are not kept, all " + together + " answered", 1, 30, () -> {
-                DefaultAccessCheckService node = new DefaultAccessCheckService(fga, resolved);
+                DefaultAccessCheckService node = new DefaultAccessCheckService(fga, resolved, new DefaultRolePermissionsService(fga, resolved));
                 List<Future<Boolean>> checks = new ArrayList<>();
                 for (int i = 0; i < together; i++) {
                     checks.add(node.check(AuthzStoreService.SYSTEM, editing, Consistency.MINIMIZE_LATENCY));
@@ -1005,7 +1005,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         for (int i = 0; i < 30; i++) {
             await(stores.ensureModel(store, kernel));
             DefaultAuthzStoreService node = new DefaultAuthzStoreService(fga, authzProperties, vertx, storeRecords);
-            DefaultAccessCheckService nodeChecks = new DefaultAccessCheckService(fga, node);
+            DefaultAccessCheckService nodeChecks = new DefaultAccessCheckService(fga, node, new DefaultRolePermissionsService(fga, node));
             await(node.modelId(store));
             await(stores.ensureModel(store, grown));
             long start = System.nanoTime();
