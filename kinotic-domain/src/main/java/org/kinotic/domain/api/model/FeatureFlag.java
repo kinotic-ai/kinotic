@@ -24,6 +24,12 @@ public class FeatureFlag implements OrganizationScoped<String> {
     /** Names starting with this are the flags of Kinotic itself, which only the system sets. */
     public static final String RESERVED_NAME_PREFIX = "kinotic.";
 
+    /**
+     * The system's flag that turns on what only Kinotic Cloud offers, such as reporting sign-ups to Meta and recording
+     * each organization's sign-up for the system's customer insights. Off unless the system sets it.
+     */
+    public static final String KINOTIC_CLOUD = RESERVED_NAME_PREFIX + "cloud";
+
     /** The most characters a name may hold. */
     public static final int MAX_NAME_LENGTH = 200;
 

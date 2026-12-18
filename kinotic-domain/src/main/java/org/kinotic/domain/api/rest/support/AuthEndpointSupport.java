@@ -77,11 +77,12 @@ public abstract class AuthEndpointSupport {
 
     /**
      * Establishes the browser session for {@code participant}, bound to the page that sent the request,
-     * and writes {@code 204 No Content}.
+     * records the sign-in as the user's {@code lastSignedIn}, and writes {@code 204 No Content}.
      */
     public void respondSuccess(RoutingContext ctx, Participant participant) {
         SessionBinding.establish(ctx, SessionBinding.origin(ctx), participant);
         ctx.response().setStatusCode(204).end();
+        recordSignIn(participant);
     }
 
     // ── Redirects ─────────────────────────────────────────────────────────────
@@ -99,15 +100,23 @@ public abstract class AuthEndpointSupport {
 
     /**
      * Establishes the browser session, bound to the page at {@code origin} that started the
-     * login, and redirects back to that page's origin (this server's UI when the start named no
-     * page) — to the path the login started from when there was one, otherwise the root. No token
-     * travels in the URL — the browser is authenticated by its session cookie.
+     * login, records the sign-in as the user's {@code lastSignedIn}, and redirects back to that page's
+     * origin (this server's UI when the start named no page) — to the path the login started from when
+     * there was one, otherwise the root. No token travels in the URL — the browser is authenticated by
+     * its session cookie.
      */
     public void redirectSuccess(RoutingContext ctx, String origin, Participant participant) {
         // read before the session is established, which regenerates its id
         String returnPath = ctx.session().remove(RETURN_PATH_SESSION_KEY);
         SessionBinding.establish(ctx, origin, participant);
         redirectToPage(ctx, origin, returnPath != null ? returnPath : "/");
+        recordSignIn(participant);
+    }
+
+    // the sign-in has already succeeded, so a failed write is only logged
+    private void recordSignIn(Participant participant) {
+        identityService.recordSignIn(participant.getId())
+                       .onFailure(err -> log.warn("Could not record the sign-in of {}: {}", participant.getId(), err.getMessage()));
     }
 
     /**

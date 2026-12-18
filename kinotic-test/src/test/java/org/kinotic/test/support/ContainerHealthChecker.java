@@ -78,9 +78,9 @@ public class ContainerHealthChecker {
     }
 
     /**
-     * Check if Loki is ready to take queries and delete requests
+     * Check if a Grafana backend (Loki, Mimir) answers its /ready endpoint, so it takes queries and writes
      */
-    public static boolean isLokiReady(String host, int port) {
+    public static boolean isGrafanaBackendReady(String host, int port) {
         String readyUrl = String.format("http://%s:%d/ready", host, port);
         boolean ready;
         try {
@@ -91,7 +91,7 @@ public class ContainerHealthChecker {
                 .build();
             ready = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
         } catch (Exception e) {
-            log.debug("Loki readiness check failed: {}", e.getMessage());
+            log.debug("Readiness check of {}:{} failed: {}", host, port, e.getMessage());
             ready = false;
         }
         return ready;

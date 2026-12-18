@@ -13,7 +13,9 @@ import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.rest.support.*;
+import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.OidcConfiguration;
 import org.kinotic.domain.api.model.security.PendingSignUp;
 import org.kinotic.domain.api.rest.support.OidcCallbacks;
@@ -22,6 +24,7 @@ import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
 import org.kinotic.managementserver.internal.api.services.meta.MetaConversionsReporter;
+import org.kinotic.managementserver.internal.api.services.OrganizationSignUpRecorder;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
@@ -47,6 +50,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     private final KinoticManagementApiProperties managementApiProperties;
     private final TurnstileVerifier turnstileVerifier;
     private final MetaConversionsReporter metaConversionsReporter;
+    private final OrganizationSignUpRecorder signUpRecorder;
 
     @Override
     public void mountRoutes(Router router) {
@@ -116,7 +120,8 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
      * clicked the verification link and submitted their name, an org name and a password; creates the organization,
      * its admin user, and the password credential, then establishes the browser session so the
      * user is logged in — same as the social completion at {@link #handleSocialCompleteOrg}. The new organization is
-     * reported to Meta's Conversions API, from the request's {@code adAttribution}, when its rules allow.
+     * reported to Meta's Conversions API, from the request's {@code adAttribution}, when its rules allow, and its
+     * sign-up is recorded as an {@code OrganizationSignUp}.
      */
     private void handleLocalComplete(RoutingContext ctx) {
         try {
@@ -130,7 +135,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
             signUpService.completeLocalSignUp(token, displayName, orgName, orgDescription, password)
                     .onSuccess(user -> {
                         authEndpointSupport.respondSuccess(ctx, user);
-                        metaConversionsReporter.reportSignUp(ctx, body, user);
+                        recordSignUp(ctx, body, user);
                     })
                     .onFailure(ex -> {
                         log.warn("Sign-up completion failed: {}", ex.getMessage());
@@ -212,7 +217,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
      * {@code POST /api/auth/org/signup/social/complete} — finish social sign-up. The user has named their org;
      * creates the organization and the founder as its first user, bound to the verified identity, from the pending
      * sign-up identified by the token. The new organization is reported to Meta's Conversions API, from the request's
-     * {@code adAttribution}, when its rules allow.
+     * {@code adAttribution}, when its rules allow, and its sign-up is recorded as an {@code OrganizationSignUp}.
      */
     private void handleSocialCompleteOrg(RoutingContext ctx) {
         JsonObject body = authEndpointSupport.readJsonBody(ctx);
@@ -233,9 +238,16 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
               .onSuccess(founder -> {
                   OrganizationLoginHandler.endOffer(ctx);
                   authEndpointSupport.respondSuccess(ctx, founder);
-                  metaConversionsReporter.reportSignUp(ctx, body, founder);
+                  recordSignUp(ctx, body, founder);
               })
               .onFailure(ex -> authEndpointSupport.respondError(ctx, 400, ex.getMessage()));
+    }
+
+    private void recordSignUp(RoutingContext ctx, JsonObject body, Participant founder) {
+        if (founder instanceof OrganizationParticipant organizationFounder) {
+            metaConversionsReporter.reportSignUp(ctx, body, organizationFounder);
+            signUpRecorder.record(ctx, body, organizationFounder);
+        }
     }
 
     // the identity has just proven who it is, so the page it returns to may offer the organizations it signs in to,

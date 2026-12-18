@@ -1,0 +1,271 @@
+package org.kinotic.test.tests.system;
+
+import io.vertx.core.Future;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.DeviceType;
+import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.Organization;
+import org.kinotic.domain.api.model.OrganizationSignUp;
+import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.UtmTags;
+import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
+import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
+import org.kinotic.domain.api.services.OrganizationService;
+import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.grind.api.model.ExecutionStatus;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.TaskRecord;
+import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.grind.api.repositories.TaskRecordRepository;
+import org.kinotic.management.api.services.ApplicationService;
+import org.kinotic.management.api.services.OrganizationFeatureFlagService;
+import org.kinotic.system.api.model.CampaignFunnel;
+import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.system.api.model.OrganizationActivitySnapshot;
+import org.kinotic.system.api.model.OrganizationActivitySummary;
+import org.kinotic.system.api.services.OrganizationActivityService;
+import org.kinotic.system.api.services.SystemJobService;
+import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
+import org.kinotic.test.support.kinotic.KinoticTestBase;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The daily {@code organization-activity-rollup} system job as the system console's Customer Insights page reads it:
+ * every organization's activity is recorded while the system's {@code kinotic.cloud} flag is on, and nothing is
+ * recorded while it is off.
+ */
+@SpringBootTest
+public class OrganizationActivityRollupTests extends KinoticTestBase {
+
+    private static final String ROLLUP = "organization-activity-rollup";
+
+    @Autowired
+    private SystemJobService systemJobs;
+
+    @Autowired
+    private JobRunRepository jobRuns;
+
+    @Autowired
+    private OrganizationService organizations;
+
+    @Autowired
+    private ApplicationService applicationService;
+
+    @Autowired
+    private OrganizationFeatureFlagService organizationFeatureFlags;
+
+    @Autowired
+    private OrganizationActivityService organizationActivities;
+
+    @Autowired
+    private OrganizationActivityRepository activityRepository;
+
+    @Autowired
+    private CrudServiceTemplate crudServiceTemplate;
+
+    @Autowired
+    private TaskRecordRepository taskRecords;
+
+    @Autowired
+    private OrganizationSignUpRepository signUps;
+
+    @Autowired
+    private ParticipantIdentityService identities;
+
+    private final List<String> started = new ArrayList<>();
+
+    private Organization organization;
+
+    @BeforeEach
+    public void createOrganizationWithAnApplication() throws Exception {
+        organization = await(organizations.create(new Organization().setName("Activity " + suffix())
+                                                                    .setDescription("Organization of one activity rollup test")));
+        OrganizationParticipant administrator = new DefaultOrganizationParticipant("activity-admin-" + suffix(), organization.getId(),
+                                                                                   Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
+                                                                                          ParticipantConstants.PARTICIPANT_TYPE_USER),
+                                                                                   List.of("ADMIN"));
+        await(runAs(administrator, () -> applicationService.createApplicationIfNotExist("Activity " + suffix(), "Is counted", TenantManagement.TENANT_ADMINISTRATORS)));
+        // the rollup searches the applications, so the fixture's application must be visible to it
+        await(runAs(administrator, () -> applicationService.syncIndex()));
+    }
+
+    @AfterEach
+    public void turnKinoticCloudOffAndRemoveTheActivity() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.deleteById(FeatureFlag.idOf(DomainUtil.SYSTEM_ID, null, null, FeatureFlag.KINOTIC_CLOUD))));
+        await(activityRepository.deleteByIdSync(organization.getId()));
+        await(crudServiceTemplate.deleteByQuerySync(OrganizationActivitySnapshotRepository.DATA_STREAM,
+                                                    b -> b.query(crudServiceTemplate.termFilter("organizationId", organization.getId()))));
+        for (String id : started) {
+            for (TaskRecord record : await(jobRuns.findTasks(id))) {
+                await(taskRecords.deleteByIdSync(record.getId()));
+            }
+            await(jobRuns.deleteByIdSync(id));
+        }
+        started.clear();
+    }
+
+    @Test
+    public void everyOrganizationsActivityIsRecordedWhileKinoticCloudIsOn() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+
+        runRollup();
+
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        assertNotNull(activity, "the organization's activity is recorded");
+        assertEquals(organization.getName(), activity.getOrganizationName());
+        assertEquals(1, activity.getApplicationCount());
+        assertEquals(0, activity.getLlmConnectionCount());
+        assertNull(activity.getLlmFirstConnected());
+        assertNotNull(activity.getRolledUp());
+        assertNotNull(activity.getFirstApplicationCreated(), "the rollup that first counts an application dates it");
+        assertFalse(activity.isActive(), "nobody in the organization made a call");
+        assertEquals(0, activity.getMemberCallsLast7Days());
+
+        List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
+        assertEquals(1, history.size(), "the rollup records one snapshot of the day");
+        assertEquals(1, history.getFirst().getApplicationCount());
+        assertTrue(await(organizationActivities.findActiveTrend(new Date(0))).stream()
+                                                                             .anyMatch(point -> point.getOrganizationCount() >= 1));
+
+        OrganizationActivitySummary summary = await(organizationActivities.findSummary(null));
+        assertTrue(summary.isEnabled());
+        assertTrue(summary.getFunnel().getWithApplicationCount() >= 1);
+        assertNotNull(summary.getRolledUp());
+    }
+
+    @Test
+    public void theFounderAndTheirSignUpAreCopiedOntoTheActivity() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        OrganizationParticipantIdentity founder = new OrganizationParticipantIdentity();
+        founder.setOrganizationId(organization.getId());
+        founder.setEmail("founder-" + suffix() + "@example.com");
+        founder.setDisplayName("Activity Founder");
+        founder = await(identities.createUser(founder, null));
+        organization = await(organizations.save(organization.setCreatedBy(founder.getId())));
+        await(signUps.saveSync(new OrganizationSignUp().setId(organization.getId())
+                                                       .setCreated(new Date())
+                                                       .setCountry("US")
+                                                       .setRegion("CO")
+                                                       .setDeviceType(DeviceType.MOBILE)
+                                                       .setUtmTags(new UtmTags().setSource("meta")
+                                                                                .setCampaign("launch-" + suffix())
+                                                                                .setContent("video-a"))
+                                                       .setMetaAdClick(new MetaAdClick().setCampaignId("120200000000001")
+                                                                                        .setAdId("120200000000003"))));
+        try {
+            runRollup();
+
+            OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+            assertEquals(founder.getEmail(), activity.getFounderEmail());
+            assertEquals("Activity Founder", activity.getFounderName());
+            assertEquals("US", activity.getCountry());
+            assertEquals(DeviceType.MOBILE, activity.getDeviceType());
+            assertEquals("video-a", activity.getUtmTags().getContent());
+
+            CampaignFunnel campaign = await(organizationActivities.findSummary(null)).getFunnelByCampaign().stream()
+                                                                                      .filter(ad -> activity.getUtmTags().getCampaign().equals(ad.getCampaign()))
+                                                                                      .findFirst()
+                                                                                      .orElseThrow();
+            assertEquals("meta", campaign.getSource());
+            assertEquals("120200000000003", campaign.getMetaAdId());
+            assertEquals("120200000000001", activity.getMetaAdClick().getCampaignId());
+            assertEquals(1, campaign.getFunnel().getOrganizationCount());
+        } finally {
+            await(signUps.deleteByIdSync(organization.getId()));
+            await(identities.deleteById(founder.getId()));
+        }
+    }
+
+    @Test
+    public void nothingIsRecordedWhileKinoticCloudIsOff() throws Exception {
+        runRollup();
+
+        assertNull(await(activityRepository.findById(organization.getId())), "no activity is recorded while the flag is off");
+        assertTrue(await(organizationActivities.findHistory(organization.getId(), new Date(0))).isEmpty());
+        assertFalse(await(organizationActivities.findSummary(null)).isEnabled());
+    }
+
+    @Test
+    public void theActivityIsFilteredByWhenTheOrganizationSignedUp() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+
+        runRollup();
+
+        Date beforeSignUp = Date.from(organization.getCreated().toInstant().minus(Duration.ofMinutes(1)));
+        Date afterSignUp = Date.from(Instant.now().plus(Duration.ofDays(1)));
+        Pageable pageable = Pageable.create(0, 100, null);
+
+        assertTrue(await(organizationActivities.findAll(beforeSignUp, pageable)).getContent().stream()
+                                                                                 .anyMatch(a -> a.getId().equals(organization.getId())),
+                   "a period that starts before the sign-up includes the organization");
+        assertTrue(await(organizationActivities.findAll(afterSignUp, pageable)).getContent().isEmpty(),
+                   "a period that starts after every sign-up includes no organization");
+        assertTrue(await(organizationActivities.search(organization.getName(), beforeSignUp, pageable)).getContent().stream()
+                                                                                                         .anyMatch(a -> a.getId().equals(organization.getId())));
+        assertEquals(0, await(organizationActivities.findSummary(afterSignUp)).getFunnel().getOrganizationCount());
+        assertTrue(await(organizationActivities.findSummary(beforeSignUp)).getFunnel().getOrganizationCount() >= 1);
+    }
+
+    private void runRollup() throws Exception {
+        // the rollup searches the organizations, so the fixture's writes must be visible to it
+        await(organizations.syncIndex());
+        awaitScheduledRun();
+        JobRun run = await(systemJobs.startSystemJob(ROLLUP));
+        started.add(run.getId());
+        assertEquals(ExecutionStatus.COMPLETED, awaitFinished(run.getId()).getStatus());
+        await(activityRepository.syncIndex());
+        await(crudServiceTemplate.syncIndex(OrganizationActivitySnapshotRepository.DATA_STREAM));
+    }
+
+    // the job manager starts the rollup when this context starts, and a run started while that one executes is refused
+    private void awaitScheduledRun() throws Exception {
+        long deadline = System.currentTimeMillis() + 30_000;
+        JobRun latest = await(jobRuns.findLatestRun(ROLLUP, null));
+        while ((latest == null || latest.getStatus() == ExecutionStatus.RUNNING) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(250);
+            latest = await(jobRuns.findLatestRun(ROLLUP, null));
+        }
+        assertTrue(latest != null && latest.getStatus() != ExecutionStatus.RUNNING, "the manager's first run of the rollup did not end in time");
+    }
+
+    private JobRun awaitFinished(String jobRunId) throws Exception {
+        long deadline = System.currentTimeMillis() + 30_000;
+        JobRun ret = await(jobRuns.findRun(jobRunId));
+        while (ret.getStatus() == ExecutionStatus.RUNNING && System.currentTimeMillis() < deadline) {
+            Thread.sleep(200);
+            ret = await(jobRuns.findRun(jobRunId));
+        }
+        return ret;
+    }
+
+    private <T> Future<T> asSystem(Supplier<Future<T>> call) {
+        return runAs(new DefaultSystemParticipant("activity-system-" + suffix(), Map.of(), List.of()), call);
+    }
+
+}

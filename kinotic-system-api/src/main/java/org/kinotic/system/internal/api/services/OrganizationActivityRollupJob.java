@@ -1,0 +1,275 @@
+package org.kinotic.system.internal.api.services;
+
+import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import lombok.RequiredArgsConstructor;
+import org.kinotic.core.api.crud.Order;
+import org.kinotic.core.api.crud.Sort;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.Organization;
+import org.kinotic.domain.api.model.OrganizationSignUp;
+import org.kinotic.domain.api.model.security.DelegateType;
+import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
+import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
+import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
+import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
+import org.kinotic.domain.api.services.FeatureFlagService;
+import org.kinotic.domain.api.services.OrganizationService;
+import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.grind.api.model.JobDefinition;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.management.api.model.telemetry.TelemetryTenant;
+import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.management.api.services.telemetry.MimirClient;
+import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.system.api.model.OrganizationActivitySnapshot;
+import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
+import org.kinotic.system.internal.api.services.deployment.ProjectDeployJobDefinitionFactory;
+import org.springframework.context.annotation.Bean;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * The daily rollup of each organization's {@link OrganizationActivity} as a system job. A run records
+ * every organization's activity while the system's {@link FeatureFlag#KINOTIC_CLOUD} flag is on and
+ * records nothing while it is off. An operator can run it ahead of the schedule.
+ */
+@Component
+@RequiredArgsConstructor
+public class OrganizationActivityRollupJob {
+
+    // each organization of a page is rolled up concurrently, with eight queries apiece
+    private static final int PAGE_SIZE = 20;
+    // the service calls each participant of an organization made, from the span metrics Tempo derives from the
+    // servers' invocation spans; %s is the window
+    private static final String CALLS_QUERY = "sum by (kinotic_organization_id, kinotic_participant_type, kinotic_participant_scope, kinotic_delegate_type) "
+            + "(increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", kinotic_organization_id!=\"\"}[%s]))";
+    private static final String ASSISTANT_TURNS_QUERY = "sum by (kinotic_organization_id) "
+            + "(increase(traces_spanmetrics_calls_total{span_name=~\"invoke_agent .*\", kinotic_organization_id!=\"\"}[%s]))";
+
+    private final FeatureFlagService featureFlagService;
+    private final OrganizationService organizationService;
+    private final OrganizationSignUpRepository signUpRepository;
+    private final ApplicationRepository applicationRepository;
+    private final ProjectRepository projectRepository;
+    private final ParticipantIdentityService participantIdentityService;
+    private final JobRunRepository jobRunRepository;
+    private final EntityDefinitionRepository entityDefinitionRepository;
+    private final MimirClient mimirClient;
+    private final OrganizationActivityRepository activityRepository;
+    private final OrganizationActivitySnapshotRepository snapshotRepository;
+
+    @Bean
+    public JobDefinition organizationActivityRollup() {
+        return JobDefinition.create("Records how far each organization has come with Kinotic and how active it is, while the kinotic.cloud flag is on")
+                            .name("organization-activity-rollup")
+                            .version("1")
+                            .every(Duration.ofDays(1))
+                            .task(Tasks.fromCallable("Roll up the activity of every organization", this::rollUp));
+    }
+
+    /** Completes with the number of organizations whose activity was recorded. */
+    private Future<Long> rollUp() {
+        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD)
+                                 .compose(enabled -> {
+                                     Future<Long> ret;
+                                     if (enabled) {
+                                         ret = rollUpAll(new Date());
+                                     } else {
+                                         ret = Future.succeededFuture(0L);
+                                     }
+                                     return ret;
+                                 });
+    }
+
+    private Future<Long> rollUpAll(Date now) {
+        AtomicLong rolledUp = new AtomicLong();
+        Future<Map<String, OrganizationCalls>> week = findCalls(Duration.ofDays(7), now);
+        Future<Map<String, OrganizationCalls>> month = findCalls(Duration.ofDays(30), now);
+        return Future.all(week, month)
+                     .compose(v -> CursorPaging.forEachPage(organizationService::findAll, PAGE_SIZE, Sort.by(Order.asc("id")),
+                                                            organizations -> {
+                                                                rolledUp.addAndGet(organizations.size());
+                                                                return rollUpPage(organizations, now, week.result(), month.result());
+                                                            }))
+                     .map(v -> rolledUp.get());
+    }
+
+    private Future<Void> rollUpPage(List<Organization> organizations,
+                                    Date now,
+                                    Map<String, OrganizationCalls> week,
+                                    Map<String, OrganizationCalls> month) {
+        List<Future<OrganizationActivity>> saved = organizations.stream()
+                                                       .map(organization -> rollUpOrganization(organization,
+                                                                                               now,
+                                                                                               week.getOrDefault(organization.getId(), OrganizationCalls.NONE),
+                                                                                               month.getOrDefault(organization.getId(), OrganizationCalls.NONE)))
+                                                       .toList();
+        // join, so a failed page waits for its other organizations' saves before the run's lock is released
+        return Future.join(saved).mapEmpty();
+    }
+
+    private Future<OrganizationActivity> rollUpOrganization(Organization organization,
+                                                            Date now,
+                                                            OrganizationCalls week,
+                                                            OrganizationCalls month) {
+        String organizationId = organization.getId();
+        Future<OrganizationActivity> previous = activityRepository.findById(organizationId);
+        Future<OrganizationSignUp> signUp = signUpRepository.findById(organizationId);
+        Future<ParticipantIdentity> founder = organization.getCreatedBy() != null
+                ? participantIdentityService.findById(organization.getCreatedBy())
+                : Future.succeededFuture();
+        Future<Long> applications = applicationRepository.countNotDeleting(organizationId);
+        Future<Long> projects = projectRepository.count(organizationId);
+        Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
+        Future<OrganizationIdentitySummary> identities = participantIdentityService.summarizeOrganization(organizationId);
+        Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
+        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, firstDeploy))
+                     .compose(v -> {
+                         OrganizationIdentitySummary identitySummary = identities.result();
+                         OrganizationActivity before = previous.result();
+                         OrganizationActivity activity = new OrganizationActivity()
+                                 .setId(organizationId)
+                                 .setOrganizationName(organization.getName())
+                                 .setCreated(organization.getCreated())
+                                 .setApplicationCount(applications.result())
+                                 .setProjectCount(projects.result())
+                                 .setEntityDefinitionCount(entityDefinitions.result())
+                                 .setMemberCount(identitySummary.memberCount())
+                                 .setApplicationUserCount(identitySummary.applicationUserCount())
+                                 .setMemberCallsLast7Days(week.member())
+                                 .setMemberCallsLast30Days(month.member())
+                                 .setApplicationUserCallsLast7Days(week.applicationUser())
+                                 .setApplicationUserCallsLast30Days(month.applicationUser())
+                                 .setLlmCallsLast7Days(week.llm())
+                                 .setLlmCallsLast30Days(month.llm())
+                                 .setAssistantTurnsLast7Days(week.assistantTurns())
+                                 .setAssistantTurnsLast30Days(month.assistantTurns())
+                                 .setActive(!week.equals(OrganizationCalls.NONE))
+                                 .setLlmConnectionCount(identitySummary.mcpClientCount())
+                                 .setLlmFirstConnected(identitySummary.firstMcpClientAuthorized())
+                                 .setLastSignedIn(identitySummary.lastSignedIn())
+                                 .setFirstApplicationUserCreated(identitySummary.firstApplicationUser())
+                                 .setRolledUp(now);
+                         // applications carry no creation time, so the first rollup that counts one dates it
+                         activity.setFirstApplicationCreated(firstOf(before != null ? before.getFirstApplicationCreated() : null,
+                                                                     activity.getApplicationCount() > 0 ? now : null));
+                         // deploy runs are swept after 30 days, so the earliest one still kept may be later than one recorded before
+                         activity.setFirstDeployed(firstOf(before != null ? before.getFirstDeployed() : null,
+                                                           firstDeploy.result() != null ? firstDeploy.result().getStarted() : null));
+                         // an organization that signed up before kinotic.cloud was on has no sign-up record
+                         if (signUp.result() != null) {
+                             activity.setCountry(signUp.result().getCountry())
+                                     .setRegion(signUp.result().getRegion())
+                                     .setDeviceType(signUp.result().getDeviceType())
+                                     .setUtmTags(signUp.result().getUtmTags())
+                                     .setMetaAdClick(signUp.result().getMetaAdClick());
+                         }
+                         if (founder.result() instanceof UserParticipantIdentity user) {
+                             activity.setFounderEmail(user.getEmail())
+                                     .setFounderName(user.getDisplayName());
+                         }
+                         return activityRepository.save(activity)
+                                                  .compose(saved -> snapshotRepository.record(snapshotOf(saved)).map(saved));
+                     });
+    }
+
+    private static OrganizationActivitySnapshot snapshotOf(OrganizationActivity activity) {
+        Instant day = activity.getRolledUp().toInstant().truncatedTo(ChronoUnit.DAYS);
+        return new OrganizationActivitySnapshot().setId(activity.getId() + ":" + day.atOffset(ZoneOffset.UTC).toLocalDate())
+                                                 .setOrganizationId(activity.getId())
+                                                 .setDay(Date.from(day))
+                                                 .setActive(activity.isActive())
+                                                 .setApplicationCount(activity.getApplicationCount())
+                                                 .setMemberCount(activity.getMemberCount())
+                                                 .setApplicationUserCount(activity.getApplicationUserCount())
+                                                 .setLlmConnectionCount(activity.getLlmConnectionCount())
+                                                 .setMemberCallsLast7Days(activity.getMemberCallsLast7Days())
+                                                 .setApplicationUserCallsLast7Days(activity.getApplicationUserCallsLast7Days())
+                                                 .setLlmCallsLast7Days(activity.getLlmCallsLast7Days())
+                                                 .setAssistantTurnsLast7Days(activity.getAssistantTurnsLast7Days());
+    }
+
+    private static Date firstOf(Date a, Date b) {
+        Date ret;
+        if (a == null) {
+            ret = b;
+        } else if (b == null || a.before(b)) {
+            ret = a;
+        } else {
+            ret = b;
+        }
+        return ret;
+    }
+
+    /** The calls of each organization, by its id, in the {@code window} before {@code now}. */
+    private Future<Map<String, OrganizationCalls>> findCalls(Duration window, Date now) {
+        String range = window.toDays() + "d";
+        Future<JsonArray> calls = queryAt(CALLS_QUERY.formatted(range), now);
+        Future<JsonArray> turns = queryAt(ASSISTANT_TURNS_QUERY.formatted(range), now);
+        return Future.all(calls, turns).map(v -> {
+            Map<String, OrganizationCalls> ret = new HashMap<>();
+            for (Object entry : calls.result()) {
+                JsonObject series = (JsonObject) entry;
+                JsonObject labels = series.getJsonObject("metric");
+                ret.merge(labels.getString("kinotic_organization_id"), callsOf(labels, valueOf(series)), OrganizationCalls::plus);
+            }
+            for (Object entry : turns.result()) {
+                JsonObject series = (JsonObject) entry;
+                ret.merge(series.getJsonObject("metric").getString("kinotic_organization_id"),
+                          new OrganizationCalls(0, 0, 0, valueOf(series)),
+                          OrganizationCalls::plus);
+            }
+            return ret;
+        });
+    }
+
+    // a participant's type, scope layer and delegate type tell an organization's members, the users of its applications
+    // and its connected LLM assistants apart; a microservice's or the CLI's calls are none of them
+    private static OrganizationCalls callsOf(JsonObject labels, long count) {
+        String type = labels.getString("kinotic_participant_type", "");
+        boolean inApplication = "application".equals(labels.getString("kinotic_participant_scope"));
+        OrganizationCalls ret;
+        if (ParticipantConstants.PARTICIPANT_TYPE_DELEGATE.equals(type)
+                && DelegateType.MCP_CLIENT.name().equals(labels.getString("kinotic_delegate_type"))) {
+            ret = new OrganizationCalls(0, 0, count, 0);
+        } else if (ParticipantConstants.PARTICIPANT_TYPE_USER.equals(type)) {
+            ret = inApplication ? new OrganizationCalls(0, count, 0, 0) : new OrganizationCalls(count, 0, 0, 0);
+        } else {
+            ret = OrganizationCalls.NONE;
+        }
+        return ret;
+    }
+
+    // evaluates the expression at the single instant now: a range query whose start and end are the same instant
+    // answers one sample per series
+    private Future<JsonArray> queryAt(String query, Date now) {
+        return mimirClient.queryRange(TelemetryTenant.SYSTEM, query, now.getTime(), now.getTime(), 60)
+                          .map(body -> body.toJsonObject().getJsonObject("data").getJsonArray("result"));
+    }
+
+    // increase() extrapolates, so a count comes back fractional and is rounded to the nearest call
+    private static long valueOf(JsonObject series) {
+        JsonArray values = series.getJsonArray("values");
+        return Math.round(Double.parseDouble(values.getJsonArray(values.size() - 1).getString(1)));
+    }
+
+}
