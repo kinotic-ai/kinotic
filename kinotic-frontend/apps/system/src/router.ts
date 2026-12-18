@@ -123,22 +123,35 @@ const routes: RouteRecordRaw[] = [
                 meta: { sidebar: consoleItem('Dashboard', Gauge, 10) }
             },
             {
+                name: 'organizations',
+                path: 'organizations',
+                component: () => import('./pages/OrganizationsPage.vue'),
+                meta: { sidebar: consoleItem('Organizations', Building2, 20, 'Tenants') }
+            },
+            {
+                name: 'customer-insights',
+                path: 'customer-insights',
+                component: () => import('./pages/CustomerInsightsPage.vue'),
+                meta: { sidebar: consoleItem('Customer insights', Activity, 25, 'Tenants') }
+            },
+            ...runtimeRoutes('', '', consoleItem, 'console', 30, true),
+            {
+                name: 'change-log',
+                path: 'change-log',
+                component: () => import('./pages/ChangeLogPage.vue'),
+                meta: { sidebar: consoleItem('Change log', ScrollText, 55, 'Runtime') }
+            },
+            {
                 name: 'cluster',
                 path: 'cluster',
                 component: () => import('./pages/ClusterPage.vue'),
-                meta: { sidebar: consoleItem('Cluster', Network, 20, 'System') }
-            },
-            {
-                name: 'advisories',
-                path: 'advisories',
-                component: () => import('./pages/AdvisoriesPage.vue'),
-                meta: { sidebar: consoleItem('Advisory database', Database, 25, 'System') }
+                meta: { sidebar: consoleItem('Cluster', Network, 60, 'Infrastructure') }
             },
             {
                 name: 'worker-nodes',
                 path: 'worker-nodes',
                 component: () => import('./pages/NodesPage.vue'),
-                meta: { sidebar: consoleItem('Worker nodes', Server, 30, 'System') }
+                meta: { sidebar: consoleItem('Worker nodes', Server, 65, 'Infrastructure') }
             },
             {
                 name: 'worker-node',
@@ -147,25 +160,17 @@ const routes: RouteRecordRaw[] = [
                 props: true,
                 meta: { sidebarGroup: 'console' }
             },
-            // The system's runtime sits in the System section rather than one of its own
-            ...runtimeRoutes('', '', (label, icon, order) => consoleItem(label, icon, order, 'System'), 'console', 40, true),
             {
                 name: 'service-directory',
                 path: 'service-directory',
                 component: () => import('./pages/ServiceDirectoryPage.vue'),
-                meta: { sidebar: consoleItem('Service directory', Waypoints, 63, 'System') }
-            },
-            {
-                name: 'change-log',
-                path: 'change-log',
-                component: () => import('./pages/ChangeLogPage.vue'),
-                meta: { sidebar: consoleItem('Change log', ScrollText, 65, 'System') }
+                meta: { sidebar: consoleItem('Service directory', Waypoints, 70, 'Infrastructure') }
             },
             {
                 name: 'builder-reviews',
                 path: 'builder-reviews',
                 component: () => import('./pages/BuilderReviewsPage.vue'),
-                meta: { sidebar: consoleItem('Builder conversations', MessagesSquare, 66, 'System') }
+                meta: { sidebar: consoleItem('Builder conversations', MessagesSquare, 80, 'App builder') }
             },
             {
                 name: 'builder-review',
@@ -178,44 +183,38 @@ const routes: RouteRecordRaw[] = [
                 name: 'llm-configurations',
                 path: 'llm-configurations',
                 component: () => import('./pages/LlmConfigurationsPage.vue'),
-                meta: { sidebar: consoleItem('LLM configurations', BrainCircuit, 67, 'System') }
-            },
-            {
-                name: 'license',
-                path: 'license',
-                component: () => import('./pages/LicensePage.vue'),
-                meta: { sidebar: consoleItem('License', KeyRound, 68, 'System') }
-            },
-            {
-                name: 'sign-in-providers',
-                path: 'sign-in-providers',
-                component: () => import('./pages/SignInProvidersPage.vue'),
-                meta: { sidebar: consoleItem('Sign-in providers', LogIn, 69, 'System') }
-            },
-            {
-                name: 'organizations',
-                path: 'organizations',
-                component: () => import('./pages/OrganizationsPage.vue'),
-                meta: { sidebar: consoleItem('Organizations', Building2, 70, 'Tenants') }
-            },
-            {
-                name: 'customer-insights',
-                path: 'customer-insights',
-                component: () => import('./pages/CustomerInsightsPage.vue'),
-                meta: { sidebar: consoleItem('Customer insights', Activity, 75, 'Tenants') }
+                meta: { sidebar: consoleItem('LLM configurations', BrainCircuit, 85, 'App builder') }
             },
             // The system's own members: MembersPage with no scope lists the system users
             {
                 name: 'system-users',
                 path: 'members/users',
                 component: () => import('./pages/MembersPage.vue'),
-                meta: { sidebar: consoleItem('Users', Users, 80, 'Members') }
+                meta: { sidebar: consoleItem('Users', Users, 90, 'Access') }
             },
             {
                 name: 'system-machines',
                 path: 'members/machines',
                 component: () => import('./pages/MachinesPage.vue'),
-                meta: { sidebar: consoleItem('Machines', Cpu, 90, 'Members') }
+                meta: { sidebar: consoleItem('Machines', Cpu, 95, 'Access') }
+            },
+            {
+                name: 'sign-in-providers',
+                path: 'sign-in-providers',
+                component: () => import('./pages/SignInProvidersPage.vue'),
+                meta: { sidebar: consoleItem('Sign-in providers', LogIn, 100, 'Access') }
+            },
+            {
+                name: 'advisories',
+                path: 'advisories',
+                component: () => import('./pages/AdvisoriesPage.vue'),
+                meta: { sidebar: consoleItem('Advisory database', Database, 110, 'Compliance') }
+            },
+            {
+                name: 'license',
+                path: 'license',
+                component: () => import('./pages/LicensePage.vue'),
+                meta: { sidebar: consoleItem('License', KeyRound, 115, 'Compliance') }
             },
 
             {
