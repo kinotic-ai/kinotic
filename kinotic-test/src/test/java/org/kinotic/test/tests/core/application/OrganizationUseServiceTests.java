@@ -9,7 +9,15 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.SystemParticipant;
+import org.kinotic.domain.api.model.use.UseConversationReview;
+import org.kinotic.domain.api.model.use.UseReviewRead;
+import org.kinotic.domain.api.model.use.UseReviewedConversation;
+import org.kinotic.domain.api.model.use.UseTurnFlagType;
+import org.kinotic.domain.api.model.use.UseTurnRecord;
+import org.kinotic.system.api.services.SystemUseReviewService;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UseEventType;
@@ -25,9 +33,12 @@ import org.kinotic.test.support.kinotic.UseChatTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,11 +71,16 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     // a message the served model's first answer to is cut off at its output limit
     private static final String LONG_ANSWER = "Write the whole storefront";
 
+    private static final SystemParticipant REVIEWER = new DefaultSystemParticipant("reviewer", Map.of(), List.of("ADMIN"));
+
     @Autowired
     private OrganizationUseService useService;
 
     @Autowired
     private ApplicationService applicationService;
+
+    @Autowired
+    private SystemUseReviewService reviewService;
 
     @BeforeEach
     public void serveCount() {
@@ -220,6 +236,57 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     }
 
     @Test
+    public void aSystemUserReviewsTheConversationsApplicationsAreBuiltIn() throws Exception {
+        OrganizationParticipant member = member();
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+        UseConversation building = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+        UseConversation asking = await(runAs(member, useService::createConversation));
+
+        turn(member, () -> useService.chat(building.getId(), CHANGE_CODE));
+        turn(member, () -> useService.chat(asking.getId(), COUNT));
+
+        // a turn is recorded for review once it has ended, apart from the reply it streamed
+        UseReviewedConversation reviewed = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
+                found -> true);
+        UseTurnRecord turn = reviewed.review().getTurns().getFirst();
+        assertEquals(applicationId, reviewed.review().getApplicationId());
+        assertEquals(UseTurnOutcome.ANSWERED, turn.getOutcome());
+        assertEquals(0, turn.getMessageIndex());
+        assertEquals(1, turn.getReplyIndex());
+        assertEquals(1, turn.getToolCalls());
+        // the call that committed, and the answer that followed its result
+        assertEquals(2, turn.getModelCalls().size());
+        assertNotNull(turn.getPromptHash());
+        assertNotNull(turn.getSkillsVersion());
+        // the commit named a project the organization does not have
+        assertEquals(List.of(UseTurnFlagType.TOOL_FAILED), turn.getFlags());
+        assertEquals(List.of(UseTurnFlagType.TOOL_FAILED), reviewed.review().getFlags());
+        assertEquals(CHANGE_CODE, reviewed.conversation().getMessages().getFirst().getText());
+        UseStep step = reviewed.conversation().getMessages().getLast().getSteps().getFirst();
+        assertTrue(step.isFailed());
+        assertNotNull(step.getStarted());
+        // opening the conversation was recorded against the system user who did
+        assertEquals(List.of(REVIEWER.getId()), reviewed.reads().stream().map(UseReviewRead::getReaderId).toList());
+
+        List<String> flagged = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.findReviews(TEST_ORG_ID, UseTurnFlagType.TOOL_FAILED, Pageable.ofSize(100))))
+                        .getContent().stream().map(UseConversationReview::getId).toList(),
+                found -> found.contains(building.getId()));
+        // a conversation about the organization is no build, and is not there to review
+        assertFalse(flagged.contains(asking.getId()));
+        assertThrows(ExecutionException.class,
+                     () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, asking.getId()))));
+
+        // the review goes with the conversation its owner deletes
+        await(runAs(member, () -> useService.deleteConversation(building.getId())));
+        assertThrows(ExecutionException.class,
+                     () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))));
+    }
+
+    @Test
     public void aConversationAndAPreferenceAreTheirOwnersAlone() throws Exception {
         OrganizationParticipant owner = member();
         OrganizationParticipant other = member();
@@ -237,6 +304,31 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                              .getContent().stream().map(UseConversation::getId).toList());
         assertEquals(List.of(preference.getId()),
                      await(runAs(owner, useService::findPreferences)).stream().map(UsePreference::getId).toList());
+    }
+
+    // what the read returns once it succeeds with something ready, tried for as long as a record written after
+    // its turn ended and a refresh of its index may take
+    private static <T> T eventually(Callable<T> read, Predicate<T> ready) throws Exception {
+        long deadline = System.currentTimeMillis() + Duration.ofSeconds(20).toMillis();
+        T ret = null;
+        Exception failure = null;
+        while (ret == null && System.currentTimeMillis() < deadline) {
+            try {
+                T found = read.call();
+                if (ready.test(found)) {
+                    ret = found;
+                }
+            } catch (ExecutionException e) {
+                failure = e;
+            }
+            if (ret == null) {
+                Thread.sleep(250);
+            }
+        }
+        if (ret == null) {
+            throw new AssertionError("Nothing ready was read in time", failure);
+        }
+        return ret;
     }
 
     private static OrganizationParticipant member() {

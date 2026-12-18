@@ -16,6 +16,8 @@ import org.kinotic.domain.api.ee.services.use.UseConversationService;
 import org.kinotic.domain.api.ee.services.use.UseDirectoryTools;
 import org.kinotic.domain.api.ee.services.use.UsePreferenceService;
 import org.kinotic.domain.api.ee.services.use.UsePreferenceTools;
+import org.kinotic.domain.api.ee.services.use.UseReviewService;
+import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.ee.services.use.UseUnavailableException;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
@@ -43,6 +45,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
     private final UseBuildBudget buildBudget;
     private final ApplicationRepository applicationRepository;
     private final UseConversationService conversationService;
+    private final UseReviewService reviewService;
 
     // the LLM configuration of the model that builds, which a system user adds beside the one Kin answers through
     static final String BUILD_LLM_CONFIGURATION_NAME = "user-specific-experience-build";
@@ -61,7 +64,8 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                          AgentPluginSkills agentPluginSkills,
                                          UseBuilderTools builderTools,
                                          UseBuildBudget buildBudget,
-                                         ApplicationRepository applicationRepository) {
+                                         ApplicationRepository applicationRepository,
+                                         UseReviewService reviewService) {
         super(conversationService, preferenceService);
         this.securityContext = securityContext;
         this.entitlementService = entitlementService;
@@ -73,6 +77,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
         this.buildBudget = buildBudget;
         this.applicationRepository = applicationRepository;
         this.conversationService = conversationService;
+        this.reviewService = reviewService;
     }
 
     @Override
@@ -112,7 +117,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
     // the functions the organization's members may call as MCP tools, Kinotic's skills, which the prompt lists as
     // they are when the turn starts, and the tools that read a project's files. A conversation about an application
     // is the one that application is built in: its turns also commit and deploy, are answered by the model that
-    // builds when the system has one, and count against the organization's build budget
+    // builds when the system has one, count against the organization's build budget, and are recorded for review
     @Override
     protected Future<UseAssistant> assistantFor(OrganizationParticipant caller, UseConversation conversation) {
         String organizationId = caller.getOrganizationId();
@@ -130,27 +135,41 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                          Future<UseAssistant> ret;
                          if (conversation.getApplicationId() == null) {
                              ret = Future.succeededFuture(new UseAssistant(answerClient, prompt + questionsPrompt, tools, true,
-                                                                           usage -> { }));
+                                                                           turn -> { }));
                          } else {
                              tools.addAll(builderTools.writeTools());
                              String buildPrompt = prompt + "\nThis conversation is about the application " + conversation.getApplicationId()
                                                   + ", which the user is building with you. Find its projects before you read or change its code.\n"
                                                   + buildingPrompt;
+                             String skillsVersion = agentPluginSkills.skills().version();
                              if (buildClient == null) {
-                                 ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, usage -> { }));
+                                 ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, turn ->
+                                         recordForReview(conversation, turn.setLlmConfiguration(UseChatClientFactory.LLM_CONFIGURATION_NAME)
+                                                                           .setSkillsVersion(skillsVersion))));
                              } else {
                                  ret = buildBudget.requireBudget(organizationId)
-                                                  .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false,
-                                                                             usage -> recordBuildSpend(organizationId, usage)));
+                                                  .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, turn -> {
+                                                      recordBuildSpend(organizationId, turn);
+                                                      recordForReview(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
+                                                                                        .setSkillsVersion(skillsVersion));
+                                                  }));
                              }
                          }
                          return ret;
                      });
     }
 
-    private void recordBuildSpend(String organizationId, UseTokenUsage usage) {
+    private void recordBuildSpend(String organizationId, UseTurnRecord turn) {
+        UseTokenUsage usage = new UseTokenUsage(turn.getInputTokens(), turn.getCacheReadTokens(), turn.getCacheWriteTokens(),
+                                                turn.getOutputTokens());
         buildBudget.recordSpend(organizationId, usage)
                    .onFailure(e -> log.warn("Could not record what a build of organization {} cost", organizationId, e));
+    }
+
+    private void recordForReview(UseConversation conversation, UseTurnRecord turn) {
+        reviewService.recordTurn(conversation, turn)
+                     .onFailure(e -> log.warn("Could not record a turn of conversation {} of organization {} for review",
+                                              conversation.getId(), conversation.getOrganizationId(), e));
     }
 
 }

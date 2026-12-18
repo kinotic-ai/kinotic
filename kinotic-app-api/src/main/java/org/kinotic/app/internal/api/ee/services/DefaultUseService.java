@@ -110,6 +110,6 @@ public class DefaultUseService extends AbstractUseService<ApplicationParticipant
     protected Future<UseAssistant> assistantFor(ApplicationParticipant caller, UseConversation conversation) {
         ApplicationKey application = new ApplicationKey(caller.getOrganizationId(), caller.getApplicationId());
         return Future.all(chatClientFactory.chatClient(), toolCatalog.findTools(application))
-                     .map(found -> new UseAssistant(found.resultAt(0), systemPrompt, found.resultAt(1), true, usage -> { }));
+                     .map(found -> new UseAssistant(found.resultAt(0), systemPrompt, found.resultAt(1), true, turn -> { }));
     }
 }

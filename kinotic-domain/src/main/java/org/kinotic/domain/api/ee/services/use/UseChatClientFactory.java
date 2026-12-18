@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class UseChatClientFactory {
 
-    static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
+    public static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
 
     private static final int ANTHROPIC_DEFAULT_MAX_TOKENS = 32_000;
     // OpenAI rejects a call that asks for more output than its model gives, and several give 16,384 tokens

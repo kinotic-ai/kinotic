@@ -15,6 +15,7 @@ import { LlmConfigurationService, type ILlmConfigurationService } from '@/api/se
 import { SystemJobService, type ISystemJobService } from '@/api/services/ISystemJobService'
 import { LicenseService, type ILicenseService } from '@/api/services/ILicenseService'
 import { ServiceDirectoryBrowserService, type IServiceDirectoryBrowserService } from '@/api/services/IServiceDirectoryBrowserService'
+import { SystemUseReviewService, type ISystemUseReviewService } from '@/api/services/ISystemUseReviewService'
 
 export interface ISystemApiExtension {
     vmNodes: IVmNodeService
@@ -32,6 +33,7 @@ export interface ISystemApiExtension {
     systemJobs: ISystemJobService
     licenses: ILicenseService
     serviceDirectory: IServiceDirectoryBrowserService
+    useReviews: ISystemUseReviewService
 }
 
 export const SystemApiPlugin: KinoticPlugin<ISystemApiExtension> = {
@@ -52,6 +54,7 @@ export const SystemApiPlugin: KinoticPlugin<ISystemApiExtension> = {
             systemJobs: new SystemJobService(kinotic),
             licenses: new LicenseService(kinotic),
             serviceDirectory: new ServiceDirectoryBrowserService(kinotic),
+            useReviews: new SystemUseReviewService(kinotic),
         }
     }
 }

@@ -1,7 +1,5 @@
 package org.kinotic.domain.api.ee.services.use;
 
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.StatusCode;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +45,7 @@ public class UseFunctionTool implements UseTool {
 
     @Override
     public Future<String> call(String toolInput, UseTurn turn) {
-        Span span = turn.startToolSpan(name);
+        UseTurnStep step = turn.startStep(name, toolInput);
         Future<String> answer;
         try {
             Map<String, Object> input = new JsonObject(toolInput).getMap();
@@ -62,15 +60,14 @@ public class UseFunctionTool implements UseTool {
                    .recover(e -> {
                        String ret;
                        if (e instanceof TimeoutException) {
-                           span.setStatus(StatusCode.ERROR, "timeout");
+                           step.fail("timeout");
                            ret = "The call did not answer within " + timeout.toSeconds() + " seconds";
                        } else {
-                           span.recordException(e).setStatus(StatusCode.ERROR);
+                           step.fail(e);
                            ret = "The call failed: " + e.getMessage();
                        }
                        return Future.succeededFuture(ret);
                    })
-                   .onSuccess(result -> turn.recordStep(name, toolInput, result))
-                   .onComplete(done -> span.end());
+                   .onComplete(done -> step.end(done.succeeded() ? done.result() : String.valueOf(done.cause())));
     }
 }

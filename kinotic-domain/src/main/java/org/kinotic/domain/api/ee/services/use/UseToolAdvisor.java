@@ -24,6 +24,7 @@ import org.springframework.core.Ordered;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -47,9 +48,11 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
             Carry on from where it stopped. If it was cut off while writing files, write fewer files in each call: \
             make the change as several smaller commits, each of which leaves the application working.""";
     private static final String CUT_OFF_STOP = "My answer kept running past the model's output limit, so I stopped "
-                                               + "before finishing. Send \"continue\" and I will carry on in smaller steps.";
+                                               + "before finishing. Send \"" + UseConversationService.CONTINUE_MESSAGE
+                                               + "\" and I will carry on in smaller steps.";
     private static final String STEP_LIMIT_STOP = "I have taken " + MAX_TOOL_ROUNDS + " steps on this message and stopped "
-                                                  + "here so it does not run on unchecked. Send \"continue\" and I will carry on.";
+                                                  + "here so it does not run on unchecked. Send \""
+                                                  + UseConversationService.CONTINUE_MESSAGE + "\" and I will carry on.";
     private static final ChatClientMessageAggregator AGGREGATOR = new ChatClientMessageAggregator();
 
     private final UseTurn turn;
@@ -83,20 +86,20 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
         // the usage a provider reports arrives on a chunk of its own, usually the last, and the model on any; both
         // are given to the turn when the answer ends, also when it ends in a failure after reporting them
         AtomicReference<ChatResponseMetadata> reported = new AtomicReference<>();
-        Flux<ChatClientResponse> chunks = chain.copy(this).nextStream(roundRequest).doOnNext(chunk -> {
+        AtomicReference<Instant> asked = new AtomicReference<>();
+        Flux<ChatClientResponse> chunks = chain.copy(this).nextStream(roundRequest)
+                                               .doOnSubscribe(subscribed -> asked.set(Instant.now()))
+                                               .doOnNext(chunk -> {
             ChatResponseMetadata metadata = chunk.chatResponse() != null ? chunk.chatResponse().getMetadata() : null;
             if (metadata != null && (reported.get() == null || hasTokens(metadata.getUsage()))) {
                 reported.set(metadata);
             }
-        }).doOnTerminate(() -> {
-            if (reported.get() != null) {
-                turn.recordUsage(reported.get());
-            }
-        });
+        }).doOnError(e -> turn.recordModelCall(asked.get(), reported.get(), null, false));
         return AGGREGATOR.aggregateChatClientResponse(chunks, answer::set)
                          // a tool call is the turn's business, and what it leads to is streamed in its place
                          .filter(response -> !hasToolCalls(response))
                          .concatWith(Flux.defer(() -> {
+                             turn.recordModelCall(asked.get(), reported.get(), finishReason(answer.get()), isCutOff(answer.get()));
                              Flux<ChatClientResponse> ret;
                              if (isCutOff(answer.get())) {
                                  // a tool call the limit cut short has only part of its arguments, so none of the
@@ -145,6 +148,13 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
         return chatResponse != null && chatResponse.hasFinishReasonCategory(FinishReasonCategory.TRUNCATED);
     }
 
+    // why the model stopped the answer, as the provider names it, or null when the answer states no reason
+    private static String finishReason(ChatClientResponse response) {
+        ChatResponse chatResponse = response != null ? response.chatResponse() : null;
+        Generation result = chatResponse != null ? chatResponse.getResult() : null;
+        return result != null ? StringUtils.trimToNull(result.getMetadata().getFinishReason()) : null;
+    }
+
     private static boolean hasToolCalls(ChatClientResponse response) {
         ChatResponse chatResponse = response != null ? response.chatResponse() : null;
         return chatResponse != null && chatResponse.hasToolCalls();
@@ -167,7 +177,9 @@ public class UseToolAdvisor implements StreamAdvisor, ToolAdvisor {
                     .map(tool -> tool.call(input, turn))
                     .orElseGet(() -> {
                         String refusal = "There is no tool named " + toolCall.name();
-                        turn.recordStep(toolCall.name(), input, refusal);
+                        UseTurnStep step = turn.startStep(toolCall.name(), input);
+                        step.fail("not offered");
+                        step.end(refusal);
                         return Future.succeededFuture(refusal);
                     });
     }

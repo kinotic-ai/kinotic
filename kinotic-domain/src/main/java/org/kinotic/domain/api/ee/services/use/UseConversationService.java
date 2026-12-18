@@ -13,6 +13,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.config.UseProperties;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
@@ -34,7 +35,15 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
+import org.kinotic.domain.api.model.use.UseModelCall;
+import org.kinotic.domain.api.model.use.UseStep;
+import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
+import org.kinotic.domain.api.model.use.UseTurnRecord;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.time.Duration;
@@ -73,10 +82,13 @@ public class UseConversationService {
     private static final int MAX_TITLE_LENGTH = 80;
     private static final int REPLY_SAVE_RETRIES = 4;
     private static final Duration REPLY_SAVE_FIRST_BACKOFF = Duration.ofMillis(500);
+    // what a turn that stopped unfinished tells the user to send
+    static final String CONTINUE_MESSAGE = "continue";
     private static final String PREFERENCES_INTRODUCTION =
             "The user asked you to remember these preferences. Follow them unless this conversation says otherwise:\n";
 
     private final UseConversationRepository conversationRepository;
+    private final UseConversationReviewRepository reviewRepository;
     private final UsePreferenceService preferenceService;
     private final UseMessageCountRepository messageCountRepository;
     private final KinoticDomainProperties properties;
@@ -168,7 +180,7 @@ public class UseConversationService {
     }
 
     /**
-     * Deletes a conversation of the user. Fails while a turn of the conversation is running, and for an id that
+     * Deletes a conversation of the user, with the review kept of it. Fails while a turn of the conversation is running, and for an id that
      * names no conversation of the user.
      */
     public Future<Void> deleteConversation(ScopedParticipant participant, String conversationId) {
@@ -177,7 +189,9 @@ public class UseConversationService {
         if (heldConversations.add(key)) {
             ret = requireOwned(participant, conversationId)
                     .compose(conversation -> conversationRepository.deleteByIdSync(conversation.getId(),
-                                                                                   conversation.getOrganizationId()))
+                                                                                   conversation.getOrganizationId())
+                                                                   .compose(deleted -> reviewRepository.deleteById(
+                                                                           conversation.getId(), conversation.getOrganizationId())))
                     .onComplete(deleted -> heldConversations.remove(key));
         } else {
             ret = Future.failedFuture(new IllegalStateException(TURN_RUNNING + "; delete the conversation once it is done"));
@@ -284,9 +298,11 @@ public class UseConversationService {
         List<UseMessage> messages = conversation.getMessages();
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
-        if (last == null || last.getRole() != UseMessageRole.USER || !message.equals(last.getText())) {
+        boolean retried = last != null && last.getRole() == UseMessageRole.USER && message.equals(last.getText());
+        if (!retried) {
             messages.add(new UseMessage(UseMessageRole.USER, message, List.of(), List.of(), null));
         }
+        int messageIndex = messages.size() - 1;
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
@@ -296,7 +312,6 @@ public class UseConversationService {
         AtomicBoolean stepSinceText = new AtomicBoolean();
         AtomicReference<UseTurnOutcome> outcome = new AtomicReference<>(UseTurnOutcome.ANSWERED);
         AtomicReference<UseAssistant> answeredBy = new AtomicReference<>();
-        long started = System.nanoTime();
         String key = conversationKey(conversation);
         UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
         Flux<UseEvent> answer =
@@ -359,14 +374,21 @@ public class UseConversationService {
                     .doOnTerminate(() -> {
                         runningTurns.remove(key);
                         heldConversations.remove(key);
-                        UseTokenUsage usage = turn.usage();
+                        UseTurnRecord record = turn.record(outcome.get()).setMessageIndex(messageIndex);
+                        // a reply that was recorded is the conversation's last message
+                        if (messages.getLast().getRole() == UseMessageRole.ASSISTANT && messages.size() - 1 > messageIndex) {
+                            record.setReplyIndex(messages.size() - 1);
+                        }
+                        record.setFlags(flags(record, turn.steps(), message, retried, reply.isEmpty()));
                         log.info("Chat turn of conversation {} ended {} after {} s: {} answers of {}, {} tool calls, "
                                  + "{} input, {} cache read, {} cache write and {} output tokens",
-                                 key, outcome.get(), TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started),
-                                 turn.modelCalls(), turn.getModel(), turn.steps().size(),
-                                 usage.input(), usage.cacheRead(), usage.cacheWrite(), usage.output());
+                                 key, record.getOutcome(),
+                                 TimeUnit.MILLISECONDS.toSeconds(record.getEnded().getTime() - record.getStarted().getTime()),
+                                 record.getModelCalls().size(), record.getModel(), record.getToolCalls(),
+                                 record.getInputTokens(), record.getCacheReadTokens(), record.getCacheWriteTokens(),
+                                 record.getOutputTokens());
                         if (answeredBy.get() != null) {
-                            answeredBy.get().usageRecorder().accept(usage);
+                            answeredBy.get().turnRecorder().accept(record.setPromptHash(promptHash(answeredBy.get().systemPrompt())));
                         }
                     })
                     .replay();
@@ -374,6 +396,48 @@ public class UseConversationService {
         runningTurns.put(key, turn);
         events.connect();
         return events;
+    }
+
+    // what a reviewer should look at in the turn
+    private static List<UseTurnFlagType> flags(UseTurnRecord record, List<UseStep> steps, String message, boolean retried,
+                                               boolean silent) {
+        List<UseTurnFlagType> ret = new ArrayList<>();
+        switch (record.getOutcome()) {
+            case CUT_OFF -> ret.add(UseTurnFlagType.CUT_OFF);
+            case STEP_LIMIT -> ret.add(UseTurnFlagType.STEP_LIMIT);
+            case FAILED -> ret.add(UseTurnFlagType.FAILED);
+            case ANSWERED -> { }
+        }
+        if (record.getModelCalls().stream().anyMatch(UseModelCall::isCutOff)) {
+            ret.add(UseTurnFlagType.ANSWER_CUT_OFF);
+        }
+        if (steps.stream().anyMatch(UseStep::isFailed)) {
+            ret.add(UseTurnFlagType.TOOL_FAILED);
+        }
+        // a step keeps only the start of its arguments, so two long calls that differ past it count as the same
+        if (steps.stream().map(step -> step.getTool() + " " + step.getInput()).distinct().count() < steps.size()) {
+            ret.add(UseTurnFlagType.REPEATED_CALL);
+        }
+        if (retried) {
+            ret.add(UseTurnFlagType.RETRIED);
+        }
+        if (CONTINUE_MESSAGE.equalsIgnoreCase(StringUtils.strip(message, " .!\"'"))) {
+            ret.add(UseTurnFlagType.CONTINUED);
+        }
+        if (silent) {
+            ret.add(UseTurnFlagType.NO_REPLY);
+        }
+        return ret;
+    }
+
+    // the start of the prompt's SHA-256, which is enough to tell the prompts of an installation apart
+    private static String promptHash(String systemPrompt) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(systemPrompt.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 8);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // completes once the reply, when the turn said or did anything, is saved as the conversation's next message; a

@@ -2,6 +2,8 @@ package org.kinotic.domain.api.ee.services.use;
 
 import org.springframework.ai.chat.client.ChatClient;
 
+import org.kinotic.domain.api.model.use.UseTurnRecord;
+
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -13,8 +15,8 @@ import java.util.function.Consumer;
  * @param tools             the tools the model may call in the turn, each as the turn's user
  * @param confirmingChanges whether a tool call that creates or replaces something, and so removes nothing, waits
  *                          for the user's approval
- * @param usageRecorder     given the tokens the turn's answers used once the turn has ended, however it ended
+ * @param turnRecorder      given the record of the turn once the turn has ended, however it ended
  */
 public record UseAssistant(ChatClient chatClient, String systemPrompt, List<UseTool> tools, boolean confirmingChanges,
-                           Consumer<UseTokenUsage> usageRecorder) {
+                           Consumer<UseTurnRecord> turnRecorder) {
 }

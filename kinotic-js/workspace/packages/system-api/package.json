@@ -41,6 +41,9 @@
     "@kinotic-ai/core": "workspace:^",
     "@kinotic-ai/management-api": "workspace:^"
   },
+  "dependencies": {
+    "@kinotic-ai/app-api": "workspace:*"
+  },
   "devDependencies": {
     "@kinotic-ai/core": "workspace:*",
     "@kinotic-ai/management-api": "workspace:*",
