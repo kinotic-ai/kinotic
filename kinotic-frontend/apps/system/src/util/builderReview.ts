@@ -17,12 +17,20 @@ export const FLAGS: Record<UseTurnFlagType, { label: string, severity: string, d
 /** The flags in the order the chips list them, the most serious first. */
 export const FLAG_ORDER = Object.keys(FLAGS) as UseTurnFlagType[]
 
+const OUTCOME_SEVERITIES: Record<UseTurnOutcome, string> = {
+    [UseTurnOutcome.ANSWERED]: 'success',
+    [UseTurnOutcome.AWAITING_APPROVAL]: 'info',
+    [UseTurnOutcome.CUT_OFF]: 'danger',
+    [UseTurnOutcome.STEP_LIMIT]: 'danger',
+    [UseTurnOutcome.FAILED]: 'danger'
+}
+
 export function outcomeSeverity(outcome: UseTurnOutcome): string {
-    return outcome === UseTurnOutcome.ANSWERED ? 'success' : 'danger'
+    return OUTCOME_SEVERITIES[outcome]
 }
 
 export function outcomeLabel(outcome: UseTurnOutcome): string {
-    const words = outcome.toLowerCase().replace('_', ' ')
+    const words = outcome.toLowerCase().replaceAll('_', ' ')
     return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
@@ -41,6 +49,16 @@ export function formatTokens(tokens: number): string {
         ret = String(tokens)
     }
     return ret
+}
+
+/** An amount the server keeps in millionths of a dollar, as dollars and cents. */
+export function formatDollars(microDollars: number): string {
+    return `$${(microDollars / 1_000_000).toFixed(2)}`
+}
+
+/** The list of builder conversations, narrowed to one organization's. */
+export function builderReviewsPath(organizationId: string): string {
+    return `/builder-reviews?organization=${encodeURIComponent(organizationId)}`
 }
 
 export function builderReviewPath(organizationId: string, conversationId: string): string {

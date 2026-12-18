@@ -7,6 +7,11 @@
       </template>
     </PageHeader>
 
+    <div v-if="organizationFilter" class="mb-3 flex items-center gap-2 text-sm">
+      <span class="text-muted-color">Only the conversations of</span>
+      <Chip :label="organizationFilter" removable @remove="organizationFilter = null" />
+    </div>
+
     <StatusChips v-model="flagFilter" :chips="chips" class="mb-4" />
 
     <CrudTable
@@ -57,6 +62,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import Chip from 'primevue/chip'
 import Tag from 'primevue/tag'
 import { MessagesSquare } from '@lucide/vue'
 
@@ -82,7 +88,7 @@ import { builderReviewPath, FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outco
 /**
  * The conversations in which applications are built with Kin, across every organization, for the
  * system users who improve the builder. A chip narrows the list to the conversations with a turn
- * that carries its flag.
+ * that carries its flag, and the {@code organization} query parameter to one organization's.
  */
 
 /** One row: a conversation with what its turns add up to. */
@@ -115,6 +121,11 @@ const flagFilter = computed<UseTurnFlagType | null>({
   set: value => { router.replace({ query: { ...route.query, flag: value ?? undefined } }) }
 })
 
+const organizationFilter = computed<string | null>({
+  get: () => typeof route.query.organization === 'string' && route.query.organization ? route.query.organization : null,
+  set: value => { router.replace({ query: { ...route.query, organization: value ?? undefined } }) }
+})
+
 /** How many conversations there are in all, and with each flag. */
 const counts = ref<{ total: number, byFlag: Record<string, number> } | null>(null)
 
@@ -131,7 +142,7 @@ const chips = computed<StatusChip[]>(() => [
 // The search narrows the page the server returned; the server orders the reviews itself, the most recently
 // continued first
 const { tableSearch, dataSource, refreshTable } = useCrudTablePage(
-  filteredPageLoader((pageable: Pageable) => Kinotic.useReviews.findReviews(null, flagFilter.value,
+  filteredPageLoader((pageable: Pageable) => Kinotic.useReviews.findReviews(organizationFilter.value, flagFilter.value,
                                                                            Pageable.create(pageNumberOf(pageable), pageable.pageSize)),
                      toRow,
                      row => [row.title, row.organizationId, row.applicationId])
@@ -156,7 +167,7 @@ async function count() {
   const firstPage = Pageable.create(0, 1)
   try {
     const [total, ...byFlag] = await Promise.all([null, ...FLAG_ORDER].map(
-        flag => Kinotic.useReviews.findReviews(null, flag, firstPage).then(page => page.totalElements ?? 0)))
+        flag => Kinotic.useReviews.findReviews(organizationFilter.value, flag, firstPage).then(page => page.totalElements ?? 0)))
     counts.value = { total, byFlag: Object.fromEntries(FLAG_ORDER.map((flag, index) => [flag, byFlag[index]])) }
   } catch {
     // The chips keep their last counts; the table reports the failure itself
@@ -169,5 +180,6 @@ function refresh() {
 }
 
 watch(flagFilter, refreshTable)
+watch(organizationFilter, refresh)
 onMounted(count)
 </script>

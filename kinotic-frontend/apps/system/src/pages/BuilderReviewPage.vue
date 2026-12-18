@@ -4,6 +4,8 @@
       <template #eyebrow>
         <RouterLink to="/builder-reviews" class="hover:underline">Builder conversations</RouterLink>
         <i class="pi pi-chevron-right" :style="{ fontSize: '10px' }" />
+        <RouterLink :to="builderReviewsPath(organizationId)" class="hover:underline">{{ organizationId }}</RouterLink>
+        <i class="pi pi-chevron-right" :style="{ fontSize: '10px' }" />
         <span class="truncate font-mono">{{ conversationId }}</span>
       </template>
       <template #actions>
@@ -22,10 +24,6 @@
           <div :class="['mt-0.5 text-sm font-semibold text-surface-950 dark:text-surface-0', fact.mono ? 'font-mono' : 'tabular-nums']">{{ fact.value }}</div>
         </div>
       </section>
-
-      <Message v-if="!opened.conversation" severity="warn" :closable="false" class="mb-4">
-        What was said in this conversation is no longer stored; the record of its turns is shown without it.
-      </Message>
 
       <article v-for="(turn, index) in turns" :key="index" class="mb-6 rounded-xl border border-surface-200 dark:border-surface-700">
         <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-200 px-5 py-3 dark:border-surface-700">
@@ -111,7 +109,7 @@ import type { UseModelCall, UseReviewedConversation, UseTurnRecord } from '@kino
 import { DatetimeUtil, PageHeader } from '@kinotic-ai/frontend-common'
 import { formatDuration, traceWindowQuery } from '@kinotic-ai/frontend-common/management'
 
-import { FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
+import { builderReviewsPath, FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
 import { organizationPath } from '@/util/scope'
 
 /**

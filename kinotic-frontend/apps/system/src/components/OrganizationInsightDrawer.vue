@@ -8,7 +8,7 @@
       </section>
 
       <section>
-        <h3 class="mb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Milestones</h3>
+        <h3 class="mb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Milestones, {{ milestonesReached(activity) }} reached</h3>
         <FactList :facts="milestones" />
       </section>
 
@@ -31,6 +31,7 @@
     </div>
 
     <template #footer>
+      <Button label="Builder conversations" severity="secondary" outlined @click="activity && emit('reviews', activity.id)" />
       <Button label="Open organization" severity="secondary" outlined @click="activity && emit('open', activity.id)" />
     </template>
   </FormDrawer>
@@ -41,13 +42,16 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import VChart from 'vue-echarts'
-import { Activity, BrainCircuit, Building2, CloudUpload, Database, LayoutGrid, Mail, Megaphone, MessagesSquare, UserCheck, UserPlus, UserRound, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, CircleDollarSign, Coins, Database, Hammer, Mail, Megaphone, UserCheck, UserRound, Users } from '@lucide/vue'
 import '@/util/echarts'
 
 import { Kinotic } from '@kinotic-ai/core'
 import { DeviceType, type OrganizationActivity, type OrganizationActivitySnapshot } from '@kinotic-ai/system-api'
 import { DatetimeUtil, FactList, FormDrawer, accentColor, chartGridColor, chartLegend, chartTextColor, chartTooltip,
          errorMessage, isDark } from '@kinotic-ai/frontend-common'
+
+import { formatDollars, formatTokens } from '@/util/builderReview'
+import { milestonesOf, milestonesReached } from '@/util/organizationMilestones'
 
 const HISTORY_DAYS = 30
 
@@ -62,8 +66,9 @@ const DEVICE_LABELS: Record<DeviceType, string> = {
 
 /**
  * One organization's customer insights in a side panel: when it reached each milestone, how much it used
- * Kinotic over the last 7 and 30 days, and its daily activity. Emits {@code open} with the organization's id
- * to go to the organization, and {@code close} when dismissed.
+ * Kinotic and built with Kin over the last 7 and 30 days, and its daily activity. Emits {@code open} with the
+ * organization's id to go to the organization, {@code reviews} with it to go to the organization's builder
+ * conversations, and {@code close} when dismissed.
  */
 const props = defineProps<{
   /** The organization to show, or null to keep the panel closed. */
@@ -72,6 +77,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'open', organizationId: string): void
+  (e: 'reviews', organizationId: string): void
   (e: 'close'): void
 }>()
 
@@ -113,14 +119,16 @@ function adOf(activity: OrganizationActivity): string {
   return parts.length > 0 ? parts.join(' / ') : 'No campaign'
 }
 
+// the milestones the organization reached, in the order it reached them, then the ones it has yet to reach in the
+// order the builder path expects them
 const milestones = computed(() => {
   const activity = props.activity
+  const steps = activity ? milestonesOf(activity) : []
+  const reached = steps.filter(step => step.date).sort((a, b) => new Date(a.date!).getTime() - new Date(b.date!).getTime())
   return activity ? [
     { label: 'Signed up', icon: Building2, value: DatetimeUtil.formatLocaleDate(activity.created) },
-    { label: 'LLM connected', icon: BrainCircuit, value: milestone(activity.llmFirstConnected) ?? 'Not yet' },
-    { label: 'First app', icon: LayoutGrid, value: milestone(activity.firstApplicationCreated) ?? 'Not yet' },
-    { label: 'First deploy', icon: CloudUpload, value: milestone(activity.firstDeployed) ?? 'Not yet' },
-    { label: 'First app user', icon: UserPlus, value: milestone(activity.firstApplicationUserCreated) ?? 'Not yet' }
+    ...[...reached, ...steps.filter(step => !step.date)]
+        .map(step => ({ label: step.label, icon: step.icon, value: milestone(step.date) ?? 'Not yet' }))
   ] : []
 })
 
@@ -133,7 +141,11 @@ const usage = computed(() => {
     { label: 'App user calls', icon: UserCheck,
       value: `${activity.applicationUserCallsLast7Days} / ${activity.applicationUserCallsLast30Days} by ${activity.applicationUserCount} app users` },
     { label: 'LLM tool calls', icon: BrainCircuit, value: `${activity.llmCallsLast7Days} / ${activity.llmCallsLast30Days}` },
-    { label: 'Assistant turns', icon: MessagesSquare, value: `${activity.assistantTurnsLast7Days} / ${activity.assistantTurnsLast30Days}` },
+    { label: 'Kin build turns', icon: Hammer,
+      value: `${activity.builderTurnsLast7Days} / ${activity.builderTurnsLast30Days}, ${activity.flaggedBuilderTurnsLast7Days} / ${activity.flaggedBuilderTurnsLast30Days} flagged` },
+    { label: 'Kin build tokens', icon: Coins,
+      value: `${formatTokens(activity.builderTokensLast7Days)} / ${formatTokens(activity.builderTokensLast30Days)}` },
+    { label: 'Build spend this week', icon: CircleDollarSign, value: formatDollars(activity.buildSpendThisWeekMicroDollars) },
     { label: 'Data model', icon: Database,
       value: `${activity.entityDefinitionCount} entities in ${activity.projectCount} ${activity.projectCount === 1 ? 'project' : 'projects'}` },
     { label: 'Last sign-in', icon: Users, value: activity.lastSignedIn ? DatetimeUtil.formatRelativeDate(activity.lastSignedIn) : 'Never' }
@@ -171,7 +183,8 @@ const option = computed(() => {
       series('Member calls, 7 days', history.value.map(snapshot => snapshot.memberCallsLast7Days), accentColor('sky', dark)),
       series('App user calls, 7 days', history.value.map(snapshot => snapshot.applicationUserCallsLast7Days), accentColor('teal', dark)),
       series('LLM tool calls, 7 days', history.value.map(snapshot => snapshot.llmCallsLast7Days), accentColor('violet', dark)),
-      series('Assistant turns, 7 days', history.value.map(snapshot => snapshot.assistantTurnsLast7Days), accentColor('amber', dark))
+      series('Kin build turns, 7 days', history.value.map(snapshot => snapshot.builderTurnsLast7Days), accentColor('amber', dark)),
+      series('Flagged build turns, 7 days', history.value.map(snapshot => snapshot.flaggedBuilderTurnsLast7Days), accentColor('red', dark))
     ]
   }
 })
