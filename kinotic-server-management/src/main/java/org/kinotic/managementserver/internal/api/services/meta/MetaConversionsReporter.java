@@ -129,22 +129,22 @@ public class MetaConversionsReporter {
             return;
         }
         String organizationId = event.getOrganizationId();
-        isKinoticCloud().compose(cloud -> cloud
-                                ? attributionRepository.findById(organizationId)
-                                : Future.<MetaSignUpAttribution>succeededFuture())
-                        .compose(signUp -> signUp == null
-                                ? Future.<Void>succeededFuture()
-                                : reportFirstDeployment(signUp))
-                        .onFailure(err -> log.warn("Could not report the first deployment of organization {} to Meta: {}",
-                                                   organizationId, err.getMessage()));
+        attributionRepository.findById(organizationId)
+                             .compose(signUp -> signUp == null
+                                     ? Future.<Void>succeededFuture()
+                                     : reportFirstDeployment(signUp))
+                             .onFailure(err -> log.warn("Could not report the first deployment of organization {} to Meta: {}",
+                                                        organizationId, err.getMessage()));
     }
 
     private Future<Void> reportFirstDeployment(MetaSignUpAttribution signUp) {
         long eventTimeSeconds = System.currentTimeMillis() / 1000;
-        // the sign-up is spent by exactly one of the nodes that received the push, which reports it
+        // exactly one of the nodes that received the push spends the sign-up, while kinotic.cloud is off too, so only
+        // the organization's first push can be reported; the flag is read after the spend, right before the send
         return attributionRepository.consume(signUp.getId())
-                                    .map(spent -> {
-                                        if (spent) {
+                                    .compose(spent -> spent ? isKinoticCloud() : Future.succeededFuture(false))
+                                    .map(report -> {
+                                        if (report) {
                                             send(buildPayload(FIRST_DEPLOYMENT_EVENT_NAME, FIRST_DEPLOYMENT_PAGE, signUp, eventTimeSeconds));
                                         }
                                         return null;
