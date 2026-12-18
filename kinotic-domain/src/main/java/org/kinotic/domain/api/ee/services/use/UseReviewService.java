@@ -14,6 +14,7 @@ import org.kinotic.domain.api.model.use.UseReviewRead;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
+import org.kinotic.domain.api.model.use.UseTurnSummary;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -32,6 +33,7 @@ import java.util.UUID;
 public class UseReviewService {
 
     private static final int LATEST_READS = 20;
+    private static final int SUMMARY_PAGE_SIZE = 50;
 
     private final UseConversationReviewRepository reviewRepository;
     private final UseReviewReadRepository readRepository;
@@ -76,6 +78,42 @@ public class UseReviewService {
      */
     public Future<Page<UseConversationReview>> findReviews(String organizationId, UseTurnFlagType flag, Pageable pageable) {
         return reviewRepository.findAllAcrossOrganizations(organizationId, flag, pageable);
+    }
+
+    /**
+     * Adds up the turns of an organization's reviewed conversations that started at or after a time.
+     *
+     * @param organizationId the organization whose conversations to add up
+     * @param since          the earliest start of a turn to count
+     */
+    public Future<UseTurnSummary> summarizeTurns(String organizationId, Date since) {
+        Validate.notBlank(organizationId, "organizationId is required");
+        Validate.notNull(since, "since is required");
+        return summarizeTurns(organizationId, since, 0, UseTurnSummary.NONE);
+    }
+
+    private Future<UseTurnSummary> summarizeTurns(String organizationId, Date since, int pageNumber, UseTurnSummary counted) {
+        return reviewRepository.findAllAcrossOrganizations(organizationId, null, Pageable.create(pageNumber, SUMMARY_PAGE_SIZE, null))
+                               .compose(page -> {
+                                   UseTurnSummary summary = counted;
+                                   boolean reachedOlder = page.getContent().size() < SUMMARY_PAGE_SIZE;
+                                   for (UseConversationReview review : page.getContent()) {
+                                       // the reviews come most recently continued first, so one last continued
+                                       // before the time ends the reviews that hold a turn to count
+                                       if (review.getUpdated().before(since)) {
+                                           reachedOlder = true;
+                                       } else {
+                                           for (UseTurnRecord turn : review.getTurns()) {
+                                               if (!turn.getStarted().before(since)) {
+                                                   summary = summary.plus(turn);
+                                               }
+                                           }
+                                       }
+                                   }
+                                   return reachedOlder
+                                           ? Future.succeededFuture(summary)
+                                           : summarizeTurns(organizationId, since, pageNumber + 1, summary);
+                               });
     }
 
     /**

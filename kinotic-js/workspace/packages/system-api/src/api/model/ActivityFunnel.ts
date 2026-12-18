@@ -7,6 +7,9 @@ export interface ActivityFunnel {
     /** The number of organizations whose users connected an LLM assistant. */
     llmConnectedCount: number
 
+    /** The number of organizations for which Kin took a turn building an application. */
+    builtWithKinCount: number
+
     /** The number of organizations with at least one application. */
     withApplicationCount: number
 

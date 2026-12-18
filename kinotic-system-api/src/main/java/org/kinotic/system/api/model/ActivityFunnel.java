@@ -18,6 +18,9 @@ public class ActivityFunnel {
     /** The number of organizations whose users connected an LLM assistant. */
     private long llmConnectedCount;
 
+    /** The number of organizations for which Kin took a turn building an application. */
+    private long builtWithKinCount;
+
     /** The number of organizations with at least one application. */
     private long withApplicationCount;
 

@@ -84,11 +84,29 @@ public class OrganizationActivity implements Identifiable<String> {
     /** The number of tool calls the organization's connected LLM assistants made in the 30 days before the rollup. */
     private long llmCallsLast30Days;
 
-    /** The number of turns of the assistant in the organization's applications in the 7 days before the rollup. */
-    private long assistantTurnsLast7Days;
+    /** The number of turns Kin took building the organization's applications in the 7 days before the rollup. */
+    private long builderTurnsLast7Days;
 
-    /** The number of turns of the assistant in the organization's applications in the 30 days before the rollup. */
-    private long assistantTurnsLast30Days;
+    /** The number of turns Kin took building the organization's applications in the 30 days before the rollup. */
+    private long builderTurnsLast30Days;
+
+    /** The number of the {@link #builderTurnsLast7Days} a reviewer should look at, such as one that failed or was cut off. */
+    private long flaggedBuilderTurnsLast7Days;
+
+    /** The number of the {@link #builderTurnsLast30Days} a reviewer should look at, such as one that failed or was cut off. */
+    private long flaggedBuilderTurnsLast30Days;
+
+    /** The number of tokens the {@link #builderTurnsLast7Days} used. */
+    private long builderTokensLast7Days;
+
+    /** The number of tokens the {@link #builderTurnsLast30Days} used. */
+    private long builderTokensLast30Days;
+
+    /** What Kin's builds for the organization cost in the week of the rollup, in millionths of a dollar. */
+    private long buildSpendThisWeekMicroDollars;
+
+    /** When Kin took its first turn building an application of the organization, or {@code null} when it has not. */
+    private Date firstBuiltWithKin;
 
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     private long llmConnectionCount;
@@ -101,7 +119,7 @@ public class OrganizationActivity implements Identifiable<String> {
 
     /**
      * Whether, in the 7 days before the rollup, a member, an application user or a connected LLM assistant made a
-     * call, or the assistant took a turn.
+     * call.
      */
     private boolean active;
 

@@ -80,6 +80,13 @@ public class UseBuildBudget {
                 : Future.succeededFuture();
     }
 
+    /**
+     * @return what the organization's builds cost so far this week, in millionths of a dollar
+     */
+    public Future<Long> findSpendThisWeek(String organizationId) {
+        return spendRepository.findSpend(organizationId, week(LocalDate.now(ZoneOffset.UTC)));
+    }
+
     private static String week(LocalDate day) {
         return "%d-W%02d".formatted(day.get(IsoFields.WEEK_BASED_YEAR), day.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
     }

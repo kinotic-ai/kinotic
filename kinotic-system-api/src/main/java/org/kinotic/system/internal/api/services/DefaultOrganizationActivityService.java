@@ -160,6 +160,9 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         if (activity.getLlmConnectionCount() > 0) {
             funnel.setLlmConnectedCount(funnel.getLlmConnectedCount() + 1);
         }
+        if (activity.getFirstBuiltWithKin() != null) {
+            funnel.setBuiltWithKinCount(funnel.getBuiltWithKinCount() + 1);
+        }
         if (activity.getApplicationCount() > 0) {
             funnel.setWithApplicationCount(funnel.getWithApplicationCount() + 1);
         }

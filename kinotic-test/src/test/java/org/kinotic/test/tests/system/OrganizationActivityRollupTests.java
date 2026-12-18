@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.MetaAdClick;
@@ -17,6 +18,9 @@ import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIde
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.model.use.UseConversation;
+import org.kinotic.domain.api.model.use.UseTurnFlagType;
+import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
@@ -64,6 +68,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class OrganizationActivityRollupTests extends KinoticTestBase {
 
     private static final String ROLLUP = "organization-activity-rollup";
+    private static final String REVIEW_INDEX = "kinotic_use_conversation_review";
 
     @Autowired
     private SystemJobService systemJobs;
@@ -98,6 +103,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     @Autowired
     private ParticipantIdentityService identities;
 
+    @Autowired
+    private UseReviewService reviews;
+
     private final List<String> started = new ArrayList<>();
 
     private Organization organization;
@@ -120,6 +128,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         await(asSystem(() -> organizationFeatureFlags.deleteById(FeatureFlag.idOf(DomainUtil.SYSTEM_ID, null, null, FeatureFlag.KINOTIC_CLOUD))));
         await(activityRepository.deleteByIdSync(organization.getId()));
         await(crudServiceTemplate.deleteByQuerySync(OrganizationActivitySnapshotRepository.DATA_STREAM,
+                                                    b -> b.query(crudServiceTemplate.termFilter("organizationId", organization.getId()))));
+        await(crudServiceTemplate.deleteByQuerySync(REVIEW_INDEX,
                                                     b -> b.query(crudServiceTemplate.termFilter("organizationId", organization.getId()))));
         for (String id : started) {
             for (TaskRecord record : await(jobRuns.findTasks(id))) {
@@ -157,6 +167,41 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertTrue(summary.isEnabled());
         assertTrue(summary.getFunnel().getWithApplicationCount() >= 1);
         assertNotNull(summary.getRolledUp());
+    }
+
+    @Test
+    public void theTurnsKinTookBuildingAreCountedOnTheActivity() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        UseConversation conversation = new UseConversation().setId("built-" + suffix())
+                                                            .setOrganizationId(organization.getId())
+                                                            .setApplicationId("built")
+                                                            .setOwnerId("builder")
+                                                            .setTitle("Build it");
+        Instant now = Instant.now();
+        // recorded in the order they ran: one before the rollup's 30 days, one within them and one within its 7 days
+        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(40)), 1_000).setFlags(List.of(UseTurnFlagType.FAILED))));
+        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(10)), 200)));
+        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofHours(1)), 30).setFlags(List.of(UseTurnFlagType.TOOL_FAILED))));
+        await(crudServiceTemplate.syncIndex(REVIEW_INDEX));
+
+        runRollup();
+
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        assertEquals(1, activity.getBuilderTurnsLast7Days());
+        assertEquals(1, activity.getFlaggedBuilderTurnsLast7Days());
+        assertEquals(30, activity.getBuilderTokensLast7Days());
+        assertEquals(2, activity.getBuilderTurnsLast30Days());
+        assertEquals(1, activity.getFlaggedBuilderTurnsLast30Days());
+        assertEquals(230, activity.getBuilderTokensLast30Days());
+        assertEquals(Date.from(now.minus(Duration.ofDays(10))), activity.getFirstBuiltWithKin(),
+                     "the earliest turn of the 30 days dates the organization's first build");
+        assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getBuiltWithKinCount() >= 1);
+    }
+
+    private static UseTurnRecord turn(Instant started, long outputTokens) {
+        return new UseTurnRecord().setStarted(Date.from(started))
+                                  .setEnded(Date.from(started.plusSeconds(30)))
+                                  .setOutputTokens(outputTokens);
     }
 
     @Test

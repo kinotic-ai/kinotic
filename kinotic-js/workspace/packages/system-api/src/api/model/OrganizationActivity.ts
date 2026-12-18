@@ -72,11 +72,29 @@ export interface OrganizationActivity extends Identifiable<string> {
     /** The number of tool calls the organization's connected LLM assistants made in the 30 days before the rollup. */
     llmCallsLast30Days: number
 
-    /** The number of turns of the assistant in the organization's applications in the 7 days before the rollup. */
-    assistantTurnsLast7Days: number
+    /** The number of turns Kin took building the organization's applications in the 7 days before the rollup. */
+    builderTurnsLast7Days: number
 
-    /** The number of turns of the assistant in the organization's applications in the 30 days before the rollup. */
-    assistantTurnsLast30Days: number
+    /** The number of turns Kin took building the organization's applications in the 30 days before the rollup. */
+    builderTurnsLast30Days: number
+
+    /** The number of the builder turns of the last 7 days a reviewer should look at, such as one that failed or was cut off. */
+    flaggedBuilderTurnsLast7Days: number
+
+    /** The number of the builder turns of the last 30 days a reviewer should look at, such as one that failed or was cut off. */
+    flaggedBuilderTurnsLast30Days: number
+
+    /** The number of tokens the builder turns of the last 7 days used. */
+    builderTokensLast7Days: number
+
+    /** The number of tokens the builder turns of the last 30 days used. */
+    builderTokensLast30Days: number
+
+    /** What Kin's builds for the organization cost in the week of the rollup, in millionths of a dollar. */
+    buildSpendThisWeekMicroDollars: number
+
+    /** When Kin took its first turn building an application of the organization, or null when it has not. */
+    firstBuiltWithKin: string | null
 
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     llmConnectionCount: number
@@ -89,7 +107,7 @@ export interface OrganizationActivity extends Identifiable<string> {
 
     /**
      * Whether, in the 7 days before the rollup, a member, an application user or a connected LLM assistant made a
-     * call, or the assistant took a turn.
+     * call.
      */
     active: boolean
 
