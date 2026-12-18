@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.concurrent.ExecutionException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -31,6 +32,7 @@ public class UseBuildBudgetServiceTests extends KinoticTestBase {
         await(buildBudgetService.requireBudget(organizationId));
 
         // 10,000 generated tokens at 20 dollars a million cost 20 cents, within the guarantee
+        assertEquals(200_000, buildBudgetService.costOf(new UseTokenUsage(0, 0, 0, 10_000)));
         await(buildBudgetService.recordSpend(organizationId, new UseTokenUsage(0, 0, 0, 10_000)));
         await(buildBudgetService.requireBudget(organizationId));
 

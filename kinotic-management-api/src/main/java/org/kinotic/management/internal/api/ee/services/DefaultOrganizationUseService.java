@@ -18,7 +18,6 @@ import org.kinotic.domain.api.ee.services.use.UseDirectoryTools;
 import org.kinotic.domain.api.ee.services.use.UsePreferenceService;
 import org.kinotic.domain.api.ee.services.use.UsePreferenceTools;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
-import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
@@ -149,21 +148,19 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                              } else {
                                  ret = buildBudgetService.requireBudget(organizationId)
                                                   .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, turn -> {
-                                                      recordBuildSpend(organizationId, turn);
+                                                      UseTokenUsage usage = new UseTokenUsage(turn.getInputTokens(), turn.getCacheReadTokens(),
+                                                                                              turn.getCacheWriteTokens(), turn.getOutputTokens());
+                                                      buildBudgetService.recordSpend(organizationId, usage)
+                                                                        .onFailure(e -> log.warn("Could not record what a build of organization {} cost",
+                                                                                                 organizationId, e));
                                                       return reviewService.recordTurn(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
-                                                                                               .setSkillsVersion(skillsVersion));
+                                                                                               .setSkillsVersion(skillsVersion)
+                                                                                               .setCostMicroDollars(buildBudgetService.costOf(usage)));
                                                   }));
                              }
                          }
                          return ret;
                      });
-    }
-
-    private void recordBuildSpend(String organizationId, UseTurnRecord turn) {
-        UseTokenUsage usage = new UseTokenUsage(turn.getInputTokens(), turn.getCacheReadTokens(), turn.getCacheWriteTokens(),
-                                                turn.getOutputTokens());
-        buildBudgetService.recordSpend(organizationId, usage)
-                   .onFailure(e -> log.warn("Could not record what a build of organization {} cost", organizationId, e));
     }
 
 }

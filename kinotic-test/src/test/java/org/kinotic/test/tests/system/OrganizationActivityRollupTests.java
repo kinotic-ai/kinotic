@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
+import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.MetaAdClick;
@@ -30,8 +31,10 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.repositories.TaskRecordRepository;
+import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
+import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
@@ -107,19 +110,26 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     @Autowired
     private UseReviewService reviews;
 
+    @Autowired
+    private ProjectService projectService;
+
     private final List<String> started = new ArrayList<>();
 
     private Organization organization;
+
+    private OrganizationParticipant administrator;
+
+    private Application application;
 
     @BeforeEach
     public void createOrganizationWithAnApplication() throws Exception {
         organization = await(organizations.create(new Organization().setName("Activity " + suffix())
                                                                     .setDescription("Organization of one activity rollup test")));
-        OrganizationParticipant administrator = new DefaultOrganizationParticipant("activity-admin-" + suffix(), organization.getId(),
+        administrator = new DefaultOrganizationParticipant("activity-admin-" + suffix(), organization.getId(),
                                                                                    Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
                                                                                           ParticipantConstants.PARTICIPANT_TYPE_USER),
                                                                                    List.of("ADMIN"));
-        await(runAs(administrator, () -> applicationService.createApplicationIfNotExist("Activity " + suffix(), "Is counted", TenantManagement.TENANT_ADMINISTRATORS)));
+        application = await(runAs(administrator, () -> applicationService.createApplicationIfNotExist("Activity " + suffix(), "Is counted", TenantManagement.TENANT_ADMINISTRATORS)));
         // the rollup searches the applications, so the fixture's application must be visible to it
         await(runAs(administrator, () -> applicationService.syncIndex()));
     }
@@ -155,6 +165,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertNull(activity.getLlmFirstConnected());
         assertNotNull(activity.getRolledUp());
         assertNotNull(activity.getFirstApplicationCreated(), "the rollup that first counts an application dates it");
+        assertNull(activity.getFirstProjectCreated(), "the organization has no project");
         assertFalse(activity.isActive(), "nobody in the organization made a call");
         assertEquals(0, activity.getMemberCallsLast7Days());
 
@@ -162,6 +173,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(1, history.size(), "the rollup records one snapshot of the day");
         assertEquals(1, history.getFirst().getApplicationCount());
         assertTrue(reached(ActivityFunnelStepType.WITH_APPLICATION), "the organization is listed among those with an application");
+        assertFalse(reached(ActivityFunnelStepType.WITH_PROJECT), "it is not listed among those with a project");
         assertFalse(reached(ActivityFunnelStepType.ACTIVE_LAST_7_DAYS), "it is not listed among the active ones");
         assertFalse(reached(ActivityFunnelStepType.BUILT_WITH_KIN), "Kin took no turn building for it");
         assertTrue(await(organizationActivities.findActiveTrend(new Date(0))).stream()
@@ -171,6 +183,24 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertTrue(summary.isEnabled());
         assertTrue(summary.getFunnel().getWithApplicationCount() >= 1);
         assertNotNull(summary.getRolledUp());
+    }
+
+    @Test
+    public void anOrganizationsFirstProjectIsDatedAndListsItAmongThoseWithAProject() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        Project project = new Project();
+        project.setOrganizationId(organization.getId());
+        project.setApplicationId(application.getId());
+        project.setName("Main");
+        await(runAs(administrator, () -> projectService.createSync(project)));
+
+        runRollup();
+
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        assertEquals(1, activity.getProjectCount());
+        assertNotNull(activity.getFirstProjectCreated(), "the rollup that first counts a project dates it");
+        assertTrue(reached(ActivityFunnelStepType.WITH_PROJECT), "the organization is listed among those with a project");
+        assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getWithProjectCount() >= 1);
     }
 
     @Test

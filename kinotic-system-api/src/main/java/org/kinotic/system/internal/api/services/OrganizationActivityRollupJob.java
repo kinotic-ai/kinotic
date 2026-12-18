@@ -183,9 +183,11 @@ public class OrganizationActivityRollupJob {
                                  .setLastSignedIn(identitySummary.lastSignedIn())
                                  .setFirstApplicationUserCreated(identitySummary.firstApplicationUser())
                                  .setRolledUp(now);
-                         // applications carry no creation time, so the first rollup that counts one dates it
+                         // applications and projects carry no creation time, so the first rollup that counts one dates it
                          activity.setFirstApplicationCreated(firstOf(before != null ? before.getFirstApplicationCreated() : null,
                                                                      activity.getApplicationCount() > 0 ? now : null));
+                         activity.setFirstProjectCreated(firstOf(before != null ? before.getFirstProjectCreated() : null,
+                                                                 activity.getProjectCount() > 0 ? now : null));
                          // deploy runs are swept after 30 days, so the earliest one still kept may be later than one recorded before
                          activity.setFirstDeployed(firstOf(before != null ? before.getFirstDeployed() : null,
                                                            firstDeploy.result() != null ? firstDeploy.result().getStarted() : null));

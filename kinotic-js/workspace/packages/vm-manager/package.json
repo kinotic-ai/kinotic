@@ -1,6 +1,6 @@
 {
   "name": "@kinotic-ai/vm-manager",
-  "version": "5.0.0-beta.59",
+  "version": "5.0.0-beta.60",
   "type": "module",
   "bin": {
     "kinotic-vm-manager": "./bin/kinotic-vm-manager.js"
