@@ -1,5 +1,8 @@
 import { UseMessageRole, UseTurnOutcome, type UseMessage, type UseStep } from '@kinotic-ai/app-api'
-import { UseTurnFlagType, type UseModelCall, type UseReviewedConversation, type UseTurnRecord } from '@kinotic-ai/system-api'
+import {
+    UseTranscriptEntryType, UseTurnFlagType, type UseModelCall, type UseProblem, type UseReviewedConversation, type UseTranscriptEntry,
+    type UseTurnRecord
+} from '@kinotic-ai/system-api'
 
 /** How a flag reads on a chip, and the Tag severity that colours it. */
 export const FLAGS: Record<UseTurnFlagType, { label: string, severity: string, description: string }> = {
@@ -89,11 +92,15 @@ export enum ReviewStepType {
 export interface ReviewedArgument {
     name: string
     value: string
+    /** Whether the argument is a file's content or change, named by the file's path and shown at full width. */
+    wide?: boolean
 }
 
 /** A tool call of a turn, read for a reviewer. */
 export interface ReviewedStep {
     step: UseStep
+    /** Whether the step holds all of the call's arguments and answer, which only a turn's transcript does. */
+    whole: boolean
     type: ReviewStepType
     /** What the call did, in a few words. */
     label: string
@@ -114,6 +121,8 @@ export interface ReviewedStep {
 export interface ReviewedEvent {
     started: number
     call?: UseModelCall
+    /** What Kin said in the answer before the calls that follow it. */
+    said?: string
     step?: ReviewedStep
 }
 
@@ -136,6 +145,8 @@ export interface ReviewedTime {
 /** A turn of a builder conversation with what was said in it and what its record and tool calls add up to. */
 export interface ReviewedTurn {
     number: number
+    /** The position of the turn's record in the review's turns, which names its transcript; null for an exchange with no record. */
+    position: number | null
     /** The turn's record; null for an exchange from before Kin's turns were recorded, which keeps only its words and steps. */
     record: UseTurnRecord | null
     /** The turn's flags, the most serious first, without the one its outcome already states. */
@@ -147,6 +158,7 @@ export interface ReviewedTurn {
     /** When the member sent the message: the turn's start, or the message's own time for a turn with no record; null when neither was kept. */
     sent: string | null
     message: string
+    /** What Kin said last: its whole reply, or its closing words when the turn's transcript places the rest among the steps. */
     reply: string
     events: ReviewedEvent[]
     commits: number
@@ -185,20 +197,41 @@ function listArgument(input: string, name: string): { values: string[], cutOff: 
     return ret
 }
 
+function isFiles(value: unknown): value is Array<Record<string, unknown> & { path: string }> {
+    return Array.isArray(value) && value.length > 0 && value.every(item => typeof item?.path === 'string')
+}
+
 // the files of a commit are told by their paths, which say what it touched in far less room than their content
 function argumentText(value: unknown): string {
     let ret: string
     if (typeof value === 'string') {
         ret = value
-    } else if (Array.isArray(value) && value.length && value.every(item => typeof item?.path === 'string')) {
+    } else if (isFiles(value)) {
         ret = value.map(item => item.path).join('\n')
+    } else if (Array.isArray(value) && value.every(item => typeof item !== 'object')) {
+        ret = value.join('\n')
     } else {
         ret = JSON.stringify(value, null, 2)
     }
     return ret
 }
 
-const STRING_ARGUMENT = /"((?:[^"\\]|\\.)*)"/y
+const FILE_PARTS: Record<string, string> = { oldText: 'Replaces', newText: 'With' }
+
+// what a commit writes to one file: its content, or the text an edit replaces and the text that replaces it
+function fileText(file: Record<string, unknown>): string {
+    return typeof file.content === 'string'
+        ? file.content
+        : Object.entries(file).filter(([name]) => name !== 'path')
+                .map(([name, value]) => `${FILE_PARTS[name] ?? name}:\n${argumentText(value)}`).join('\n\n')
+}
+
+// an argument by name, followed by the content of each file it names
+function namedArgument(name: string, value: unknown): ReviewedArgument[] {
+    const files = isFiles(value) ? value.filter(file => Object.keys(file).length > 1) : []
+    return [{ name, value: argumentText(value) }, ...files.map(file => ({ name: file.path, value: fileText(file), wide: true }))]
+}
+
 const ARGUMENT_NAME = /\s*[{,]?\s*"(\w+)"\s*:\s*/y
 const FILE_PATH = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/g
 
@@ -212,8 +245,37 @@ function unescaped(text: string): string {
     return ret
 }
 
-// arguments cut off at the record's limit are no longer JSON: the leading string arguments are read by name, and
-// the first argument that is not a whole string takes what is left, as the paths in it when it names files
+// where the JSON value that starts at an index ends, or -1 when the input is cut off inside it
+function valueEnd(input: string, from: number): number {
+    let depth = 0
+    let quoted = false
+    let ret = -1
+    for (let at = from; at < input.length && ret < 0; at++) {
+        const char = input[at]
+        if (quoted) {
+            if (char === '\\') {
+                at++
+            } else if (char === '"') {
+                quoted = false
+                ret = depth === 0 ? at + 1 : -1
+            }
+        } else if (char === '"') {
+            quoted = true
+        } else if (char === '[' || char === '{') {
+            depth++
+        } else if (char === ']' || char === '}') {
+            depth--
+            // a bracket that closes the arguments themselves ends a number, a boolean or a null before it
+            ret = depth === 0 ? at + 1 : depth < 0 ? at : -1
+        } else if (char === ',' && depth === 0) {
+            ret = at
+        }
+    }
+    return ret
+}
+
+// arguments cut off at the record's limit are no longer JSON: each argument that is whole is read by name, and the
+// one the input is cut off in takes what is left, as the paths in it when it names files
 function keptArguments(input: string): ReviewedArgument[] {
     const ret: ReviewedArgument[] = []
     let at = 0
@@ -221,21 +283,30 @@ function keptArguments(input: string): ReviewedArgument[] {
     while (more) {
         ARGUMENT_NAME.lastIndex = at
         const name = ARGUMENT_NAME.exec(input)
-        if (name) {
-            STRING_ARGUMENT.lastIndex = ARGUMENT_NAME.lastIndex
-            const text = STRING_ARGUMENT.exec(input)
-            if (text) {
-                ret.push({ name: name[1] ?? '', value: unescaped(text[1] ?? '') })
-                at = STRING_ARGUMENT.lastIndex
-            } else {
-                const rest = input.slice(ARGUMENT_NAME.lastIndex)
+        const from = ARGUMENT_NAME.lastIndex
+        const end = name ? valueEnd(input, from) : -1
+        if (name && end > from) {
+            ret.push({ name: name[1] ?? '', value: argumentText(parsed(input.slice(from, end))) })
+            at = end
+        } else {
+            if (name) {
+                const rest = input.slice(from)
                 const paths = [...rest.matchAll(FILE_PATH)].map(match => unescaped(match[1] ?? ''))
                 ret.push({ name: name[1] ?? '', value: paths.length ? paths.join('\n') : rest })
-                more = false
             }
-        } else {
             more = false
         }
+    }
+    return ret
+}
+
+// a value of the arguments, or its text as it was kept when that is not JSON
+function parsed(text: string): unknown {
+    let ret: unknown = text
+    try {
+        ret = JSON.parse(text)
+    } catch {
+        // shown as it was kept
     }
     return ret
 }
@@ -243,7 +314,7 @@ function keptArguments(input: string): ReviewedArgument[] {
 function reviewArguments(input: string): ReviewedArgument[] {
     let ret: ReviewedArgument[]
     try {
-        ret = Object.entries(JSON.parse(input) as Record<string, unknown>).map(([name, value]) => ({ name, value: argumentText(value) }))
+        ret = Object.entries(JSON.parse(input) as Record<string, unknown>).flatMap(([name, value]) => namedArgument(name, value))
     } catch {
         ret = keptArguments(input)
     }
@@ -258,14 +329,38 @@ export function shortSha(sha: string): string {
     return sha.slice(0, 7)
 }
 
-/** Reads a stored tool call into what it did. */
-export function reviewStep(step: UseStep): ReviewedStep {
+// the builder's own tools by what they do; a function of one of Kinotic's services is named by its title
+const TOOL_NAMES: Record<string, string> = {
+    listProjectFiles: 'List the files',
+    readProjectFiles: 'Read files',
+    listProjectCommits: 'List the commits',
+    readProjectCommit: 'Read a commit',
+    readSkill: 'Read a guide',
+    writeProjectFiles: 'Commit',
+    waitForDeployment: 'Deployment'
+}
+
+/** What a tool is called for a reviewer: its title when it has one, since a service's function has a generated name. */
+export function toolName(tool: string, title: string | null): string {
+    return TOOL_NAMES[tool] ?? title ?? (/^[a-z0-9]{16,}$/.test(tool) ? 'A Kinotic service' : tool)
+}
+
+/**
+ * Reads a tool call into what it did.
+ *
+ * @param step  the call, as a reply keeps it or as a turn's transcript does
+ * @param title what the call is called for a person to read, or null when its tool has no title
+ * @param whole whether the step holds all of the call's arguments and answer
+ */
+function reviewStep(step: UseStep, title: string | null, whole: boolean): ReviewedStep {
     const input = step.input ?? ''
-    const result = step.result ?? ''
+    // a call that failed answers with what went wrong behind a prefix that says whose failure it is
+    const result = (step.result ?? '').replace(/^The (?:function|call) failed: /, '')
     const ret: ReviewedStep = {
-        step, type: ReviewStepType.SERVICE, label: step.tool, detail: '', problem: step.failed,
+        step, whole, type: ReviewStepType.SERVICE, label: step.tool, detail: '', problem: step.failed,
         commitSha: argument(input, 'commitSha'), projectId: argument(input, 'projectId'), arguments: reviewArguments(input)
     }
+    let reason = firstLine(result)
     const commit = ret.commitSha ? shortSha(ret.commitSha) : ''
     switch (step.tool) {
         case 'listProjectFiles':
@@ -308,8 +403,9 @@ export function reviewStep(step: UseStep): ReviewedStep {
                 ret.label = ret.problem ? 'Deployed, not serving yet' : 'Deployed'
                 ret.detail = result.split('\n').slice(1).join(', ')
             } else if (result.startsWith('The deployment failed')) {
+                reason = result.slice('The deployment failed: '.length)
                 ret.label = 'Deployment failed'
-                ret.detail = result.slice('The deployment failed: '.length)
+                ret.detail = reason
                 ret.problem = true
             } else {
                 ret.label = 'Deployment did not finish'
@@ -317,29 +413,42 @@ export function reviewStep(step: UseStep): ReviewedStep {
             }
             break
         default:
-            // a function of one of Kinotic's services is listed under a generated name
-            if (/^[a-z0-9]{16,}$/.test(step.tool)) {
-                ret.label = 'Called a Kinotic service'
-            }
-            ret.detail = input
+            ret.label = toolName(step.tool, title)
+            ret.detail = ret.arguments.map(kept => kept.value.split('\n', 1)[0]).join(', ')
     }
     if (ret.problem && (step.failed || !ret.detail)) {
-        ret.detail = firstLine(result).replace(/^The function failed: /, '')
+        ret.detail = reason
     }
     return ret
 }
 
-function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord | null, messages: UseMessage[]): ReviewedTurn {
+// a member's message and what answered it: the record of its turn with that record's position in the review's turns,
+// or neither for an exchange from before Kin's turns were recorded
+interface Exchange {
+    messageIndex: number
+    record: UseTurnRecord | null
+    position: number | null
+}
+
+function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], transcript: UseTranscriptEntry[]): ReviewedTurn {
+    const { messageIndex, record } = exchange
     const replyIndex = record ? record.replyIndex : messages[messageIndex + 1]?.role === UseMessageRole.ASSISTANT ? messageIndex + 1 : null
     const reply = replyIndex !== null ? messages[replyIndex] : undefined
     const modelCalls = record?.modelCalls ?? []
     const recordFlags = record?.flags ?? []
-    const steps = (reply?.steps ?? []).map(reviewStep)
+    // a turn's transcript holds its calls whole; a turn without one is read from the start of each call its reply kept
+    const steps = transcript.length
+        ? transcript.filter(entry => entry.type === UseTranscriptEntryType.TOOL_CALL).map(entry => reviewStep({
+            tool: entry.tool ?? '', input: entry.input ?? '', result: entry.result ?? '', started: entry.started,
+            durationMs: entry.durationMs, failed: entry.failed
+        }, entry.title, true))
+        : (reply?.steps ?? []).map(step => reviewStep(step, null, false))
     // the first wait for a commit's deployment is told with that commit, and has no row of its own
     const rows: ReviewedStep[] = []
     for (const step of steps) {
         const commit = step.type === ReviewStepType.DEPLOYMENT
-            ? rows.find(row => row.type === ReviewStepType.COMMIT && !!row.commitSha && row.commitSha === step.commitSha && !row.deployment)
+            ? rows.find(row => row.type === ReviewStepType.COMMIT && !!row.commitSha && row.commitSha === step.commitSha
+                               && row.projectId === step.projectId && !row.deployment)
             : undefined
         if (commit) {
             commit.deployment = step
@@ -347,11 +456,20 @@ function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord 
             rows.push(step)
         }
     }
+    // an answer's words are placed with the model call that was asked for it at the same instant
+    const said = new Map(transcript.filter(entry => entry.type === UseTranscriptEntryType.ANSWER)
+                                   .map(entry => [Date.parse(entry.started), entry.text ?? '']))
     const events: ReviewedEvent[] = [
-        ...modelCalls.map(call => ({ started: Date.parse(call.started), call })),
+        ...modelCalls.map(call => ({ started: Date.parse(call.started), call, said: said.get(Date.parse(call.started)) })),
         // a step recorded before calls were timed sorts after the answers
         ...rows.map(step => ({ started: step.step.started ? Date.parse(step.step.started) : Number.MAX_SAFE_INTEGER, step }))
     ].sort((a, b) => a.started - b.started)
+    // the words of the turn's last answer are its closing reply, which is shown once, after the steps
+    const last = events[events.length - 1]
+    const closing = said.size ? last?.said ?? '' : reply?.text ?? ''
+    if (said.size && last?.said) {
+        last.said = undefined
+    }
     const problems = steps.filter(step => step.problem)
     const findings: ReviewFinding[] = [
         // a flag for failed tool calls is told by the calls themselves when the reply kept them
@@ -366,7 +484,8 @@ function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord 
     const deployment = spent(steps.filter(step => step.type === ReviewStepType.DEPLOYMENT))
     const tools = spent(steps.filter(step => step.type !== ReviewStepType.DEPLOYMENT))
     return {
-        number,
+            number,
+        position: exchange.position,
         record,
         // the outcome's own flag says what the outcome tag beside it already does
         flags: FLAG_ORDER.filter(flag => recordFlags.includes(flag) && flag as string !== record?.outcome),
@@ -375,7 +494,7 @@ function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord 
         time: { model, tools, deployment, other: Math.max(0, durationMs - model - tools - deployment) },
         sent: record?.started ?? messages[messageIndex]?.sent ?? null,
         message: messages[messageIndex]?.text ?? '',
-        reply: reply?.text ?? '',
+        reply: closing,
         events,
         commits: steps.filter(step => step.type === ReviewStepType.COMMIT && !step.problem).length,
         deployments: steps.filter(step => step.type === ReviewStepType.DEPLOYMENT && !step.problem).length,
@@ -391,18 +510,116 @@ function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord 
 /**
  * Every exchange of an opened conversation in the order it ran, each with its words, its calls and what to look at in
  * it; an exchange from before Kin's turns were recorded has no record.
+ *
+ * @param opened      the conversation and its review
+ * @param transcripts the transcripts read so far, by the position of their turn in the review's turns
  */
-export function reviewTurns(opened: UseReviewedConversation): ReviewedTurn[] {
+export function reviewTurns(opened: UseReviewedConversation, transcripts: Map<number, UseTranscriptEntry[]>): ReviewedTurn[] {
     const messages = opened.conversation.messages ?? []
     const recorded = new Set(opened.review.turns.map(record => record.messageIndex))
-    const exchanges: { messageIndex: number, record: UseTurnRecord | null }[] = [
-        ...opened.review.turns.map(record => ({ messageIndex: record.messageIndex, record })),
+    const exchanges: Exchange[] = [
+        ...opened.review.turns.map((record, position) => ({ messageIndex: record.messageIndex, record, position })),
         ...messages.flatMap((message, messageIndex) =>
-            message.role === UseMessageRole.USER && !recorded.has(messageIndex) ? [{ messageIndex, record: null }] : [])
+            message.role === UseMessageRole.USER && !recorded.has(messageIndex) ? [{ messageIndex, record: null, position: null }] : [])
     ]
     // a stable sort keeps the records of one message in the order they ran
     exchanges.sort((a, b) => a.messageIndex - b.messageIndex)
-    return exchanges.map((exchange, index) => reviewTurn(index + 1, exchange.messageIndex, exchange.record, messages))
+    return exchanges.map((exchange, index) =>
+        reviewTurn(index + 1, exchange, messages, exchange.position !== null ? transcripts.get(exchange.position) ?? [] : []))
+}
+
+/** What a problem of the builds is called, and what tells it apart from the others. */
+export function problemName(problem: UseProblem): { title: string, text: string, severity: string } {
+    const flag = FLAGS[problem.flag]
+    return problem.tool
+        ? { title: `${toolName(problem.tool, problem.toolTitle)} failed`, text: problem.signature ?? '', severity: flag.severity }
+        : { title: flag.label, text: flag.description, severity: flag.severity }
+}
+
+/** What a fix brief says about the conversation its turn is in. */
+export interface FixBriefSubject {
+    conversation: string
+    /** Where the turn opens in the console. */
+    url: string
+    organization: string
+    application: string
+    repository: string | null
+    turns: number
+}
+
+// the most of a step's argument or answer a brief quotes, which keeps a commit's files from burying the failure
+const BRIEF_QUOTE = 4000
+
+// text set apart as an indented block, which Markdown shows as it was written
+function quoted(text: string): string {
+    const kept = text.length > BRIEF_QUOTE ? `${text.slice(0, BRIEF_QUOTE)}\n[cut off here, ${text.length - BRIEF_QUOTE} more characters]` : text
+    return `    ${kept.replaceAll('\n', '\n    ')}`
+}
+
+// a named value of a failed step: on its line when it is short, as a block under its name otherwise
+function briefField(name: string, value: string): string {
+    return value.includes('\n') || value.length > 120 ? `  - ${name}:\n\n${quoted(value).replaceAll('\n', '\n  ').replace(/^/, '  ')}\n` : `  - ${name}: ${value}`
+}
+
+// a step in one line, followed by its tool, arguments and answer when it went wrong
+function briefStep(step: ReviewedStep): string[] {
+    const line = (part: ReviewedStep) => `- ${part.problem ? 'FAILED: ' : ''}${part.label}${part.detail ? `: ${firstLine(part.detail)}` : ''}`
+        + (part.type === ReviewStepType.COMMIT && part.commitSha ? ` (commit ${part.commitSha})` : '')
+    return [step, step.deployment].filter(part => !!part).flatMap(part => [
+        line(part),
+        ...(part.problem ? [
+            briefField('Tool', part.step.tool),
+            ...part.arguments.map(kept => briefField(kept.name, kept.value)),
+            briefField('Answer', part.step.result)
+        ] : [])
+    ])
+}
+
+/**
+ * A turn of a builder conversation written out for whoever fixes what went wrong in it: what the member asked, what
+ * Kin said and did in order, each failed call with its arguments and answer, and the prompt and skills it ran with.
+ *
+ * @return the brief, as Markdown
+ */
+export function fixBrief(turn: ReviewedTurn, record: UseTurnRecord, subject: FixBriefSubject): string {
+    const steps = turn.events.flatMap(event => [
+        ...(event.call?.cutOff ? ['- FAILED: An answer was cut off at the output limit'] : []),
+        ...(event.call && !event.call.finishReason ? ['- FAILED: A model call failed'] : []),
+        ...(event.said ? ['- Kin said:', '', quoted(event.said), ''] : []),
+        ...(event.step ? briefStep(event.step) : [])
+    ])
+    // a call that went wrong says more than a flag that counts it, and the calls follow the flags in the findings
+    const worst = turn.findings[turn.problemCalls ? turn.findings.length - turn.problemCalls : 0]
+    return [
+        `# Builder problem: ${worst ? `${worst.title}${worst.detail ? `: ${firstLine(worst.detail)}` : ''}` : 'a turn to look at'}`,
+        '',
+        `- Conversation: ${subject.conversation}, turn ${turn.number} of ${subject.turns} (${subject.url})`,
+        `- Organization: ${subject.organization}`,
+        `- Application: ${subject.application}${subject.repository ? `, repository ${subject.repository}` : ''}`,
+        `- Turn: started ${record.started}, took ${formatSpan(turn.durationMs)}, ended ${outcomeLabel(record.outcome)}`,
+        `- Model: ${record.model ?? 'unknown'}, prompt ${record.promptHash}, skills ${record.skillsVersion}${record.traceId ? `, trace ${record.traceId}` : ''}`,
+        '',
+        '## What went wrong',
+        '',
+        ...(turn.findings.length ? turn.findings.map(finding => `- ${finding.title}: ${firstLine(finding.detail)}`) : ['- Nothing was flagged in this turn.']),
+        '',
+        '## The member asked',
+        '',
+        quoted(turn.message || '(no message)'),
+        '',
+        '## What Kin said and did',
+        '',
+        ...(steps.length ? steps : ['- Kin made no call.']),
+        '',
+        '## Kin\'s closing reply',
+        '',
+        quoted(turn.reply || '(none)'),
+        '',
+        '## Where a fix lands',
+        '',
+        `The builder's prompt (${record.promptHash}), a skill of the agent plugin (${record.skillsVersion}), or the tool that failed.`,
+        ''
+    ].join('\n')
 }
 
 /** The list of builder conversations, narrowed to one organization's. */
@@ -410,6 +627,11 @@ export function builderReviewsPath(organizationId: string): string {
     return `/builder-reviews?organization=${encodeURIComponent(organizationId)}`
 }
 
-export function builderReviewPath(organizationId: string, conversationId: string): string {
-    return `/builder-reviews/${encodeURIComponent(organizationId)}/${encodeURIComponent(conversationId)}`
+/**
+ * A builder conversation's page.
+ *
+ * @param turn the number of the turn the page opens at, counted from one; left out, the page opens folded
+ */
+export function builderReviewPath(organizationId: string, conversationId: string, turn?: number): string {
+    return `/builder-reviews/${encodeURIComponent(organizationId)}/${encodeURIComponent(conversationId)}${turn ? `?turn=${turn}` : ''}`
 }

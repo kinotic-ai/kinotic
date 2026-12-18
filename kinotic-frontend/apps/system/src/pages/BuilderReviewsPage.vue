@@ -1,60 +1,73 @@
 <template>
   <div class="flex flex-col">
     <PageHeader title="Builder conversations"
-                description="Every conversation in which an organization builds an application with Kin, the most recently continued first. Opening one is recorded.">
+                description="Every conversation in which an organization builds an application with Kin, and what goes wrong across them.">
       <template #actions>
         <Button label="Refresh" icon="pi pi-refresh" severity="secondary" outlined @click="refresh" />
       </template>
     </PageHeader>
 
-    <div v-if="organizationFilter" class="mb-3 flex items-center gap-2 text-sm">
-      <span class="text-muted-color">Only the conversations of</span>
-      <Chip :label="organizationFilter" removable @remove="organizationFilter = null" />
-    </div>
+    <Tabs v-model:value="view" lazy>
+      <TabList>
+        <Tab :value="ReviewView.CONVERSATIONS"><span class="flex items-center gap-2"><MessagesSquare :size="18" :stroke-width="1.75" aria-hidden="true" />Conversations</span></Tab>
+        <Tab :value="ReviewView.PROBLEMS"><span class="flex items-center gap-2"><CircleAlert :size="18" :stroke-width="1.75" aria-hidden="true" />Problems</span></Tab>
+      </TabList>
+      <TabPanels>
+        <TabPanel :value="ReviewView.CONVERSATIONS">
+          <div v-if="organizationFilter" class="mb-3 mt-2 flex items-center gap-2 text-sm">
+            <span class="text-muted-color">Only the conversations of</span>
+            <Chip :label="organizationFilter" removable @remove="organizationFilter = null" />
+          </div>
 
-    <StatusChips v-model="flagFilter" :chips="chips" class="mb-4" />
+          <StatusChips v-model="flagFilter" :chips="chips" class="mb-4 mt-2" />
 
-    <CrudTable
-      ref="crudTable"
-      :headers="headers"
-      :data-source="dataSource"
-      :search="tableSearch"
-      @update:search="tableSearch = $event"
-      :is-show-add-new="false"
-      :disable-modifications="true"
-      empty-state-text="No builder conversations"
-      @on-row-click="row => router.push(builderReviewPath((row as ReviewRow).organizationId, row.id))"
-    >
-      <template #item.title="{ item }">
-        <span class="block min-w-0">
-          <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0" v-tooltip.top="item.title">{{ item.title }}</span>
-          <span class="block truncate text-xs text-muted-color">{{ item.organizationId }} / {{ item.applicationId }}</span>
-        </span>
-      </template>
+          <CrudTable
+            ref="crudTable"
+            :headers="headers"
+            :data-source="dataSource"
+            :search="tableSearch"
+            @update:search="tableSearch = $event"
+            :is-show-add-new="false"
+            :disable-modifications="true"
+            empty-state-text="No builder conversations"
+            @on-row-click="row => router.push(builderReviewPath((row as ReviewRow).organizationId, row.id))"
+          >
+            <template #item.title="{ item }">
+              <span class="block min-w-0">
+                <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0" v-tooltip.top="item.title">{{ item.title }}</span>
+                <span class="block truncate text-xs text-muted-color">{{ item.organizationId }} / {{ item.applicationId }}</span>
+              </span>
+            </template>
 
-      <template #item.turns="{ item }">
-        <TableChip :icon="MessagesSquare">{{ item.turns }} {{ item.turns === 1 ? 'turn' : 'turns' }}</TableChip>
-      </template>
+            <template #item.turns="{ item }">
+              <TableChip :icon="MessagesSquare">{{ item.turns }} {{ item.turns === 1 ? 'turn' : 'turns' }}</TableChip>
+            </template>
 
-      <template #item.lastOutcome="{ item }">
-        <Tag :value="outcomeLabel(item.lastOutcome)" :severity="outcomeSeverity(item.lastOutcome)" />
-      </template>
+            <template #item.lastOutcome="{ item }">
+              <Tag :value="outcomeLabel(item.lastOutcome)" :severity="outcomeSeverity(item.lastOutcome)" />
+            </template>
 
-      <template #item.flags="{ item }">
-        <span class="flex flex-wrap gap-1">
-          <Tag v-for="flag in item.flags" :key="flag" :value="FLAGS[flag as UseTurnFlagType].label"
-               :severity="FLAGS[flag as UseTurnFlagType].severity" v-tooltip.top="FLAGS[flag as UseTurnFlagType].description" />
-        </span>
-      </template>
+            <template #item.flags="{ item }">
+              <span class="flex flex-wrap gap-1">
+                <Tag v-for="flag in item.flags" :key="flag" :value="FLAGS[flag as UseTurnFlagType].label"
+                     :severity="FLAGS[flag as UseTurnFlagType].severity" v-tooltip.top="FLAGS[flag as UseTurnFlagType].description" />
+              </span>
+            </template>
 
-      <template #item.tokens="{ item }">
-        <span class="tabular-nums">{{ formatTokens(item.tokens) }}</span>
-      </template>
+            <template #item.tokens="{ item }">
+              <span class="tabular-nums">{{ formatTokens(item.tokens) }}</span>
+            </template>
 
-      <template #item.updated="{ item }">
-        <TimePill :date="item.updated" />
-      </template>
-    </CrudTable>
+            <template #item.updated="{ item }">
+              <TimePill :date="item.updated" />
+            </template>
+          </CrudTable>
+        </TabPanel>
+        <TabPanel :value="ReviewView.PROBLEMS">
+          <BuilderProblems ref="problems" />
+        </TabPanel>
+      </TabPanels>
+    </Tabs>
   </div>
 </template>
 
@@ -63,8 +76,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Chip from 'primevue/chip'
+import Tab from 'primevue/tab'
+import TabList from 'primevue/tablist'
+import TabPanel from 'primevue/tabpanel'
+import TabPanels from 'primevue/tabpanels'
+import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
-import { MessagesSquare } from '@lucide/vue'
+import { CircleAlert, MessagesSquare } from '@lucide/vue'
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import type { UseTurnOutcome } from '@kinotic-ai/app-api'
@@ -83,13 +101,22 @@ import {
   type StatusChip
 } from '@kinotic-ai/frontend-common'
 
+import BuilderProblems from '@/components/BuilderProblems.vue'
 import { builderReviewPath, FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
 
 /**
  * The conversations in which applications are built with Kin, across every organization, for the
- * system users who improve the builder. A chip narrows the list to the conversations with a turn
- * that carries its flag, and the {@code organization} query parameter to one organization's.
+ * system users who improve the builder, and beside them what goes wrong across those conversations.
+ * A chip narrows the list to the conversations with a turn that carries its flag, and the
+ * {@code organization} query parameter to one organization's. The {@code view} query parameter
+ * names the tab that is open.
  */
+
+/** The tabs of the page. */
+enum ReviewView {
+  CONVERSATIONS = 'conversations',
+  PROBLEMS = 'problems'
+}
 
 /** One row: a conversation with what its turns add up to. */
 interface ReviewRow extends DescriptiveIdentifiable {
@@ -115,6 +142,12 @@ const headers: CrudHeader[] = [
 
 const route = useRoute()
 const router = useRouter()
+
+const view = computed<ReviewView>({
+  get: () => route.query.view === ReviewView.PROBLEMS ? ReviewView.PROBLEMS : ReviewView.CONVERSATIONS,
+  set: value => { router.replace({ query: { ...route.query, view: value === ReviewView.PROBLEMS ? value : undefined } }) }
+})
+const problems = ref<InstanceType<typeof BuilderProblems> | null>(null)
 
 const flagFilter = computed<UseTurnFlagType | null>({
   get: () => FLAG_ORDER.includes(route.query.flag as UseTurnFlagType) ? route.query.flag as UseTurnFlagType : null,
@@ -177,6 +210,7 @@ async function count() {
 function refresh() {
   refreshTable()
   count()
+  problems.value?.refresh()
 }
 
 watch(flagFilter, refreshTable)
