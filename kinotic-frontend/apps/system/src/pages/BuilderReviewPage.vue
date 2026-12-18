@@ -22,7 +22,7 @@
         <span>Application
           <RouterLink :to="applicationPath(organizationId, opened.review.applicationId)" class="font-medium text-primary hover:underline">{{ application?.name ?? opened.review.applicationId }}</RouterLink>
         </span>
-        <span>Built by <span class="font-medium text-surface-900 dark:text-surface-0">{{ owner?.displayName || owner?.email || opened.review.ownerId }}</span></span>
+        <span>Built by <span class="font-medium text-surface-900 dark:text-surface-0">{{ ownerName }}</span></span>
         <span v-for="project in projects" :key="project.id ?? project.name">Repository
           <a v-if="repositoryUrl(project)" :href="repositoryUrl(project) ?? undefined" target="_blank" rel="noopener" class="font-mono text-primary hover:underline">{{ project.repoFullName }}</a>
           <span v-else class="font-mono">{{ project.repoFullName }}</span>
@@ -34,21 +34,21 @@
       <section class="mb-4 grid grid-cols-2 gap-x-8 gap-y-4 rounded-xl border border-surface-200 bg-surface-0 px-5 py-4 md:grid-cols-3 lg:grid-cols-6 dark:border-surface-700 dark:bg-surface-800/30">
         <div v-for="fact in summary" :key="fact.label" class="leading-tight">
           <div class="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">{{ fact.label }}</div>
-          <div :class="['mt-1 text-xl font-semibold tabular-nums', fact.alert ? 'text-red-600 dark:text-red-400' : 'text-surface-950 dark:text-surface-0']">{{ fact.value }}</div>
-          <div class="mt-0.5 text-xs text-muted-color">{{ fact.detail }}</div>
+          <div class="mt-1 text-xl font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ fact.value }}</div>
+          <div :class="['mt-0.5 text-xs', fact.alert ? 'font-semibold text-orange-600 dark:text-orange-300' : 'text-muted-color']">{{ fact.detail }}</div>
         </div>
       </section>
 
-      <!-- every turn as a block as wide as the time it took, coloured by the worst thing in it -->
+      <!-- every turn as a block as wide as the time it took, tinted when it has something to look at -->
       <section v-if="turns.length > 1" class="mb-4">
         <div class="flex h-7 gap-0.5">
           <button v-for="turn in turns" :key="turn.number" type="button"
-                  :class="['flex min-w-5 cursor-pointer items-center justify-center rounded text-[0.6875rem] font-semibold text-white hover:opacity-80', BLOCK_COLOURS[turn.severity]]"
+                  :class="['flex min-w-5 cursor-pointer items-center justify-center rounded text-[0.6875rem] font-semibold hover:opacity-75', TURN_TINTS[turn.severity]]"
                   :style="{ flexGrow: Math.max(turn.durationMs, 1) }"
                   v-tooltip.top="`Turn ${turn.number}: ${formatSpan(turn.durationMs)}${turn.findings.length ? `, ${turn.findings.map(finding => finding.title).join(', ')}` : ''}`"
                   @click="show(turn.number)">{{ turn.number }}</button>
         </div>
-        <div class="mt-1 text-xs text-muted-color">Each turn is as wide as the time it took, and opens when chosen. Red and orange turns have something to look at.</div>
+        <div class="mt-1 text-xs text-muted-color">Each turn is as wide as the time it took, and opens when chosen. A tinted turn has something to look at.</div>
       </section>
 
       <div class="mb-2 flex items-center gap-4">
@@ -64,11 +64,10 @@
                class="mb-2 scroll-mt-4 rounded-xl border border-surface-200 dark:border-surface-700">
         <button type="button" class="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left" @click="toggle(turn.number)">
           <ChevronRight :size="16" :class="['shrink-0 text-surface-400 transition-transform', open.has(turn.number) ? 'rotate-90' : '']" aria-hidden="true" />
-          <span :class="['h-2.5 w-2.5 shrink-0 rounded-full', BLOCK_COLOURS[turn.severity]]" />
           <span class="w-6 shrink-0 text-sm font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ turn.number }}</span>
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm text-surface-800 dark:text-surface-100">{{ turn.message || 'No message' }}</span>
-            <span v-if="turn.problem" class="mt-0.5 block truncate text-xs text-red-600 dark:text-red-400">{{ turn.problem }}</span>
+            <span v-if="turn.problem" class="mt-0.5 block truncate text-xs text-orange-600 dark:text-orange-300">{{ turn.problem }}</span>
           </span>
           <Tag v-if="turn.record.outcome !== UseTurnOutcome.ANSWERED" :value="outcomeLabel(turn.record.outcome)"
                :severity="outcomeSeverity(turn.record.outcome)" class="shrink-0" />
@@ -78,7 +77,7 @@
           <span class="w-16 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ formatSpan(turn.durationMs) }}</span>
           <span v-if="hasCost" class="w-14 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record.costMicroDollars != null ? formatDollars(turn.record.costMicroDollars) : '' }}</span>
         </button>
-        <BuilderReviewTurn v-if="open.has(turn.number)" :turn="turn" :commit-url="commitUrl" />
+        <BuilderReviewTurn v-if="open.has(turn.number)" :turn="turn" :member-name="ownerName" :commit-url="commitUrl" />
       </article>
 
       <section class="mt-4 text-xs text-muted-color">
@@ -104,7 +103,7 @@ import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { UseTurnOutcome } from '@kinotic-ai/app-api'
 import { RepoHostType, type Application, type Organization, type OrganizationParticipantIdentity, type Project } from '@kinotic-ai/management-api'
 import { UseTurnFlagType, type UseReviewedConversation } from '@kinotic-ai/system-api'
-import { DatetimeUtil, PageHeader } from '@kinotic-ai/frontend-common'
+import { DatetimeUtil, PageHeader, TINTS } from '@kinotic-ai/frontend-common'
 
 import BuilderReviewTurn from '@/components/BuilderReviewTurn.vue'
 import {
@@ -127,11 +126,12 @@ const props = defineProps<{
 
 // the most of an organization's applications, projects and members read to name those of the conversation
 const NAMED = Pageable.create(0, 200)
-const BLOCK_COLOURS: Record<string, string> = {
-  danger: 'bg-red-500',
-  warn: 'bg-orange-400',
-  info: 'bg-sky-400',
-  success: 'bg-green-500'
+// a turn with nothing to look at stays neutral, so the tinted ones are what the eye finds
+const TURN_TINTS: Record<string, string> = {
+  danger: TINTS.red,
+  warn: TINTS.orange,
+  info: TINTS.sky,
+  success: TINTS.ink
 }
 
 const router = useRouter()
@@ -141,6 +141,7 @@ const failure = ref<string | null>(null)
 const organization = ref<Organization | null>(null)
 const application = ref<Application | null>(null)
 const owner = ref<OrganizationParticipantIdentity | null>(null)
+const ownerName = computed(() => owner.value?.displayName || owner.value?.email || opened.value?.review.ownerId || 'Member')
 const projects = ref<Project[]>([])
 
 const open = ref(new Set<number>())
@@ -167,12 +168,12 @@ const summary = computed(() => {
   const problemCalls = sum(turns.value.map(turn => turn.problemCalls))
   const nudges = records.filter(record => record.flags.some(flag => flag === UseTurnFlagType.CONTINUED || flag === UseTurnFlagType.RETRIED)).length
   return [
-    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} need a look`, alert: false },
+    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} need a look`, alert: flaggedTurns.value.length > 0 },
     { label: 'Kin worked', value: formatSpan(sum(turns.value.map(turn => turn.durationMs))), detail: `over ${formatSpan(elapsed)}`, alert: false },
     hasCost.value
         ? { label: 'Cost', value: formatDollars(cost), detail: `${formatTokens(tokens)} tokens, ${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false }
         : { label: 'Tokens', value: formatTokens(tokens), detail: `${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false },
-    { label: 'Commits', value: String(commits), detail: `${deployments} deployed`, alert: deployments < commits },
+    { label: 'Commits', value: String(commits), detail: deployments < commits ? `${commits - deployments} not deployed` : 'all deployed', alert: deployments < commits },
     { label: 'Tool calls', value: String(sum(records.map(record => record.toolCalls))), detail: `${problemCalls} failed`, alert: problemCalls > 0 },
     { label: 'Nudges', value: String(nudges), detail: 'said continue or sent again', alert: nudges > 0 }
   ]
