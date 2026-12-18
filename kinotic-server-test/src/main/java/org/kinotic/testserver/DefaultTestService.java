@@ -4,7 +4,6 @@ import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.vertx.core.Vertx;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.SecurityContext;
-import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
@@ -173,7 +172,6 @@ public class DefaultTestService implements ITestService{
     private Map<String, Object> participantToMap(Participant participant) {
         Map<String, Object> result = new HashMap<>();
         result.put("id", participant.getId());
-        result.put("tenantId", participant instanceof ScopedParticipant sp ? sp.getScope().tenantId() : null);
         result.put("roles", participant.getRoles());
         result.put("metadata", participant.getMetadata());
         return result;
