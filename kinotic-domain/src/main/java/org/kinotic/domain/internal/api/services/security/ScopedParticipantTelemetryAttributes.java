@@ -7,12 +7,14 @@ import org.kinotic.core.api.security.ParticipantTelemetryAttributes;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.springframework.stereotype.Component;
 
 /**
  * The telemetry attributes of Kinotic OS's participants: the layer of the participant's scope, the organization and
  * the application of that scope, each when the scope has one, and a delegate's {@code DelegateType}. A system
  * participant has neither scope id.
  */
+@Component
 public class ScopedParticipantTelemetryAttributes implements ParticipantTelemetryAttributes {
 
     @Override
