@@ -3,10 +3,10 @@ package org.kinotic.app.api.services;
 import java.util.List;
 import io.vertx.core.Future;
 import org.kinotic.domain.api.model.use.UseConversation;
-import org.kinotic.app.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UsePreference;
-import org.kinotic.app.api.model.use.UseViewInfo;
-import org.kinotic.app.api.model.use.UseEventType;
+import org.kinotic.domain.api.model.use.UseViewInfo;
+import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.annotations.Version;
 import org.kinotic.core.api.annotations.Zone;
@@ -17,7 +17,7 @@ import reactor.core.publisher.Flux;
 
 /**
  * The User Specific Experience of an application: the conversations a signed-in user of the application holds with
- * the Kinotic assistant. Every call acts for the calling user alone, who reads and continues only the conversations
+ * Kin, its assistant. Every call acts for the calling user alone, who reads and continues only the conversations
  * they started. Every call fails while the application does not offer the User Specific Experience, or no installed
  * Kinotic Enterprise License turns it on.
  */

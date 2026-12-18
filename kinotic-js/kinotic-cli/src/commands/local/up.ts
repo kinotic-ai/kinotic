@@ -27,7 +27,7 @@ export class LocalUp extends Command {
 
         this.log('')
         this.log(`Kinotic is running. Create your organization at ${PORTAL_URL}/signup,`)
-        this.log('then follow the Quickstart in the portal to build your first app.')
+        this.log('then follow the onboarding in the portal to build your first app.')
         this.log(`The system console is at ${CONSOLE_URL}. Stop Kinotic with: kinotic local down`)
     }
 }

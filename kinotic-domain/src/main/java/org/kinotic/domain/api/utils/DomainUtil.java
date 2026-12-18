@@ -111,6 +111,11 @@ public class DomainUtil {
     public static final String DISPLAY_NAME_METADATA_KEY = "displayName";
     /** The participant metadata key of a delegate's {@code DelegateType}. */
     public static final String DELEGATE_TYPE_METADATA_KEY = "delegateType";
+
+    /**
+     * The participant metadata key a delegate carries the id of the user it acts on behalf of under.
+     */
+    public static final String ON_BEHALF_OF_METADATA_KEY = "onBehalfOf";
     private static final String ENTITY_DOCUMENT_ID_SEPARATOR = ":";
     // the labels the platform itself holds under its domains, which an organization's subdomain must never shadow;
     // the path segments the organization login's own routes claim under /api/auth/org/login/, which an
@@ -551,7 +556,7 @@ public class DomainUtil {
                              user.getDisplayName() != null ? user.getDisplayName() : user.getEmail());
             }
             case DelegatingParticipantIdentity delegate -> {
-                metadata.put("onBehalfOf", delegate.getOwnerId());
+                metadata.put(ON_BEHALF_OF_METADATA_KEY, delegate.getOwnerId());
                 metadata.put(DELEGATE_TYPE_METADATA_KEY, delegate.getDelegateType().name());
                 metadata.put(DISPLAY_NAME_METADATA_KEY,
                              delegate.getDisplayName() != null ? delegate.getDisplayName() : delegate.getId());

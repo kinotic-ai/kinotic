@@ -1,0 +1,279 @@
+package org.kinotic.domain.api.ee.services.use;
+
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.common.AttributesBuilder;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.context.Context;
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
+import lombok.Getter;
+import lombok.Setter;
+import org.kinotic.domain.api.model.use.UseApproval;
+import org.kinotic.domain.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseViewInfo;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Validate;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
+
+import java.time.Duration;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * One chat turn, as the assistant's tools see it: the signed-in user it acts for, where the tools report what they
+ * are doing, the approvals the turn waits on, and the trace of the turn. The turn's span and each tool call's span
+ * follow the OpenTelemetry GenAI semantic conventions, and carry the organization and participant the turn acts
+ * for, with the application and tenant of an application's user. The turn's span also carries the model that
+ * answered and the tokens the turn's calls to it added up to.
+ */
+public class UseTurn {
+
+    private static final String AGENT_NAME = "Kin";
+    private static final Duration APPROVAL_TIMEOUT = Duration.ofMinutes(10);
+    private static final Duration CONCURRENT_EMIT_RETRY = Duration.ofSeconds(1);
+
+    /**
+     * The participant of the chat call, whom every tool call is made as.
+     */
+    @Getter
+    private final ScopedParticipant participant;
+
+    /**
+     * The events of the turn's stream from its start, replayed to each subscriber.
+     */
+    @Getter
+    @Setter
+    private Flux<UseEvent> events;
+
+    private final UseTelemetry telemetry;
+    private final Vertx vertx;
+    private final Span span;
+    private final Sinks.Many<UseEvent> toolEvents = Sinks.many().unicast().onBackpressureBuffer();
+    private final ConcurrentMap<String, Promise<Boolean>> approvals = new ConcurrentHashMap<>();
+    private final AtomicLong inputTokens = new AtomicLong();
+    private final AtomicLong outputTokens = new AtomicLong();
+    private final AtomicLong cacheReadTokens = new AtomicLong();
+    private final AtomicLong cacheWriteTokens = new AtomicLong();
+
+    /**
+     * The model that gave the turn's latest answer, as the provider names it, or null before the first answer.
+     */
+    @Getter
+    private volatile String model;
+
+    /**
+     * Starts the turn and the span that covers it, which {@link #end()} ends.
+     *
+     * @param participant    the participant of the chat call
+     * @param conversationId the id of the conversation the turn belongs to
+     * @param telemetry      what the turn reports its trace and its tokens through
+     * @param vertx          times the turn's approvals and tool calls out
+     */
+    public UseTurn(ScopedParticipant participant, String conversationId, UseTelemetry telemetry, Vertx vertx) {
+        this.participant = participant;
+        this.telemetry = telemetry;
+        this.vertx = vertx;
+        // named and attributed by the OpenTelemetry GenAI semantic conventions for an agent invocation
+        ParticipantScope scope = participant.getScope();
+        this.span = telemetry.tracer().spanBuilder("invoke_agent " + AGENT_NAME)
+                          .setAttribute("gen_ai.operation.name", "invoke_agent")
+                          .setAttribute("gen_ai.agent.name", AGENT_NAME)
+                          .setAttribute("gen_ai.conversation.id", conversationId)
+                          .setAttribute("kinotic.organization.id", scope.organizationId())
+                          .setAttribute("kinotic.participant.id", participant.getId())
+                          .startSpan();
+        if (scope.applicationId() != null) {
+            span.setAttribute("kinotic.application.id", scope.applicationId());
+        }
+        if (scope.tenantId() != null) {
+            span.setAttribute("kinotic.tenant.id", scope.tenantId());
+        }
+    }
+
+    /**
+     * @param type the scope a tool needs its user to act in
+     * @return the participant of the chat call; fails when the turn's user acts in another scope
+     */
+    public <P extends ScopedParticipant> P requireParticipant(Class<P> type) {
+        Validate.validState(type.isInstance(participant), "This tool is for a %s", type.getSimpleName());
+        return type.cast(participant);
+    }
+
+    /**
+     * Starts the span of one tool call of the turn, a child of the turn's span, for the caller to end.
+     *
+     * @param toolName the tool's name
+     * @return the started span
+     */
+    public Span startToolSpan(String toolName) {
+        return telemetry.tracer().spanBuilder("execute_tool " + toolName)
+                     .setParent(Context.current().with(span))
+                     .setAttribute("gen_ai.operation.name", "execute_tool")
+                     .setAttribute("gen_ai.tool.name", toolName)
+                     .startSpan();
+    }
+
+    /**
+     * Records on the turn's span that the turn failed.
+     */
+    public void recordFailure(String reason) {
+        span.setStatus(StatusCode.ERROR, reason);
+    }
+
+    /**
+     * Adds what one answer of a model used to the turn's totals, and counts its tokens for the model that gave it.
+     *
+     * @param answer the metadata of the answer that carries its usage
+     */
+    public void recordUsage(ChatResponseMetadata answer) {
+        if (StringUtils.isNotBlank(answer.getModel())) {
+            model = answer.getModel();
+        }
+        Usage usage = answer.getUsage();
+        if (usage != null && model != null) {
+            long cacheRead = orZero(usage.getCacheReadInputTokens());
+            long cacheWrite = orZero(usage.getCacheWriteInputTokens());
+            // the provider's prompt tokens include what was read from the cache and written to it
+            long input = orZero(usage.getPromptTokens()) - cacheRead - cacheWrite;
+            long output = orZero(usage.getCompletionTokens());
+            inputTokens.addAndGet(input);
+            outputTokens.addAndGet(output);
+            cacheReadTokens.addAndGet(cacheRead);
+            cacheWriteTokens.addAndGet(cacheWrite);
+            countTokens("input", input);
+            countTokens("cache_read", cacheRead);
+            countTokens("cache_write", cacheWrite);
+            countTokens("output", output);
+        }
+    }
+
+    /**
+     * @return the tokens the turn's answers have used so far
+     */
+    public UseTokenUsage usage() {
+        return new UseTokenUsage(inputTokens.get(), cacheReadTokens.get(), cacheWriteTokens.get(), outputTokens.get());
+    }
+
+    private static long orZero(Number tokens) {
+        return tokens != null ? tokens.longValue() : 0;
+    }
+
+    /**
+     * @return the events the turn's tools report, which complete when the turn {@link #end() ends}
+     */
+    public Flux<UseEvent> toolEvents() {
+        return toolEvents.asFlux();
+    }
+
+    /**
+     * Streams a one-line status of what a tool is doing.
+     */
+    public void reportProgress(String text) {
+        toolEvents.emitNext(UseEvent.progress(text), retryConcurrentEmit());
+    }
+
+    /**
+     * Shows the user the page at {@code url} beside the conversation, where the chat has room for it.
+     */
+    public void reportPreview(String url) {
+        toolEvents.emitNext(UseEvent.preview(url), retryConcurrentEmit());
+    }
+
+    /**
+     * Streams a view the assistant built, for the page to load.
+     */
+    public void reportView(UseViewInfo view) {
+        toolEvents.emitNext(UseEvent.view(view), retryConcurrentEmit());
+    }
+
+    /**
+     * Streams the approval to the user.
+     *
+     * @return whether the user approved, once they decide; false when the user declined, did not decide within
+     * ten minutes, or the turn ended
+     */
+    public Future<Boolean> awaitApproval(UseApproval approval) {
+        Promise<Boolean> decision = Promise.promise();
+        approvals.put(approval.getId(), decision);
+        toolEvents.emitNext(UseEvent.approvalRequired(approval), retryConcurrentEmit());
+        long expiry = vertx.setTimer(APPROVAL_TIMEOUT.toMillis(), timer -> decision.tryComplete(false));
+        return decision.future().onComplete(decided -> {
+            vertx.cancelTimer(expiry);
+            approvals.remove(approval.getId());
+        });
+    }
+
+    /**
+     * Gives the user's decision to the tool waiting on the approval.
+     *
+     * @return false when the turn waits on no approval with the id
+     */
+    public boolean decide(String approvalId, boolean approved) {
+        Promise<Boolean> decision = approvals.get(approvalId);
+        return decision != null && decision.tryComplete(approved);
+    }
+
+    /**
+     * @return the answer, or a failure with a {@link TimeoutException} when it is not given within the timeout
+     */
+    public <T> Future<T> within(Future<T> answer, Duration timeout) {
+        Promise<T> ret = Promise.promise();
+        long expiry = vertx.setTimer(timeout.toMillis(), timer -> ret.tryFail(new TimeoutException()));
+        answer.onComplete(answered -> {
+            vertx.cancelTimer(expiry);
+            if (answered.succeeded()) {
+                ret.tryComplete(answered.result());
+            } else {
+                ret.tryFail(answered.cause());
+            }
+        });
+        return ret.future();
+    }
+
+    // a tool's event and the answer's completion can be emitted at the same moment, and the sink serializes them by
+    // retrying briefly. The handler's deadline runs from its creation, so each emission gets its own.
+    private static Sinks.EmitFailureHandler retryConcurrentEmit() {
+        return Sinks.EmitFailureHandler.busyLooping(CONCURRENT_EMIT_RETRY);
+    }
+
+    /**
+     * Ends the turn's tool events and its span, and declines every approval still waiting.
+     */
+    public void end() {
+        approvals.values().forEach(decision -> decision.tryComplete(false));
+        toolEvents.emitComplete(retryConcurrentEmit());
+        // a turn refused or failed before the model answered used nothing
+        if (model != null) {
+            span.setAttribute("gen_ai.response.model", model);
+            // by the GenAI conventions the input tokens include those read from the cache and written to it
+            span.setAttribute("gen_ai.usage.input_tokens", inputTokens.get() + cacheReadTokens.get() + cacheWriteTokens.get());
+            span.setAttribute("gen_ai.usage.output_tokens", outputTokens.get());
+            span.setAttribute("gen_ai.usage.cache_read.input_tokens", cacheReadTokens.get());
+            span.setAttribute("gen_ai.usage.cache_creation.input_tokens", cacheWriteTokens.get());
+        }
+        span.end();
+    }
+
+    private void countTokens(String type, long tokens) {
+        if (tokens > 0) {
+            ParticipantScope scope = participant.getScope();
+            AttributesBuilder attributes = Attributes.builder()
+                                                     .put("kinotic.organization.id", scope.organizationId())
+                                                     .put("gen_ai.response.model", model)
+                                                     .put("gen_ai.token.type", type);
+            if (scope.applicationId() != null) {
+                attributes.put("kinotic.application.id", scope.applicationId());
+            }
+            telemetry.tokens().add(tokens, attributes.build());
+        }
+    }
+}

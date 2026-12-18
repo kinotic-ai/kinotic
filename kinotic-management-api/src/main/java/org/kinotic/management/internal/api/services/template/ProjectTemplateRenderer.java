@@ -1,5 +1,6 @@
 package org.kinotic.management.internal.api.services.template;
 
+import org.kinotic.management.internal.api.services.RepoTreePath;
 import com.github.slugify.Slugify;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.management.api.model.Project;

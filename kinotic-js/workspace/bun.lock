@@ -12,7 +12,7 @@
     },
     "packages/app-api": {
       "name": "@kinotic-ai/app-api",
-      "version": "5.0.0-beta.10",
+      "version": "5.0.0-beta.11",
       "dependencies": {
         "rxjs": "^7.8.2",
       },
@@ -75,8 +75,9 @@
     },
     "packages/management-api": {
       "name": "@kinotic-ai/management-api",
-      "version": "5.0.0-beta.93",
+      "version": "5.0.0-beta.95",
       "dependencies": {
+        "@kinotic-ai/app-api": "workspace:*",
         "@kinotic-ai/idl": "workspace:*",
         "@kinotic-ai/persistence": "workspace:*",
         "rxjs": "^7.8.2",
@@ -131,7 +132,7 @@
     },
     "packages/system-api": {
       "name": "@kinotic-ai/system-api",
-      "version": "5.0.0-beta.64",
+      "version": "5.0.0-beta.67",
       "devDependencies": {
         "@kinotic-ai/core": "workspace:*",
         "@kinotic-ai/management-api": "workspace:*",
@@ -145,7 +146,7 @@
     },
     "packages/vm-manager": {
       "name": "@kinotic-ai/vm-manager",
-      "version": "5.0.0-beta.54",
+      "version": "5.0.0-beta.56",
       "bin": {
         "kinotic-vm-manager": "./bin/kinotic-vm-manager.js",
       },
