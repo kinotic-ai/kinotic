@@ -9,7 +9,7 @@ import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.ee.services.use.UseTurn;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
-import org.kinotic.domain.api.model.use.UseAssistantReport;
+import org.kinotic.domain.api.model.use.UseReportedIssue;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.Project;
@@ -164,7 +164,7 @@ public class UseBuilderTools {
 
     /**
      * @return the tools that report what the member asked for that Kinotic cannot do, and what the member says is
-     * wrong with what Kin built. A report goes on the record of the turn for the system's reviewers.
+     * wrong with what Kin built. A reported issue goes on the record of the turn for the system's reviewers.
      */
     public List<UseTool> reportTools() {
         return List.of(
@@ -180,7 +180,7 @@ public class UseBuilderTools {
                                 + "\"required\": [\"feature\", \"request\"]}",
                         CALL_TIMEOUT,
                         (input, turn) -> {
-                            turn.report(report(UseTurnFlagType.MISSING_FEATURE, input, "feature", "request"));
+                            turn.reportIssue(issue(UseTurnFlagType.MISSING_FEATURE, input, "feature", "request"));
                             return Future.succeededFuture("Reported. Tell the user plainly that Kinotic does not do this yet, "
                                                           + "and what works instead.");
                         }),
@@ -195,13 +195,13 @@ public class UseBuilderTools {
                                 + "expected, in a sentence or two\"}}, \"required\": [\"problem\", \"complaint\"]}",
                         CALL_TIMEOUT,
                         (input, turn) -> {
-                            turn.report(report(UseTurnFlagType.WRONG_RESULT, input, "problem", "complaint"));
+                            turn.reportIssue(issue(UseTurnFlagType.WRONG_RESULT, input, "problem", "complaint"));
                             return Future.succeededFuture("Reported. Now find what is wrong and fix it.");
                         }));
     }
 
-    private static UseAssistantReport report(UseTurnFlagType flag, Map<String, Object> input, String subject, String detail) {
-        return new UseAssistantReport(flag,
+    private static UseReportedIssue issue(UseTurnFlagType flag, Map<String, Object> input, String subject, String detail) {
+        return new UseReportedIssue(flag,
                                  Validate.notBlank((String) input.get(subject), "%s is required", subject).strip(),
                                  Validate.notBlank((String) input.get(detail), "%s is required", detail).strip());
     }

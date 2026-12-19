@@ -42,10 +42,10 @@ public class UseTurnRecord {
     private List<UseTurnFlagType> flags = new ArrayList<>();
 
     /**
-     * What the assistant reported about the turn: each thing the user asked for that Kinotic cannot do, and each
-     * thing the user said is wrong with what the assistant built; empty for a turn in which it reported nothing.
+     * The issues the assistant reported in the turn: each thing the user asked for that Kinotic cannot do, and each
+     * thing the user said is wrong with what the assistant built; empty for a turn in which it reported none.
      */
-    private List<UseAssistantReport> reports = new ArrayList<>();
+    private List<UseReportedIssue> reportedIssues = new ArrayList<>();
 
     /**
      * The id of the turn's OpenTelemetry trace, or null when the server records no traces.

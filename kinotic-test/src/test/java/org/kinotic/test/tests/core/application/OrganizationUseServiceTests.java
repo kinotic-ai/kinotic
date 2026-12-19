@@ -20,7 +20,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseAssistantReport;
+import org.kinotic.domain.api.model.use.UseReportedIssue;
 import org.kinotic.system.api.services.SystemUseReviewService;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -323,10 +323,10 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseTurnRecord turn = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
                 found -> true).review().getTurns().getFirst();
-        UseAssistantReport report = turn.getReports().getFirst();
-        assertEquals(UseTurnFlagType.MISSING_FEATURE, report.getFlag());
-        assertEquals("Custom domains", report.getSubject());
-        assertEquals("Serve the application on a domain of their own", report.getDetail());
+        UseReportedIssue issue = turn.getReportedIssues().getFirst();
+        assertEquals(UseTurnFlagType.MISSING_FEATURE, issue.getFlag());
+        assertEquals("Custom domains", issue.getSubject());
+        assertEquals("Serve the application on a domain of their own", issue.getDetail());
         assertEquals(List.of(UseTurnFlagType.MISSING_FEATURE), turn.getFlags());
 
         // the missing feature is a problem of the builds under its name, which no turn gets past
@@ -357,7 +357,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                 () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
                 found -> true).review().getTurns().getFirst();
         assertEquals(List.of(UseTurnFlagType.WRONG_RESULT), turn.getFlags());
-        assertEquals("Sign-in page stays blank", turn.getReports().getFirst().getSubject());
+        assertEquals("Sign-in page stays blank", turn.getReportedIssues().getFirst().getSubject());
 
         // what members say is wrong is one problem of the builds, and each occurrence says what
         UseProblemOccurrence occurrence = eventually(

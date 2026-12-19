@@ -19,7 +19,7 @@ import org.kinotic.domain.api.model.use.UseToolFailure;
 import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseAssistantReport;
+import org.kinotic.domain.api.model.use.UseReportedIssue;
 import org.kinotic.domain.api.model.use.UseTurnTranscript;
 import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.springframework.stereotype.Component;
@@ -54,7 +54,7 @@ public class UseReviewService {
     // a turn with one of these stopped at it; a turn with any other flag went on
     private static final Set<UseTurnFlagType> STOPPING_FLAGS = EnumSet.of(UseTurnFlagType.CUT_OFF, UseTurnFlagType.STEP_LIMIT,
                                                                           UseTurnFlagType.FAILED, UseTurnFlagType.NO_REPLY);
-    // a turn with one of these has a problem for each failed call or report it recorded, in place of one for the flag
+    // a turn with one of these has a problem for each failed call or reported issue it recorded, in place of one for the flag
     private static final Set<UseTurnFlagType> DETAILED_FLAGS = EnumSet.of(UseTurnFlagType.TOOL_FAILED, UseTurnFlagType.MISSING_FEATURE,
                                                                           UseTurnFlagType.WRONG_RESULT);
     private static final Comparator<UseProblemSummary> MOST_HARMFUL_FIRST =
@@ -219,12 +219,12 @@ public class UseReviewService {
                     ofTurn.put(new UseProblem(UseTurnFlagType.TOOL_FAILED, failure.getTool(), failure.getTitle(), signature(failure.getError())),
                                occurrence(review, position, failure.getError(), failure.isRecovered(), latestTurn));
                 }
-                for (UseAssistantReport report : turn.getReports()) {
+                for (UseReportedIssue issue : turn.getReportedIssues()) {
                     // a missing feature is the same problem wherever it has the same name; what users say is wrong
                     // with a build differs each time, so those are one problem and each occurrence says what
-                    boolean named = report.getFlag() == UseTurnFlagType.MISSING_FEATURE;
-                    ofTurn.put(new UseProblem(report.getFlag(), null, null, named ? report.getSubject() : null),
-                               occurrence(review, position, named ? report.getDetail() : report.getSubject() + ": " + report.getDetail(),
+                    boolean named = issue.getFlag() == UseTurnFlagType.MISSING_FEATURE;
+                    ofTurn.put(new UseProblem(issue.getFlag(), null, null, named ? issue.getSubject() : null),
+                               occurrence(review, position, named ? issue.getDetail() : issue.getSubject() + ": " + issue.getDetail(),
                                           false, latestTurn));
                 }
                 ofTurn.forEach((problem, occurrence) -> found.computeIfAbsent(problem, first -> new ArrayList<>()).add(occurrence));
