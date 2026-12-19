@@ -31,7 +31,8 @@ export interface UseProblemOccurrence {
     started: string
 
     /**
-     * What the failing tool call answered, its first line; null for a flag.
+     * What the failing tool call answered, its first line; for a problem the assistant reported, what it reported
+     * the user wanted or said; null for any other flag.
      */
     error: string | null
 

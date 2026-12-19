@@ -11,13 +11,15 @@ export enum UseTurnFlagType {
     FAILED = 'FAILED',
     /** An answer of the model reached its output limit, and the turn asked for it again in smaller steps. */
     ANSWER_CUT_OFF = 'ANSWER_CUT_OFF',
-    /** A tool call failed, timed out or named a tool the assistant was not offered. */
+    /** A tool call failed, timed out or named a tool the assistant was not offered, and no later call of the same tool in the turn worked. */
     TOOL_FAILED = 'TOOL_FAILED',
     /** The assistant reported that the user asked for something Kinotic cannot do. */
     MISSING_FEATURE = 'MISSING_FEATURE',
+    /** The assistant reported that the user said something it built earlier is wrong, broken or not what they asked for. */
+    WRONG_RESULT = 'WRONG_RESULT',
     /** The assistant called the same tool with the same arguments more than once. Describes the turn, and is no problem. */
     REPEATED_CALL = 'REPEATED_CALL',
-    /** The user sent the message of the turn before again, as a user does when that turn recorded no reply or its reply did not give them what they asked for. */
+    /** The user sent the message of the turn before again, as a user does when that turn recorded no reply or its reply did not give them what they asked for. A message of one or two words counts only when the turn before recorded no reply. */
     RETRIED = 'RETRIED',
     /** The user's message only told the assistant to carry on, as a user does when the turn before stopped before its work was done. */
     CONTINUED = 'CONTINUED',
@@ -35,6 +37,7 @@ export const USE_PROBLEM_FLAGS: readonly UseTurnFlagType[] = [
     UseTurnFlagType.ANSWER_CUT_OFF,
     UseTurnFlagType.TOOL_FAILED,
     UseTurnFlagType.MISSING_FEATURE,
+    UseTurnFlagType.WRONG_RESULT,
     UseTurnFlagType.RETRIED,
     UseTurnFlagType.CONTINUED,
     UseTurnFlagType.NO_REPLY

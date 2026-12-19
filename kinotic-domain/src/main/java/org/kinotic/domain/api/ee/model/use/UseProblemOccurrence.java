@@ -11,7 +11,8 @@ import java.util.Date;
  * @param title          the conversation's title
  * @param turn           the position of the turn in the turns of the conversation's review
  * @param started        when the turn started
- * @param error          what the failing tool call answered, its first line; null for a flag
+ * @param error          what the failing tool call answered, its first line; for a problem the assistant reported,
+ *                       what it reported the user wanted or said; null for any other flag
  * @param recovered      whether the turn got past the problem: a later call of the same tool worked, or the flag is
  *                       one the turn went on after
  * @param latestTurn     whether the turn is the latest of its conversation

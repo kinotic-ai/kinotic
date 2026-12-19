@@ -21,6 +21,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
+import org.kinotic.domain.api.model.use.UseTurnReport;
 import org.kinotic.domain.api.model.use.UseViewInfo;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
@@ -82,7 +83,7 @@ public class UseTurn {
     private final List<UseStep> steps = new CopyOnWriteArrayList<>();
     private final List<UseTranscriptEntry> transcript = new CopyOnWriteArrayList<>();
     private final List<UseModelCall> modelCalls = new CopyOnWriteArrayList<>();
-    private final List<String> missingFeatures = new CopyOnWriteArrayList<>();
+    private final List<UseTurnReport> reports = new CopyOnWriteArrayList<>();
     private final Instant started = Instant.now();
 
     /**
@@ -226,12 +227,12 @@ public class UseTurn {
     }
 
     /**
-     * Records that the user asked in the turn for something Kinotic cannot do.
+     * Puts a report on the record of the turn, which is flagged with the report's flag.
      *
-     * @param feature what Kinotic cannot do, named in a few words
+     * @param report what the assistant reports about the turn
      */
-    public void reportMissingFeature(String feature) {
-        missingFeatures.add(feature);
+    public void report(UseTurnReport report) {
+        reports.add(report);
     }
 
     // the call goes into the transcript whole and into the steps with the start of its arguments and of its answer
@@ -269,7 +270,7 @@ public class UseTurn {
                                   .setModel(model)
                                   .setToolCalls(steps.size())
                                   .setFailures(failures())
-                                  .setMissingFeatures(List.copyOf(missingFeatures))
+                                  .setReports(List.copyOf(reports))
                                   .setInputTokens(usage.input())
                                   .setCacheReadTokens(usage.cacheRead())
                                   .setCacheWriteTokens(usage.cacheWrite())

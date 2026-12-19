@@ -20,6 +20,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
+import org.kinotic.domain.api.model.use.UseTurnReport;
 import org.kinotic.system.api.services.SystemUseReviewService;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -74,6 +75,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     // a message the served model answers by committing to a project the organization does not have
     private static final String CHANGE_CODE = "Turn the title blue";
     private static final String OWN_DOMAIN = "Serve it on my own domain";
+    private static final String STILL_BLANK = "The sign-in page is still blank";
 
     // a message the served model answers by acknowledging an alert, which changes something
     private static final String ACKNOWLEDGE = "Acknowledge the disk alert";
@@ -105,6 +107,8 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                        + "\\\"files\\\":[{\\\"path\\\":\\\"a.css\\\",\\\"content\\\":\\\"h1{}\\\"}]}");
         modelCallsTool(OWN_DOMAIN, "reportMissingFeature",
                        "{\\\"feature\\\":\\\"Custom domains\\\",\\\"request\\\":\\\"Serve the application on a domain of their own\\\"}");
+        modelCallsTool(STILL_BLANK, "reportWrongResult",
+                       "{\\\"problem\\\":\\\"Sign-in page stays blank\\\",\\\"complaint\\\":\\\"The page shows nothing after the fix\\\"}");
         modelCallsTool(ACKNOWLEDGE,
                        KinoticUtil.mcpToolName(DomainUtil.MANAGEMENT_API_ZONE + "~" + AlertService.class.getName(), "acknowledge"),
                        "{\\\"alertId\\\":\\\"no-such-alert\\\"}");
@@ -319,7 +323,10 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseTurnRecord turn = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
                 found -> true).review().getTurns().getFirst();
-        assertEquals(List.of("Custom domains"), turn.getMissingFeatures());
+        UseTurnReport report = turn.getReports().getFirst();
+        assertEquals(UseTurnFlagType.MISSING_FEATURE, report.getFlag());
+        assertEquals("Custom domains", report.getSubject());
+        assertEquals("Serve the application on a domain of their own", report.getDetail());
         assertEquals(List.of(UseTurnFlagType.MISSING_FEATURE), turn.getFlags());
 
         // the missing feature is a problem of the builds under its name, which no turn gets past
@@ -332,6 +339,35 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                         .findFirst().orElse(null),
                 Objects::nonNull);
         assertEquals(0, occurrence.turn());
+        assertEquals("Serve the application on a domain of their own", occurrence.error());
+        assertFalse(occurrence.recovered());
+    }
+
+    @Test
+    public void aTurnThatReportsWhatTheMemberSaysIsWrongIsFlagged() throws Exception {
+        OrganizationParticipant member = member();
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+        UseConversation building = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+
+        turn(member, () -> useService.chat(building.getId(), STILL_BLANK));
+
+        UseTurnRecord turn = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
+                found -> true).review().getTurns().getFirst();
+        assertEquals(List.of(UseTurnFlagType.WRONG_RESULT), turn.getFlags());
+        assertEquals("Sign-in page stays blank", turn.getReports().getFirst().getSubject());
+
+        // what members say is wrong is one problem of the builds, and each occurrence says what
+        UseProblemOccurrence occurrence = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.findProblems(new Date(0)))).stream()
+                        .filter(summary -> summary.problem().flag() == UseTurnFlagType.WRONG_RESULT)
+                        .flatMap(summary -> summary.occurrences().stream())
+                        .filter(found -> found.conversationId().equals(building.getId()))
+                        .findFirst().orElse(null),
+                Objects::nonNull);
+        assertEquals("Sign-in page stays blank: The page shows nothing after the fix", occurrence.error());
         assertFalse(occurrence.recovered());
     }
 

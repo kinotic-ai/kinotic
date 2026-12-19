@@ -27,7 +27,8 @@ public enum UseTurnFlagType {
      */
     ANSWER_CUT_OFF(true),
     /**
-     * A tool call failed, timed out or named a tool the assistant was not offered.
+     * A tool call failed, timed out or named a tool the assistant was not offered, and no later call of the same
+     * tool in the turn worked.
      */
     TOOL_FAILED(true),
     /**
@@ -35,12 +36,18 @@ public enum UseTurnFlagType {
      */
     MISSING_FEATURE(true),
     /**
+     * The assistant reported that the user said something it built earlier is wrong, broken or not what they asked
+     * for.
+     */
+    WRONG_RESULT(true),
+    /**
      * The assistant called the same tool with the same arguments more than once.
      */
     REPEATED_CALL(false),
     /**
      * The user sent the message of the turn before again, as a user does when that turn recorded no reply or its
-     * reply did not give them what they asked for.
+     * reply did not give them what they asked for. A message of one or two words counts only when the turn before
+     * recorded no reply.
      */
     RETRIED(true),
     /**

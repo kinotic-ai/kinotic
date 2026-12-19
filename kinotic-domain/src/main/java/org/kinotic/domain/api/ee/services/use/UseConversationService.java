@@ -46,6 +46,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
+import org.kinotic.domain.api.model.use.UseTurnReport;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -315,12 +316,15 @@ public class UseConversationService {
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
         boolean retried = last != null && last.getRole() == UseMessageRole.USER && message.equals(last.getText());
-        // the same message sent after a reply says the reply did not give the user what they asked for
-        boolean sentAgain = messages.reversed().stream()
-                                    .filter(earlier -> earlier.getRole() == UseMessageRole.USER)
-                                    .findFirst()
-                                    .map(earlier -> message.equals(earlier.getText()))
-                                    .orElse(false);
+        // the same message sent after a reply says the reply did not give the user what they asked for. A message of
+        // one or two words, such as "yes", answers one question after another without being sent again.
+        String sent = StringUtils.normalizeSpace(message);
+        boolean sentAgain = retried || StringUtils.split(sent).length > 2
+                                       && messages.reversed().stream()
+                                                  .filter(earlier -> earlier.getRole() == UseMessageRole.USER)
+                                                  .findFirst()
+                                                  .map(earlier -> sent.equalsIgnoreCase(StringUtils.normalizeSpace(earlier.getText())))
+                                                  .orElse(false);
         if (!retried) {
             if (last != null) {
                 // the user wrote on in place of deciding, so the action the reply waited on is never taken
@@ -517,12 +521,10 @@ public class UseConversationService {
         if (record.getModelCalls().stream().anyMatch(UseModelCall::isCutOff)) {
             ret.add(UseTurnFlagType.ANSWER_CUT_OFF);
         }
-        if (steps.stream().anyMatch(UseStep::isFailed)) {
+        if (record.getFailures().stream().anyMatch(failure -> !failure.isRecovered())) {
             ret.add(UseTurnFlagType.TOOL_FAILED);
         }
-        if (!record.getMissingFeatures().isEmpty()) {
-            ret.add(UseTurnFlagType.MISSING_FEATURE);
-        }
+        record.getReports().stream().map(UseTurnReport::getFlag).distinct().forEach(ret::add);
         // a step keeps only the start of its arguments, so two long calls that differ past it count as the same
         if (steps.stream().map(step -> step.getTool() + " " + step.getInput()).distinct().count() < steps.size()) {
             ret.add(UseTurnFlagType.REPEATED_CALL);
