@@ -45,7 +45,7 @@ public class UseTurnRecord {
      * What the assistant reported about the turn: each thing the user asked for that Kinotic cannot do, and each
      * thing the user said is wrong with what the assistant built; empty for a turn in which it reported nothing.
      */
-    private List<UseTurnReport> reports = new ArrayList<>();
+    private List<UseAssistantReport> reports = new ArrayList<>();
 
     /**
      * The id of the turn's OpenTelemetry trace, or null when the server records no traces.

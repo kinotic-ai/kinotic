@@ -20,7 +20,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseTurnReport;
+import org.kinotic.domain.api.model.use.UseAssistantReport;
 import org.kinotic.system.api.services.SystemUseReviewService;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -323,7 +323,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseTurnRecord turn = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
                 found -> true).review().getTurns().getFirst();
-        UseTurnReport report = turn.getReports().getFirst();
+        UseAssistantReport report = turn.getReports().getFirst();
         assertEquals(UseTurnFlagType.MISSING_FEATURE, report.getFlag());
         assertEquals("Custom domains", report.getSubject());
         assertEquals("Serve the application on a domain of their own", report.getDetail());
