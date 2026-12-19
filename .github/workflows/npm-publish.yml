@@ -18,6 +18,8 @@ on:
     inputs:
       packages:
         description: The packages to release; versions already on npm are skipped
+        required: true
+        default: kinotic-js
         type: choice
         options:
           - kinotic-js
