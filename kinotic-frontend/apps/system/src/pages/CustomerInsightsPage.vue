@@ -242,8 +242,8 @@ const DAY_MS = 86_400_000
 
 const TREND_DAYS = 30
 
-// the newest organizations first
-const DEFAULT_SORT = [new Order('created', Direction.DESC)]
+// the organizations signed in to most recently first
+const DEFAULT_SORT = [new Order('lastSignedIn', Direction.DESC)]
 
 // eight columns are what fit beside the sidebar with every label and pill on one line
 const headers: CrudHeader[] = [
