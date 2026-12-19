@@ -1,13 +1,31 @@
 <template>
   <div class="flex flex-col gap-5 border-t border-surface-200 px-5 py-5 dark:border-surface-700">
-    <!-- the member's side of the turn, on the right as in the chat they typed it in -->
-    <div v-if="turn.message" class="flex flex-col items-end gap-1.5">
-      <div class="text-xs text-muted-color">
-        <span class="font-semibold text-surface-900 dark:text-surface-0">{{ memberName }}</span>
-        <span v-if="turn.sent" class="ml-2">{{ DatetimeUtil.formatDate(turn.sent) }}</span>
+    <div class="flex items-start justify-between gap-4">
+      <Button v-if="turn.record" label="Copy as a fix brief" icon="pi pi-copy" size="small" severity="secondary" outlined class="shrink-0"
+              v-tooltip.top="'The turn written out for whoever fixes it: the message, what Kin said and did, each failed call in full, and the prompt and skills it ran with'"
+              @click="emit('copyBrief')" />
+      <!-- the member's side of the turn, on the right as in the chat they typed it in -->
+      <div v-if="turn.message" class="ml-auto flex min-w-0 max-w-[80%] flex-col items-end gap-1.5">
+        <div class="text-xs text-muted-color">
+          <span class="font-semibold text-surface-900 dark:text-surface-0">{{ memberName }}</span>
+          <span v-if="turn.sent" class="ml-2">{{ DatetimeUtil.formatDate(turn.sent) }}</span>
+        </div>
+        <div class="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tr-md bg-primary-50 px-4 py-2.5 text-sm text-surface-950 dark:bg-primary-500/15 dark:text-surface-0">{{ turn.message }}</div>
       </div>
-      <div class="max-h-48 max-w-[80%] overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tr-md bg-primary-50 px-4 py-2.5 text-sm text-surface-950 dark:bg-primary-500/15 dark:text-surface-0">{{ turn.message }}</div>
     </div>
+
+    <!-- why the turn is flagged, and what else is told about it -->
+    <ul v-if="turn.findings.length || turn.notes.length" class="m-0 flex list-none flex-col gap-1.5 rounded-xl border border-surface-200 px-4 py-3 text-xs dark:border-surface-700">
+      <li v-for="(finding, index) in turn.findings" :key="`finding-${index}`" class="flex items-start gap-2">
+        <Flag :size="13" :stroke-width="2" class="mt-0.5 shrink-0 fill-red-500 text-red-500" aria-hidden="true" />
+        <span class="min-w-0"><span class="font-semibold text-surface-900 dark:text-surface-0">{{ finding.title }}</span>
+          <span class="ml-2 break-words text-surface-700 dark:text-surface-200">{{ finding.detail }}</span></span>
+      </li>
+      <li v-for="(note, index) in turn.notes" :key="`note-${index}`" class="flex items-start gap-2 text-muted-color">
+        <Info :size="13" :stroke-width="2" class="mt-0.5 shrink-0" aria-hidden="true" />
+        <span class="min-w-0"><span class="font-semibold">{{ note.label }}</span><span class="ml-2 break-words">{{ note.detail }}. Not a flag.</span></span>
+      </li>
+    </ul>
 
     <!-- Kin's side: what it did, then what it answered -->
     <div class="flex max-w-[88%] flex-col gap-2">
@@ -34,18 +52,23 @@
                   @click="showAll = !showAll">
             {{ showAll ? 'Show key steps only' : 'Show every step' }}
           </button>
+          <span v-if="loading" class="ml-auto text-muted-color">Reading the full transcript</span>
         </div>
-        <p v-if="!shown.length" class="m-0 text-xs text-muted-color">The turn made no commit and no call failed.</p>
+        <p v-if="!shown.length" class="m-0 text-xs text-muted-color">The turn made no commit, and no call failed or was repeated.</p>
         <ol class="m-0 flex list-none flex-col gap-1 p-0">
           <li v-for="event in shown" :key="turn.events.indexOf(event)">
-            <div v-if="event.call" class="flex items-center gap-x-3 rounded-lg px-3 py-1.5 text-xs">
-              <BrainCircuit :size="14" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
-              <span :class="event.call.cutOff || !event.call.finishReason ? 'font-medium text-red-700 dark:text-red-400' : 'text-muted-color'">
-                {{ event.call.cutOff ? 'Answer cut off at the output limit' : event.call.finishReason ? 'Model answered' : 'Model call failed' }}
-              </span>
-              <span class="ml-auto tabular-nums text-muted-color">{{ formatTokens(event.call.outputTokens) }} out</span>
-              <span class="w-16 text-right tabular-nums text-muted-color">{{ formatSpan(event.call.durationMs) }}</span>
-            </div>
+            <template v-if="event.call">
+              <div class="flex items-center gap-x-3 rounded-lg px-3 py-1.5 text-xs">
+                <BrainCircuit :size="14" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
+                <span :class="event.call.cutOff || !event.call.finishReason ? 'font-medium text-red-700 dark:text-red-400' : 'text-muted-color'">
+                  {{ event.call.cutOff ? 'Answer cut off at the output limit' : !event.call.finishReason ? 'Model call failed' : event.said ? 'Kin said' : 'Model answered' }}
+                </span>
+                <span class="ml-auto tabular-nums text-muted-color">{{ formatTokens(event.call.outputTokens) }} out</span>
+                <span class="w-16 text-right tabular-nums text-muted-color">{{ formatSpan(event.call.durationMs) }}</span>
+              </div>
+              <!-- what Kin said before the calls that follow, as it reads in the chat -->
+              <div v-if="event.said" class="mb-1 ml-[26px] max-h-40 w-fit max-w-full overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tl-md bg-surface-100 px-3 py-2 text-xs text-surface-950 dark:bg-surface-800 dark:text-surface-0">{{ event.said }}</div>
+            </template>
             <details v-else-if="event.step"
                      :class="['rounded-lg border px-3 py-1.5 text-xs', hasProblem(event.step) ? FAILED_STEP : 'border-surface-200 dark:border-surface-700']">
               <summary class="flex cursor-pointer flex-col gap-1">
@@ -54,6 +77,8 @@
                              :class="['shrink-0', hasProblem(event.step) ? 'text-red-500' : 'text-surface-400']" />
                   <span :class="['shrink-0 font-medium', event.step.problem ? 'text-red-700 dark:text-red-400' : 'text-surface-800 dark:text-surface-100']">{{ event.step.label }}</span>
                   <span v-if="event.step.type === ReviewStepType.DEPLOYMENT && event.step.commitSha" class="shrink-0 font-mono text-muted-color">{{ shortSha(event.step.commitSha) }}</span>
+                  <span v-if="event.step.repeated" class="shrink-0 rounded-full bg-surface-100 px-2 py-0.5 text-[0.6875rem] font-medium text-muted-color dark:bg-surface-800"
+                        v-tooltip.top="'An earlier call of this turn named the same tool with the same arguments'">repeated</span>
                   <span class="min-w-0 flex-1 truncate text-muted-color">{{ event.step.detail }}</span>
                   <span v-if="event.step.deployment" class="flex shrink-0 items-center gap-1.5 text-muted-color">
                     <span :class="['h-2 w-2 rounded-full', event.step.deployment.problem ? 'bg-red-500' : 'bg-green-500']" />
@@ -70,8 +95,9 @@
                 <dt class="text-muted-color">Tool</dt>
                 <dd class="m-0 font-mono text-surface-800 dark:text-surface-100">{{ event.step.step.tool }}</dd>
                 <template v-for="field in fields(event.step)" :key="field.name">
-                  <dt class="text-muted-color">{{ field.name }}</dt>
-                  <dd class="m-0 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-surface-800 dark:text-surface-100">
+                  <dt :class="field.wide ? 'col-span-2 mt-1 break-all font-mono text-surface-800 dark:text-surface-100' : 'text-muted-color'">{{ field.name }}</dt>
+                  <dd :class="['m-0 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-surface-800 dark:text-surface-100',
+                               field.wide ? 'col-span-2 rounded-lg bg-surface-50 px-3 py-2 dark:bg-surface-800/60' : '']">
                     <template v-for="(part, index) in linked(field.value)" :key="index">
                       <a v-if="part.url" :href="part.text" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ part.text }}</a>
                       <template v-else>{{ part.text }}</template>
@@ -80,7 +106,7 @@
                 </template>
               </dl>
               <p v-if="isCutOff(event.step)" class="m-0 mt-2 text-muted-color">
-                The record keeps the first 300 characters of a call's arguments and the first 600 of its answer.
+                Only the start of this call is kept: the first 300 characters of its arguments and the first 600 of its answer.
               </p>
             </details>
           </li>
@@ -88,7 +114,7 @@
       </div>
 
       <div v-if="turn.reply" class="max-h-72 self-start overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tl-md bg-surface-100 px-4 py-2.5 text-sm text-surface-950 dark:bg-surface-800 dark:text-surface-0">{{ turn.reply }}</div>
-      <p v-else class="m-0 text-sm font-medium text-red-700 dark:text-red-400">Kin sent no reply. The turn ended here.</p>
+      <p v-else class="m-0 text-sm font-medium text-red-700 dark:text-red-400">The turn ended without a closing reply from Kin.</p>
     </div>
 
     <div v-if="turn.record" class="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-surface-100 pt-3 text-xs text-muted-color dark:border-surface-800">
@@ -106,20 +132,22 @@
 
 <script setup lang="ts">
 import { computed, ref, type Component } from 'vue'
-import { BookOpen, BrainCircuit, FileText, GitCommitHorizontal, Rocket, Wrench } from '@lucide/vue'
+import Button from 'primevue/button'
+import { BookOpen, BrainCircuit, FileText, Flag, GitCommitHorizontal, Info, Rocket, Wrench } from '@lucide/vue'
 
 import { DatetimeUtil } from '@kinotic-ai/frontend-common'
 import { traceWindowQuery } from '@kinotic-ai/frontend-common/management'
 
-import {
-  formatSpan, formatTokens, plural, ReviewStepType, shortSha, type ReviewedArgument, type ReviewedEvent, type ReviewedStep, type ReviewedTurn
-} from '@/util/builderReview'
+import type { ReviewedEvent, ReviewedTurn } from '@/util/builderReview'
+import { ReviewStepType, shortSha, type ReviewedArgument, type ReviewedStep } from '@/util/builderSteps'
+import { formatSpan, formatTokens, plural } from '@/util/formats'
 
 /**
  * One turn of a builder conversation, opened and laid out as the chat it was: the member's message
- * on the right, and on the left what Kin did and what it replied. It shows the steps that decide how
- * a turn went, which are its commits, its deployments, its failed calls and its answers cut off,
- * until the reviewer asks for every step.
+ * on the right, and on the left what Kin said and did and what it replied. It leads with why the
+ * turn is flagged. It shows the steps that decide how a turn went, which are its commits, its
+ * deployments, its reports of a missing feature, its repeated calls, its failed calls with what Kin
+ * said before them and its answers cut off, until the reviewer asks for every step.
  */
 const props = defineProps<{
   turn: ReviewedTurn
@@ -127,6 +155,13 @@ const props = defineProps<{
   memberName: string
   /** The page of a commit on the repository's host, or null when the host has none to link. */
   commitUrl: (step: ReviewedStep) => string | null
+  /** Whether the turn's full transcript is being read. */
+  loading: boolean
+}>()
+
+const emit = defineEmits<{
+  /** The reviewer asked for the turn as a fix brief. */
+  copyBrief: []
 }>()
 
 const STEP_ICONS: Record<ReviewStepType, Component> = {
@@ -134,21 +169,29 @@ const STEP_ICONS: Record<ReviewStepType, Component> = {
   [ReviewStepType.GUIDE]: BookOpen,
   [ReviewStepType.COMMIT]: GitCommitHorizontal,
   [ReviewStepType.DEPLOYMENT]: Rocket,
+  [ReviewStepType.REPORT]: Flag,
   [ReviewStepType.SERVICE]: Wrench
 }
 
 // the tinted row the console's job and trace views give a failure
 const FAILED_STEP = 'border-red-100 bg-red-50/60 dark:border-red-500/25 dark:bg-red-500/[0.07]'
 
+// the steps that decide how a turn went whether or not they failed
+const KEY_STEP_TYPES = [ReviewStepType.COMMIT, ReviewStepType.DEPLOYMENT, ReviewStepType.REPORT]
+
 const showAll = ref(false)
 
 function isKey(event: ReviewedEvent): boolean {
   const step = event.step
-  return step ? step.problem || step.type === ReviewStepType.COMMIT || step.type === ReviewStepType.DEPLOYMENT
+  return step ? step.problem || step.repeated || KEY_STEP_TYPES.includes(step.type)
       : !!event.call && (event.call.cutOff || !event.call.finishReason)
 }
 
-const keyEvents = computed(() => props.turn.events.filter(isKey))
+// what Kin said right before a call that went wrong is the reason it gave for making the call
+const keyEvents = computed(() => props.turn.events.filter((event, index, events) => {
+  const next = events[index + 1]?.step
+  return isKey(event) || !!event.said && !!next && hasProblem(next)
+}))
 const shown = computed(() => showAll.value ? props.turn.events : keyEvents.value)
 
 const timeParts = computed(() => {
@@ -188,7 +231,7 @@ function fields(step: ReviewedStep): ReviewedArgument[] {
 }
 
 function isCutOff(step: ReviewedStep): boolean {
-  return [step.step, step.deployment?.step].some(kept => !!kept && (kept.input.endsWith('...') || kept.result.endsWith('...')))
+  return !step.whole && [step.step, step.deployment?.step].some(kept => !!kept && (kept.input.endsWith('...') || kept.result.endsWith('...')))
 }
 
 // the addresses in a tool's answer, such as where a deployment serves, open as links

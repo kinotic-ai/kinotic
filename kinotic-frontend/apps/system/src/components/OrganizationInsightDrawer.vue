@@ -50,7 +50,7 @@ import { DeviceType, type OrganizationActivity, type OrganizationActivitySnapsho
 import { DatetimeUtil, FactList, FormDrawer, accentColor, chartGridColor, chartLegend, chartTextColor, chartTooltip,
          errorMessage, isDark } from '@kinotic-ai/frontend-common'
 
-import { formatDollars, formatTokens } from '@/util/builderReview'
+import { formatDollars, formatTokens } from '@/util/formats'
 import { milestonesOf, milestonesReached } from '@/util/organizationMilestones'
 
 const HISTORY_DAYS = 30
