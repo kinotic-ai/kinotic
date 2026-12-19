@@ -314,17 +314,9 @@ public class UseConversationService {
                                   Function<UseConversation, Future<UseAssistant>> assistant) {
         List<UseMessage> messages = conversation.getMessages();
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
+        List<UseTurnFlagType> messageFlags = messageFlags(messages, message);
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
         boolean retried = last != null && last.getRole() == UseMessageRole.USER && message.equals(last.getText());
-        // the same message sent after a reply says the reply did not give the user what they asked for. A message of
-        // one or two words, such as "yes", answers one question after another without being sent again.
-        String sent = StringUtils.normalizeSpace(message);
-        boolean sentAgain = retried || StringUtils.split(sent).length > 2
-                                       && messages.reversed().stream()
-                                                  .filter(earlier -> earlier.getRole() == UseMessageRole.USER)
-                                                  .findFirst()
-                                                  .map(earlier -> sent.equalsIgnoreCase(StringUtils.normalizeSpace(earlier.getText())))
-                                                  .orElse(false);
         if (!retried) {
             if (last != null) {
                 // the user wrote on in place of deciding, so the action the reply waited on is never taken
@@ -335,7 +327,7 @@ public class UseConversationService {
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
-        return runTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, sentAgain, assistant);
+        return runTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, messageFlags, assistant);
     }
 
     // starts the turn that carries the conversation's last reply on from the user's decision on the action it waits on
@@ -347,7 +339,7 @@ public class UseConversationService {
         if (waitingOn != null && waitingOn.getId().equals(approvalId)) {
             UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
             turn.carryOnFrom(waitingOn, approved);
-            ret = runTurn(conversation, turn, null, false, assistant);
+            ret = runTurn(conversation, turn, null, List.of(), assistant);
         } else {
             heldConversations.remove(conversationKey(conversation));
             ret = Flux.just(UseEvent.error(NOT_WAITING));
@@ -358,7 +350,7 @@ public class UseConversationService {
     // runs a turn of the conversation and releases the conversation when it ends. The turn answers the message, which
     // is the conversation's last, or with no message carries the conversation's last reply on from the decision the
     // turn was given.
-    private Flux<UseEvent> runTurn(UseConversation conversation, UseTurn turn, String message, boolean sentAgain,
+    private Flux<UseEvent> runTurn(UseConversation conversation, UseTurn turn, String message, List<UseTurnFlagType> messageFlags,
                                    Function<UseConversation, Future<UseAssistant>> assistant) {
         ScopedParticipant participant = turn.getParticipant();
         List<UseMessage> messages = conversation.getMessages();
@@ -467,7 +459,7 @@ public class UseConversationService {
                         if (messages.getLast().getRole() == UseMessageRole.ASSISTANT && messages.size() - 1 > messageIndex) {
                             record.setReplyIndex(messages.size() - 1);
                         }
-                        record.setFlags(flags(record, turn.steps(), message, sentAgain, reply.isEmpty()));
+                        record.setFlags(flags(record, turn.steps(), messageFlags, reply.isEmpty()));
                         return recordTurn(key, record, turn.transcript(), answeredBy.get());
                     }))
                     .doOnTerminate(() -> {
@@ -508,8 +500,28 @@ public class UseConversationService {
         return ret;
     }
 
-    // what the turn is marked with for a reviewer
-    private static List<UseTurnFlagType> flags(UseTurnRecord record, List<UseStep> steps, String message, boolean sentAgain,
+    // what the user's message says about the turn before it, read before the message joins the conversation's messages
+    private static List<UseTurnFlagType> messageFlags(List<UseMessage> messages, String message) {
+        List<UseTurnFlagType> ret = new ArrayList<>();
+        String sent = StringUtils.normalizeSpace(message);
+        UseMessage previous = messages.reversed().stream()
+                                      .filter(earlier -> earlier.getRole() == UseMessageRole.USER)
+                                      .findFirst().orElse(null);
+        // the same message sent again says the turn before recorded no reply, or its reply did not give the user what
+        // they asked for. After a reply, a message of one or two words, such as "yes", answers one question after
+        // another without being sent again.
+        if (previous != null && sent.equalsIgnoreCase(StringUtils.normalizeSpace(previous.getText()))
+            && (previous == messages.getLast() || StringUtils.split(sent).length > 2)) {
+            ret.add(UseTurnFlagType.RETRIED);
+        }
+        if (CONTINUE_MESSAGE.equalsIgnoreCase(StringUtils.strip(message, " .!\"'"))) {
+            ret.add(UseTurnFlagType.CONTINUED);
+        }
+        return ret;
+    }
+
+    // what the turn is marked with for a reviewer: what its record and steps show, and what its message said
+    private static List<UseTurnFlagType> flags(UseTurnRecord record, List<UseStep> steps, List<UseTurnFlagType> messageFlags,
                                                boolean silent) {
         List<UseTurnFlagType> ret = new ArrayList<>();
         switch (record.getOutcome()) {
@@ -529,12 +541,7 @@ public class UseConversationService {
         if (steps.stream().map(step -> step.getTool() + " " + step.getInput()).distinct().count() < steps.size()) {
             ret.add(UseTurnFlagType.REPEATED_CALL);
         }
-        if (sentAgain) {
-            ret.add(UseTurnFlagType.RETRIED);
-        }
-        if (CONTINUE_MESSAGE.equalsIgnoreCase(StringUtils.strip(message, " .!\"'"))) {
-            ret.add(UseTurnFlagType.CONTINUED);
-        }
+        ret.addAll(messageFlags);
         if (silent) {
             ret.add(UseTurnFlagType.NO_REPLY);
         }

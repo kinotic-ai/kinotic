@@ -17,6 +17,7 @@ import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseToolFailure;
 import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTurnFlagSeverity;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.model.use.UseTurnIssue;
@@ -27,7 +28,6 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * The record kept of the conversations in which applications are built with Kin, for the system's reviewers: what
@@ -51,12 +52,6 @@ public class UseReviewService {
     private static final int REVIEW_PAGE_SIZE = 50;
     private static final int MAX_PROBLEM_OCCURRENCES = 20;
     private static final int MAX_SIGNATURE = 160;
-    // a turn with one of these stopped at it; a turn with any other flag went on
-    private static final Set<UseTurnFlagType> STOPPING_FLAGS = EnumSet.of(UseTurnFlagType.CUT_OFF, UseTurnFlagType.STEP_LIMIT,
-                                                                          UseTurnFlagType.FAILED, UseTurnFlagType.NO_REPLY);
-    // a turn with one of these has a problem for each failed call or reported issue it recorded, in place of one for the flag
-    private static final Set<UseTurnFlagType> DETAILED_FLAGS = EnumSet.of(UseTurnFlagType.TOOL_FAILED, UseTurnFlagType.MISSING_FEATURE,
-                                                                          UseTurnFlagType.WRONG_RESULT);
     private static final Comparator<UseProblemSummary> MOST_HARMFUL_FIRST =
             Comparator.comparingLong(UseProblemSummary::unrecoveredTurns)
                       .thenComparingLong(UseProblemSummary::conversations)
@@ -207,12 +202,6 @@ public class UseReviewService {
                 boolean latestTurn = position == turns.size() - 1;
                 // a problem counts once for the turn, however often it happened in it
                 Map<UseProblem, UseProblemOccurrence> ofTurn = new LinkedHashMap<>();
-                for (UseTurnFlagType flag : turn.getFlags()) {
-                    if (flag.isProblem() && !DETAILED_FLAGS.contains(flag)) {
-                        ofTurn.put(new UseProblem(flag, null, null, null),
-                                   occurrence(review, position, null, !STOPPING_FLAGS.contains(flag), latestTurn));
-                    }
-                }
                 // a failure that happened again later in the turn replaces the earlier one, so the occurrence says
                 // whether the turn got past the last of them
                 for (UseToolFailure failure : turn.getFailures()) {
@@ -225,17 +214,28 @@ public class UseReviewService {
                     boolean named = issue.getFlag() == UseTurnFlagType.MISSING_FEATURE;
                     ofTurn.put(new UseProblem(issue.getFlag(), null, null, named ? issue.getSubject() : null),
                                occurrence(review, position, named ? issue.getDetail() : issue.getSubject() + ": " + issue.getDetail(),
-                                          false, latestTurn));
+                                          recovered(issue.getFlag()), latestTurn));
+                }
+                // a flag whose failed calls or issues are among the turn's problems adds none of its own
+                Set<UseTurnFlagType> detailed = ofTurn.keySet().stream().map(UseProblem::flag).collect(Collectors.toSet());
+                for (UseTurnFlagType flag : turn.getFlags()) {
+                    if (flag.isProblem() && !detailed.contains(flag)) {
+                        ofTurn.put(new UseProblem(flag, null, null, null), occurrence(review, position, null, recovered(flag), latestTurn));
+                    }
                 }
                 ofTurn.forEach((problem, occurrence) -> found.computeIfAbsent(problem, first -> new ArrayList<>()).add(occurrence));
             }
         }
     }
 
-    private static UseProblemOccurrence occurrence(UseConversationReview review, int position, String error, boolean recovered,
+    private static boolean recovered(UseTurnFlagType flag) {
+        return flag.getSeverity() == UseTurnFlagSeverity.RECOVERED;
+    }
+
+    private static UseProblemOccurrence occurrence(UseConversationReview review, int position, String detail, boolean recovered,
                                                    boolean latestTurn) {
         return new UseProblemOccurrence(review.getOrganizationId(), review.getId(), review.getApplicationId(), review.getTitle(),
-                                        position, review.getTurns().get(position).getStarted(), error, recovered, latestTurn);
+                                        position, review.getTurns().get(position).getStarted(), detail, recovered, latestTurn);
     }
 
     // what a failed call answered, without what differs from one failure of the same sort to the next

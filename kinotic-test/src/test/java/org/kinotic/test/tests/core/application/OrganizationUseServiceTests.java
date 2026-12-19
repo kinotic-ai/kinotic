@@ -339,7 +339,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                         .findFirst().orElse(null),
                 Objects::nonNull);
         assertEquals(0, occurrence.turn());
-        assertEquals("Serve the application on a domain of their own", occurrence.error());
+        assertEquals("Serve the application on a domain of their own", occurrence.detail());
         assertFalse(occurrence.recovered());
     }
 
@@ -367,7 +367,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                         .filter(found -> found.conversationId().equals(building.getId()))
                         .findFirst().orElse(null),
                 Objects::nonNull);
-        assertEquals("Sign-in page stays blank: The page shows nothing after the fix", occurrence.error());
+        assertEquals("Sign-in page stays blank: The page shows nothing after the fix", occurrence.detail());
         assertFalse(occurrence.recovered());
     }
 

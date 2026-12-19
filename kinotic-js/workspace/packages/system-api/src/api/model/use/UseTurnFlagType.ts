@@ -1,3 +1,5 @@
+import { UseTurnFlagSeverity } from '@/api/model/use/UseTurnFlagSeverity'
+
 /**
  * Something a chat turn is marked with for a person reviewing conversations. A flag that is a problem says
  * something went wrong in the turn; any other flag describes how the turn went.
@@ -28,17 +30,24 @@ export enum UseTurnFlagType {
 }
 
 /**
+ * How much each flag says went wrong in the turn that carries it.
+ */
+export const USE_TURN_FLAG_SEVERITIES: Readonly<Record<UseTurnFlagType, UseTurnFlagSeverity>> = {
+    [UseTurnFlagType.CUT_OFF]: UseTurnFlagSeverity.UNRECOVERED,
+    [UseTurnFlagType.STEP_LIMIT]: UseTurnFlagSeverity.UNRECOVERED,
+    [UseTurnFlagType.FAILED]: UseTurnFlagSeverity.UNRECOVERED,
+    [UseTurnFlagType.ANSWER_CUT_OFF]: UseTurnFlagSeverity.RECOVERED,
+    [UseTurnFlagType.TOOL_FAILED]: UseTurnFlagSeverity.UNRECOVERED,
+    [UseTurnFlagType.MISSING_FEATURE]: UseTurnFlagSeverity.UNRECOVERED,
+    [UseTurnFlagType.WRONG_RESULT]: UseTurnFlagSeverity.UNRECOVERED,
+    [UseTurnFlagType.REPEATED_CALL]: UseTurnFlagSeverity.NOTE,
+    [UseTurnFlagType.RETRIED]: UseTurnFlagSeverity.RECOVERED,
+    [UseTurnFlagType.CONTINUED]: UseTurnFlagSeverity.RECOVERED,
+    [UseTurnFlagType.NO_REPLY]: UseTurnFlagSeverity.UNRECOVERED
+}
+
+/**
  * The flags that say something went wrong in a turn. A turn that carries one of them is a flagged turn.
  */
-export const USE_PROBLEM_FLAGS: readonly UseTurnFlagType[] = [
-    UseTurnFlagType.CUT_OFF,
-    UseTurnFlagType.STEP_LIMIT,
-    UseTurnFlagType.FAILED,
-    UseTurnFlagType.ANSWER_CUT_OFF,
-    UseTurnFlagType.TOOL_FAILED,
-    UseTurnFlagType.MISSING_FEATURE,
-    UseTurnFlagType.WRONG_RESULT,
-    UseTurnFlagType.RETRIED,
-    UseTurnFlagType.CONTINUED,
-    UseTurnFlagType.NO_REPLY
-]
+export const USE_PROBLEM_FLAGS: readonly UseTurnFlagType[] = Object.values(UseTurnFlagType)
+    .filter(flag => USE_TURN_FLAG_SEVERITIES[flag] !== UseTurnFlagSeverity.NOTE)
