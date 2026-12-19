@@ -1,4 +1,4 @@
-/** How many of a set of organizations reached each step from signing up to using Kinotic, as of the last daily rollup. */
+/** How many of a set of organizations reached each step from signing up to using Kinotic, as of the last rollup. */
 export interface ActivityFunnel {
 
     /** The number of organizations. */

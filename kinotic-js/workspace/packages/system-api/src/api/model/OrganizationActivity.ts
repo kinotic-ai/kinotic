@@ -4,7 +4,7 @@ import type { MetaAdClick } from '@/api/model/MetaAdClick'
 import type { UtmTags } from '@/api/model/UtmTags'
 
 /**
- * How far one organization has come with Kinotic and how active it is, as of the last daily rollup.
+ * How far one organization has come with Kinotic and how active it is, as of the last rollup.
  * Keyed by the organization's id.
  */
 export interface OrganizationActivity extends Identifiable<string> {
@@ -111,10 +111,16 @@ export interface OrganizationActivity extends Identifiable<string> {
      */
     active: boolean
 
-    /** When the rollups first counted an application of the organization, or null when none has. */
+    /**
+     * When the organization's first application was created, or null when it has none. For an application created
+     * before creation times were kept, when a rollup first counted it.
+     */
     firstApplicationCreated: string | null
 
-    /** When the rollups first counted a project of the organization, or null when none has. */
+    /**
+     * When the organization's first project was created, or null when it has none. For a project created before
+     * creation times were kept, when a rollup first counted it.
+     */
     firstProjectCreated: string | null
 
     /** When the organization's first project deploy started, or null when none has. */

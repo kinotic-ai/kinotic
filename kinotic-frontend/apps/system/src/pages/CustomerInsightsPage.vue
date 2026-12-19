@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col">
     <PageHeader title="Customer insights"
-                description="How far the organizations that signed up in the period have come with Kinotic and how active they are, from the daily activity rollup.">
+                description="How far the organizations that signed up in the period have come with Kinotic and how active they are, from the hourly activity rollup.">
       <template #actions>
         <Select checkmark v-model="period" :options="PERIODS" optionLabel="label"
                 class="w-60" aria-label="Signed up in" />

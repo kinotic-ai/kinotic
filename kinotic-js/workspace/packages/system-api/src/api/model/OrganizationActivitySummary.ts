@@ -4,11 +4,11 @@ import type { DeviceType } from '@/api/model/DeviceType'
 
 /**
  * How many organizations reached each step from signing up to using Kinotic, and where their founders signed
- * up from, as of the last daily rollup.
+ * up from, as of the last rollup.
  */
 export interface OrganizationActivitySummary {
 
-    /** Whether the system's `kinotic.cloud` feature flag is on, so sign-ups and the daily rollup are recorded. */
+    /** Whether the system's `kinotic.cloud` feature flag is on, so sign-ups and the hourly rollup are recorded. */
     enabled: boolean
 
     /** How far all the organizations got. */

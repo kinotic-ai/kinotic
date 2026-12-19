@@ -142,6 +142,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         project.setDeleting(false);
         return findById(project.getId()).map(stored -> {
             Validate.validState(stored == null || !stored.isDeleting(), "Project %s is being deleted", project.getId());
+            project.setCreated(stored != null ? stored.getCreated() : project.getUpdated());
             if (stored != null) {
                 project.setRepoHost(stored.getRepoHost());
                 project.setRepoFullName(stored.getRepoFullName());

@@ -12,7 +12,7 @@ import java.util.Map;
 
 /**
  * How many organizations reached each step from signing up to using Kinotic, which ads brought them, and where
- * their founders signed up from, as of the last daily rollup.
+ * their founders signed up from, as of the last rollup.
  */
 @Getter
 @Setter
@@ -20,7 +20,7 @@ import java.util.Map;
 @NoArgsConstructor
 public class OrganizationActivitySummary {
 
-    /** Whether the system's {@code kinotic.cloud} feature flag is on, so sign-ups and the daily rollup are recorded. */
+    /** Whether the system's {@code kinotic.cloud} feature flag is on, so sign-ups and the hourly rollup are recorded. */
     private boolean enabled;
 
     /** How far all the organizations got. */

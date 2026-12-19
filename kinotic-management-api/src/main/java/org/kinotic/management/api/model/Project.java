@@ -88,6 +88,12 @@ public class Project implements ApplicationScoped<String> {
     private boolean deleting;
 
     /**
+     * When the project was created, or {@code null} for one created before its creation time was kept. Set when the
+     * project is created; a value a caller saves is replaced.
+     */
+    private Date created;
+
+    /**
      * The date and time the project was updated.
      */
     private Date updated;

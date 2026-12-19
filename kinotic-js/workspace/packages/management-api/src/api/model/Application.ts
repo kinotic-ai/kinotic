@@ -53,6 +53,12 @@ export class Application implements Identifiable<string> {
      */
     public deleting: boolean = false
 
+    /**
+     * When the application was created, or null for one created before its creation time was kept. Set when the
+     * application is created; a value a caller saves is replaced.
+     */
+    public created: string | null = null
+
     public updated: string | null = null
 
     constructor(name: string, description: string) {

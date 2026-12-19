@@ -5,11 +5,13 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Order;
+import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.ee.services.use.UseBuildBudgetService;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.security.DelegateType;
@@ -30,6 +32,7 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
+import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.telemetry.MimirClient;
 import org.kinotic.system.api.model.OrganizationActivity;
@@ -51,7 +54,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The daily rollup of each organization's {@link OrganizationActivity} as a system job. A run records
+ * The hourly rollup of each organization's {@link OrganizationActivity} as a system job. A run records
  * every organization's activity while the system's {@link FeatureFlag#KINOTIC_CLOUD} flag is on and
  * records nothing while it is off. An operator can run it ahead of the schedule.
  */
@@ -59,7 +62,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequiredArgsConstructor
 public class OrganizationActivityRollupJob {
 
-    // each organization of a page is rolled up concurrently, with eleven queries apiece
+    // each organization of a page is rolled up concurrently, with thirteen queries apiece
     private static final int PAGE_SIZE = 20;
     private static final Duration WEEK = Duration.ofDays(7);
     private static final Duration MONTH = Duration.ofDays(30);
@@ -87,7 +90,7 @@ public class OrganizationActivityRollupJob {
         return JobDefinition.create("Records how far each organization has come with Kinotic and how active it is, while the kinotic.cloud flag is on")
                             .name("organization-activity-rollup")
                             .version("1")
-                            .every(Duration.ofDays(1))
+                            .every(Duration.ofHours(1))
                             .task(Tasks.fromCallable("Roll up the activity of every organization", this::rollUp));
     }
 
@@ -144,14 +147,19 @@ public class OrganizationActivityRollupJob {
                 : Future.succeededFuture();
         Future<Long> applications = applicationRepository.countNotDeleting(organizationId);
         Future<Long> projects = projectRepository.count(organizationId);
+        // one created before creation times were kept has none, and sorts after every one that has
+        Future<Application> firstApplication = applicationRepository.findAll(organizationId, Pageable.create(0, 1, Sort.by(Order.asc("created"))))
+                                                                    .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
+        Future<Project> firstProject = projectRepository.findAll(organizationId, Pageable.create(0, 1, Sort.by(Order.asc("created"))))
+                                                        .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
         Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
         Future<OrganizationIdentitySummary> identities = participantIdentityService.summarizeOrganization(organizationId);
         Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
         Future<UseTurnSummary> builtInWeek = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(WEEK)));
         Future<UseTurnSummary> builtInMonth = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(MONTH)));
         Future<Long> buildSpend = buildBudgetService.findSpendThisWeek(organizationId);
-        return Future.all(List.of(previous, signUp, founder, applications, projects, entityDefinitions, identities, firstDeploy,
-                                  builtInWeek, builtInMonth, buildSpend))
+        return Future.all(List.of(previous, signUp, founder, applications, projects, firstApplication, firstProject,
+                                  entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, buildSpend))
                      .compose(v -> {
                          OrganizationIdentitySummary identitySummary = identities.result();
                          OrganizationActivity before = previous.result();
@@ -183,11 +191,15 @@ public class OrganizationActivityRollupJob {
                                  .setLastSignedIn(identitySummary.lastSignedIn())
                                  .setFirstApplicationUserCreated(identitySummary.firstApplicationUser())
                                  .setRolledUp(now);
-                         // applications and projects carry no creation time, so the first rollup that counts one dates it
+                         // one created before creation times were kept has none, so the first rollup that counts it dates it
+                         Date applicationCreated = firstApplication.result() != null ? firstApplication.result().getCreated() : null;
+                         Date projectCreated = firstProject.result() != null ? firstProject.result().getCreated() : null;
                          activity.setFirstApplicationCreated(firstOf(before != null ? before.getFirstApplicationCreated() : null,
-                                                                     activity.getApplicationCount() > 0 ? now : null));
+                                                                     applicationCreated != null ? applicationCreated
+                                                                             : activity.getApplicationCount() > 0 ? now : null));
                          activity.setFirstProjectCreated(firstOf(before != null ? before.getFirstProjectCreated() : null,
-                                                                 activity.getProjectCount() > 0 ? now : null));
+                                                                 projectCreated != null ? projectCreated
+                                                                         : activity.getProjectCount() > 0 ? now : null));
                          // deploy runs are swept after 30 days, so the earliest one still kept may be later than one recorded before
                          activity.setFirstDeployed(firstOf(before != null ? before.getFirstDeployed() : null,
                                                            firstDeploy.result() != null ? firstDeploy.result().getStarted() : null));

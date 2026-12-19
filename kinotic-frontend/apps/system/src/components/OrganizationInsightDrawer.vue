@@ -21,7 +21,7 @@
         <h3 class="mb-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-color">Daily, last {{ HISTORY_DAYS }} days</h3>
         <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
         <div v-else-if="history.length === 0" class="flex h-40 items-center justify-center text-sm text-muted-color">
-          No daily rollups recorded yet
+          No days recorded yet
         </div>
         <!-- vue-echarts sizes from inline style, so the fixed height lives on a wrapper -->
         <div v-else class="h-48 w-full">

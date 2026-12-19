@@ -21,7 +21,7 @@ import type { OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
 import { DashboardSection, DatetimeUtil, TINTS, accentColor, chartGridColor, chartLegend, chartTextColor, chartTooltip, isDark } from '@kinotic-ai/frontend-common'
 
 /**
- * How many organizations each daily rollup of the last {@code days} days found active, stacked on the ones
+ * How many organizations the first rollup of each of the last {@code days} days found active, stacked on the ones
  * it found idle.
  */
 const props = defineProps<{

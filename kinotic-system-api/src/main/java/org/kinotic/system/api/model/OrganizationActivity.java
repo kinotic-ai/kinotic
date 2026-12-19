@@ -12,7 +12,7 @@ import org.kinotic.domain.api.model.UtmTags;
 import java.util.Date;
 
 /**
- * How far one organization has come with Kinotic and how active it is, as of the last daily rollup.
+ * How far one organization has come with Kinotic and how active it is, as of the last rollup.
  * Keyed by the organization's id.
  */
 @Getter
@@ -123,10 +123,16 @@ public class OrganizationActivity implements Identifiable<String> {
      */
     private boolean active;
 
-    /** When the rollups first counted an application of the organization, or {@code null} when none has. */
+    /**
+     * When the organization's first application was created, or {@code null} when it has none. For an application
+     * created before creation times were kept, when a rollup first counted it.
+     */
     private Date firstApplicationCreated;
 
-    /** When the rollups first counted a project of the organization, or {@code null} when none has. */
+    /**
+     * When the organization's first project was created, or {@code null} when it has none. For a project created
+     * before creation times were kept, when a rollup first counted it.
+     */
     private Date firstProjectCreated;
     /** When the organization's first project deploy started, or {@code null} when none has. */
     private Date firstDeployed;

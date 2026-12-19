@@ -8,7 +8,7 @@ import lombok.experimental.Accessors;
 import java.util.Date;
 
 /**
- * How many organizations the daily rollup recorded on one day, and how many of them were active.
+ * How many organizations the first rollup of one day recorded, and how many of them were active.
  */
 @Getter
 @Setter

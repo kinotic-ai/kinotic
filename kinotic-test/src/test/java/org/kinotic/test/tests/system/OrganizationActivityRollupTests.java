@@ -164,7 +164,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(0, activity.getLlmConnectionCount());
         assertNull(activity.getLlmFirstConnected());
         assertNotNull(activity.getRolledUp());
-        assertNotNull(activity.getFirstApplicationCreated(), "the rollup that first counts an application dates it");
+        assertNotNull(application.getCreated(), "creating the application records when");
+        assertEquals(application.getCreated(), activity.getFirstApplicationCreated(), "the first application is dated by its creation");
         assertNull(activity.getFirstProjectCreated(), "the organization has no project");
         assertFalse(activity.isActive(), "nobody in the organization made a call");
         assertEquals(0, activity.getMemberCallsLast7Days());
@@ -192,13 +193,14 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         project.setOrganizationId(organization.getId());
         project.setApplicationId(application.getId());
         project.setName("Main");
-        await(runAs(administrator, () -> projectService.createSync(project)));
+        Project created = await(runAs(administrator, () -> projectService.createSync(project)));
 
         runRollup();
 
         OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
         assertEquals(1, activity.getProjectCount());
-        assertNotNull(activity.getFirstProjectCreated(), "the rollup that first counts a project dates it");
+        assertNotNull(created.getCreated(), "creating the project records when");
+        assertEquals(created.getCreated(), activity.getFirstProjectCreated(), "the first project is dated by its creation");
         assertTrue(reached(ActivityFunnelStepType.WITH_PROJECT), "the organization is listed among those with a project");
         assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getWithProjectCount() >= 1);
     }

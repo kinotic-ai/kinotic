@@ -10,7 +10,7 @@ import org.kinotic.core.api.crud.Identifiable;
 import java.util.Date;
 
 /**
- * One organization's activity on one day, as the daily rollup recorded it, so its activity can be followed over time.
+ * One organization's activity on one day, as the day's first rollup recorded it, so its activity can be followed over time.
  * Keyed by the organization's id and the day.
  */
 @Getter
