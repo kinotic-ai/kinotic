@@ -36,12 +36,14 @@ jobs:
   # Decides which parts of the pipeline a change needs. The server pipeline is every job from
   # migration_image, build, server_images and arm64_images on, and runs for any change outside the
   # frontend, the CLI and the paths below; js_build compiles the frontend and the CLI when they change.
-  # A scheduled or manual run, or a push whose previous commit cannot be fetched, runs everything.
+  # A scheduled or manual run, a push whose previous commit cannot be fetched, or a push that follows a
+  # run of this workflow on the branch that did not succeed runs everything.
   changes:
     name: Changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       server: ${{ steps.paths.outputs.server }}
       js_projects: ${{ steps.paths.outputs.js_projects }}
@@ -56,6 +58,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           server=false
           frontend=false
@@ -73,10 +77,21 @@ jobs:
             done
           }
 
+          # A push's own diff leaves out the commits of an earlier push whose run was cancelled or failed,
+          # so it is only enough when the branch's previous run succeeded
+          previous_succeeded() {
+            local conclusion
+            conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow gradle-build.yml --branch "$BRANCH" \
+                           --event push --limit 10 --json databaseId,conclusion \
+                           --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID)][0].conclusion // \"\"")
+            echo "Previous run on $BRANCH: ${conclusion:-none}"
+            [ "$conclusion" = success ]
+          }
+
           # A pull request is checked out as its merge commit, whose first parent is the base branch
           if [ "$EVENT" = pull_request ]; then
             classify < <(git diff --name-only HEAD^1 HEAD)
-          elif [ "$EVENT" = push ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
+          elif [ "$EVENT" = push ] && previous_succeeded && git fetch --quiet --depth=1 origin "$BEFORE"; then
             classify < <(git diff --name-only "$BEFORE" HEAD)
           else
             server=true
