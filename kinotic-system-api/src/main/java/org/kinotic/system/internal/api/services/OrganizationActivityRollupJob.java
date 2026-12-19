@@ -162,7 +162,8 @@ public class OrganizationActivityRollupJob {
                                   entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, buildSpend))
                      .compose(v -> {
                          OrganizationIdentitySummary identitySummary = identities.result();
-                         OrganizationActivity before = previous.result();
+                         // an organization rolled up for the first time has recorded none of its firsts
+                         OrganizationActivity before = previous.result() != null ? previous.result() : new OrganizationActivity();
                          OrganizationActivity activity = new OrganizationActivity()
                                  .setId(organizationId)
                                  .setOrganizationName(organization.getName())
@@ -191,21 +192,17 @@ public class OrganizationActivityRollupJob {
                                  .setLastSignedIn(identitySummary.lastSignedIn())
                                  .setFirstApplicationUserCreated(identitySummary.firstApplicationUser())
                                  .setRolledUp(now);
-                         // one created before creation times were kept has none, so the first rollup that counts it dates it
                          Date applicationCreated = firstApplication.result() != null ? firstApplication.result().getCreated() : null;
                          Date projectCreated = firstProject.result() != null ? firstProject.result().getCreated() : null;
-                         activity.setFirstApplicationCreated(firstOf(before != null ? before.getFirstApplicationCreated() : null,
-                                                                     applicationCreated != null ? applicationCreated
-                                                                             : activity.getApplicationCount() > 0 ? now : null));
-                         activity.setFirstProjectCreated(firstOf(before != null ? before.getFirstProjectCreated() : null,
-                                                                 projectCreated != null ? projectCreated
-                                                                         : activity.getProjectCount() > 0 ? now : null));
+                         activity.setFirstApplicationCreated(firstOf(before.getFirstApplicationCreated(),
+                                                                     firstCreated(applicationCreated, activity.getApplicationCount(), now)));
+                         activity.setFirstProjectCreated(firstOf(before.getFirstProjectCreated(),
+                                                                 firstCreated(projectCreated, activity.getProjectCount(), now)));
                          // deploy runs are swept after 30 days, so the earliest one still kept may be later than one recorded before
-                         activity.setFirstDeployed(firstOf(before != null ? before.getFirstDeployed() : null,
+                         activity.setFirstDeployed(firstOf(before.getFirstDeployed(),
                                                            firstDeploy.result() != null ? firstDeploy.result().getStarted() : null));
                          // a review is deleted with its conversation, so the earliest turn still kept may be later than one recorded before
-                         activity.setFirstBuiltWithKin(firstOf(before != null ? before.getFirstBuiltWithKin() : null,
-                                                               builtInMonth.result().firstStarted()));
+                         activity.setFirstBuiltWithKin(firstOf(before.getFirstBuiltWithKin(), builtInMonth.result().firstStarted()));
                          // an organization that signed up before kinotic.cloud was on has no sign-up record
                          if (signUp.result() != null) {
                              activity.setCountry(signUp.result().getCountry())
@@ -238,6 +235,20 @@ public class OrganizationActivityRollupJob {
                                                  .setLlmCallsLast7Days(activity.getLlmCallsLast7Days())
                                                  .setBuilderTurnsLast7Days(activity.getBuilderTurnsLast7Days())
                                                  .setFlaggedBuilderTurnsLast7Days(activity.getFlaggedBuilderTurnsLast7Days());
+    }
+
+    // when the first of an organization's applications or projects was created. One created before creation times
+    // were kept has none, so the first rollup that counts it dates it.
+    private static Date firstCreated(Date created, long count, Date now) {
+        Date ret;
+        if (created != null) {
+            ret = created;
+        } else if (count > 0) {
+            ret = now;
+        } else {
+            ret = null;
+        }
+        return ret;
     }
 
     private static Date firstOf(Date a, Date b) {
