@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -20,6 +21,12 @@ public class UseMessage {
     private UseMessageRole role;
 
     private String text;
+
+    /**
+     * When the message was added to the conversation: when the user sent it, or when the assistant's reply was
+     * recorded; null for a message added before messages were timed.
+     */
+    private Date sent;
 
     /**
      * The ids of the views the assistant built or changed in the reply, in the order it showed them; empty for a

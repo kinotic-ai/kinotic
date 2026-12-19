@@ -1,4 +1,4 @@
-import { UseTurnOutcome, type UseStep } from '@kinotic-ai/app-api'
+import { UseMessageRole, UseTurnOutcome, type UseMessage, type UseStep } from '@kinotic-ai/app-api'
 import { UseTurnFlagType, type UseModelCall, type UseReviewedConversation, type UseTurnRecord } from '@kinotic-ai/system-api'
 
 /** How a flag reads on a chip, and the Tag severity that colours it. */
@@ -136,13 +136,16 @@ export interface ReviewedTime {
 /** A turn of a builder conversation with what was said in it and what its record and tool calls add up to. */
 export interface ReviewedTurn {
     number: number
-    record: UseTurnRecord
+    /** The turn's record; null for an exchange from before Kin's turns were recorded, which keeps only its words and steps. */
+    record: UseTurnRecord | null
     /** The turn's flags, the most serious first, without the one its outcome already states. */
     flags: UseTurnFlagType[]
     /** The Tag severity of the worst thing in the turn; success for a turn with nothing to look at. */
     severity: string
     durationMs: number
     time: ReviewedTime
+    /** When the member sent the message: the turn's start; null for a turn with no record. */
+    sent: string | null
     message: string
     reply: string
     events: ReviewedEvent[]
@@ -326,9 +329,11 @@ export function reviewStep(step: UseStep): ReviewedStep {
     return ret
 }
 
-function reviewTurn(number: number, record: UseTurnRecord, opened: UseReviewedConversation): ReviewedTurn {
-    const messages = opened.conversation.messages ?? []
-    const reply = record.replyIndex !== null ? messages[record.replyIndex] : undefined
+function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord | null, messages: UseMessage[]): ReviewedTurn {
+    const replyIndex = record ? record.replyIndex : messages[messageIndex + 1]?.role === UseMessageRole.ASSISTANT ? messageIndex + 1 : null
+    const reply = replyIndex !== null ? messages[replyIndex] : undefined
+    const modelCalls = record?.modelCalls ?? []
+    const recordFlags = record?.flags ?? []
     const steps = (reply?.steps ?? []).map(reviewStep)
     // the first wait for a commit's deployment is told with that commit, and has no row of its own
     const rows: ReviewedStep[] = []
@@ -343,32 +348,33 @@ function reviewTurn(number: number, record: UseTurnRecord, opened: UseReviewedCo
         }
     }
     const events: ReviewedEvent[] = [
-        ...record.modelCalls.map(call => ({ started: Date.parse(call.started), call })),
+        ...modelCalls.map(call => ({ started: Date.parse(call.started), call })),
         // a step recorded before calls were timed sorts after the answers
         ...rows.map(step => ({ started: step.step.started ? Date.parse(step.step.started) : Number.MAX_SAFE_INTEGER, step }))
     ].sort((a, b) => a.started - b.started)
     const problems = steps.filter(step => step.problem)
     const findings: ReviewFinding[] = [
         // a flag for failed tool calls is told by the calls themselves when the reply kept them
-        ...FLAG_ORDER.filter(flag => record.flags.includes(flag) && !(flag === UseTurnFlagType.TOOL_FAILED && problems.length))
+        ...FLAG_ORDER.filter(flag => recordFlags.includes(flag) && !(flag === UseTurnFlagType.TOOL_FAILED && problems.length))
                      .map(flag => ({ turn: number, severity: FLAGS[flag].severity, title: FLAGS[flag].label, detail: FLAGS[flag].description })),
         ...problems.map(step => ({ turn: number, severity: 'warn', title: step.label, detail: step.detail }))
     ]
     const worst = findings.find(finding => finding.severity === 'danger' || finding.severity === 'warn')
-    const durationMs = Date.parse(record.ended) - Date.parse(record.started)
+    const durationMs = record ? Date.parse(record.ended) - Date.parse(record.started) : 0
     const spent = (matching: ReviewedStep[]) => matching.reduce((sum, step) => sum + (step.step.durationMs ?? 0), 0)
-    const model = record.modelCalls.reduce((sum, call) => sum + call.durationMs, 0)
+    const model = modelCalls.reduce((sum, call) => sum + call.durationMs, 0)
     const deployment = spent(steps.filter(step => step.type === ReviewStepType.DEPLOYMENT))
     const tools = spent(steps.filter(step => step.type !== ReviewStepType.DEPLOYMENT))
     return {
         number,
         record,
         // the outcome's own flag says what the outcome tag beside it already does
-        flags: FLAG_ORDER.filter(flag => record.flags.includes(flag) && flag as string !== record.outcome),
+        flags: FLAG_ORDER.filter(flag => recordFlags.includes(flag) && flag as string !== record?.outcome),
         severity: SEVERITY_ORDER.find(severity => findings.some(finding => finding.severity === severity)) ?? 'success',
         durationMs,
         time: { model, tools, deployment, other: Math.max(0, durationMs - model - tools - deployment) },
-        message: messages[record.messageIndex]?.text ?? '',
+        sent: record?.started ?? null,
+        message: messages[messageIndex]?.text ?? '',
         reply: reply?.text ?? '',
         events,
         commits: steps.filter(step => step.type === ReviewStepType.COMMIT && !step.problem).length,
@@ -382,9 +388,21 @@ function reviewTurn(number: number, record: UseTurnRecord, opened: UseReviewedCo
     }
 }
 
-/** The turns of an opened conversation in the order they ran, each with its words, its calls and what to look at in it. */
+/**
+ * Every exchange of an opened conversation in the order it ran, each with its words, its calls and what to look at in
+ * it; an exchange from before Kin's turns were recorded has no record.
+ */
 export function reviewTurns(opened: UseReviewedConversation): ReviewedTurn[] {
-    return opened.review.turns.map((record, index) => reviewTurn(index + 1, record, opened))
+    const messages = opened.conversation.messages ?? []
+    const recorded = new Set(opened.review.turns.map(record => record.messageIndex))
+    const exchanges: { messageIndex: number, record: UseTurnRecord | null }[] = [
+        ...opened.review.turns.map(record => ({ messageIndex: record.messageIndex, record })),
+        ...messages.flatMap((message, messageIndex) =>
+            message.role === UseMessageRole.USER && !recorded.has(messageIndex) ? [{ messageIndex, record: null }] : [])
+    ]
+    // a stable sort keeps the records of one message in the order they ran
+    exchanges.sort((a, b) => a.messageIndex - b.messageIndex)
+    return exchanges.map((exchange, index) => reviewTurn(index + 1, exchange.messageIndex, exchange.record, messages))
 }
 
 /** The list of builder conversations, narrowed to one organization's. */

@@ -47,10 +47,18 @@ ssh "root@$HOST" "
   for manifest in '$SNIPPETS'/kinotic-${PREFIX}kinotic-server-*.manifest.json '$SNIPPETS/kinotic-${PREFIX}gitea.manifest.json' '$SNIPPETS/kinotic-${PREFIX}licenses-db.manifest.json' '$SNIPPETS/kinotic-${PREFIX}license-key-server.manifest.json'; do
     [ -e \"\$manifest\" ] && python3 '$SNIPPETS/kinotic-apply-container.py' \"\$manifest\"
   done
-  # Each server reads secrets.yml and its key set from the mount, which the applier does not watch
+  # Each server reads secrets.yml and its key set from the mount, which the applier does not watch.
+  # One at a time, each answering its ready check before the next, so a server with a second copy
+  # stays up
   for manifest in '$SNIPPETS'/kinotic-${PREFIX}kinotic-server-*.manifest.json; do
     server=\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"vmid\"])' \"\$manifest\" 2>/dev/null)
-    [ -n \"\$server\" ] && pct status \"\$server\" | grep -q running && pct reboot \"\$server\"
+    ready=\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(\"ready\") or \"\")' \"\$manifest\" 2>/dev/null)
+    if [ -n \"\$server\" ] && pct status \"\$server\" | grep -q running; then
+      pct reboot \"\$server\"
+      if [ -n \"\$ready\" ]; then
+        for _ in \$(seq 1 60); do sh -c \"\$ready\" && break; sleep 5; done
+      fi
+    fi
   done
   true
 "

@@ -47,7 +47,7 @@
           <button v-for="turn in turns" :key="turn.number" type="button"
                   :class="['flex min-w-5 cursor-pointer items-center justify-center rounded text-[0.6875rem] font-semibold hover:opacity-75', TURN_TINTS[turn.severity]]"
                   :style="{ flexGrow: Math.max(turn.durationMs, 1) }"
-                  v-tooltip.top="`Turn ${turn.number}: ${formatSpan(turn.durationMs)}${turn.findings.length ? `, ${turn.findings.map(finding => finding.title).join(', ')}` : ''}`"
+                  v-tooltip.top="`Turn ${turn.number}${turn.record ? `: ${formatSpan(turn.durationMs)}` : ''}${turn.findings.length ? `, ${turn.findings.map(finding => finding.title).join(', ')}` : ''}`"
                   @click="show(turn.number)">{{ turn.number }}</button>
         </div>
         <div class="mt-1 text-xs text-muted-color">Each turn is as wide as the time it took, and opens when chosen. A tinted turn has something to look at.</div>
@@ -74,13 +74,13 @@
               <span class="truncate">{{ turn.problem }}</span>
             </span>
           </span>
-          <Tag v-if="turn.record.outcome !== UseTurnOutcome.ANSWERED" :value="outcomeLabel(turn.record.outcome)"
+          <Tag v-if="turn.record && turn.record.outcome !== UseTurnOutcome.ANSWERED" :value="outcomeLabel(turn.record.outcome)"
                :severity="outcomeSeverity(turn.record.outcome)" class="shrink-0" />
           <Tag v-for="flag in turn.flags" :key="flag" :value="FLAGS[flag].label" :severity="FLAGS[flag].severity" class="shrink-0"
                v-tooltip.top="FLAGS[flag].description" />
           <span v-if="turn.commits" class="shrink-0 text-xs text-muted-color">{{ plural(turn.commits, 'commit') }}</span>
-          <span class="w-16 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ formatSpan(turn.durationMs) }}</span>
-          <span v-if="hasCost" class="w-14 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record.costMicroDollars != null ? formatDollars(turn.record.costMicroDollars) : '' }}</span>
+          <span class="w-16 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record ? formatSpan(turn.durationMs) : '' }}</span>
+          <span v-if="hasCost" class="w-14 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record?.costMicroDollars != null ? formatDollars(turn.record.costMicroDollars) : '' }}</span>
         </button>
         <BuilderReviewTurn v-if="open.has(turn.number)" :turn="turn" :member-name="ownerName" :commit-url="commitUrl" />
       </article>
@@ -151,10 +151,10 @@ const turnFilters = computed(() => [
   { label: `All ${turns.value.length}`, value: false },
   { label: `Need a look ${flaggedTurns.value.length}`, value: true }
 ])
-const hasCost = computed(() => turns.value.some(turn => turn.record.costMicroDollars != null))
+const hasCost = computed(() => turns.value.some(turn => turn.record?.costMicroDollars != null))
 
 const summary = computed(() => {
-  const records = turns.value.map(turn => turn.record)
+  const records = turns.value.flatMap(turn => turn.record ? [turn.record] : [])
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
   const tokens = totalTokens(records)
   const cached = sum(records.map(record => record.cacheReadTokens))
@@ -227,7 +227,7 @@ async function load() {
     const conversation = await Kinotic.useReviews.readConversation(props.organizationId, props.conversationId)
     opened.value = conversation
     // a conversation of one turn has nothing to choose between
-    open.value = new Set(conversation.review.turns.length === 1 ? [1] : [])
+    open.value = new Set(turns.value.length === 1 ? [1] : [])
     readNames()
   } catch (err) {
     failure.value = err instanceof Error ? err.message : String(err)
