@@ -320,7 +320,7 @@ public class UseConversationService {
                 // the user wrote on in place of deciding, so the action the reply waited on is never taken
                 last.setApproval(null);
             }
-            messages.add(new UseMessage(UseMessageRole.USER, message, List.of(), List.of(), null, null));
+            messages.add(new UseMessage(UseMessageRole.USER, message, new Date(), List.of(), List.of(), null, null));
         }
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
@@ -444,7 +444,7 @@ public class UseConversationService {
                                 // a reply carried on is recorded as one reply, in the place of the one that waited
                                 messages.remove(carriedOn);
                             }
-                            ret = recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(), List.copyOf(viewIds),
+                            ret = recordReply(conversation, new UseMessage(UseMessageRole.ASSISTANT, reply.toString(), new Date(), List.copyOf(viewIds),
                                                                            steps, outcome.get(), waitingOn.get()));
                         }
                         return ret;

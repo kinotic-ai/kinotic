@@ -28,6 +28,8 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseConversationReview;
+import org.kinotic.domain.api.model.use.UseMessageRole;
+import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
@@ -92,6 +94,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -301,7 +304,9 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                              .setOrganizationId(organization.getId())
                                                              .setApplicationId(appId)
                                                              .setOwnerId(ownerId)
-                                                             .setTitle("Show my open orders"),
+                                                             .setTitle("Show my open orders")
+                                                             .setMessages(new ArrayList<>(List.of(new UseMessage(UseMessageRole.USER, "Show my open orders", new Date(),
+                                                                                                                 List.of(), List.of(), null, null)))),
                                         organization.getId()));
         String reviewedConversationId = "conversation-" + suffix();
         await(useConversationReviews.saveSync(new UseConversationReview().setId(reviewedConversationId)

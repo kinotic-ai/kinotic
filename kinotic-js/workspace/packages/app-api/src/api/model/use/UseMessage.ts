@@ -13,6 +13,12 @@ export interface UseMessage {
     text: string
 
     /**
+     * When the message was added to the conversation: when the user sent it, or when the assistant's reply was
+     * recorded; null for a message added before messages were timed.
+     */
+    sent: string | null
+
+    /**
      * The ids of the views the assistant built or changed in the reply, in the order it showed them; empty for a
      * message of the user.
      */
