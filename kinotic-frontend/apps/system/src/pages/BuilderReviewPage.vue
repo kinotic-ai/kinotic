@@ -50,7 +50,7 @@
                   v-tooltip.top="`Turn ${turn.number}${turn.record ? `: ${formatSpan(turn.durationMs)}` : ''}${turn.findings.length ? `, ${turn.findings.map(finding => finding.title).join(', ')}` : ''}`"
                   @click="show(turn.number)">{{ turn.number }}</button>
         </div>
-        <div class="mt-1 text-xs text-muted-color">Each turn is as wide as the time it took, and opens when chosen. A tinted turn has something to look at.</div>
+        <div class="mt-1 text-xs text-muted-color">Each turn is as wide as the time it took, and opens when chosen. A tinted turn has something that went wrong in it.</div>
       </section>
 
       <div class="mb-2 flex items-center gap-4">
@@ -66,7 +66,10 @@
                class="mb-2 scroll-mt-4 rounded-xl border border-surface-200 dark:border-surface-700">
         <button type="button" class="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left" @click="toggle(turn.number)">
           <ChevronRight :size="16" :class="['shrink-0 text-surface-400 transition-transform', open.has(turn.number) ? 'rotate-90' : '']" aria-hidden="true" />
-          <span class="w-6 shrink-0 text-sm font-semibold tabular-nums text-surface-950 dark:text-surface-0">{{ turn.number }}</span>
+          <span class="flex w-9 shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums text-surface-950 dark:text-surface-0">
+            {{ turn.number }}
+            <Flag v-if="turn.flagged" :size="14" :stroke-width="2" class="fill-red-500 text-red-500" aria-label="Flagged" v-tooltip.top="'Something went wrong in this turn'" />
+          </span>
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm text-surface-800 dark:text-surface-100">{{ turn.message || 'No message' }}</span>
             <span v-if="turn.problem" class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-color">
@@ -97,7 +100,7 @@ import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
-import { ChevronRight, CircleAlert } from '@lucide/vue'
+import { ChevronRight, CircleAlert, Flag } from '@lucide/vue'
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { UseTurnOutcome } from '@kinotic-ai/app-api'
@@ -115,7 +118,8 @@ import { applicationPath, organizationPath } from '@/util/scope'
 /**
  * One conversation in which an application is built with Kin, opened from the list of them. It
  * leads with what the conversation adds up to and a map of its turns; the turns follow folded to
- * one line each, a turn with something wrong saying what, and an opened turn shows its message,
+ * one line each, a flagged turn under a red flag and a turn with something wrong saying what, and
+ * an opened turn shows why it is flagged, its message,
  * what Kin said and did, read from the turn's full transcript when one is kept, and Kin's reply.
  * The {@code turn} query parameter opens the conversation at that turn.
  */
@@ -130,7 +134,6 @@ const NAMED = Pageable.create(0, 200)
 const TURN_TINTS: Record<string, string> = {
   danger: TINTS.red,
   warn: TINTS.orange,
-  info: TINTS.primary,
   success: TINTS.ink
 }
 
@@ -153,11 +156,11 @@ const transcripts = ref(new Map<number, UseTranscriptEntry[]>())
 const reading = ref(new Set<number>())
 
 const turns = computed(() => opened.value ? reviewTurns(opened.value, transcripts.value) : [])
-const flaggedTurns = computed(() => turns.value.filter(turn => turn.findings.length))
+const flaggedTurns = computed(() => turns.value.filter(turn => turn.flagged))
 const listedTurns = computed(() => onlyFlagged.value ? flaggedTurns.value : turns.value)
 const turnFilters = computed(() => [
   { label: `All ${turns.value.length}`, value: false },
-  { label: `Need a look ${flaggedTurns.value.length}`, value: true }
+  { label: `Flagged ${flaggedTurns.value.length}`, value: true }
 ])
 const hasCost = computed(() => turns.value.some(turn => turn.record?.costMicroDollars != null))
 
@@ -173,7 +176,7 @@ const summary = computed(() => {
   const problemCalls = sum(turns.value.map(turn => turn.problemCalls))
   const nudges = records.filter(record => record.flags.some(flag => flag === UseTurnFlagType.CONTINUED || flag === UseTurnFlagType.RETRIED)).length
   return [
-    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} need a look`, alert: false },
+    { label: 'Turns', value: String(turns.value.length), detail: `${flaggedTurns.value.length} flagged`, alert: flaggedTurns.value.length > 0 },
     { label: 'Kin worked', value: formatSpan(sum(turns.value.map(turn => turn.durationMs))), detail: `over ${formatSpan(elapsed)}`, alert: false },
     hasCost.value
         ? { label: 'Cost', value: formatDollars(cost), detail: `${formatTokens(tokens)} tokens, ${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false }

@@ -123,12 +123,13 @@
       </template>
 
       <template #item.builderTurnsLast7Days="{ item }">
-        <RouterLink v-if="item.firstBuiltWithKin" :to="builderReviewsPath(item.id)" class="hover:underline" @click.stop>
+        <RouterLink v-if="item.firstBuiltWithKin" class="hover:underline" @click.stop
+                    :to="item.flaggedBuilderTurnsLast7Days > 0 ? flaggedBuilderReviewsPath(item.id) : builderReviewsPath(item.id)">
           <TableChip :icon="Hammer"
-                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. Opens its builder conversations.`">
+                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. Opens its ${item.flaggedBuilderTurnsLast7Days > 0 ? 'flagged ' : ''}builder conversations.`">
             {{ item.builderTurnsLast7Days }} {{ item.builderTurnsLast7Days === 1 ? 'turn' : 'turns' }}
-            <span v-if="item.flaggedBuilderTurnsLast7Days > 0" class="font-semibold text-orange-600 dark:text-orange-300">
-              · {{ item.flaggedBuilderTurnsLast7Days }} flagged
+            <span v-if="item.flaggedBuilderTurnsLast7Days > 0" class="inline-flex items-center gap-1 font-semibold text-red-600 dark:text-red-400">
+              · <Flag :size="12" :stroke-width="2" class="fill-red-500 text-red-500" aria-hidden="true" />{{ item.flaggedBuilderTurnsLast7Days }} flagged
             </span>
           </TableChip>
         </RouterLink>
@@ -167,7 +168,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
@@ -188,7 +189,7 @@ import {
 
 import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
-import { builderReviewsPath, formatDollars, formatTokens } from '@/util/builderReview'
+import { builderReviewsPath, flaggedBuilderReviewsPath, formatDollars, formatTokens } from '@/util/builderReview'
 import { milestonesReached } from '@/util/organizationMilestones'
 import { organizationPath } from '@/util/scope'
 

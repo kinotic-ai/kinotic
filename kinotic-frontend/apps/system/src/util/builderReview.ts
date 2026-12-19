@@ -1,24 +1,35 @@
 import { UseMessageRole, UseTurnOutcome, type UseMessage, type UseStep } from '@kinotic-ai/app-api'
 import {
+    USE_PROBLEM_FLAGS,
     UseTranscriptEntryType, UseTurnFlagType, type UseModelCall, type UseProblem, type UseReviewedConversation, type UseTranscriptEntry,
     type UseTurnRecord
 } from '@kinotic-ai/system-api'
 
-/** How a flag reads on a chip, and the Tag severity that colours it. */
+/** How a flag reads on a chip, the Tag severity that colours it, and what it says about a turn that carries it. */
 export const FLAGS: Record<UseTurnFlagType, { label: string, severity: string, description: string }> = {
     [UseTurnFlagType.FAILED]: { label: 'Failed', severity: 'danger', description: 'The turn failed' },
     [UseTurnFlagType.CUT_OFF]: { label: 'Cut off', severity: 'danger', description: 'The turn stopped because the answers kept reaching the output limit' },
     [UseTurnFlagType.STEP_LIMIT]: { label: 'Step limit', severity: 'danger', description: 'The turn stopped at the most tool calls a turn makes' },
-    [UseTurnFlagType.TOOL_FAILED]: { label: 'Tool failed', severity: 'warn', description: 'A tool call failed, timed out or named a tool Kin was not offered' },
+    [UseTurnFlagType.MISSING_FEATURE]: { label: 'Missing feature', severity: 'danger', description: 'The member asked for something Kinotic cannot do' },
+    [UseTurnFlagType.WRONG_RESULT]: { label: 'Said it\'s wrong', severity: 'danger', description: 'The member said something Kin built is wrong, broken or not what they asked for' },
+    [UseTurnFlagType.TOOL_FAILED]: { label: 'Tool failed', severity: 'warn', description: 'A tool call failed, timed out or named a tool Kin was not offered, and Kin did not get past it' },
     [UseTurnFlagType.ANSWER_CUT_OFF]: { label: 'Answer cut off', severity: 'warn', description: 'An answer reached the output limit and was carried on' },
     [UseTurnFlagType.NO_REPLY]: { label: 'No reply', severity: 'warn', description: 'The turn ended without Kin saying anything' },
-    [UseTurnFlagType.RETRIED]: { label: 'Retried', severity: 'warn', description: 'The user sent the message again after a turn that recorded no reply' },
-    [UseTurnFlagType.CONTINUED]: { label: 'Continue', severity: 'info', description: 'The user only told Kin to carry on' },
-    [UseTurnFlagType.REPEATED_CALL]: { label: 'Repeated call', severity: 'info', description: 'Kin called the same tool with the same arguments more than once' }
+    [UseTurnFlagType.RETRIED]: { label: 'Sent again', severity: 'warn', description: 'The member sent the same message again, so the turn before did not give them what they asked for' },
+    [UseTurnFlagType.CONTINUED]: { label: 'Continue', severity: 'warn', description: 'The member only told Kin to carry on, so Kin had stopped before its work was done' },
+    [UseTurnFlagType.REPEATED_CALL]: { label: 'Repeated call', severity: 'secondary', description: 'Kin called the same tool with the same arguments more than once' }
 }
 
-/** The flags in the order the chips list them, the most serious first. */
-export const FLAG_ORDER = Object.keys(FLAGS) as UseTurnFlagType[]
+/** The flags that make a turn a flagged one, in the order the chips list them, the most serious first. */
+export const FLAG_ORDER = (Object.keys(FLAGS) as UseTurnFlagType[]).filter(flag => USE_PROBLEM_FLAGS.includes(flag))
+
+/** The flags that describe a turn without anything having gone wrong. */
+export const NOTE_ORDER = (Object.keys(FLAGS) as UseTurnFlagType[]).filter(flag => !USE_PROBLEM_FLAGS.includes(flag))
+
+/** Whether something went wrong in a turn or a conversation that carries the flags. */
+export function isFlagged(flags: UseTurnFlagType[]): boolean {
+    return flags.some(flag => USE_PROBLEM_FLAGS.includes(flag))
+}
 
 const OUTCOME_SEVERITIES: Record<UseTurnOutcome, string> = {
     [UseTurnOutcome.ANSWERED]: 'success',
@@ -85,6 +96,7 @@ export enum ReviewStepType {
     GUIDE = 'GUIDE',
     COMMIT = 'COMMIT',
     DEPLOYMENT = 'DEPLOYMENT',
+    REPORT = 'REPORT',
     SERVICE = 'SERVICE'
 }
 
@@ -108,6 +120,8 @@ export interface ReviewedStep {
     detail: string
     /** Whether the call failed, or answered that what it waited for failed. */
     problem: boolean
+    /** Whether an earlier call of the turn named the same tool with the same arguments. */
+    repeated: boolean
     /** The commit the call made, read or waited for. */
     commitSha: string | null
     projectId: string | null
@@ -149,8 +163,12 @@ export interface ReviewedTurn {
     position: number | null
     /** The turn's record; null for an exchange from before Kin's turns were recorded, which keeps only its words and steps. */
     record: UseTurnRecord | null
-    /** The turn's flags, the most serious first, without the one its outcome already states. */
+    /** Whether the turn carries a flag that says something went wrong in it. */
+    flagged: boolean
+    /** The flags that say what went wrong, the most serious first, without the one the turn's outcome already states. */
     flags: UseTurnFlagType[]
+    /** The flags that describe the turn without anything having gone wrong, each with what it says. */
+    notes: { label: string, detail: string }[]
     /** The Tag severity of the worst thing in the turn; success for a turn with nothing to look at. */
     severity: string
     durationMs: number
@@ -169,7 +187,10 @@ export interface ReviewedTurn {
     problem: string
 }
 
-const SEVERITY_ORDER = ['danger', 'warn', 'info', 'success']
+// the characters of a call's arguments a kept step holds before the mark that says they were cut off
+const STEP_INPUT_COMPARED = 297
+
+const SEVERITY_ORDER = ['danger', 'warn', 'success']
 
 // a stored step keeps the start of its arguments, so they are read with patterns that take JSON cut off anywhere
 function argument(input: string, name: string): string | null {
@@ -337,7 +358,9 @@ const TOOL_NAMES: Record<string, string> = {
     readProjectCommit: 'Read a commit',
     readSkill: 'Read a guide',
     writeProjectFiles: 'Commit',
-    waitForDeployment: 'Deployment'
+    waitForDeployment: 'Deployment',
+    reportMissingFeature: 'Report a missing feature',
+    reportWrongResult: 'Report what the member says is wrong'
 }
 
 /** What a tool is called for a reviewer: its title when it has one, since a service's function has a generated name. */
@@ -357,7 +380,7 @@ function reviewStep(step: UseStep, title: string | null, whole: boolean): Review
     // a call that failed answers with what went wrong behind a prefix that says whose failure it is
     const result = (step.result ?? '').replace(/^The (?:function|call) failed: /, '')
     const ret: ReviewedStep = {
-        step, whole, type: ReviewStepType.SERVICE, label: step.tool, detail: '', problem: step.failed,
+        step, whole, type: ReviewStepType.SERVICE, label: step.tool, detail: '', problem: step.failed, repeated: false,
         commitSha: argument(input, 'commitSha'), projectId: argument(input, 'projectId'), arguments: reviewArguments(input)
     }
     let reason = firstLine(result)
@@ -412,12 +435,34 @@ function reviewStep(step: UseStep, title: string | null, whole: boolean): Review
                 ret.problem = true
             }
             break
+        case 'reportMissingFeature':
+            ret.type = ReviewStepType.REPORT
+            ret.label = 'Reported a missing feature'
+            ret.detail = argument(input, 'feature') ?? ''
+            break
+        case 'reportWrongResult':
+            ret.type = ReviewStepType.REPORT
+            ret.label = 'Reported what the member says is wrong'
+            ret.detail = argument(input, 'problem') ?? ''
+            break
         default:
             ret.label = toolName(step.tool, title)
             ret.detail = ret.arguments.map(kept => kept.value.split('\n', 1)[0]).join(', ')
     }
     if (ret.problem && (step.failed || !ret.detail)) {
         ret.detail = reason
+    }
+    return ret
+}
+
+// what a flag says about the turn that carries it, with what the turn's record adds
+function flagDetail(flag: UseTurnFlagType, turn: number, record: UseTurnRecord): string {
+    const reports = record.reports.filter(report => report.flag === flag)
+    let ret = FLAGS[flag].description
+    if (reports.length) {
+        ret = `${ret}: ${reports.map(report => `${report.subject} (${report.detail})`).join('; ')}`
+    } else if (flag === UseTurnFlagType.CONTINUED && turn > 1) {
+        ret = `The member only told Kin to carry on, so turn ${turn - 1} stopped before its work was done`
     }
     return ret
 }
@@ -443,6 +488,13 @@ function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], 
             durationMs: entry.durationMs, failed: entry.failed
         }, entry.title, true))
         : (reply?.steps ?? []).map(step => reviewStep(step, null, false))
+    // the record's flag for a repeated call compares the start of each call's arguments, which is what a kept step holds
+    const called = new Set<string>()
+    for (const step of steps) {
+        const call = `${step.step.tool} ${step.step.input.slice(0, STEP_INPUT_COMPARED)}`
+        step.repeated = called.has(call)
+        called.add(call)
+    }
     // the first wait for a commit's deployment is told with that commit, and has no row of its own
     const rows: ReviewedStep[] = []
     for (const step of steps) {
@@ -471,10 +523,15 @@ function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], 
         last.said = undefined
     }
     const problems = steps.filter(step => step.problem)
+    const repeats = steps.filter(step => step.repeated)
     const findings: ReviewFinding[] = [
         // a flag for failed tool calls is told by the calls themselves when the reply kept them
         ...FLAG_ORDER.filter(flag => recordFlags.includes(flag) && !(flag === UseTurnFlagType.TOOL_FAILED && problems.length))
-                     .map(flag => ({ turn: number, severity: FLAGS[flag].severity, title: FLAGS[flag].label, detail: FLAGS[flag].description })),
+                     .map(flag => ({
+                         turn: number, severity: FLAGS[flag].severity, title: FLAGS[flag].label,
+                         // a flag is read from a record, so a turn that carries one has its record
+                         detail: flagDetail(flag, number, record!)
+                     })),
         ...problems.map(step => ({ turn: number, severity: 'warn', title: step.label, detail: step.detail }))
     ]
     const worst = findings.find(finding => finding.severity === 'danger' || finding.severity === 'warn')
@@ -484,11 +541,17 @@ function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], 
     const deployment = spent(steps.filter(step => step.type === ReviewStepType.DEPLOYMENT))
     const tools = spent(steps.filter(step => step.type !== ReviewStepType.DEPLOYMENT))
     return {
-            number,
+        number,
         position: exchange.position,
         record,
+        flagged: isFlagged(recordFlags),
         // the outcome's own flag says what the outcome tag beside it already does
         flags: FLAG_ORDER.filter(flag => recordFlags.includes(flag) && flag as string !== record?.outcome),
+        notes: NOTE_ORDER.filter(flag => recordFlags.includes(flag)).map(flag => ({
+            label: FLAGS[flag].label,
+            detail: flag === UseTurnFlagType.REPEATED_CALL && repeats.length
+                ? `${FLAGS[flag].description}: ${[...new Set(repeats.map(step => step.label))].join(', ')}` : FLAGS[flag].description
+        })),
         severity: SEVERITY_ORDER.find(severity => findings.some(finding => finding.severity === severity)) ?? 'success',
         durationMs,
         time: { model, tools, deployment, other: Math.max(0, durationMs - model - tools - deployment) },
@@ -531,9 +594,14 @@ export function reviewTurns(opened: UseReviewedConversation, transcripts: Map<nu
 /** What a problem of the builds is called, and what tells it apart from the others. */
 export function problemName(problem: UseProblem): { title: string, text: string, severity: string } {
     const flag = FLAGS[problem.flag]
-    return problem.tool
-        ? { title: `${toolName(problem.tool, problem.toolTitle)} failed`, text: problem.signature ?? '', severity: flag.severity }
-        : { title: flag.label, text: flag.description, severity: flag.severity }
+    let ret: { title: string, text: string, severity: string }
+    if (problem.tool) {
+        ret = { title: `${toolName(problem.tool, problem.toolTitle)} failed`, text: problem.signature ?? '', severity: flag.severity }
+    } else {
+        // a missing feature is told apart by its name, any other flag by what it says
+        ret = { title: flag.label, text: problem.signature ?? flag.description, severity: flag.severity }
+    }
+    return ret
 }
 
 /** What a fix brief says about the conversation its turn is in. */
@@ -625,6 +693,14 @@ export function fixBrief(turn: ReviewedTurn, record: UseTurnRecord, subject: Fix
 /** The list of builder conversations, narrowed to one organization's. */
 export function builderReviewsPath(organizationId: string): string {
     return `/builder-reviews?organization=${encodeURIComponent(organizationId)}`
+}
+
+/** The value of the list's {@code flag} query parameter that narrows it to the flagged conversations. */
+export const FLAGGED_FILTER = 'flagged'
+
+/** The list of builder conversations, narrowed to those of one organization in which something went wrong. */
+export function flaggedBuilderReviewsPath(organizationId: string): string {
+    return `${builderReviewsPath(organizationId)}&flag=${FLAGGED_FILTER}`
 }
 
 /**

@@ -33,14 +33,24 @@
             @on-row-click="row => router.push(builderReviewPath((row as ReviewRow).organizationId, row.id))"
           >
             <template #item.title="{ item }">
-              <span class="block min-w-0">
-                <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0" v-tooltip.top="item.title">{{ item.title }}</span>
-                <span class="block truncate text-xs text-muted-color">{{ item.organizationId }} / {{ item.applicationId }}</span>
+              <span class="flex min-w-0 items-center gap-2.5">
+                <Flag :size="15" :stroke-width="2" aria-hidden="true"
+                      :class="['shrink-0', item.flaggedTurns ? 'fill-red-500 text-red-500' : 'invisible']" />
+                <span class="block min-w-0">
+                  <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0" v-tooltip.top="item.title">{{ item.title }}</span>
+                  <span class="block truncate text-xs text-muted-color">{{ item.organizationId }} / {{ item.applicationId }}</span>
+                </span>
               </span>
             </template>
 
             <template #item.turns="{ item }">
-              <TableChip :icon="MessagesSquare">{{ item.turns }} {{ item.turns === 1 ? 'turn' : 'turns' }}</TableChip>
+              <TableChip :icon="MessagesSquare">
+                {{ plural(item.turns, 'turn') }}
+                <span v-if="item.flaggedTurns" class="font-semibold text-red-600 dark:text-red-400"
+                      v-tooltip.top="item.endedFlagged ? 'The conversation\'s latest turn is flagged, so the member was left with a problem' : undefined">
+                  · {{ item.flaggedTurns }} flagged{{ item.endedFlagged ? ', including the last' : '' }}
+                </span>
+              </TableChip>
             </template>
 
             <template #item.lastOutcome="{ item }">
@@ -82,7 +92,7 @@ import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
-import { CircleAlert, MessagesSquare } from '@lucide/vue'
+import { CircleAlert, Flag, MessagesSquare } from '@lucide/vue'
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import type { UseTurnOutcome } from '@kinotic-ai/app-api'
@@ -102,12 +112,15 @@ import {
 } from '@kinotic-ai/frontend-common'
 
 import BuilderProblems from '@/components/BuilderProblems.vue'
-import { builderReviewPath, FLAG_ORDER, FLAGS, formatTokens, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
+import {
+  builderReviewPath, FLAG_ORDER, FLAGGED_FILTER, FLAGS, formatTokens, isFlagged, outcomeLabel, outcomeSeverity, plural, totalTokens
+} from '@/util/builderReview'
 
 /**
  * The conversations in which applications are built with Kin, across every organization, for the
  * system users who improve the builder, and beside them what goes wrong across those conversations.
- * A chip narrows the list to the conversations with a turn that carries its flag, and the
+ * A conversation in which something went wrong is listed under a red flag. A chip narrows the list
+ * to the flagged conversations or to those with a turn that carries its flag, and the
  * {@code organization} query parameter to one organization's. The {@code view} query parameter
  * names the tab that is open.
  */
@@ -125,6 +138,10 @@ interface ReviewRow extends DescriptiveIdentifiable {
   applicationId: string
   title: string
   turns: number
+  /** How many of the turns carry a flag that says something went wrong. */
+  flaggedTurns: number
+  /** Whether the conversation's latest turn is one of the flagged ones. */
+  endedFlagged: boolean
   lastOutcome: UseTurnOutcome
   flags: UseTurnFlagType[]
   tokens: number
@@ -133,9 +150,9 @@ interface ReviewRow extends DescriptiveIdentifiable {
 
 const headers: CrudHeader[] = [
   { field: 'title', header: 'Conversation', sortable: false, width: '30%' },
-  { field: 'turns', header: 'Turns', sortable: false, optional: true, width: '10%' },
-  { field: 'lastOutcome', header: 'Last turn', sortable: false, width: '12%' },
-  { field: 'flags', header: 'Flags', sortable: false, width: '22%' },
+  { field: 'turns', header: 'Turns', sortable: false, optional: true, width: '14%' },
+  { field: 'lastOutcome', header: 'Last turn', sortable: false, width: '10%' },
+  { field: 'flags', header: 'Flags', sortable: false, width: '20%' },
   { field: 'tokens', header: 'Tokens', sortable: false, optional: true, width: '8%' },
   { field: 'updated', header: 'Updated', sortable: false, optional: true, width: '18%' }
 ]
@@ -149,8 +166,13 @@ const view = computed<ReviewView>({
 })
 const problems = ref<InstanceType<typeof BuilderProblems> | null>(null)
 
-const flagFilter = computed<UseTurnFlagType | null>({
-  get: () => FLAG_ORDER.includes(route.query.flag as UseTurnFlagType) ? route.query.flag as UseTurnFlagType : null,
+/** What the chips narrow the list by: every flagged conversation, or those that carry one flag. */
+type FlagFilter = UseTurnFlagType | typeof FLAGGED_FILTER
+
+const FLAG_FILTERS: FlagFilter[] = [FLAGGED_FILTER, ...FLAG_ORDER]
+
+const flagFilter = computed<FlagFilter | null>({
+  get: () => FLAG_FILTERS.includes(route.query.flag as FlagFilter) ? route.query.flag as FlagFilter : null,
   set: value => { router.replace({ query: { ...route.query, flag: value ?? undefined } }) }
 })
 
@@ -159,23 +181,37 @@ const organizationFilter = computed<string | null>({
   set: value => { router.replace({ query: { ...route.query, organization: value ?? undefined } }) }
 })
 
-/** How many conversations there are in all, and with each flag. */
-const counts = ref<{ total: number, byFlag: Record<string, number> } | null>(null)
+/** How many conversations there are in all, and under each filter. */
+const counts = ref<{ total: number, byFilter: Record<string, number> } | null>(null)
 
 const chips = computed<StatusChip[]>(() => [
   { label: 'All', value: null, count: counts.value?.total },
+  { label: 'Flagged', value: FLAGGED_FILTER, count: counts.value?.byFilter[FLAGGED_FILTER], severity: 'danger' },
   ...FLAG_ORDER.map(flag => ({
     label: FLAGS[flag].label,
     value: flag,
-    count: counts.value?.byFlag[flag],
+    count: counts.value?.byFilter[flag],
     severity: FLAGS[flag].severity
   }))
 ])
 
+// the flags a conversation must carry one of to pass a filter
+function flagsOf(filter: FlagFilter | null): UseTurnFlagType[] {
+  let ret: UseTurnFlagType[]
+  if (filter === null) {
+    ret = []
+  } else if (filter === FLAGGED_FILTER) {
+    ret = FLAG_ORDER
+  } else {
+    ret = [filter]
+  }
+  return ret
+}
+
 // The search narrows the page the server returned; the server orders the reviews itself, the most recently
 // continued first
 const { tableSearch, dataSource, refreshTable } = useCrudTablePage(
-  filteredPageLoader((pageable: Pageable) => Kinotic.useReviews.findReviews(organizationFilter.value, flagFilter.value,
+  filteredPageLoader((pageable: Pageable) => Kinotic.useReviews.findReviews(organizationFilter.value, flagsOf(flagFilter.value),
                                                                            Pageable.create(pageNumberOf(pageable), pageable.pageSize)),
                      toRow,
                      row => [row.title, row.organizationId, row.applicationId])
@@ -188,6 +224,8 @@ function toRow(review: UseConversationReview): ReviewRow {
     applicationId: review.applicationId,
     title: review.title ?? 'Untitled',
     turns: review.turns.length,
+    flaggedTurns: review.turns.filter(turn => isFlagged(turn.flags)).length,
+    endedFlagged: isFlagged(review.turns[review.turns.length - 1].flags),
     lastOutcome: review.turns[review.turns.length - 1].outcome,
     flags: FLAG_ORDER.filter(flag => review.flags.includes(flag)),
     tokens: totalTokens(review.turns),
@@ -199,9 +237,9 @@ function toRow(review: UseConversationReview): ReviewRow {
 async function count() {
   const firstPage = Pageable.create(0, 1)
   try {
-    const [total, ...byFlag] = await Promise.all([null, ...FLAG_ORDER].map(
-        flag => Kinotic.useReviews.findReviews(organizationFilter.value, flag, firstPage).then(page => page.totalElements ?? 0)))
-    counts.value = { total, byFlag: Object.fromEntries(FLAG_ORDER.map((flag, index) => [flag, byFlag[index]])) }
+    const [total, ...byFilter] = await Promise.all([null, ...FLAG_FILTERS].map(
+        filter => Kinotic.useReviews.findReviews(organizationFilter.value, flagsOf(filter), firstPage).then(page => page.totalElements ?? 0)))
+    counts.value = { total, byFilter: Object.fromEntries(FLAG_FILTERS.map((filter, index) => [filter, byFilter[index]])) }
   } catch {
     // The chips keep their last counts; the table reports the failure itself
   }

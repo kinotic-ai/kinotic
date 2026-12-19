@@ -14,6 +14,19 @@
       </div>
     </div>
 
+    <!-- why the turn is flagged, and what else is told about it -->
+    <ul v-if="turn.findings.length || turn.notes.length" class="m-0 flex list-none flex-col gap-1.5 rounded-xl border border-surface-200 px-4 py-3 text-xs dark:border-surface-700">
+      <li v-for="(finding, index) in turn.findings" :key="`finding-${index}`" class="flex items-start gap-2">
+        <Flag :size="13" :stroke-width="2" class="mt-0.5 shrink-0 fill-red-500 text-red-500" aria-hidden="true" />
+        <span class="min-w-0"><span class="font-semibold text-surface-900 dark:text-surface-0">{{ finding.title }}</span>
+          <span class="ml-2 break-words text-surface-700 dark:text-surface-200">{{ finding.detail }}</span></span>
+      </li>
+      <li v-for="note in turn.notes" :key="note.label" class="flex items-start gap-2 text-muted-color">
+        <Info :size="13" :stroke-width="2" class="mt-0.5 shrink-0" aria-hidden="true" />
+        <span class="min-w-0"><span class="font-semibold">{{ note.label }}</span><span class="ml-2 break-words">{{ note.detail }}. Not a flag.</span></span>
+      </li>
+    </ul>
+
     <!-- Kin's side: what it did, then what it answered -->
     <div class="flex max-w-[88%] flex-col gap-2">
       <div class="text-xs text-muted-color">
@@ -41,7 +54,7 @@
           </button>
           <span v-if="loading" class="ml-auto text-muted-color">Reading the full transcript</span>
         </div>
-        <p v-if="!shown.length" class="m-0 text-xs text-muted-color">The turn made no commit and no call failed.</p>
+        <p v-if="!shown.length" class="m-0 text-xs text-muted-color">The turn made no commit, and no call failed or was repeated.</p>
         <ol class="m-0 flex list-none flex-col gap-1 p-0">
           <li v-for="event in shown" :key="turn.events.indexOf(event)">
             <template v-if="event.call">
@@ -64,6 +77,8 @@
                              :class="['shrink-0', hasProblem(event.step) ? 'text-red-500' : 'text-surface-400']" />
                   <span :class="['shrink-0 font-medium', event.step.problem ? 'text-red-700 dark:text-red-400' : 'text-surface-800 dark:text-surface-100']">{{ event.step.label }}</span>
                   <span v-if="event.step.type === ReviewStepType.DEPLOYMENT && event.step.commitSha" class="shrink-0 font-mono text-muted-color">{{ shortSha(event.step.commitSha) }}</span>
+                  <span v-if="event.step.repeated" class="shrink-0 rounded-full bg-surface-100 px-2 py-0.5 text-[0.6875rem] font-medium text-muted-color dark:bg-surface-800"
+                        v-tooltip.top="'An earlier call of this turn named the same tool with the same arguments'">repeated</span>
                   <span class="min-w-0 flex-1 truncate text-muted-color">{{ event.step.detail }}</span>
                   <span v-if="event.step.deployment" class="flex shrink-0 items-center gap-1.5 text-muted-color">
                     <span :class="['h-2 w-2 rounded-full', event.step.deployment.problem ? 'bg-red-500' : 'bg-green-500']" />
@@ -118,7 +133,7 @@
 <script setup lang="ts">
 import { computed, ref, type Component } from 'vue'
 import Button from 'primevue/button'
-import { BookOpen, BrainCircuit, FileText, GitCommitHorizontal, Rocket, Wrench } from '@lucide/vue'
+import { BookOpen, BrainCircuit, FileText, Flag, GitCommitHorizontal, Info, Rocket, Wrench } from '@lucide/vue'
 
 import { DatetimeUtil } from '@kinotic-ai/frontend-common'
 import { traceWindowQuery } from '@kinotic-ai/frontend-common/management'
@@ -129,8 +144,9 @@ import {
 
 /**
  * One turn of a builder conversation, opened and laid out as the chat it was: the member's message
- * on the right, and on the left what Kin said and did and what it replied. It shows the steps that
- * decide how a turn went, which are its commits, its deployments, its failed calls with what Kin
+ * on the right, and on the left what Kin said and did and what it replied. It leads with why the
+ * turn is flagged. It shows the steps that decide how a turn went, which are its commits, its
+ * deployments, its reports of a missing feature, its repeated calls, its failed calls with what Kin
  * said before them and its answers cut off, until the reviewer asks for every step.
  */
 const props = defineProps<{
@@ -153,17 +169,21 @@ const STEP_ICONS: Record<ReviewStepType, Component> = {
   [ReviewStepType.GUIDE]: BookOpen,
   [ReviewStepType.COMMIT]: GitCommitHorizontal,
   [ReviewStepType.DEPLOYMENT]: Rocket,
+  [ReviewStepType.REPORT]: Flag,
   [ReviewStepType.SERVICE]: Wrench
 }
 
 // the tinted row the console's job and trace views give a failure
 const FAILED_STEP = 'border-red-100 bg-red-50/60 dark:border-red-500/25 dark:bg-red-500/[0.07]'
 
+// the steps that decide how a turn went whether or not they failed
+const KEY_STEP_TYPES = [ReviewStepType.COMMIT, ReviewStepType.DEPLOYMENT, ReviewStepType.REPORT]
+
 const showAll = ref(false)
 
 function isKey(event: ReviewedEvent): boolean {
   const step = event.step
-  return step ? step.problem || step.type === ReviewStepType.COMMIT || step.type === ReviewStepType.DEPLOYMENT
+  return step ? step.problem || step.repeated || KEY_STEP_TYPES.includes(step.type)
       : !!event.call && (event.call.cutOff || !event.call.finishReason)
 }
 
