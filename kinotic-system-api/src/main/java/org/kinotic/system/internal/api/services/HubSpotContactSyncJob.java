@@ -9,6 +9,7 @@ import io.vertx.ext.web.client.WebClientOptions;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.FeatureFlag;
@@ -26,6 +27,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -33,8 +35,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * The hourly sync of every organization's members to HubSpot as a system job. A run makes each enabled member who
  * has signed in a HubSpot contact in the lifecycle stage {@code lead}, found by its email, with the organization as
  * its company. It sends each member's email address and display name and the organization's name. A run sends nothing while the system's {@link FeatureFlag#KINOTIC_CLOUD} flag is off or
- * {@code kinotic.systemApi.hubSpot.accessToken} is unset. An operator can run it ahead of the schedule.
+ * {@code kinotic.systemApi.hubSpot.accessToken} is unset, and stops sending once the flag is turned off. A run that
+ * could not send an organization's members goes on with the other organizations and fails once they are sent, naming
+ * each organization it could not send. An operator can run it ahead of the schedule.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class HubSpotContactSyncJob {
@@ -83,31 +88,43 @@ public class HubSpotContactSyncJob {
         if (accessToken == null || accessToken.isBlank()) {
             return Future.succeededFuture(0L);
         }
-        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD)
-                                 .compose(enabled -> {
-                                     Future<Long> ret;
-                                     if (enabled) {
-                                         ret = syncAll(accessToken);
-                                     } else {
-                                         ret = Future.succeededFuture(0L);
-                                     }
-                                     return ret;
-                                 });
+        AtomicLong sent = new AtomicLong();
+        List<String> failed = new ArrayList<>();
+        return CursorPaging.forEachPage(organizationService::findAll, ORGANIZATION_PAGE_SIZE, Sort.by(Order.asc("id")),
+                                        organizations -> syncPage(organizations, accessToken, sent, failed))
+                           .compose(v -> {
+                               Future<Long> ret;
+                               if (failed.isEmpty()) {
+                                   ret = Future.succeededFuture(sent.get());
+                               } else {
+                                   ret = Future.failedFuture("Sent " + sent.get() + " members, but could not send the members of "
+                                                             + failed.size() + " organizations: " + String.join("; ", failed));
+                               }
+                               return ret;
+                           });
     }
 
-    private Future<Long> syncAll(String accessToken) {
-        AtomicLong sent = new AtomicLong();
-        return CursorPaging.forEachPage(organizationService::findAll, ORGANIZATION_PAGE_SIZE, Sort.by(Order.asc("id")),
-                                        organizations -> {
-                                            Future<Void> page = Future.succeededFuture();
-                                            for (Organization organization : organizations) {
-                                                page = page.compose(v -> syncOrganization(organization, accessToken))
-                                                           .onSuccess(sent::addAndGet)
-                                                           .mapEmpty();
-                                            }
-                                            return page;
-                                        })
-                           .map(v -> sent.get());
+    // The flag is read again for every page, so turning kinotic.cloud off stops a run before its next page is sent
+    private Future<Void> syncPage(List<Organization> organizations, String accessToken, AtomicLong sent, List<String> failed) {
+        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD)
+                                 .compose(enabled -> {
+                                     Future<Void> page = Future.succeededFuture();
+                                     if (enabled) {
+                                         for (Organization organization : organizations) {
+                                             // one organization HubSpot refuses does not stop the organizations after it
+                                             page = page.compose(v -> syncOrganization(organization, accessToken)
+                                                                          .onSuccess(sent::addAndGet)
+                                                                          .<Void>mapEmpty()
+                                                                          .recover(err -> {
+                                                                              log.warn("Could not send the members of organization {} to HubSpot: {}",
+                                                                                       organization.getId(), err.getMessage());
+                                                                              failed.add(organization.getId() + ": " + err.getMessage());
+                                                                              return Future.succeededFuture();
+                                                                          }));
+                                         }
+                                     }
+                                     return page;
+                                 });
     }
 
     /** Completes with the number of the organization's members sent. */
@@ -142,12 +159,11 @@ public class HubSpotContactSyncJob {
                                                            // contact already past lead keeps its stage
                                                            .put("lifecyclestage", "lead");
             if (member.getDisplayName() != null && !member.getDisplayName().isBlank()) {
-                // a display name is one field; its first word is sent as the first name and the rest as the last
+                // a display name is one field; its first word is sent as the first name and the rest as the last,
+                // and an empty last name clears one a longer display name set before
                 String[] names = member.getDisplayName().trim().split("\\s+", 2);
-                contactProperties.put("firstname", names[0]);
-                if (names.length == 2) {
-                    contactProperties.put("lastname", names[1]);
-                }
+                contactProperties.put("firstname", names[0])
+                                 .put("lastname", names.length == 2 ? names[1] : "");
             }
             inputs.add(new JsonObject().put("idProperty", "email")
                                        .put("id", member.getEmail())
