@@ -38,10 +38,19 @@ frontend tls
     use_backend ${name}-tls if { req.ssl_sni -i ${hostname} }
 %{ endfor ~}
 %{ endfor ~}
+
+# A server with a second copy takes each connection on the copy holding the fewest, since its STOMP
+# connections stay open for hours. A copy that refuses two checks in a row is taken out until it
+# passes two again, and a connection that copy refuses is retried on the other.
 %{ for name, server in servers ~}
 
 backend ${name}
-    server ${name} ${server.private_ip}:${server.port}
+    balance leastconn
+    retries 2
+    option redispatch 1
+%{ for i, address in server.addresses ~}
+    server ${name}-${i + 1} ${address} check inter 2s fall 2 rise 2
+%{ endfor ~}
 %{ endfor ~}
 %{ for name, server in terminated ~}
 

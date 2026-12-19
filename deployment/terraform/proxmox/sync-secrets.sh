@@ -35,7 +35,7 @@ ssh "root@$HOST" "
   chmod -R u=rwX,go= '$DEST'
   chown -R 0:0 '$DEST'
   # Every stack's: the ownership above is reset across the whole directory
-  for dir in '$DEST'/*kinotic-server-* '$DEST'/*summit-42; do
+  for dir in '$DEST'/*kinotic-server-*; do
     # certbot's deploy hook installs each server's certificate into its certs directory
     [ -d \"\$dir\" ] && mkdir -p \"\$dir/certs\" && chown -R 101002:101001 \"\$dir\"
   done
@@ -44,11 +44,11 @@ ssh "root@$HOST" "
   [ -d '$DEST/edge' ] && chown -R 100099:100099 '$DEST/edge'
   token=\$(sed -n 's/^KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_APITOKEN=//p' '$DEST/${PREFIX}kinotic-servers.env')
   [ -n \"\$token\" ] && printf 'dns_cloudflare_api_token = %s\n' \"\$token\" | install -m 0600 /dev/stdin /etc/kinotic/certbot-cloudflare.ini
-  for manifest in '$SNIPPETS'/kinotic-${PREFIX}kinotic-server-*.manifest.json '$SNIPPETS/kinotic-${PREFIX}summit-42.manifest.json' '$SNIPPETS/kinotic-${PREFIX}gitea.manifest.json' '$SNIPPETS/kinotic-${PREFIX}licenses-db.manifest.json' '$SNIPPETS/kinotic-${PREFIX}license-key-server.manifest.json'; do
+  for manifest in '$SNIPPETS'/kinotic-${PREFIX}kinotic-server-*.manifest.json '$SNIPPETS/kinotic-${PREFIX}gitea.manifest.json' '$SNIPPETS/kinotic-${PREFIX}licenses-db.manifest.json' '$SNIPPETS/kinotic-${PREFIX}license-key-server.manifest.json'; do
     [ -e \"\$manifest\" ] && python3 '$SNIPPETS/kinotic-apply-container.py' \"\$manifest\"
   done
   # Each server reads secrets.yml and its key set from the mount, which the applier does not watch
-  for manifest in '$SNIPPETS'/kinotic-${PREFIX}kinotic-server-*.manifest.json '$SNIPPETS/kinotic-${PREFIX}summit-42.manifest.json'; do
+  for manifest in '$SNIPPETS'/kinotic-${PREFIX}kinotic-server-*.manifest.json; do
     server=\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"vmid\"])' \"\$manifest\" 2>/dev/null)
     [ -n \"\$server\" ] && pct status \"\$server\" | grep -q running && pct reboot \"\$server\"
   done

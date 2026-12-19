@@ -72,20 +72,17 @@ locals {
   environment = terraform.workspace == "default" ? "dev" : terraform.workspace
 
   # Each environment's own settings: the prefix of its hostnames in the platform zone, the label its
-  # sites domain is under, and whether it runs the license key server and Summit 42, which
-  # production alone does
+  # sites domain is under, and whether it runs the license key server, which production alone does
   environments = {
     dev = {
       label_prefix    = ""
       sites_subdomain = ""
       license_server  = true
-      summit42        = true
     }
     stage = {
       label_prefix    = "stage-"
       sites_subdomain = "stage"
       license_server  = false
-      summit42        = false
     }
   }
   settings = local.environments[local.environment]
@@ -96,10 +93,7 @@ locals {
   system_api_hostname = "${local.settings.label_prefix}${var.system_api_label}.${local.global.dns_zone_name}"
   portal_hostname     = "${local.settings.label_prefix}${var.portal_label}.${local.global.dns_zone_name}"
   console_hostname    = "${local.settings.label_prefix}${var.console_label}.${local.global.dns_zone_name}"
-  # Summit 42's UI, on the sites Worker, and its server, behind the edge
-  summit42_hostname     = local.settings.summit42 ? "dev-summit42.${local.global.dns_zone_name}" : null
-  summit42_api_hostname = local.settings.summit42 ? "dev-summit42-api.${local.global.dns_zone_name}" : null
-  apps_api_domain       = module.environment.apps_api_domain
+  apps_api_domain     = module.environment.apps_api_domain
 
   common_tags = {
     environment = local.environment
@@ -127,10 +121,10 @@ module "environment" {
   cloudflare_account_id = var.cloudflare_account_id
   # the app server's hosts, proxied to the router; the host's certificate must cover them
   app_server_address = var.public_ip
-  # the portal, the system console and Summit 42's UI, served by the sites Worker from the sites
+  # the portal and the system console, served by the sites Worker from the sites
   # account at their hostnames in the platform zone, apart from the customers' sites, so no
   # published site is ever same-site with them or with the servers
-  ui_hostnames    = compact([local.portal_hostname, local.console_hostname, local.summit42_hostname])
+  ui_hostnames    = [local.portal_hostname, local.console_hostname]
   portal_base_url = "https://${local.portal_hostname}"
 }
 
@@ -303,7 +297,7 @@ moved {
 
 # ── The servers' hostnames ────────────────────────────────────────────────────
 # An A record on the router's address for each name the servers answer to in the platform zone,
-# the management server's, the system server's and Summit 42's; the app server's are in the customers' zone
+# the management server's and the system server's; the app server's are in the customers' zone
 # (the dev-environment module). Not proxied: the servers terminate TLS themselves. certbot on
 # the host answers the DNS-01 challenges and kinotic-dyndns keeps the records on the router's
 # current address, both with the DNS token the servers hold (secrets_env).
@@ -312,7 +306,6 @@ locals {
   public_hostnames = { for name, hostname in {
     api        = local.api_hostname
     system_api = local.system_api_hostname
-    summit42   = local.summit42_api_hostname
     # the license key server's (license-server.tf)
     licenses         = local.settings.license_server ? local.licenses_hostname : null
     licenses_console = local.settings.license_server ? local.licenses_console_hostname : null
