@@ -109,10 +109,12 @@ import { UseTurnFlagType, type UseReviewedConversation, type UseTranscriptEntry 
 import { DatetimeUtil, PageHeader, showErrorToast, TINTS } from '@kinotic-ai/frontend-common'
 
 import BuilderReviewTurn from '@/components/BuilderReviewTurn.vue'
+import { fixBrief } from '@/util/builderFixBrief'
 import {
-  builderReviewPath, builderReviewsPath, fixBrief, FLAGS, formatDollars, formatSpan, formatTokens, outcomeLabel, outcomeSeverity,
-  plural, reviewTurns, totalTokens, type ReviewedStep, type ReviewedTurn
+  builderReviewPath, builderReviewsPath, FLAGS, outcomeLabel, outcomeSeverity, reviewTurns, totalTokens, type ReviewedTurn
 } from '@/util/builderReview'
+import type { ReviewedStep } from '@/util/builderSteps'
+import { formatDollars, formatSpan, formatTokens, plural } from '@/util/formats'
 import { applicationPath, organizationPath } from '@/util/scope'
 
 /**

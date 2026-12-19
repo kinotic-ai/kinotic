@@ -45,7 +45,7 @@
               <span class="block truncate text-muted-color">{{ occurrence.organizationId }} / {{ occurrence.applicationId }}</span>
             </span>
             <span class="w-14 shrink-0 text-muted-color">Turn {{ occurrence.turn + 1 }}</span>
-            <span class="min-w-0 flex-1 truncate text-surface-800 dark:text-surface-100" v-tooltip.top="occurrence.error ?? undefined">{{ occurrence.error }}</span>
+            <span class="min-w-0 flex-1 truncate text-surface-800 dark:text-surface-100" v-tooltip.top="occurrence.detail ?? undefined">{{ occurrence.detail }}</span>
             <span class="flex w-40 shrink-0 items-center gap-1.5 text-muted-color">
               <span :class="['h-2 w-2 shrink-0 rounded-full', occurrence.recovered ? 'bg-green-500' : 'bg-red-500']" aria-hidden="true" />
               {{ occurrence.recovered ? 'The turn got past it' : occurrence.latestTurn ? 'The build stopped here' : 'The turn did not get past it' }}
@@ -72,7 +72,8 @@ import { Kinotic } from '@kinotic-ai/core'
 import type { UseProblemSummary } from '@kinotic-ai/system-api'
 import { TimePill } from '@kinotic-ai/frontend-common'
 
-import { builderReviewPath, plural, problemName } from '@/util/builderReview'
+import { builderReviewPath, problemName } from '@/util/builderReview'
+import { plural } from '@/util/formats'
 
 /**
  * What goes wrong in the turns in which applications are built with Kin, across every organization:

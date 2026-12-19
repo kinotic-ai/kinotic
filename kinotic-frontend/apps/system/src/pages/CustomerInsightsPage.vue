@@ -189,7 +189,8 @@ import {
 
 import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
-import { builderReviewsPath, flaggedBuilderReviewsPath, formatDollars, formatTokens } from '@/util/builderReview'
+import { builderReviewsPath, flaggedBuilderReviewsPath } from '@/util/builderReview'
+import { formatDollars, formatTokens } from '@/util/formats'
 import { milestonesReached } from '@/util/organizationMilestones'
 import { organizationPath } from '@/util/scope'
 

@@ -113,9 +113,8 @@ import {
 } from '@kinotic-ai/frontend-common'
 
 import BuilderProblems from '@/components/BuilderProblems.vue'
-import {
-  builderReviewPath, FLAG_ORDER, FLAGGED_FILTER, FLAGS, formatTokens, isFlagged, outcomeLabel, outcomeSeverity, plural, totalTokens
-} from '@/util/builderReview'
+import { builderReviewPath, FLAG_ORDER, FLAGGED_FILTER, FLAGS, isFlagged, outcomeLabel, outcomeSeverity, totalTokens } from '@/util/builderReview'
+import { formatTokens, plural } from '@/util/formats'
 
 /**
  * The conversations in which applications are built with Kin, across every organization, for the
@@ -219,6 +218,7 @@ const { tableSearch, dataSource, refreshTable } = useCrudTablePage(
 )
 
 function toRow(review: UseConversationReview): ReviewRow {
+  const lastTurn = review.turns[review.turns.length - 1]
   return {
     id: review.id,
     organizationId: review.organizationId,
@@ -226,8 +226,8 @@ function toRow(review: UseConversationReview): ReviewRow {
     title: review.title ?? 'Untitled',
     turns: review.turns.length,
     flaggedTurns: review.turns.filter(turn => isFlagged(turn.flags)).length,
-    endedFlagged: isFlagged(review.turns[review.turns.length - 1].flags),
-    lastOutcome: review.turns[review.turns.length - 1].outcome,
+    endedFlagged: isFlagged(lastTurn.flags),
+    lastOutcome: lastTurn.outcome,
     flags: FLAG_ORDER.filter(flag => review.flags.includes(flag)),
     tokens: totalTokens(review.turns),
     updated: review.updated

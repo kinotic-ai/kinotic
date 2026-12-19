@@ -138,9 +138,9 @@ import { BookOpen, BrainCircuit, FileText, Flag, GitCommitHorizontal, Info, Rock
 import { DatetimeUtil } from '@kinotic-ai/frontend-common'
 import { traceWindowQuery } from '@kinotic-ai/frontend-common/management'
 
-import {
-  formatSpan, formatTokens, plural, ReviewStepType, shortSha, type ReviewedArgument, type ReviewedEvent, type ReviewedStep, type ReviewedTurn
-} from '@/util/builderReview'
+import type { ReviewedEvent, ReviewedTurn } from '@/util/builderReview'
+import { ReviewStepType, shortSha, type ReviewedArgument, type ReviewedStep } from '@/util/builderSteps'
+import { formatSpan, formatTokens, plural } from '@/util/formats'
 
 /**
  * One turn of a builder conversation, opened and laid out as the chat it was: the member's message
