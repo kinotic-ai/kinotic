@@ -144,7 +144,7 @@ export interface ReviewedTurn {
     severity: string
     durationMs: number
     time: ReviewedTime
-    /** When the member sent the message: the turn's start; null for a turn with no record. */
+    /** When the member sent the message: the turn's start, or the message's own time for a turn with no record; null when neither was kept. */
     sent: string | null
     message: string
     reply: string
@@ -373,7 +373,7 @@ function reviewTurn(number: number, messageIndex: number, record: UseTurnRecord 
         severity: SEVERITY_ORDER.find(severity => findings.some(finding => finding.severity === severity)) ?? 'success',
         durationMs,
         time: { model, tools, deployment, other: Math.max(0, durationMs - model - tools - deployment) },
-        sent: record?.started ?? null,
+        sent: record?.started ?? messages[messageIndex]?.sent ?? null,
         message: messages[messageIndex]?.text ?? '',
         reply: reply?.text ?? '',
         events,
