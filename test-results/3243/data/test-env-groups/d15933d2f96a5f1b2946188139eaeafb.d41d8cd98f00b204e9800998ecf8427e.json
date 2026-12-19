@@ -1,1 +1,0 @@
-{"id":"d15933d2f96a5f1b2946188139eaeafb.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.NamedParameterQueryTest.whenParameterMissing_thenCallFailsNamingIt","name":"whenParameterMissing_thenCallFailsNamingIt()","status":"passed","testResultsByEnv":{"default":"f5ac1db3d50a1cd016660fe39824e7ec"}}
