@@ -15,7 +15,7 @@ import lombok.experimental.Accessors;
 public class HubSpotProperties {
 
     /**
-     * The access token of a HubSpot private app that may write contacts. A system secret, never written in
+     * A HubSpot service key that may write contacts. A system secret, never written in
      * a configuration file.
      */
     private String accessToken;

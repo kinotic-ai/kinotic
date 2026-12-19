@@ -70,7 +70,7 @@ servers:
     githubApp: true
     # the system server creates an organization's sites record before its first site is published
     cloudflareDns: true
-    # Mounts the HubSpot private app's access token, with which this server's hubspot-contact-sync job
+    # Mounts the HubSpot service key, with which this server's hubspot-contact-sync job
     # sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
     # flag is on; requires the Key Vault secret named by systemSecrets.objects.hubSpotAccessToken to exist
     hubSpot: false

@@ -88,7 +88,7 @@ turnstile_yaml="  managementServer:
 hubspot_yaml="  systemApi:
     hubSpot:
       # Sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
-      # flag is on. Set the access token of a HubSpot private app that may write contacts
+      # flag is on. Set a HubSpot service key that may write contacts
       accessToken: \"\""
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
