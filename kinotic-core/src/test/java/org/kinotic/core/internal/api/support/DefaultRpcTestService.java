@@ -19,6 +19,7 @@ import tools.jackson.databind.util.TokenBuffer;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -80,6 +81,16 @@ public class DefaultRpcTestService implements RpcTestService{
     }
 
     @Override
+    public CompletableFuture<String> getFutureThrowingError() {
+        throw new InternalError("Everything erred Sucka!");
+    }
+
+    @Override
+    public CompletableFuture<UnserializableValue> getFutureWithValueThatErrsWhenSerialized() {
+        return CompletableFuture.completedFuture(new UnserializableValue(new InternalError("The reply erred Sucka!")));
+    }
+
+    @Override
     public Flux<String> getInfiniteFlux() {
         return Flux.create(sink -> {
             AtomicLong count = new AtomicLong(0);
@@ -92,6 +103,13 @@ public class DefaultRpcTestService implements RpcTestService{
                 vertx.cancelTimer(timerId);
             });
 
+        });
+    }
+
+    @Override
+    public Flux<Integer> getFluxThrowingErrorOnSubscribe() {
+        return Flux.from(_ -> {
+            throw new InternalError("Everything erred on subscribe Sucka!");
         });
     }
 
