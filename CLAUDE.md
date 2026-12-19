@@ -152,6 +152,8 @@ While `kinoticVersion` in `gradle.properties` is a `-SNAPSHOT`, no released arti
 
 Migrations are the exception: users are onboarding onto the beta, so their data must survive every deploy. A migration that has been applied is never edited, `V1__init.sql` included. A schema change or a change to seeded rows is a new versioned file (`V<n>__<description>.sql`, with environment suffixes when it only applies to some environments). A column is added with `ALTER TABLE ... ADD COLUMN`, and a sub-field of an `OBJECT` column by adding the column again with only the new sub-field, which Elasticsearch merges into the existing mapping. Elasticsearch cannot retype a mapped field, so a column that changes type is a new column beside the old one. The change that adds it carries the existing rows' values into the new column, and the old column then stays mapped and unused.
 
+A migration runs while the previous release's servers still serve. A deploy replaces one container at a time, the migration first, so for a few minutes servers of both releases run against the new schema, and every migration must work with the previous release's code. Adding a table, a column or seeded rows does: a server ignores a stored field its model lacks. Deleting or rewriting data the previous release reads, or changing what a column means, does not. Split such a change across two releases: first the code that stops reading the data, then, in a later release, the migration that removes or rewrites it. The only other way is a deploy in a planned downtime window, and the change says so.
+
 ## Keep migrations in sync with persisted entities
 
 Every entity stored through an Elasticsearch-backed Repository gets its index mapping from the
