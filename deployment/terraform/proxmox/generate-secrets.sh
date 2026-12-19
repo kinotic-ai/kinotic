@@ -85,13 +85,18 @@ turnstile_yaml="  managementServer:
       # token from Events Manager (Settings, Conversions API)
       datasetId: \"\"
       accessToken: \"\""
+hubspot_yaml="  systemApi:
+    hubSpot:
+      # Sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
+      # flag is on. Set the access token of a HubSpot private app that may write contacts
+      accessToken: \"\""
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
   printf '{"activeKeyId":"v1","keys":[{"id":"v1","key":"%s"}]}\n' "$(key)" \
     | "$FILES" put "$PREFIX$server/platform-secrets/jwt-signing-keys"
 done
 printf '%s\n' "$master_key_yaml" "$github_yaml" "$turnstile_yaml" | "$FILES" put "${PREFIX}kinotic-server-management/secrets.yml"
-printf '%s\n' "$master_key_yaml" "$github_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
+printf '%s\n' "$master_key_yaml" "$github_yaml" "$hubspot_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
 printf '%s\n' "$master_key_yaml" | "$FILES" put "${PREFIX}kinotic-server-app/secrets.yml"
 
 "$FILES" put "${PREFIX}kinotic-servers.env" <<ENV
