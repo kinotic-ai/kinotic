@@ -1,0 +1,1 @@
+{"id":"48f1c4ad4c6775fcd205f47d90b5e4f5.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.management.internal.api.services.github.DefaultGitHubAppInstallationServiceTest.rejectsAnInstallationOnTheAccountThatOwnsTheApp","name":"rejectsAnInstallationOnTheAccountThatOwnsTheApp()","status":"passed","testResultsByEnv":{"default":"e1db3927b5c48a33e6914b3c9846f9b0"}}
