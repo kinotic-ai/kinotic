@@ -70,6 +70,10 @@ servers:
     githubApp: true
     # the system server creates an organization's sites record before its first site is published
     cloudflareDns: true
+    # Mounts the HubSpot service key, with which this server's hubspot-contact-sync job
+    # sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
+    # flag is on; requires the Key Vault secret named by systemSecrets.objects.hubSpotAccessToken to exist
+    hubSpot: false
     service:
       type: ClusterIP
     resources: {}
@@ -222,6 +226,10 @@ systemSecrets:
     # management server reports new organizations to Meta's Conversions API with it. Not created by
     # Terraform; add it to the vault by hand (az keyvault secret set) before setting metaConversions
     metaConversionsAccessToken: kinotic-meta-conversions-access-token
+    # kinotic.systemApi.hubSpot.accessToken, on a server with hubSpot set: the system server sends every
+    # organization's members to HubSpot as leads with it. Not created by Terraform; add it to the vault
+    # by hand (az keyvault secret set) before setting hubSpot
+    hubSpotAccessToken: kinotic-hubspot-access-token
 
 # OIDC client secrets are now resolved at runtime by SecretReferenceResolver — Azure Key
 # Vault in production (kinotic.domain.secretStorage.azure.vaultUrl) or KINOTIC_AKV_<sanitizedName>
