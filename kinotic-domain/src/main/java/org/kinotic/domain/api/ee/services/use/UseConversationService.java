@@ -46,7 +46,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseReportedIssue;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -524,7 +524,7 @@ public class UseConversationService {
         if (record.getFailures().stream().anyMatch(failure -> !failure.isRecovered())) {
             ret.add(UseTurnFlagType.TOOL_FAILED);
         }
-        record.getReportedIssues().stream().map(UseReportedIssue::getFlag).distinct().forEach(ret::add);
+        record.getIssues().stream().map(UseTurnIssue::getFlag).distinct().forEach(ret::add);
         // a step keeps only the start of its arguments, so two long calls that differ past it count as the same
         if (steps.stream().map(step -> step.getTool() + " " + step.getInput()).distinct().count() < steps.size()) {
             ret.add(UseTurnFlagType.REPEATED_CALL);

@@ -4,7 +4,7 @@ import type { UseTurnFlagType } from '@/api/model/use/UseTurnFlagType'
  * An issue the assistant reported in a chat turn for the people who review conversations: something the user
  * asked for that Kinotic cannot do, or something the user said is wrong with what the assistant built.
  */
-export interface UseReportedIssue {
+export interface UseTurnIssue {
     /**
      * What the turn is flagged with for the issue: {@link UseTurnFlagType.MISSING_FEATURE} or
      * {@link UseTurnFlagType.WRONG_RESULT}.

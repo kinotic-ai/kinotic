@@ -19,7 +19,7 @@ import org.kinotic.domain.api.model.use.UseToolFailure;
 import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseReportedIssue;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.use.UseTurnTranscript;
 import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.springframework.stereotype.Component;
@@ -219,7 +219,7 @@ public class UseReviewService {
                     ofTurn.put(new UseProblem(UseTurnFlagType.TOOL_FAILED, failure.getTool(), failure.getTitle(), signature(failure.getError())),
                                occurrence(review, position, failure.getError(), failure.isRecovered(), latestTurn));
                 }
-                for (UseReportedIssue issue : turn.getReportedIssues()) {
+                for (UseTurnIssue issue : turn.getIssues()) {
                     // a missing feature is the same problem wherever it has the same name; what users say is wrong
                     // with a build differs each time, so those are one problem and each occurrence says what
                     boolean named = issue.getFlag() == UseTurnFlagType.MISSING_FEATURE;

@@ -20,7 +20,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseReportedIssue;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.system.api.services.SystemUseReviewService;
 import org.kinotic.domain.api.model.use.UseApproval;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -323,7 +323,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseTurnRecord turn = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
                 found -> true).review().getTurns().getFirst();
-        UseReportedIssue issue = turn.getReportedIssues().getFirst();
+        UseTurnIssue issue = turn.getIssues().getFirst();
         assertEquals(UseTurnFlagType.MISSING_FEATURE, issue.getFlag());
         assertEquals("Custom domains", issue.getSubject());
         assertEquals("Serve the application on a domain of their own", issue.getDetail());
@@ -357,7 +357,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
                 () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
                 found -> true).review().getTurns().getFirst();
         assertEquals(List.of(UseTurnFlagType.WRONG_RESULT), turn.getFlags());
-        assertEquals("Sign-in page stays blank", turn.getReportedIssues().getFirst().getSubject());
+        assertEquals("Sign-in page stays blank", turn.getIssues().getFirst().getSubject());
 
         // what members say is wrong is one problem of the builds, and each occurrence says what
         UseProblemOccurrence occurrence = eventually(

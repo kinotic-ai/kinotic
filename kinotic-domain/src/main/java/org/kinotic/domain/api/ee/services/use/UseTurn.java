@@ -21,7 +21,7 @@ import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
 import org.kinotic.domain.api.model.use.UseTurnOutcome;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
-import org.kinotic.domain.api.model.use.UseReportedIssue;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.use.UseViewInfo;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
@@ -83,7 +83,7 @@ public class UseTurn {
     private final List<UseStep> steps = new CopyOnWriteArrayList<>();
     private final List<UseTranscriptEntry> transcript = new CopyOnWriteArrayList<>();
     private final List<UseModelCall> modelCalls = new CopyOnWriteArrayList<>();
-    private final List<UseReportedIssue> reportedIssues = new CopyOnWriteArrayList<>();
+    private final List<UseTurnIssue> issues = new CopyOnWriteArrayList<>();
     private final Instant started = Instant.now();
 
     /**
@@ -231,8 +231,8 @@ public class UseTurn {
      *
      * @param issue what the assistant reports
      */
-    public void reportIssue(UseReportedIssue issue) {
-        reportedIssues.add(issue);
+    public void reportIssue(UseTurnIssue issue) {
+        issues.add(issue);
     }
 
     // the call goes into the transcript whole and into the steps with the start of its arguments and of its answer
@@ -270,7 +270,7 @@ public class UseTurn {
                                   .setModel(model)
                                   .setToolCalls(steps.size())
                                   .setFailures(failures())
-                                  .setReportedIssues(List.copyOf(reportedIssues))
+                                  .setIssues(List.copyOf(issues))
                                   .setInputTokens(usage.input())
                                   .setCacheReadTokens(usage.cacheRead())
                                   .setCacheWriteTokens(usage.cacheWrite())

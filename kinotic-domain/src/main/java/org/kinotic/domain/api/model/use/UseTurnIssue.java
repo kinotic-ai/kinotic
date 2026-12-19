@@ -13,7 +13,7 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-public class UseReportedIssue {
+public class UseTurnIssue {
 
     /**
      * What the turn is flagged with for the issue: {@link UseTurnFlagType#MISSING_FEATURE} or

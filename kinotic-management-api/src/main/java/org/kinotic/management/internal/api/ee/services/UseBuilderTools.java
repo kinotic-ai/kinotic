@@ -9,7 +9,7 @@ import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.ee.services.use.UseTurn;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
-import org.kinotic.domain.api.model.use.UseReportedIssue;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.Project;
@@ -200,8 +200,8 @@ public class UseBuilderTools {
                         }));
     }
 
-    private static UseReportedIssue issue(UseTurnFlagType flag, Map<String, Object> input, String subject, String detail) {
-        return new UseReportedIssue(flag,
+    private static UseTurnIssue issue(UseTurnFlagType flag, Map<String, Object> input, String subject, String detail) {
+        return new UseTurnIssue(flag,
                                  Validate.notBlank((String) input.get(subject), "%s is required", subject).strip(),
                                  Validate.notBlank((String) input.get(detail), "%s is required", detail).strip());
     }
