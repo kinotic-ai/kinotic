@@ -114,8 +114,9 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
 
     // the functions the organization's members may call as MCP tools, Kinotic's skills, which the prompt lists as
     // they are when the turn starts, and the tools that read a project's files. A conversation about an application
-    // is the one that application is built in: its turns also commit and deploy, are answered by the model that
-    // builds when the system has one, count against the organization's build budget, and are recorded for review
+    // is the one that application is built in: its turns also commit, deploy and report what Kinotic cannot do and what the user says is wrong, are
+    // answered by the model that builds when the system has one, count against the organization's build budget, and
+    // are recorded for review
     @Override
     protected Future<UseAssistant> assistantFor(OrganizationParticipant caller, UseConversation conversation) {
         String organizationId = caller.getOrganizationId();
@@ -137,6 +138,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                                                            (turn, transcript) -> Future.succeededFuture()));
                          } else {
                              tools.addAll(builderTools.writeTools());
+                             tools.addAll(builderTools.reportTools());
                              String buildPrompt = prompt + "\nThis conversation is about the application " + conversation.getApplicationId()
                                                   + ", which the user is building with you. Find its projects before you read or change its code.\n"
                                                   + buildingPrompt;

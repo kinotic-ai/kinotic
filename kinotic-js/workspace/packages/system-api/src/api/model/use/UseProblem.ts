@@ -2,7 +2,8 @@ import type { UseTurnFlagType } from '@/api/model/use/UseTurnFlagType'
 
 /**
  * One thing that goes wrong in the turns in which applications are built with Kin, as it is told apart from the
- * others: a flag a turn carries, or a tool call that fails in one way.
+ * others: a flag a turn carries, a tool call that fails in one way, or one thing users ask for that Kinotic cannot
+ * do.
  */
 export interface UseProblem {
 
@@ -23,7 +24,8 @@ export interface UseProblem {
 
     /**
      * What the failing call answers, with the names, paths, ids and numbers that differ from one failure to the
-     * next left out; null for a flag.
+     * next left out; for MISSING_FEATURE, what Kinotic cannot do, as the assistant named it; null for any other
+     * flag.
      */
     signature: string | null
 }

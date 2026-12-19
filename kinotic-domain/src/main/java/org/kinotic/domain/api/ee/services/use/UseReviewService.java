@@ -17,8 +17,10 @@ import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UseReviewedConversation;
 import org.kinotic.domain.api.model.use.UseToolFailure;
 import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTurnFlagSeverity;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.use.UseTurnTranscript;
 import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.springframework.stereotype.Component;
@@ -26,7 +28,6 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -36,6 +37,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * The record kept of the conversations in which applications are built with Kin, for the system's reviewers: what
@@ -50,9 +52,6 @@ public class UseReviewService {
     private static final int REVIEW_PAGE_SIZE = 50;
     private static final int MAX_PROBLEM_OCCURRENCES = 20;
     private static final int MAX_SIGNATURE = 160;
-    // a turn with one of these stopped at it; a turn with any other flag went on
-    private static final Set<UseTurnFlagType> STOPPING_FLAGS = EnumSet.of(UseTurnFlagType.CUT_OFF, UseTurnFlagType.STEP_LIMIT,
-                                                                          UseTurnFlagType.FAILED, UseTurnFlagType.NO_REPLY);
     private static final Comparator<UseProblemSummary> MOST_HARMFUL_FIRST =
             Comparator.comparingLong(UseProblemSummary::unrecoveredTurns)
                       .thenComparingLong(UseProblemSummary::conversations)
@@ -128,10 +127,11 @@ public class UseReviewService {
      * its turns, and without the model calls of those turns.
      *
      * @param organizationId the organization whose conversations to return, or null for every organization's
-     * @param flag           the flag a conversation must carry, or null for every conversation
+     * @param flags          the flags of which a conversation must carry at least one; null or empty for every
+     *                       conversation
      */
-    public Future<Page<UseConversationReview>> findReviews(String organizationId, UseTurnFlagType flag, Pageable pageable) {
-        return reviewRepository.findAllAcrossOrganizations(organizationId, flag, pageable);
+    public Future<Page<UseConversationReview>> findReviews(String organizationId, List<UseTurnFlagType> flags, Pageable pageable) {
+        return reviewRepository.findAllAcrossOrganizations(organizationId, flags != null ? flags : List.of(), pageable);
     }
 
     /**
@@ -155,8 +155,10 @@ public class UseReviewService {
 
     /**
      * What went wrong in the turns of every organization's reviewed conversations that started at or after a time:
-     * each flag a turn carries, and each way a tool call failed. A failed call is told apart by its tool and by
-     * what it answered, with the names, paths, ids and numbers of the answer left out.
+     * each flag a turn carries that is a {@link UseTurnFlagType#isProblem() problem}, each way a tool call failed,
+     * and each thing a user asked for that Kinotic cannot do. A failed call is told apart by its tool and by what it
+     * answered, with the names, paths, ids and numbers of the answer left out, and a missing feature by its name. No
+     * turn gets past a missing feature or past a result its user says is wrong.
      *
      * @param since the earliest start of a turn to count
      * @return the problems, those that most turns did not get past first
@@ -173,7 +175,7 @@ public class UseReviewService {
 
     // gives the consumer each review continued at or after the time, a page at a time
     private Future<Void> forEachReviewSince(String organizationId, Date since, int pageNumber, Consumer<UseConversationReview> consumer) {
-        return reviewRepository.findAllAcrossOrganizations(organizationId, null, Pageable.create(pageNumber, REVIEW_PAGE_SIZE, null))
+        return reviewRepository.findAllAcrossOrganizations(organizationId, List.of(), Pageable.create(pageNumber, REVIEW_PAGE_SIZE, null))
                                .compose(page -> {
                                    boolean reachedOlder = page.getContent().size() < REVIEW_PAGE_SIZE;
                                    for (UseConversationReview review : page.getContent()) {
@@ -200,28 +202,40 @@ public class UseReviewService {
                 boolean latestTurn = position == turns.size() - 1;
                 // a problem counts once for the turn, however often it happened in it
                 Map<UseProblem, UseProblemOccurrence> ofTurn = new LinkedHashMap<>();
-                for (UseTurnFlagType flag : turn.getFlags()) {
-                    // each failed call is a problem of its own
-                    if (flag != UseTurnFlagType.TOOL_FAILED) {
-                        ofTurn.put(new UseProblem(flag, null, null, null),
-                                   occurrence(review, position, null, !STOPPING_FLAGS.contains(flag), latestTurn));
-                    }
-                }
                 // a failure that happened again later in the turn replaces the earlier one, so the occurrence says
                 // whether the turn got past the last of them
                 for (UseToolFailure failure : turn.getFailures()) {
                     ofTurn.put(new UseProblem(UseTurnFlagType.TOOL_FAILED, failure.getTool(), failure.getTitle(), signature(failure.getError())),
                                occurrence(review, position, failure.getError(), failure.isRecovered(), latestTurn));
                 }
+                for (UseTurnIssue issue : turn.getIssues()) {
+                    // a missing feature is the same problem wherever it has the same name; what users say is wrong
+                    // with a build differs each time, so those are one problem and each occurrence says what
+                    boolean named = issue.getFlag() == UseTurnFlagType.MISSING_FEATURE;
+                    ofTurn.put(new UseProblem(issue.getFlag(), null, null, named ? issue.getSubject() : null),
+                               occurrence(review, position, named ? issue.getDetail() : issue.getSubject() + ": " + issue.getDetail(),
+                                          recovered(issue.getFlag()), latestTurn));
+                }
+                // a flag whose failed calls or issues are among the turn's problems adds none of its own
+                Set<UseTurnFlagType> detailed = ofTurn.keySet().stream().map(UseProblem::flag).collect(Collectors.toSet());
+                for (UseTurnFlagType flag : turn.getFlags()) {
+                    if (flag.isProblem() && !detailed.contains(flag)) {
+                        ofTurn.put(new UseProblem(flag, null, null, null), occurrence(review, position, null, recovered(flag), latestTurn));
+                    }
+                }
                 ofTurn.forEach((problem, occurrence) -> found.computeIfAbsent(problem, first -> new ArrayList<>()).add(occurrence));
             }
         }
     }
 
-    private static UseProblemOccurrence occurrence(UseConversationReview review, int position, String error, boolean recovered,
+    private static boolean recovered(UseTurnFlagType flag) {
+        return flag.getSeverity() == UseTurnFlagSeverity.RECOVERED;
+    }
+
+    private static UseProblemOccurrence occurrence(UseConversationReview review, int position, String detail, boolean recovered,
                                                    boolean latestTurn) {
         return new UseProblemOccurrence(review.getOrganizationId(), review.getId(), review.getApplicationId(), review.getTitle(),
-                                        position, review.getTurns().get(position).getStarted(), error, recovered, latestTurn);
+                                        position, review.getTurns().get(position).getStarted(), detail, recovered, latestTurn);
     }
 
     // what a failed call answered, without what differs from one failure of the same sort to the next

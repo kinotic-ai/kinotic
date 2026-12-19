@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.ee.repositories;
 
+import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
@@ -26,16 +27,17 @@ public class UseConversationReviewRepository extends AbstractApplicationScopedRe
      * turns, and without the model calls of those turns.
      *
      * @param organizationId the organization whose conversations to return, or null for every organization's
-     * @param flag           the flag a conversation must carry, or null for every conversation
+     * @param flags          the flags of which a conversation must carry at least one; empty for every conversation
      */
-    public Future<Page<UseConversationReview>> findAllAcrossOrganizations(String organizationId, UseTurnFlagType flag,
+    public Future<Page<UseConversationReview>> findAllAcrossOrganizations(String organizationId, List<UseTurnFlagType> flags,
                                                                           Pageable pageable) {
         List<Query> filters = new ArrayList<>();
         if (organizationId != null) {
             filters.add(termFilter("organizationId", organizationId));
         }
-        if (flag != null) {
-            filters.add(termFilter("flags", flag.name()));
+        if (!flags.isEmpty()) {
+            List<FieldValue> names = flags.stream().map(flag -> FieldValue.of(flag.name())).toList();
+            filters.add(Query.of(q -> q.terms(t -> t.field("flags").terms(v -> v.value(names)))));
         }
         return findAll(pageable, b -> {
             if (organizationId != null) {

@@ -31,9 +31,10 @@ export interface UseProblemOccurrence {
     started: string
 
     /**
-     * What the failing tool call answered, its first line; null for a flag.
+     * What this turn adds to the problem: the first line of what the failing tool call answered, or what the
+     * assistant reported the user wanted or said; null for a flag alone.
      */
-    error: string | null
+    detail: string | null
 
     /**
      * Whether the turn got past the problem: a later call of the same tool worked, or the flag is one the turn

@@ -26,11 +26,12 @@ public interface SystemUseReviewService {
      * Each comes with a record of its turns, without the model calls of those turns and without what was said.
      *
      * @param organizationId the organization whose conversations to return, or null for every organization's
-     * @param flag           the flag a conversation must carry, or null for every conversation
+     * @param flags          the flags of which a conversation must carry at least one; null or empty for every
+     *                       conversation
      * @param pageable       the page settings to use
      * @return a page of {@link UseConversationReview}s
      */
-    Future<Page<UseConversationReview>> findReviews(String organizationId, UseTurnFlagType flag, Pageable pageable);
+    Future<Page<UseConversationReview>> findReviews(String organizationId, List<UseTurnFlagType> flags, Pageable pageable);
 
     /**
      * Opens a conversation in which an application is built, with what was said in it.
@@ -55,8 +56,9 @@ public interface SystemUseReviewService {
 
     /**
      * Returns what went wrong in the turns of every organization's builds that started at or after a time: each
-     * flag a turn carries, and each way a tool call failed. A failed call is told apart by its tool and by what it
-     * answered, with the names, paths, ids and numbers of the answer left out.
+     * flag a turn carries that is a {@link UseTurnFlagType#isProblem() problem}, each way a tool call failed, and
+     * each thing a user asked for that Kinotic cannot do. A failed call is told apart by its tool and by what it
+     * answered, with the names, paths, ids and numbers of the answer left out, and a missing feature by its name.
      *
      * @param since the earliest start of a turn to count
      * @return the problems, those that most turns did not get past first

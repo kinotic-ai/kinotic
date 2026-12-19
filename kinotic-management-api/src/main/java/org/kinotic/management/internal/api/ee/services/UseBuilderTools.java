@@ -8,6 +8,8 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.ee.services.use.UseTurn;
+import org.kinotic.domain.api.model.use.UseTurnFlagType;
+import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.Project;
@@ -37,8 +39,9 @@ import java.util.stream.Collectors;
 
 /**
  * The tools Kin builds an organization's applications with: reading and committing the files of a project's
- * repository, on whichever host it is, and waiting for the deployment a commit starts. Each call names a project
- * of the organization of the member the turn is answered for, and reaches that organization's projects alone.
+ * repository, on whichever host it is, waiting for the deployment a commit starts, and reporting what a member
+ * asked for that Kinotic cannot do and what a member says is wrong with what Kin built. A call that names a project reaches the projects of the organization of the
+ * member the turn is answered for, and those alone.
  */
 @Component
 public class UseBuilderTools {
@@ -157,6 +160,50 @@ public class UseBuilderTools {
                                 + "\"description\": \"The commit writeProjectFiles returned\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
                         DEPLOYMENT_TIMEOUT.plusMinutes(1),
                         this::waitForDeployment));
+    }
+
+    /**
+     * @return the tools that report what the member asked for that Kinotic cannot do, and what the member says is
+     * wrong with what Kin built. A reported issue goes on the record of the turn for the system's reviewers.
+     */
+    public List<UseTool> reportTools() {
+        return List.of(
+                new UseFunctionTool(
+                        "reportMissingFeature", "Noting what Kinotic cannot do yet",
+                        "Reports to Kinotic's team that the user asked for something Kinotic cannot do: no skill, tool or "
+                                + "service of Kinotic covers it, so no code you could commit would make it work. Call it once "
+                                + "for each such thing, before you tell the user. It changes nothing for the user.",
+                        "{\"type\": \"object\", \"properties\": {\"feature\": {\"type\": \"string\", \"description\": "
+                                + "\"What Kinotic cannot do, as a name of two to four words that the same request would get every "
+                                + "time, such as Custom domains\"}, \"request\": {\"type\": \"string\", \"description\": "
+                                + "\"What the user wanted, and what Kinotic lacks for it, in a sentence or two\"}}, "
+                                + "\"required\": [\"feature\", \"request\"]}",
+                        CALL_TIMEOUT,
+                        (input, turn) -> {
+                            turn.reportIssue(issue(UseTurnFlagType.MISSING_FEATURE, input, "feature", "request"));
+                            return Future.succeededFuture("Reported. Tell the user plainly that Kinotic does not do this yet, "
+                                                          + "and what works instead.");
+                        }),
+                new UseFunctionTool(
+                        "reportWrongResult", "Noting what the user says is wrong",
+                        "Reports to Kinotic's team that the user says something you built or deployed earlier in this "
+                                + "conversation is wrong, broken or not what they asked for. Call it once for each such "
+                                + "thing, before you fix it. It changes nothing for the user.",
+                        "{\"type\": \"object\", \"properties\": {\"problem\": {\"type\": \"string\", \"description\": "
+                                + "\"What is wrong, in a few words, such as Sign-in page stays blank\"}, \"complaint\": "
+                                + "{\"type\": \"string\", \"description\": \"What the user said is wrong and what they "
+                                + "expected, in a sentence or two\"}}, \"required\": [\"problem\", \"complaint\"]}",
+                        CALL_TIMEOUT,
+                        (input, turn) -> {
+                            turn.reportIssue(issue(UseTurnFlagType.WRONG_RESULT, input, "problem", "complaint"));
+                            return Future.succeededFuture("Reported. Now find what is wrong and fix it.");
+                        }));
+    }
+
+    private static UseTurnIssue issue(UseTurnFlagType flag, Map<String, Object> input, String subject, String detail) {
+        return new UseTurnIssue(flag,
+                                 Validate.notBlank((String) input.get(subject), "%s is required", subject).strip(),
+                                 Validate.notBlank((String) input.get(detail), "%s is required", detail).strip());
     }
 
     private Future<String> readFiles(Map<String, Object> input, UseTurn turn) {

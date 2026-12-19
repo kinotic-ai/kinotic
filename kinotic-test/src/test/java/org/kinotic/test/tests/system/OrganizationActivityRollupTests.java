@@ -214,9 +214,11 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                                                             .setOwnerId("builder")
                                                             .setTitle("Build it");
         Instant now = Instant.now();
-        // recorded in the order they ran: one before the rollup's 30 days, one within them and one within its 7 days
+        // recorded in the order they ran: one before the rollup's 30 days, one within them and one within its 7 days.
+        // The one within the 30 days carries a flag that describes it and is no problem
         await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(40)), 1_000).setFlags(List.of(UseTurnFlagType.FAILED)), List.of()));
-        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(10)), 200), List.of()));
+        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(10)), 200)
+                .setFlags(List.of(UseTurnFlagType.REPEATED_CALL)), List.of()));
         await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofHours(1)), 30).setFlags(List.of(UseTurnFlagType.TOOL_FAILED)), List.of()));
         await(crudServiceTemplate.syncIndex(REVIEW_INDEX));
 

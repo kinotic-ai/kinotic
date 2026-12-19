@@ -2,6 +2,7 @@ import type { UseTurnOutcome } from '@kinotic-ai/app-api'
 import type { UseModelCall } from '@/api/model/use/UseModelCall'
 import type { UseToolFailure } from '@/api/model/use/UseToolFailure'
 import type { UseTurnFlagType } from '@/api/model/use/UseTurnFlagType'
+import type { UseTurnIssue } from '@/api/model/use/UseTurnIssue'
 
 /**
  * What one chat turn did, apart from what was said in it: when it ran, how it ended, each answer the model gave
@@ -33,9 +34,15 @@ export interface UseTurnRecord {
     outcome: UseTurnOutcome
 
     /**
-     * What a reviewer should look at in the turn; empty for a turn that answered with nothing unusual.
+     * What the turn is marked with for a reviewer; empty for a turn that answered with nothing unusual.
      */
     flags: UseTurnFlagType[]
+
+    /**
+     * The issues the assistant reported in the turn: each thing the user asked for that Kinotic cannot do, and each
+     * thing the user said is wrong with what the assistant built; empty for a turn in which it reported none.
+     */
+    issues: UseTurnIssue[]
 
     /**
      * The id of the turn's OpenTelemetry trace, or null when the server records no traces.

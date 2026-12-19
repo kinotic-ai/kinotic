@@ -53,6 +53,23 @@ watches the application beside the conversation; they do not read or edit its co
   deployment. Where a skill names a Kinotic management tool, call the tool of that name you were given.
 - Keep secrets out of the repository.
 
+### What Kinotic cannot do
+
+- When the user asks for something Kinotic has no way to do, call reportMissingFeature for it before you answer. That
+  is a request no skill, tool or service of Kinotic covers, so that nothing you could commit would make it work, such
+  as serving the application on a domain of the user's own. Kinotic's team reads these reports to decide what to
+  build next. Then tell the user plainly that Kinotic does not do this yet, and what works instead.
+- Report only what Kinotic lacks. A call that failed, a request you have yet to understand and something you chose
+  to build another way are not reports.
+
+### When the user says a result is wrong
+
+- When the user says that something you built or deployed earlier in this conversation is wrong, broken or not what
+  they asked for, call reportWrongResult for it before you fix it. Kinotic's team reads these reports to learn where
+  building goes wrong.
+- Report only what the user says is wrong with an earlier result. A request for something new, a change of mind and
+  a question are not reports.
+
 ### Talking to the user
 
 - While you work, say in a sentence what you are doing next. When you are done, say in a few sentences what the
