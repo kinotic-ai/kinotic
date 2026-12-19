@@ -30,11 +30,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 
 /**
  * The hourly sync of every organization's members to HubSpot as a system job, leaving out every organization whose
- * name contains "test" in any case. A run makes each enabled member who
+ * name has the word "test", "tests" or "testing" in any case, a word being a run of letters. A run makes each enabled member who
  * has signed in a HubSpot contact in the lifecycle stage {@code lead}, found by its email, with the organization as
  * its company. It sends each member's email address and display name and the organization's name. A run sends nothing while the system's {@link FeatureFlag#KINOTIC_CLOUD} flag is off or
  * {@code kinotic.systemApi.hubSpot.accessToken} is unset, and stops sending once the flag is turned off. A run that
@@ -54,8 +56,10 @@ public class HubSpotContactSyncJob {
     // one after another
     private static final int ORGANIZATION_PAGE_SIZE = 20;
     private static final long REQUEST_TIMEOUT_MS = 30_000;
-    // an organization whose name holds this word, in any case, is a test organization and is never sent
-    private static final String TEST_ORGANIZATION_WORD = "test";
+    // the words that mark a test organization; a name is split into words at every character that is not a letter,
+    // so "navid-test2" holds "test" and "Contest Co" does not
+    private static final Set<String> TEST_ORGANIZATION_WORDS = Set.of("test", "tests", "testing");
+    private static final Pattern NON_LETTERS = Pattern.compile("\\P{L}+");
 
     private final KinoticSystemApiProperties properties;
     private final FeatureFlagService featureFlagService;
@@ -136,7 +140,8 @@ public class HubSpotContactSyncJob {
 
     private static boolean isTestOrganization(Organization organization) {
         return organization.getName() != null
-               && organization.getName().toLowerCase(Locale.ROOT).contains(TEST_ORGANIZATION_WORD);
+               && NON_LETTERS.splitAsStream(organization.getName().toLowerCase(Locale.ROOT))
+                             .anyMatch(TEST_ORGANIZATION_WORDS::contains);
     }
 
     /** Completes with the number of the organization's members sent. */
