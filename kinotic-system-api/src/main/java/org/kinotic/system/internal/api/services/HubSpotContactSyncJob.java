@@ -42,8 +42,7 @@ import java.util.regex.Pattern;
  * organization's name as its company; a person who is a member of several organizations gets the organization they
  * joined first. It sends each member's email address and display name and the organization's name. A run sends
  * nothing while the system's {@link FeatureFlag#KINOTIC_CLOUD} flag is off or
- * {@code kinotic.systemApi.hubSpot.accessToken} is unset, and sends no further batch once the flag is turned off. A
- * batch HubSpot refuses does not stop the batches after it, and the run fails once they are sent, saying how many
+ * {@code kinotic.systemApi.hubSpot.accessToken} is unset. A batch HubSpot refuses does not stop the batches after it, and the run fails once they are sent, saying how many
  * contacts were refused. An operator can run it ahead of the schedule.
  */
 @Slf4j
@@ -97,7 +96,7 @@ public class HubSpotContactSyncJob {
         if (accessToken == null || accessToken.isBlank()) {
             return Future.succeededFuture(0L);
         }
-        return isKinoticCloud().compose(enabled -> {
+        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD).compose(enabled -> {
             Future<Long> ret;
             if (enabled) {
                 Map<String, String> organizationNames = new HashMap<>();
@@ -176,32 +175,19 @@ public class HubSpotContactSyncJob {
         });
     }
 
-    // The flag is read again before every batch, so turning kinotic.cloud off stops a run before its next request
+    // A batch HubSpot refuses does not stop the batches after it
     private Future<Void> sendBatch(List<OrganizationParticipantIdentity> batch,
                                    Map<String, String> organizationNames,
                                    String accessToken,
                                    AtomicLong sent,
                                    AtomicLong refused) {
-        return isKinoticCloud().compose(enabled -> {
-            Future<Void> ret;
-            if (enabled) {
-                // a batch HubSpot refuses does not stop the batches after it
-                ret = upsertContacts(batch, organizationNames, accessToken)
-                        .onSuccess(v -> sent.addAndGet(batch.size()))
-                        .recover(err -> {
-                            log.warn("HubSpot refused a batch of {} contacts: {}", batch.size(), err.getMessage());
-                            refused.addAndGet(batch.size());
-                            return Future.succeededFuture();
-                        });
-            } else {
-                ret = Future.succeededFuture();
-            }
-            return ret;
-        });
-    }
-
-    private Future<Boolean> isKinoticCloud() {
-        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
+        return upsertContacts(batch, organizationNames, accessToken)
+                .onSuccess(v -> sent.addAndGet(batch.size()))
+                .recover(err -> {
+                    log.warn("HubSpot refused a batch of {} contacts: {}", batch.size(), err.getMessage());
+                    refused.addAndGet(batch.size());
+                    return Future.succeededFuture();
+                });
     }
 
     private static boolean isTestOrganization(Organization organization) {
