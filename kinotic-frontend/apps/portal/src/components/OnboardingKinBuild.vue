@@ -224,6 +224,7 @@ async function build(): Promise<void> {
       primaryUiUrl: null,
       useEnabled: false,
       deleting: false,
+      created: null,
       updated: null
     }
     const application = await Kinotic.applications.createSync(applicationData)
