@@ -4,7 +4,7 @@
     <div v-if="turn.message" class="flex flex-col items-end gap-1.5">
       <div class="text-xs text-muted-color">
         <span class="font-semibold text-surface-900 dark:text-surface-0">{{ memberName }}</span>
-        <span class="ml-2">{{ DatetimeUtil.formatDate(turn.record.started) }}</span>
+        <span v-if="turn.sent" class="ml-2">{{ DatetimeUtil.formatDate(turn.sent) }}</span>
       </div>
       <div class="max-h-48 max-w-[80%] overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tr-md bg-primary-50 px-4 py-2.5 text-sm text-surface-950 dark:bg-primary-500/15 dark:text-surface-0">{{ turn.message }}</div>
     </div>
@@ -13,21 +13,21 @@
     <div class="flex max-w-[88%] flex-col gap-2">
       <div class="text-xs text-muted-color">
         <span class="font-semibold text-surface-900 dark:text-surface-0">Kin</span>
-        <span class="ml-2">worked {{ formatSpan(turn.durationMs) }}, {{ plural(turn.record.modelCalls.length, 'answer') }}, {{ plural(turn.record.toolCalls, 'tool call') }}</span>
+        <span v-if="turn.record" class="ml-2">worked {{ formatSpan(turn.durationMs) }}, {{ plural(turn.record.modelCalls.length, 'answer') }}, {{ plural(turn.record.toolCalls, 'tool call') }}</span>
       </div>
 
-      <div class="rounded-xl border border-surface-200 px-3 py-3 dark:border-surface-700">
+      <div v-if="turn.record || turn.events.length" class="rounded-xl border border-surface-200 px-3 py-3 dark:border-surface-700">
         <!-- where the turn's time went -->
-        <div class="flex h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
+        <div v-if="timeParts.length" class="flex h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
           <div v-for="part in timeParts" :key="part.label" :class="part.bar" :style="{ width: `${part.share}%` }" />
         </div>
-        <div class="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-color">
+        <div v-if="timeParts.length" class="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-color">
           <span v-for="part in timeParts" :key="part.label" class="flex items-center gap-1.5">
             <span :class="['h-2 w-2 rounded-full', part.bar]" />{{ part.label }} {{ formatSpan(part.ms) }}
           </span>
         </div>
 
-        <div class="mb-2 mt-4 flex items-center gap-3 text-xs">
+        <div :class="['mb-2 flex items-center gap-3 text-xs', timeParts.length ? 'mt-4' : '']">
           <span class="font-semibold uppercase tracking-wider text-muted-color">{{ showAll ? 'Every step' : 'Key steps' }}</span>
           <span class="text-muted-color">{{ shown.length }} of {{ turn.events.length }}</span>
           <button v-if="keyEvents.length < turn.events.length" type="button" class="cursor-pointer text-primary hover:underline"
@@ -91,7 +91,7 @@
       <p v-else class="m-0 text-sm font-medium text-red-700 dark:text-red-400">Kin sent no reply. The turn ended here.</p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-surface-100 pt-3 text-xs text-muted-color dark:border-surface-800">
+    <div v-if="turn.record" class="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-surface-100 pt-3 text-xs text-muted-color dark:border-surface-800">
       <span class="font-mono">{{ turn.record.model ?? 'no model' }}</span>
       <span>
         {{ formatTokens(turn.record.inputTokens) }} input, {{ formatTokens(turn.record.cacheReadTokens) }} from cache,
@@ -165,8 +165,8 @@ const timeParts = computed(() => {
 
 // Kin's turns are traced by the management server, whose traces the system's Observability reads
 const tracePath = computed(() => ({
-  path: `/observability/traces/${props.turn.record.traceId}`,
-  query: traceWindowQuery({ start: Date.parse(props.turn.record.started) - 60_000, end: Date.parse(props.turn.record.ended) + 60_000 })
+  path: `/observability/traces/${props.turn.record?.traceId}`,
+  query: traceWindowQuery({ start: Date.parse(props.turn.record?.started ?? '') - 60_000, end: Date.parse(props.turn.record?.ended ?? '') + 60_000 })
 }))
 
 function hasProblem(step: ReviewedStep): boolean {
