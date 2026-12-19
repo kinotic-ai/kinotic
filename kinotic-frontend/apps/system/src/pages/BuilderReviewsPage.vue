@@ -46,15 +46,16 @@
             <template #item.turns="{ item }">
               <TableChip :icon="MessagesSquare">
                 {{ plural(item.turns, 'turn') }}
-                <span v-if="item.flaggedTurns" class="font-semibold text-red-600 dark:text-red-400"
-                      v-tooltip.top="item.endedFlagged ? 'The conversation\'s latest turn is flagged, so the member was left with a problem' : undefined">
-                  · {{ item.flaggedTurns }} flagged{{ item.endedFlagged ? ', including the last' : '' }}
-                </span>
+                <span v-if="item.flaggedTurns" class="font-semibold text-red-600 dark:text-red-400">· {{ item.flaggedTurns }} flagged</span>
               </TableChip>
             </template>
 
             <template #item.lastOutcome="{ item }">
-              <Tag :value="outcomeLabel(item.lastOutcome)" :severity="outcomeSeverity(item.lastOutcome)" />
+              <span class="inline-flex items-center gap-1.5">
+                <Tag :value="outcomeLabel(item.lastOutcome)" :severity="outcomeSeverity(item.lastOutcome)" />
+                <Flag v-if="item.endedFlagged" :size="14" :stroke-width="2" class="shrink-0 fill-red-500 text-red-500"
+                      v-tooltip.top="'The conversation ended on a flagged turn'" aria-label="Ended on a flagged turn" />
+              </span>
             </template>
 
             <template #item.flags="{ item }">

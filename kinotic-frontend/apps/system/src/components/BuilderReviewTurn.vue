@@ -21,7 +21,7 @@
         <span class="min-w-0"><span class="font-semibold text-surface-900 dark:text-surface-0">{{ finding.title }}</span>
           <span class="ml-2 break-words text-surface-700 dark:text-surface-200">{{ finding.detail }}</span></span>
       </li>
-      <li v-for="note in turn.notes" :key="note.label" class="flex items-start gap-2 text-muted-color">
+      <li v-for="(note, index) in turn.notes" :key="`note-${index}`" class="flex items-start gap-2 text-muted-color">
         <Info :size="13" :stroke-width="2" class="mt-0.5 shrink-0" aria-hidden="true" />
         <span class="min-w-0"><span class="font-semibold">{{ note.label }}</span><span class="ml-2 break-words">{{ note.detail }}. Not a flag.</span></span>
       </li>

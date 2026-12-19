@@ -457,10 +457,10 @@ function reviewStep(step: UseStep, title: string | null, whole: boolean): Review
 
 // what a flag says about the turn that carries it, with what the turn's record adds
 function flagDetail(flag: UseTurnFlagType, turn: number, record: UseTurnRecord): string {
-    const reports = record.reports.filter(report => report.flag === flag)
+    const issues = record.issues.filter(issue => issue.flag === flag)
     let ret = FLAGS[flag].description
-    if (reports.length) {
-        ret = `${ret}: ${reports.map(report => `${report.subject} (${report.detail})`).join('; ')}`
+    if (issues.length) {
+        ret = `${ret}: ${issues.map(issue => `${issue.subject} (${issue.detail})`).join('; ')}`
     } else if (flag === UseTurnFlagType.CONTINUED && turn > 1) {
         ret = `The member only told Kin to carry on, so turn ${turn - 1} stopped before its work was done`
     }
@@ -522,7 +522,10 @@ function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], 
     if (said.size && last?.said) {
         last.said = undefined
     }
-    const problems = steps.filter(step => step.problem)
+    // a failed call the record says Kin got past is told as a note, as the server leaves it unflagged; the record
+    // lists its failures in the order the calls failed
+    const recovered = steps.filter(step => step.step.failed).filter((_, index) => record?.failures[index]?.recovered)
+    const problems = steps.filter(step => step.problem && !recovered.includes(step))
     const repeats = steps.filter(step => step.repeated)
     const findings: ReviewFinding[] = [
         // a flag for failed tool calls is told by the calls themselves when the reply kept them
@@ -551,7 +554,7 @@ function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], 
             label: FLAGS[flag].label,
             detail: flag === UseTurnFlagType.REPEATED_CALL && repeats.length
                 ? `${FLAGS[flag].description}: ${[...new Set(repeats.map(step => step.label))].join(', ')}` : FLAGS[flag].description
-        })),
+        })).concat(recovered.map(step => ({ label: `${step.label}, and Kin got past it`, detail: step.detail }))),
         severity: SEVERITY_ORDER.find(severity => findings.some(finding => finding.severity === severity)) ?? 'success',
         durationMs,
         time: { model, tools, deployment, other: Math.max(0, durationMs - model - tools - deployment) },
