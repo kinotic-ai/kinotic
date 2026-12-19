@@ -45,9 +45,19 @@ deploy() {
     printf '{"commitSha":"%s"}\n' "$tree" > "$FRONTEND/apps/$app/dist/version.json"
   fi
   echo "==> Uploading $app to sites/$hostname/"
+  local dist="$FRONTEND/apps/$app/dist" assets entry
+  # index.html goes up after the assets it references, so a page loaded mid-upload never gets a 404 for them
+  assets=$(mktemp -d)
+  rsync -a --exclude /index.html --exclude /version.json "$dist/" "$assets/"
   az storage blob upload-batch --auth-mode login --account-name "$account" \
     --destination sites --destination-path "$hostname" \
-    --source "$FRONTEND/apps/$app/dist" --overwrite --only-show-errors --no-progress >/dev/null 2>&1
+    --source "$assets" --overwrite --only-show-errors --no-progress >/dev/null 2>&1
+  rm -rf "$assets"
+  for entry in index.html:text/html version.json:application/json; do
+    az storage blob upload --auth-mode login --account-name "$account" \
+      --container-name sites --name "$hostname/${entry%%:*}" --content-type "${entry#*:}" \
+      --file "$dist/${entry%%:*}" --overwrite --only-show-errors --no-progress >/dev/null 2>&1
+  done
 }
 
 portal_hostname=$(terraform -chdir="$ROOT" output -raw portal_hostname)
