@@ -1,1 +1,0 @@
-{"id":"b434c8a209ae286cde445614f6033627.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.CompositeTypeTest.whenUpdateMergesIntoAbsentObject_thenObjectCreated","name":"whenUpdateMergesIntoAbsentObject_thenObjectCreated()","status":"passed","testResultsByEnv":{"default":"521ed361abcc8c972a2fe75c95a9c38a"}}

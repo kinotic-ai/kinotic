@@ -1,0 +1,1 @@
+{"id":"4858e837c7c6699f9ca113313376767a.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.domain.api.ee.services.use.UseServiceToolTest.neverCallsADeclinedFunctionThatBecameReadOnlyWhileItWaited","name":"neverCallsADeclinedFunctionThatBecameReadOnlyWhileItWaited()","status":"passed","testResultsByEnv":{"default":"4df2af0003c89c26965b3c1404e3ec0b"}}
