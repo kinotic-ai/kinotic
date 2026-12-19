@@ -73,6 +73,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
 
     // a message the served model answers by committing to a project the organization does not have
     private static final String CHANGE_CODE = "Turn the title blue";
+    private static final String OWN_DOMAIN = "Serve it on my own domain";
 
     // a message the served model answers by acknowledging an alert, which changes something
     private static final String ACKNOWLEDGE = "Acknowledge the disk alert";
@@ -102,6 +103,8 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         modelCallsTool(CHANGE_CODE, "writeProjectFiles",
                        "{\\\"projectId\\\":\\\"no-such-project\\\",\\\"message\\\":\\\"Blue title\\\","
                        + "\\\"files\\\":[{\\\"path\\\":\\\"a.css\\\",\\\"content\\\":\\\"h1{}\\\"}]}");
+        modelCallsTool(OWN_DOMAIN, "reportMissingFeature",
+                       "{\\\"feature\\\":\\\"Custom domains\\\",\\\"request\\\":\\\"Serve the application on a domain of their own\\\"}");
         modelCallsTool(ACKNOWLEDGE,
                        KinoticUtil.mcpToolName(DomainUtil.MANAGEMENT_API_ZONE + "~" + AlertService.class.getName(), "acknowledge"),
                        "{\\\"alertId\\\":\\\"no-such-alert\\\"}");
@@ -286,6 +289,53 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
     }
 
     @Test
+    public void aMessageSentAgainAfterItsReplyIsFlagged() throws Exception {
+        OrganizationParticipant member = member();
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+        UseConversation building = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+
+        turn(member, () -> useService.chat(building.getId(), OWN_DOMAIN));
+        turn(member, () -> useService.chat(building.getId(), OWN_DOMAIN));
+
+        List<UseTurnRecord> turns = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))).review().getTurns(),
+                found -> found.size() == 2);
+        assertFalse(turns.getFirst().getFlags().contains(UseTurnFlagType.RETRIED));
+        assertTrue(turns.getLast().getFlags().contains(UseTurnFlagType.RETRIED));
+    }
+
+    @Test
+    public void aTurnThatReportsWhatKinoticCannotDoIsFlagged() throws Exception {
+        OrganizationParticipant member = member();
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+        UseConversation building = await(runAs(member, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+
+        turn(member, () -> useService.chat(building.getId(), OWN_DOMAIN));
+
+        UseTurnRecord turn = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.readConversation(TEST_ORG_ID, building.getId()))),
+                found -> true).review().getTurns().getFirst();
+        assertEquals(List.of("Custom domains"), turn.getMissingFeatures());
+        assertEquals(List.of(UseTurnFlagType.MISSING_FEATURE), turn.getFlags());
+
+        // the missing feature is a problem of the builds under its name, which no turn gets past
+        UseProblemOccurrence occurrence = eventually(
+                () -> await(runAs(REVIEWER, () -> reviewService.findProblems(new Date(0)))).stream()
+                        .filter(summary -> summary.problem().flag() == UseTurnFlagType.MISSING_FEATURE
+                                           && "Custom domains".equals(summary.problem().signature()))
+                        .flatMap(summary -> summary.occurrences().stream())
+                        .filter(found -> found.conversationId().equals(building.getId()))
+                        .findFirst().orElse(null),
+                Objects::nonNull);
+        assertEquals(0, occurrence.turn());
+        assertFalse(occurrence.recovered());
+    }
+
+    @Test
     public void aSystemUserReviewsTheConversationsApplicationsAreBuiltIn() throws Exception {
         OrganizationParticipant member = member();
         Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
@@ -348,7 +398,8 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         assertTrue(occurrence.latestTurn());
 
         List<String> flagged = eventually(
-                () -> await(runAs(REVIEWER, () -> reviewService.findReviews(TEST_ORG_ID, UseTurnFlagType.TOOL_FAILED, Pageable.ofSize(100))))
+                () -> await(runAs(REVIEWER, () -> reviewService.findReviews(
+                        TEST_ORG_ID, List.of(UseTurnFlagType.STEP_LIMIT, UseTurnFlagType.TOOL_FAILED), Pageable.ofSize(100))))
                         .getContent().stream().map(UseConversationReview::getId).toList(),
                 found -> found.contains(building.getId()));
         // a conversation about the organization is no build, and is not there to review

@@ -1,5 +1,6 @@
 /**
- * Something about a chat turn that a person reviewing conversations should look at.
+ * Something a chat turn is marked with for a person reviewing conversations. A flag that is a problem says
+ * something went wrong in the turn; any other flag describes how the turn went.
  */
 export enum UseTurnFlagType {
     /** The turn stopped because the model's answers kept reaching its output limit. */
@@ -12,12 +13,29 @@ export enum UseTurnFlagType {
     ANSWER_CUT_OFF = 'ANSWER_CUT_OFF',
     /** A tool call failed, timed out or named a tool the assistant was not offered. */
     TOOL_FAILED = 'TOOL_FAILED',
-    /** The assistant called the same tool with the same arguments more than once. */
+    /** The assistant reported that the user asked for something Kinotic cannot do. */
+    MISSING_FEATURE = 'MISSING_FEATURE',
+    /** The assistant called the same tool with the same arguments more than once. Describes the turn, and is no problem. */
     REPEATED_CALL = 'REPEATED_CALL',
-    /** The user sent again a message whose turn had recorded no reply. */
+    /** The user sent the message of the turn before again, as a user does when that turn recorded no reply or its reply did not give them what they asked for. */
     RETRIED = 'RETRIED',
-    /** The user's message only told the assistant to carry on. */
+    /** The user's message only told the assistant to carry on, as a user does when the turn before stopped before its work was done. */
     CONTINUED = 'CONTINUED',
     /** The turn ended without the assistant saying anything. */
     NO_REPLY = 'NO_REPLY'
 }
+
+/**
+ * The flags that say something went wrong in a turn. A turn that carries one of them is a flagged turn.
+ */
+export const USE_PROBLEM_FLAGS: readonly UseTurnFlagType[] = [
+    UseTurnFlagType.CUT_OFF,
+    UseTurnFlagType.STEP_LIMIT,
+    UseTurnFlagType.FAILED,
+    UseTurnFlagType.ANSWER_CUT_OFF,
+    UseTurnFlagType.TOOL_FAILED,
+    UseTurnFlagType.MISSING_FEATURE,
+    UseTurnFlagType.RETRIED,
+    UseTurnFlagType.CONTINUED,
+    UseTurnFlagType.NO_REPLY
+]

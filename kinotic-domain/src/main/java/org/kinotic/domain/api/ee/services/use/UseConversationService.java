@@ -315,6 +315,12 @@ public class UseConversationService {
         UseMessage last = messages.isEmpty() ? null : messages.getLast();
         // a turn that failed recorded its message and no reply, so the same message sent again is that turn retried
         boolean retried = last != null && last.getRole() == UseMessageRole.USER && message.equals(last.getText());
+        // the same message sent after a reply says the reply did not give the user what they asked for
+        boolean sentAgain = messages.reversed().stream()
+                                    .filter(earlier -> earlier.getRole() == UseMessageRole.USER)
+                                    .findFirst()
+                                    .map(earlier -> message.equals(earlier.getText()))
+                                    .orElse(false);
         if (!retried) {
             if (last != null) {
                 // the user wrote on in place of deciding, so the action the reply waited on is never taken
@@ -325,7 +331,7 @@ public class UseConversationService {
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
-        return runTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, retried, assistant);
+        return runTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, sentAgain, assistant);
     }
 
     // starts the turn that carries the conversation's last reply on from the user's decision on the action it waits on
@@ -348,7 +354,7 @@ public class UseConversationService {
     // runs a turn of the conversation and releases the conversation when it ends. The turn answers the message, which
     // is the conversation's last, or with no message carries the conversation's last reply on from the decision the
     // turn was given.
-    private Flux<UseEvent> runTurn(UseConversation conversation, UseTurn turn, String message, boolean retried,
+    private Flux<UseEvent> runTurn(UseConversation conversation, UseTurn turn, String message, boolean sentAgain,
                                    Function<UseConversation, Future<UseAssistant>> assistant) {
         ScopedParticipant participant = turn.getParticipant();
         List<UseMessage> messages = conversation.getMessages();
@@ -457,7 +463,7 @@ public class UseConversationService {
                         if (messages.getLast().getRole() == UseMessageRole.ASSISTANT && messages.size() - 1 > messageIndex) {
                             record.setReplyIndex(messages.size() - 1);
                         }
-                        record.setFlags(flags(record, turn.steps(), message, retried, reply.isEmpty()));
+                        record.setFlags(flags(record, turn.steps(), message, sentAgain, reply.isEmpty()));
                         return recordTurn(key, record, turn.transcript(), answeredBy.get());
                     }))
                     .doOnTerminate(() -> {
@@ -498,8 +504,8 @@ public class UseConversationService {
         return ret;
     }
 
-    // what a reviewer should look at in the turn
-    private static List<UseTurnFlagType> flags(UseTurnRecord record, List<UseStep> steps, String message, boolean retried,
+    // what the turn is marked with for a reviewer
+    private static List<UseTurnFlagType> flags(UseTurnRecord record, List<UseStep> steps, String message, boolean sentAgain,
                                                boolean silent) {
         List<UseTurnFlagType> ret = new ArrayList<>();
         switch (record.getOutcome()) {
@@ -514,11 +520,14 @@ public class UseConversationService {
         if (steps.stream().anyMatch(UseStep::isFailed)) {
             ret.add(UseTurnFlagType.TOOL_FAILED);
         }
+        if (!record.getMissingFeatures().isEmpty()) {
+            ret.add(UseTurnFlagType.MISSING_FEATURE);
+        }
         // a step keeps only the start of its arguments, so two long calls that differ past it count as the same
         if (steps.stream().map(step -> step.getTool() + " " + step.getInput()).distinct().count() < steps.size()) {
             ret.add(UseTurnFlagType.REPEATED_CALL);
         }
-        if (retried) {
+        if (sentAgain) {
             ret.add(UseTurnFlagType.RETRIED);
         }
         if (CONTINUE_MESSAGE.equalsIgnoreCase(StringUtils.strip(message, " .!\"'"))) {

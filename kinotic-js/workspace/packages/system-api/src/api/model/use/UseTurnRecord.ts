@@ -33,9 +33,15 @@ export interface UseTurnRecord {
     outcome: UseTurnOutcome
 
     /**
-     * What a reviewer should look at in the turn; empty for a turn that answered with nothing unusual.
+     * What the turn is marked with for a reviewer; empty for a turn that answered with nothing unusual.
      */
     flags: UseTurnFlagType[]
+
+    /**
+     * What the user asked for in the turn that Kinotic cannot do, each named as the assistant reported it; empty
+     * for a turn in which it reported none.
+     */
+    missingFeatures: string[]
 
     /**
      * The id of the turn's OpenTelemetry trace, or null when the server records no traces.

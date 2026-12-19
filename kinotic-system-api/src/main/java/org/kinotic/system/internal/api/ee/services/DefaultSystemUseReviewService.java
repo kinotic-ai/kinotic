@@ -23,8 +23,8 @@ public class DefaultSystemUseReviewService implements SystemUseReviewService {
     private final UseReviewService reviewService;
 
     @Override
-    public Future<Page<UseConversationReview>> findReviews(String organizationId, UseTurnFlagType flag, Pageable pageable) {
-        return reviewService.findReviews(organizationId, flag, pageable);
+    public Future<Page<UseConversationReview>> findReviews(String organizationId, List<UseTurnFlagType> flags, Pageable pageable) {
+        return reviewService.findReviews(organizationId, flags, pageable);
     }
 
     @Override

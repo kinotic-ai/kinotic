@@ -37,8 +37,9 @@ import java.util.stream.Collectors;
 
 /**
  * The tools Kin builds an organization's applications with: reading and committing the files of a project's
- * repository, on whichever host it is, and waiting for the deployment a commit starts. Each call names a project
- * of the organization of the member the turn is answered for, and reaches that organization's projects alone.
+ * repository, on whichever host it is, waiting for the deployment a commit starts, and reporting what a member
+ * asked for that Kinotic cannot do. A call that names a project reaches the projects of the organization of the
+ * member the turn is answered for, and those alone.
  */
 @Component
 public class UseBuilderTools {
@@ -157,6 +158,29 @@ public class UseBuilderTools {
                                 + "\"description\": \"The commit writeProjectFiles returned\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
                         DEPLOYMENT_TIMEOUT.plusMinutes(1),
                         this::waitForDeployment));
+    }
+
+    /**
+     * @return the tool that reports what the member asked for that Kinotic cannot do, which goes on the record of
+     * the turn for the system's reviewers
+     */
+    public UseTool missingFeatureTool() {
+        return new UseFunctionTool(
+                "reportMissingFeature", "Noting what Kinotic cannot do yet",
+                "Reports to Kinotic's team that the user asked for something Kinotic cannot do: no skill, tool or "
+                        + "service of Kinotic covers it, so no code you could commit would make it work. Call it once "
+                        + "for each such thing, before you tell the user. It changes nothing for the user.",
+                "{\"type\": \"object\", \"properties\": {\"feature\": {\"type\": \"string\", \"description\": "
+                        + "\"What Kinotic cannot do, as a name of two to four words that the same request would get every "
+                        + "time, such as Custom domains\"}, \"request\": {\"type\": \"string\", \"description\": "
+                        + "\"What the user wanted, and what Kinotic lacks for it, in a sentence or two\"}}, "
+                        + "\"required\": [\"feature\", \"request\"]}",
+                CALL_TIMEOUT,
+                (input, turn) -> {
+                    turn.reportMissingFeature(Validate.notBlank((String) input.get("feature"), "feature is required").strip());
+                    return Future.succeededFuture("Reported. Tell the user plainly that Kinotic does not do this yet, "
+                                                  + "and what works instead.");
+                });
     }
 
     private Future<String> readFiles(Map<String, Object> input, UseTurn turn) {

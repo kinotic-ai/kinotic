@@ -53,6 +53,9 @@ public class UseReviewService {
     // a turn with one of these stopped at it; a turn with any other flag went on
     private static final Set<UseTurnFlagType> STOPPING_FLAGS = EnumSet.of(UseTurnFlagType.CUT_OFF, UseTurnFlagType.STEP_LIMIT,
                                                                           UseTurnFlagType.FAILED, UseTurnFlagType.NO_REPLY);
+    // a turn with one of these has a problem for each failed call or missing feature it recorded, in place of one
+    // for the flag
+    private static final Set<UseTurnFlagType> DETAILED_FLAGS = EnumSet.of(UseTurnFlagType.TOOL_FAILED, UseTurnFlagType.MISSING_FEATURE);
     private static final Comparator<UseProblemSummary> MOST_HARMFUL_FIRST =
             Comparator.comparingLong(UseProblemSummary::unrecoveredTurns)
                       .thenComparingLong(UseProblemSummary::conversations)
@@ -128,10 +131,11 @@ public class UseReviewService {
      * its turns, and without the model calls of those turns.
      *
      * @param organizationId the organization whose conversations to return, or null for every organization's
-     * @param flag           the flag a conversation must carry, or null for every conversation
+     * @param flags          the flags of which a conversation must carry at least one; null or empty for every
+     *                       conversation
      */
-    public Future<Page<UseConversationReview>> findReviews(String organizationId, UseTurnFlagType flag, Pageable pageable) {
-        return reviewRepository.findAllAcrossOrganizations(organizationId, flag, pageable);
+    public Future<Page<UseConversationReview>> findReviews(String organizationId, List<UseTurnFlagType> flags, Pageable pageable) {
+        return reviewRepository.findAllAcrossOrganizations(organizationId, flags != null ? flags : List.of(), pageable);
     }
 
     /**
@@ -155,8 +159,10 @@ public class UseReviewService {
 
     /**
      * What went wrong in the turns of every organization's reviewed conversations that started at or after a time:
-     * each flag a turn carries, and each way a tool call failed. A failed call is told apart by its tool and by
-     * what it answered, with the names, paths, ids and numbers of the answer left out.
+     * each flag a turn carries that is a {@link UseTurnFlagType#isProblem() problem}, each way a tool call failed,
+     * and each thing a user asked for that Kinotic cannot do. A failed call is told apart by its tool and by what it
+     * answered, with the names, paths, ids and numbers of the answer left out, and a missing feature by its name. No
+     * turn gets past a missing feature.
      *
      * @param since the earliest start of a turn to count
      * @return the problems, those that most turns did not get past first
@@ -173,7 +179,7 @@ public class UseReviewService {
 
     // gives the consumer each review continued at or after the time, a page at a time
     private Future<Void> forEachReviewSince(String organizationId, Date since, int pageNumber, Consumer<UseConversationReview> consumer) {
-        return reviewRepository.findAllAcrossOrganizations(organizationId, null, Pageable.create(pageNumber, REVIEW_PAGE_SIZE, null))
+        return reviewRepository.findAllAcrossOrganizations(organizationId, List.of(), Pageable.create(pageNumber, REVIEW_PAGE_SIZE, null))
                                .compose(page -> {
                                    boolean reachedOlder = page.getContent().size() < REVIEW_PAGE_SIZE;
                                    for (UseConversationReview review : page.getContent()) {
@@ -201,8 +207,7 @@ public class UseReviewService {
                 // a problem counts once for the turn, however often it happened in it
                 Map<UseProblem, UseProblemOccurrence> ofTurn = new LinkedHashMap<>();
                 for (UseTurnFlagType flag : turn.getFlags()) {
-                    // each failed call is a problem of its own
-                    if (flag != UseTurnFlagType.TOOL_FAILED) {
+                    if (flag.isProblem() && !DETAILED_FLAGS.contains(flag)) {
                         ofTurn.put(new UseProblem(flag, null, null, null),
                                    occurrence(review, position, null, !STOPPING_FLAGS.contains(flag), latestTurn));
                     }
@@ -212,6 +217,10 @@ public class UseReviewService {
                 for (UseToolFailure failure : turn.getFailures()) {
                     ofTurn.put(new UseProblem(UseTurnFlagType.TOOL_FAILED, failure.getTool(), failure.getTitle(), signature(failure.getError())),
                                occurrence(review, position, failure.getError(), failure.isRecovered(), latestTurn));
+                }
+                for (String feature : turn.getMissingFeatures()) {
+                    ofTurn.put(new UseProblem(UseTurnFlagType.MISSING_FEATURE, null, null, feature),
+                               occurrence(review, position, null, false, latestTurn));
                 }
                 ofTurn.forEach((problem, occurrence) -> found.computeIfAbsent(problem, first -> new ArrayList<>()).add(occurrence));
             }

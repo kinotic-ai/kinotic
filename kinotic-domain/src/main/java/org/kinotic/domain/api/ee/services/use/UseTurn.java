@@ -82,6 +82,7 @@ public class UseTurn {
     private final List<UseStep> steps = new CopyOnWriteArrayList<>();
     private final List<UseTranscriptEntry> transcript = new CopyOnWriteArrayList<>();
     private final List<UseModelCall> modelCalls = new CopyOnWriteArrayList<>();
+    private final List<String> missingFeatures = new CopyOnWriteArrayList<>();
     private final Instant started = Instant.now();
 
     /**
@@ -224,6 +225,15 @@ public class UseTurn {
         }
     }
 
+    /**
+     * Records that the user asked in the turn for something Kinotic cannot do.
+     *
+     * @param feature what Kinotic cannot do, named in a few words
+     */
+    public void reportMissingFeature(String feature) {
+        missingFeatures.add(feature);
+    }
+
     // the call goes into the transcript whole and into the steps with the start of its arguments and of its answer
     void recordStep(UseTranscriptEntry call) {
         transcript.add(call);
@@ -259,6 +269,7 @@ public class UseTurn {
                                   .setModel(model)
                                   .setToolCalls(steps.size())
                                   .setFailures(failures())
+                                  .setMissingFeatures(List.copyOf(missingFeatures))
                                   .setInputTokens(usage.input())
                                   .setCacheReadTokens(usage.cacheRead())
                                   .setCacheWriteTokens(usage.cacheWrite())
