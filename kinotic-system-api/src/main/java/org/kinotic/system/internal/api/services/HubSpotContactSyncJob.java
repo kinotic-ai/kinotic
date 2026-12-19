@@ -38,9 +38,11 @@ import java.util.regex.Pattern;
 /**
  * The hourly sync of every organization's members to HubSpot as a system job, leaving out every organization whose
  * name has the word "test", "tests" or "testing" in any case, a word being a run of letters. A run makes each enabled
- * member who has signed in a HubSpot contact in the lifecycle stage {@code lead}, found by its email, with its
- * organization's name as its company; a person who is a member of several organizations gets the organization they
- * joined first. It sends each member's email address and display name and the organization's name. A run sends
+ * member who has signed in a HubSpot contact in the lifecycle stage {@code lead}, found by its email. A contact the run
+ * creates gets the member's display name as its name and the organization's name as its company; a contact that
+ * already exists keeps the name and company it has in HubSpot. A person who is a member of several organizations gets
+ * the organization they joined first. It sends each member's email address and display name and the organization's
+ * name. A run sends
  * nothing while the system's {@link FeatureFlag#KINOTIC_CLOUD} flag is off or
  * {@code kinotic.systemApi.hubSpot.accessToken} is unset. A batch HubSpot refuses does not stop the batches after it, and the run fails once they are sent, saying how many
  * contacts were refused. An operator can run it ahead of the schedule.
@@ -196,35 +198,67 @@ public class HubSpotContactSyncJob {
                              .anyMatch(TEST_ORGANIZATION_WORDS::contains);
     }
 
+    // HubSpot's upsert sets every property it is sent on an existing contact as well, so a batch is upserted with only
+    // the email and lifecycle stage, and only the contacts that upsert reports as new are sent their name and company
     private Future<Void> upsertContacts(List<OrganizationParticipantIdentity> members,
                                         Map<String, String> organizationNames,
                                         String accessToken) {
+        Map<String, OrganizationParticipantIdentity> byEmail = new HashMap<>();
         JsonArray inputs = new JsonArray();
         for (OrganizationParticipantIdentity member : members) {
-            JsonObject contactProperties = new JsonObject().put("email", member.getEmail())
-                                                           .put("company", organizationNames.get(member.getOrganizationId()))
-                                                           // HubSpot only moves a lifecycle stage forward, so a
-                                                           // contact already past lead keeps its stage
-                                                           .put("lifecyclestage", "lead");
-            if (member.getDisplayName() != null && !member.getDisplayName().isBlank()) {
-                // a display name is one field; its first word is sent as the first name and the rest as the last,
-                // and an empty last name clears one a longer display name set before
-                String[] names = member.getDisplayName().trim().split("\\s+", 2);
-                contactProperties.put("firstname", names[0])
-                                 .put("lastname", names.length == 2 ? names[1] : "");
-            }
-            inputs.add(new JsonObject().put("idProperty", "email")
-                                       .put("id", member.getEmail())
-                                       .put("properties", contactProperties));
+            byEmail.put(member.getEmail().toLowerCase(Locale.ROOT), member);
+            // HubSpot only moves a lifecycle stage forward, so a contact already past lead keeps its stage
+            inputs.add(contactInput(member.getEmail(), new JsonObject().put("lifecyclestage", "lead")));
         }
+        return upsert(inputs, accessToken).compose(body -> {
+            JsonArray created = new JsonArray();
+            JsonArray results = body.getJsonArray("results", new JsonArray());
+            for (int i = 0; i < results.size(); i++) {
+                JsonObject result = results.getJsonObject(i);
+                String email = result.getJsonObject("properties", new JsonObject()).getString("email");
+                OrganizationParticipantIdentity member = email != null ? byEmail.get(email.toLowerCase(Locale.ROOT)) : null;
+                if (result.getBoolean("new", false) && member != null) {
+                    created.add(contactInput(member.getEmail(), nameAndCompany(member, organizationNames)));
+                }
+            }
+            Future<Void> ret;
+            if (created.isEmpty()) {
+                ret = Future.succeededFuture();
+            } else {
+                ret = upsert(created, accessToken).mapEmpty();
+            }
+            return ret;
+        });
+    }
+
+    private static JsonObject nameAndCompany(OrganizationParticipantIdentity member, Map<String, String> organizationNames) {
+        JsonObject ret = new JsonObject().put("company", organizationNames.get(member.getOrganizationId()));
+        if (member.getDisplayName() != null && !member.getDisplayName().isBlank()) {
+            // a display name is one field; its first word is sent as the first name and the rest as the last
+            String[] names = member.getDisplayName().trim().split("\\s+", 2);
+            ret.put("firstname", names[0]);
+            if (names.length == 2) {
+                ret.put("lastname", names[1]);
+            }
+        }
+        return ret;
+    }
+
+    private static JsonObject contactInput(String email, JsonObject properties) {
+        return new JsonObject().put("idProperty", "email")
+                               .put("id", email)
+                               .put("properties", properties.put("email", email));
+    }
+
+    private Future<JsonObject> upsert(JsonArray inputs, String accessToken) {
         return webClient.post(CONTACTS_UPSERT_PATH)
                         .timeout(REQUEST_TIMEOUT_MS)
                         .bearerTokenAuthentication(accessToken)
                         .sendJsonObject(new JsonObject().put("inputs", inputs))
                         .compose(response -> {
-                            Future<Void> ret;
+                            Future<JsonObject> ret;
                             if (response.statusCode() == 200) {
-                                ret = Future.succeededFuture();
+                                ret = Future.succeededFuture(response.bodyAsJsonObject());
                             } else {
                                 ret = Future.failedFuture("HTTP " + response.statusCode() + ": " + response.bodyAsString());
                             }
