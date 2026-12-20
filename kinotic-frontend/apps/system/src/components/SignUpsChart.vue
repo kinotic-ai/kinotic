@@ -17,17 +17,17 @@ import { UserPlus } from '@lucide/vue'
 import VChart from 'vue-echarts'
 import '@/util/echarts'
 
-import type { SignUpTrendPoint } from '@kinotic-ai/system-api'
+import type { DailySignUpCount } from '@kinotic-ai/system-api'
 import { DashboardSection, DatetimeUtil, TINTS, accentColor, chartGridColor, chartTextColor, chartTooltip, isDark } from '@kinotic-ai/frontend-common'
 
 /**
  * How many organizations signed up on each day of the summary's period.
  */
 const props = defineProps<{
-  points: SignUpTrendPoint[]
+  counts: DailySignUpCount[]
 }>()
 
-const total = computed(() => props.points.reduce((sum, point) => sum + point.signUpCount, 0))
+const total = computed(() => props.counts.reduce((sum, count) => sum + count.count, 0))
 
 const option = computed(() => {
   const dark = isDark.value
@@ -37,7 +37,7 @@ const option = computed(() => {
     tooltip: chartTooltip(dark, { pointer: 'shadow' }),
     xAxis: {
       type: 'category',
-      data: props.points.map(point => DatetimeUtil.formatDayLabel(point.day)),
+      data: props.counts.map(count => DatetimeUtil.formatDayLabel(count.day)),
       axisLine: { lineStyle: { color: chartGridColor(dark) } },
       axisTick: { show: false },
       axisLabel: { color: chartTextColor(dark), fontSize: 11 }
@@ -52,7 +52,7 @@ const option = computed(() => {
       name: 'Sign-ups',
       type: 'bar',
       barMaxWidth: 28,
-      data: props.points.map(point => point.signUpCount),
+      data: props.counts.map(count => count.count),
       itemStyle: { color: accentColor('blue', dark), borderRadius: 2 }
     }]
   }

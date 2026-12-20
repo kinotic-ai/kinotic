@@ -21,7 +21,7 @@ import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
-import org.kinotic.system.api.model.SignUpTrendPoint;
+import org.kinotic.system.api.model.DailySignUpCount;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
@@ -116,7 +116,7 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         return new ArrayList<>(byDay.values());
     }
 
-    private static List<SignUpTrendPoint> signUpsByDay(List<OrganizationActivity> activities, Date signedUpSince, ZoneId zone) {
+    private static List<DailySignUpCount> signUpsByDay(List<OrganizationActivity> activities, Date signedUpSince, ZoneId zone) {
         Map<LocalDate, Long> countByDay = new HashMap<>();
         LocalDate first = signedUpSince != null ? signedUpSince.toInstant().atZone(zone).toLocalDate() : null;
         for (OrganizationActivity activity : activities) {
@@ -128,12 +128,12 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
                 }
             }
         }
-        List<SignUpTrendPoint> ret = new ArrayList<>();
+        List<DailySignUpCount> ret = new ArrayList<>();
         if (first != null) {
             LocalDate today = LocalDate.now(zone);
             for (LocalDate day = first; !day.isAfter(today); day = day.plusDays(1)) {
-                ret.add(new SignUpTrendPoint().setDay(Date.from(day.atStartOfDay(zone).toInstant()))
-                                              .setSignUpCount(countByDay.getOrDefault(day, 0L)));
+                ret.add(new DailySignUpCount().setDay(Date.from(day.atStartOfDay(zone).toInstant()))
+                                              .setCount(countByDay.getOrDefault(day, 0L)));
             }
         }
         return ret;

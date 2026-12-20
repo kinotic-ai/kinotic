@@ -14,12 +14,12 @@ import java.util.Date;
 @Setter
 @Accessors(chain = true)
 @NoArgsConstructor
-public class SignUpTrendPoint {
+public class DailySignUpCount {
 
     /** The start of the day, in the time zone the summary was asked for. */
     private Date day;
 
     /** The number of organizations created that day. */
-    private long signUpCount;
+    private long count;
 
 }

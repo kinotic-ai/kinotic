@@ -41,7 +41,7 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
-import org.kinotic.system.api.model.SignUpTrendPoint;
+import org.kinotic.system.api.model.DailySignUpCount;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.api.services.SystemJobService;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
@@ -345,17 +345,17 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         ZoneId zone = ZoneId.of(timeZone);
         LocalDate signUpDay = organization.getCreated().toInstant().atZone(zone).toLocalDate();
         Date since = Date.from(signUpDay.minusDays(2).atStartOfDay(zone).toInstant());
-        List<SignUpTrendPoint> days = await(organizationActivities.findSummary(since, timeZone)).getSignUpsByDay();
+        List<DailySignUpCount> days = await(organizationActivities.findSummary(since, timeZone)).getSignUpsByDay();
 
         assertEquals(ChronoUnit.DAYS.between(signUpDay.minusDays(2), LocalDate.now(zone)) + 1, days.size(),
                      "every day from the start of the period through today is counted");
         assertEquals(since, days.getFirst().getDay(), "the first day starts the period");
-        assertEquals(0, days.getFirst().getSignUpCount(), "a day without a sign-up is counted as none");
-        SignUpTrendPoint signedUp = days.stream()
+        assertEquals(0, days.getFirst().getCount(), "a day without a sign-up is counted as none");
+        DailySignUpCount signedUp = days.stream()
                                         .filter(point -> point.getDay().equals(Date.from(signUpDay.atStartOfDay(zone).toInstant())))
                                         .findFirst()
                                         .orElseThrow();
-        assertTrue(signedUp.getSignUpCount() >= 1, "the organization is counted on the day it signed up in the time zone");
+        assertTrue(signedUp.getCount() >= 1, "the organization is counted on the day it signed up in the time zone");
     }
 
     private void runRollup() throws Exception {

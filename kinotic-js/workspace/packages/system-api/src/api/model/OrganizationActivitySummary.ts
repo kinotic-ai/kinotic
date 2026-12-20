@@ -1,7 +1,7 @@
 import type { ActivityFunnel } from '@/api/model/ActivityFunnel'
 import type { CampaignFunnel } from '@/api/model/CampaignFunnel'
 import type { DeviceType } from '@/api/model/DeviceType'
-import type { SignUpTrendPoint } from '@/api/model/SignUpTrendPoint'
+import type { DailySignUpCount } from '@/api/model/DailySignUpCount'
 
 /**
  * How many organizations reached each step from signing up to using Kinotic, and where their founders signed
@@ -28,7 +28,7 @@ export interface OrganizationActivitySummary {
      * The number of organizations created on each day from the start of the period, or the first sign-up when the
      * period has no start, through today, the earliest day first and days without a sign-up included.
      */
-    signUpsByDay: SignUpTrendPoint[]
+    signUpsByDay: DailySignUpCount[]
 
     /** When the last rollup ran, or null when none has. */
     rolledUp: string | null

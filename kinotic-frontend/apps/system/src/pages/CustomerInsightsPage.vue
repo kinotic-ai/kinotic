@@ -23,7 +23,7 @@
                   :class="step.type === stepFilter ? 'ring-2 ring-primary-400' : ''" />
       </div>
 
-      <SignUpsChart :points="summary?.signUpsByDay ?? []" />
+      <SignUpsChart :counts="summary?.signUpsByDay ?? []" />
 
       <!-- where and on what the founders signed up -->
       <div class="grid gap-4 lg:grid-cols-2">
