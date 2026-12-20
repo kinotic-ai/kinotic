@@ -23,6 +23,8 @@
                   :class="step.type === stepFilter ? 'ring-2 ring-primary-400' : ''" />
       </div>
 
+      <SignUpsChart :points="summary?.signUpsByDay ?? []" />
+
       <!-- where and on what the founders signed up -->
       <div class="grid gap-4 lg:grid-cols-2">
         <DashboardSection v-for="breakdown in breakdowns" :key="breakdown.title" :icon="breakdown.icon" :tint="breakdown.tint"
@@ -188,6 +190,7 @@ import {
 } from '@kinotic-ai/frontend-common'
 
 import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
+import SignUpsChart from '@/components/SignUpsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
 import { builderReviewsPath, flaggedBuilderReviewsPath } from '@/util/builderReview'
 import { formatDollars, formatTokens } from '@/util/formats'
@@ -356,7 +359,7 @@ async function loadSummary() {
   summary.value = null
   error.value = null
   try {
-    summary.value = await Kinotic.organizationActivities.findSummary(signedUpSince())
+    summary.value = await Kinotic.organizationActivities.findSummary(signedUpSince(), Intl.DateTimeFormat().resolvedOptions().timeZone)
   } catch (e) {
     error.value = errorMessage(e, 'Failed to load the customer insights')
   }

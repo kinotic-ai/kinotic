@@ -41,6 +41,7 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
+import org.kinotic.system.api.model.SignUpTrendPoint;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.api.services.SystemJobService;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
@@ -51,6 +52,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -180,7 +184,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertTrue(await(organizationActivities.findActiveTrend(new Date(0))).stream()
                                                                              .anyMatch(point -> point.getOrganizationCount() >= 1));
 
-        OrganizationActivitySummary summary = await(organizationActivities.findSummary(null));
+        OrganizationActivitySummary summary = await(organizationActivities.findSummary(null, "UTC"));
         assertTrue(summary.isEnabled());
         assertTrue(summary.getFunnel().getWithApplicationCount() >= 1);
         assertNotNull(summary.getRolledUp());
@@ -202,7 +206,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertNotNull(created.getCreated(), "creating the project records when");
         assertEquals(created.getCreated(), activity.getFirstProjectCreated(), "the first project is dated by its creation");
         assertTrue(reached(ActivityFunnelStepType.WITH_PROJECT), "the organization is listed among those with a project");
-        assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getWithProjectCount() >= 1);
+        assertTrue(await(organizationActivities.findSummary(null, "UTC")).getFunnel().getWithProjectCount() >= 1);
     }
 
     @Test
@@ -233,7 +237,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(230, activity.getBuilderTokensLast30Days());
         assertEquals(Date.from(now.minus(Duration.ofDays(10))), activity.getFirstBuiltWithKin(),
                      "the earliest turn of the 30 days dates the organization's first build");
-        assertTrue(await(organizationActivities.findSummary(null)).getFunnel().getBuiltWithKinCount() >= 1);
+        assertTrue(await(organizationActivities.findSummary(null, "UTC")).getFunnel().getBuiltWithKinCount() >= 1);
         assertTrue(reached(ActivityFunnelStepType.BUILT_WITH_KIN), "the organization is listed among those that built with Kin");
         assertFalse(reached(ActivityFunnelStepType.LLM_CONNECTED), "none of its users connected an LLM assistant");
         List<OrganizationActivitySnapshot> history = await(organizationActivities.findHistory(organization.getId(), new Date(0)));
@@ -283,7 +287,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
             assertEquals(DeviceType.MOBILE, activity.getDeviceType());
             assertEquals("video-a", activity.getUtmTags().getContent());
 
-            CampaignFunnel campaign = await(organizationActivities.findSummary(null)).getFunnelByCampaign().stream()
+            CampaignFunnel campaign = await(organizationActivities.findSummary(null, "UTC")).getFunnelByCampaign().stream()
                                                                                       .filter(ad -> activity.getUtmTags().getCampaign().equals(ad.getCampaign()))
                                                                                       .findFirst()
                                                                                       .orElseThrow();
@@ -303,7 +307,7 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
 
         assertNull(await(activityRepository.findById(organization.getId())), "no activity is recorded while the flag is off");
         assertTrue(await(organizationActivities.findHistory(organization.getId(), new Date(0))).isEmpty());
-        assertFalse(await(organizationActivities.findSummary(null)).isEnabled());
+        assertFalse(await(organizationActivities.findSummary(null, "UTC")).isEnabled());
     }
 
     @Test
@@ -323,8 +327,31 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
                    "a period that starts after every sign-up includes no organization");
         assertTrue(await(organizationActivities.search(organization.getName(), beforeSignUp, null, pageable)).getContent().stream()
                                                                                                          .anyMatch(a -> a.getId().equals(organization.getId())));
-        assertEquals(0, await(organizationActivities.findSummary(afterSignUp)).getFunnel().getOrganizationCount());
-        assertTrue(await(organizationActivities.findSummary(beforeSignUp)).getFunnel().getOrganizationCount() >= 1);
+        assertEquals(0, await(organizationActivities.findSummary(afterSignUp, "UTC")).getFunnel().getOrganizationCount());
+        assertTrue(await(organizationActivities.findSummary(beforeSignUp, "UTC")).getFunnel().getOrganizationCount() >= 1);
+    }
+
+    @Test
+    public void theSignUpsAreCountedOnEachDayOfThePeriod() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+
+        runRollup();
+
+        String timeZone = "America/Denver";
+        ZoneId zone = ZoneId.of(timeZone);
+        LocalDate signUpDay = organization.getCreated().toInstant().atZone(zone).toLocalDate();
+        Date since = Date.from(signUpDay.minusDays(2).atStartOfDay(zone).toInstant());
+        List<SignUpTrendPoint> days = await(organizationActivities.findSummary(since, timeZone)).getSignUpsByDay();
+
+        assertEquals(ChronoUnit.DAYS.between(signUpDay.minusDays(2), LocalDate.now(zone)) + 1, days.size(),
+                     "every day from the start of the period through today is counted");
+        assertEquals(since, days.getFirst().getDay(), "the first day starts the period");
+        assertEquals(0, days.getFirst().getSignUpCount(), "a day without a sign-up is counted as none");
+        SignUpTrendPoint signedUp = days.stream()
+                                        .filter(point -> point.getDay().equals(Date.from(signUpDay.atStartOfDay(zone).toInstant())))
+                                        .findFirst()
+                                        .orElseThrow();
+        assertTrue(signedUp.getSignUpCount() >= 1, "the organization is counted on the day it signed up in the time zone");
     }
 
     private void runRollup() throws Exception {

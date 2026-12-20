@@ -21,11 +21,14 @@ import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
+import org.kinotic.system.api.model.SignUpTrendPoint;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -59,12 +62,16 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     }
 
     @Override
-    public Future<OrganizationActivitySummary> findSummary(Date signedUpSince) {
+    public Future<OrganizationActivitySummary> findSummary(Date signedUpSince, String timeZone) {
+        Validate.notBlank(timeZone, "timeZone cannot be blank");
+        ZoneId zone = ZoneId.of(timeZone);
         Future<Boolean> enabled = featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
         Future<List<OrganizationActivity>> activities = CursorPaging.readAll(pageable -> activityRepository.search(null, signedUpSince, null, pageable),
                                                                                SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")));
         return Future.all(enabled, activities)
-                     .map(v -> summarize(activities.result()).setEnabled(enabled.result()));
+                     .map(v -> summarize(activities.result())
+                             .setEnabled(enabled.result())
+                             .setSignUpsByDay(signUpsByDay(activities.result(), signedUpSince, zone)));
     }
 
     @Override
@@ -107,6 +114,29 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
             }
         }
         return new ArrayList<>(byDay.values());
+    }
+
+    private static List<SignUpTrendPoint> signUpsByDay(List<OrganizationActivity> activities, Date signedUpSince, ZoneId zone) {
+        Map<LocalDate, Long> countByDay = new HashMap<>();
+        LocalDate first = signedUpSince != null ? signedUpSince.toInstant().atZone(zone).toLocalDate() : null;
+        for (OrganizationActivity activity : activities) {
+            if (activity.getCreated() != null) {
+                LocalDate day = activity.getCreated().toInstant().atZone(zone).toLocalDate();
+                countByDay.merge(day, 1L, Long::sum);
+                if (first == null || day.isBefore(first)) {
+                    first = day;
+                }
+            }
+        }
+        List<SignUpTrendPoint> ret = new ArrayList<>();
+        if (first != null) {
+            LocalDate today = LocalDate.now(zone);
+            for (LocalDate day = first; !day.isAfter(today); day = day.plusDays(1)) {
+                ret.add(new SignUpTrendPoint().setDay(Date.from(day.atStartOfDay(zone).toInstant()))
+                                              .setSignUpCount(countByDay.getOrDefault(day, 0L)));
+            }
+        }
+        return ret;
     }
 
     private static OrganizationActivitySummary summarize(List<OrganizationActivity> activities) {
