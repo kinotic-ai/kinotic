@@ -54,6 +54,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
@@ -337,7 +338,10 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
 
         runRollup();
 
-        String timeZone = "America/Denver";
+        // at any instant one of UTC+14 and UTC-11 is on another date than UTC, so counting in UTC fails the test
+        Instant signedUpAt = organization.getCreated().toInstant();
+        String timeZone = signedUpAt.atZone(ZoneId.of("Pacific/Kiritimati")).toLocalDate().equals(signedUpAt.atZone(ZoneOffset.UTC).toLocalDate())
+                ? "Pacific/Pago_Pago" : "Pacific/Kiritimati";
         ZoneId zone = ZoneId.of(timeZone);
         LocalDate signUpDay = organization.getCreated().toInstant().atZone(zone).toLocalDate();
         Date since = Date.from(signUpDay.minusDays(2).atStartOfDay(zone).toInstant());
