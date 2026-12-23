@@ -99,7 +99,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                             } else {
                                                 log.error("Failed to start workload {} on node {}",
                                                           savedWorkload.getId(), node.getId(), error);
-                                                recorded = recordRunEnded(savedWorkload, WorkloadStatus.FAILED, "start failed").mapEmpty();
+                                                recorded = recordStartFailed(savedWorkload, error);
                                             }
                                             return recorded.transform(_ -> Future.failedFuture(error));
                                         })
@@ -311,6 +311,20 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                             new StatusCondition(StatusConditionType.NODE_UNREACHABLE, message, new Date()),
                                             "unanswered call")
                               .mapEmpty();
+    }
+
+    /**
+     * Records that the workload's run failed because its node could not start it, and why.
+     */
+    private Future<Void> recordStartFailed(Workload workload, Throwable error) {
+        // written before the outcome, which the node's own report of the failure may record first
+        return workloadRepository.recordFailureReason(workload.getId(), error.getMessage())
+                                 .recover(unrecorded -> {
+                                     log.error("Could not record why workload {} failed to start", workload.getId(), unrecorded);
+                                     return Future.succeededFuture();
+                                 })
+                                 .compose(v -> recordRunEnded(workload, WorkloadStatus.FAILED, "start failed"))
+                                 .mapEmpty();
     }
 
     /**

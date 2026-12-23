@@ -256,7 +256,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      * Records why the workload's run failed, replacing an earlier report, leaving every other field as
      * it is.
      * @param workloadId the workload that failed
-     * @param reason     why, as the workload reported it
+     * @param reason     why it failed
      */
     public Future<Void> recordFailureReason(String workloadId, String reason) {
         Validate.notBlank(workloadId, "workloadId cannot be blank");
