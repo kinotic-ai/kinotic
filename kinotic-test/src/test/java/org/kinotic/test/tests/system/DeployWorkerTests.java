@@ -263,6 +263,27 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
+    public void aMicroserviceOnANodeThatIsGoneIsRemoved() throws Exception {
+        String projectId = "worker-removed-node-gone";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        awaitDeployed(deployment.getId(), null);
+        await(serviceRegistry.unregister(NodeFixtures.vmManagerAddress(NODE_ID)));
+
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
+    }
+
+    @Test
+    public void aMicroserviceRecordedOrphanedIsRemoved() throws Exception {
+        MicroserviceDeployment deployment = microservice("worker-recorded-orphan", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+    }
+
+    @Test
     public void aCommitThatDropsAMicroserviceRemovesIt() throws Exception {
         String projectId = "worker-commit-drops";
         deployable(projectId);
@@ -282,9 +303,17 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                                           List.of(), "dependencies"),
                                                      true)
                                     .onSuccess(v -> vmManager.completeRun(WorkloadStatus.STOPPED, 0));
-        microserviceIds.add(TEST_ORG_ID + "--" + projectId + ":billing");
+        String added = TEST_ORG_ID + "--" + projectId + ":billing";
+        microserviceIds.add(added);
+        vmManager.failStopWith = new IllegalStateException("the VM did not shut down");
+        vmManager.failDestroyWith = new IllegalStateException("the VM could not be destroyed");
 
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+
+        awaitDeployed(added, null);
+        assertNotNull(await(microservices.findById(dropped.getId())), "a removal its node refuses holds up no other microservice");
+        vmManager.failStopWith = null;
+        vmManager.failDestroyWith = null;
 
         ProjectDeployment deployed = awaitRunEnded(projectId);
         assertEquals(new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT), deployed.getState().getObserved(), deployed.getFailureMessage());
@@ -674,7 +703,8 @@ public class DeployWorkerTests extends KinoticTestBase {
     private ProjectDeployment awaitRunEnded(String projectId) throws Exception {
         return awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
                           deployment -> deployment.getState().getObservedGeneration() >= deployment.getState().getGeneration()
-                                  && deployment.getState().getObserved().phase() != DeploymentStatusType.DEPLOYING);
+                                  && deployment.getState().getObserved().phase() != DeploymentStatusType.DEPLOYING,
+                          60_000);
     }
 
     private static String describe(MicroserviceDeployment deployment) {

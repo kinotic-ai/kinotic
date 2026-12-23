@@ -44,6 +44,9 @@ public class StubVmManager implements VmManager {
     /** When set, every stop fails with it. */
     public volatile Exception failStopWith;
 
+    /** When set, every destroy fails with it. */
+    public volatile Exception failDestroyWith;
+
     /** Counts down once the first start or stop has reached the node. */
     public final CountDownLatch reached = new CountDownLatch(1);
 
@@ -83,8 +86,14 @@ public class StubVmManager implements VmManager {
 
     @Override
     public Future<Void> destroyWorkload(String workloadId) {
-        destroyed.add(workloadId);
-        return Future.succeededFuture();
+        Future<Void> ret;
+        if (failDestroyWith != null) {
+            ret = Future.failedFuture(failDestroyWith);
+        } else {
+            destroyed.add(workloadId);
+            ret = Future.succeededFuture();
+        }
+        return ret;
     }
 
     @Override

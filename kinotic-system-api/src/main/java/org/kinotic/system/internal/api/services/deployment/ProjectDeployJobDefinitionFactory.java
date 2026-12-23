@@ -354,33 +354,42 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * Removes every microservice the commit no longer contains, then writes what every microservice
-     * of the deployed commit should be, running the commit with one VM and one machine identity
-     * each, and waits for the microservices' workers to answer: a running VM is kept and picks the
-     * new commit up through the reload sentinel the sync workload wrote, one whose run ended or whose
-     * entry module moved gets a new VM, and a microservice without a deployment gets one. A
-     * microservice that cannot be left running is recorded failed and the others still deploy; the
-     * task then fails naming the failed ones, or the ones whose worker gave no answer in time.
+     * Removes every microservice the commit no longer contains and writes what every microservice of
+     * the deployed commit should be, running the commit with one VM and one machine identity each,
+     * then waits for the removals and for the microservices' workers to answer: a running VM is kept
+     * and picks the new commit up through the reload sentinel the sync workload wrote, one whose run
+     * ended or whose entry module moved gets a new VM, and a microservice without a deployment gets
+     * one. A microservice that cannot be left running is recorded failed and the others still deploy;
+     * the task then fails naming the failed ones, or the ones that were not removed or whose worker
+     * gave no answer in time.
      */
     private Future<MicroserviceDeployments> ensureRuntimeWorkloads(Project project, ProjectArtifacts artifacts, String commitSha) {
         String source = "deploy of " + commitSha;
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
+        Function<MicroserviceArtifact, Future<MicroserviceDeployment>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
+                deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source);
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());
         return listing.get()
-                .compose(existing -> sequentially(existing.stream()
-                                                          .filter(deployment -> !contained.contains(deployment.getName()))
-                                                          // one already being removed may be gone before a second request reaches it
-                                                          .filter(deployment -> deployment.getState().getDeletionRequested() == null)
-                                                          .toList(),
-                                                  dropped -> microserviceDeploymentRepository.requestDeletion(dropped.getId(), source)))
-                // an intent written to a record being removed would go with it, so a microservice the commit
-                // brings back while its removal runs waits for the removal to finish
-                .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not removed", listing,
-                                       deployment -> deployment.getState().getDeletionRequested() == null,
-                                       MicroserviceDeployment::getName, convergenceDeadline()))
-                .compose(v -> sequentially(artifacts.microservices(),
-                                           artifact -> microserviceDeploymentRepository.updateDesired(deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha),
-                                                                                                      newDeployment(project, artifact), source)))
+                .compose(existing -> {
+                    Set<String> leaving = existing.stream()
+                                                  .filter(deployment -> deployment.getState().getDeletionRequested() != null)
+                                                  .map(MicroserviceDeployment::getName)
+                                                  .collect(Collectors.toSet());
+                    List<MicroserviceDeployment> dropped = existing.stream()
+                                                                   .filter(deployment -> !contained.contains(deployment.getName()))
+                                                                   .filter(deployment -> !leaving.contains(deployment.getName()))
+                                                                   .toList();
+                    // an intent written to a record being removed would go with it, so a microservice the
+                    // commit brings back while its removal runs is asked for once the removal has finished
+                    Map<Boolean, List<MicroserviceArtifact>> byLeaving = artifacts.microservices().stream()
+                                                                                  .collect(Collectors.partitioningBy(artifact -> leaving.contains(artifact.name())));
+                    return sequentially(dropped, deployment -> microserviceDeploymentRepository.requestDeletion(deployment.getId(), source))
+                            .compose(v -> sequentially(byLeaving.get(false), ensure))
+                            .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not removed", listing,
+                                                   deployment -> deployment.getState().getDeletionRequested() == null,
+                                                   MicroserviceDeployment::getName, convergenceDeadline()))
+                            .compose(v -> sequentially(byLeaving.get(true), ensure));
+                })
                 .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not answered", listing,
                                        ProjectDeployJobDefinitionFactory::answered, MicroserviceDeployment::getName, convergenceDeadline()))
                 .compose(rows -> requireNoneFailed(rows,

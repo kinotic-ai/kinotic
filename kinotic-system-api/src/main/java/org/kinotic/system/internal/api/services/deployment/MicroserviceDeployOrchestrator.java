@@ -3,6 +3,7 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.kinotic.core.api.exceptions.RpcMissingServiceException;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.WatchedParent;
@@ -89,6 +90,10 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             ret = finalizeRemoval(current);
         } else if (desired == null) {
             ret = Future.succeededFuture(Requeue.NONE);
+        } else if (desired.phase() == DeploymentStatusType.ORPHANED) {
+            // a release that kept the microservices a commit dropped wrote this intent
+            ret = microserviceDeploymentRepository.requestDeletion(current.getId(), "dropped by commit " + desired.commitSha())
+                                                  .map(Requeue.NONE);
         } else {
             ret = Future.all(workloadOf(current),
                              projectDeploymentRepository.findById(current.getProjectId(), current.getOrganizationId()))
@@ -374,7 +379,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         return workloadOrchestrationService.stopWorkload(workload.getId())
                 .recover(error -> {
                     Future<Void> ret;
-                    if (error instanceof RpcServiceUnavailableException) {
+                    if (nodeUnreachable(error)) {
                         ret = Future.failedFuture(error);
                     } else {
                         log.warn("Workload {} of microservice {} could not be stopped, destroying it",
@@ -385,7 +390,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 })
                 .recover(error -> {
                     Future<Void> ret;
-                    if (error instanceof RpcServiceUnavailableException) {
+                    if (nodeUnreachable(error)) {
                         log.warn("The node of workload {} of microservice {} did not answer",
                                  workload.getId(), current.getName(), error);
                         ret = Future.succeededFuture();
@@ -394,6 +399,11 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                     }
                     return ret;
                 });
+    }
+
+    // A node that is not connected has no service to call, and one that leaves mid-call never answers
+    private static boolean nodeUnreachable(Throwable error) {
+        return error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException;
     }
 
     // A machine an org member already removed from the console deletes as nothing; any other failure fails
