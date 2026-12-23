@@ -149,7 +149,7 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (observed != null && observed.phase() == DeploymentStatusType.DEPLOYING) {
             ret = followRun(current).map(Requeue.NONE);
-        } else if (state.getObservedGeneration() >= state.getGeneration()) {
+        } else if (state.isIntentAnswered()) {
             // deployed, or failed and waiting for the next push: a build that failed is not retried
             ret = Future.succeededFuture(Requeue.NONE);
         } else {

@@ -387,11 +387,11 @@ public class ProjectDeployJobDefinitionFactory {
                             .compose(v -> sequentially(byLeaving.get(false), ensure))
                             .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not removed", listing,
                                                    deployment -> deployment.getState().getDeletionRequested() == null,
-                                                   MicroserviceDeployment::getName, convergenceDeadline()))
+                                                   MicroserviceDeployment::getName))
                             .compose(v -> sequentially(byLeaving.get(true), ensure));
                 })
                 .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not answered", listing,
-                                       ProjectDeployJobDefinitionFactory::answered, MicroserviceDeployment::getName, convergenceDeadline()))
+                                       deployment -> deployment.getState().isIntentAnswered(), MicroserviceDeployment::getName))
                 .compose(rows -> requireNoneFailed(rows,
                                                    row -> row.getState().getObserved().phase() == DeploymentStatusType.FAILED,
                                                    row -> row.getName() + ": " + row.getFailureMessage(),
@@ -419,19 +419,16 @@ public class ProjectDeployJobDefinitionFactory {
         return deployment;
     }
 
-    /** Whether the record's worker has answered the latest intent written to it. */
-    private static boolean answered(Reconcilable<?> record) {
-        return record.getState().getObservedGeneration() >= record.getState().getGeneration();
-    }
-
-    private static long convergenceDeadline() {
-        return System.currentTimeMillis() + CONVERGENCE_TIMEOUT.toMillis();
-    }
-
     /**
      * The listed deployments once every one is settled, listed again every few seconds until then;
-     * fails with {@code failure}, naming the ones that are not, at the deadline.
+     * fails with {@code failure}, naming the ones that are not, when they take longer than
+     * {@link #CONVERGENCE_TIMEOUT}.
      */
+    private <R extends Reconcilable<?>> Future<List<R>> awaitAll(String failure, Supplier<Future<List<R>>> listing, Predicate<R> settled,
+                                                                Function<R, String> nameOf) {
+        return awaitAll(failure, listing, settled, nameOf, System.currentTimeMillis() + CONVERGENCE_TIMEOUT.toMillis());
+    }
+
     private <R extends Reconcilable<?>> Future<List<R>> awaitAll(String failure, Supplier<Future<List<R>>> listing, Predicate<R> settled,
                                                                 Function<R, String> nameOf, long deadline) {
         return listing.get()
@@ -488,7 +485,7 @@ public class ProjectDeployJobDefinitionFactory {
                 })
                 .compose(v -> awaitAll("UIs of project " + project.getId() + " were not answered",
                                        () -> uiDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId()),
-                                       ProjectDeployJobDefinitionFactory::answered, UiDeployment::getName, convergenceDeadline()))
+                                       deployment -> deployment.getState().isIntentAnswered(), UiDeployment::getName))
                 .map(UiDeployments::new);
     }
 

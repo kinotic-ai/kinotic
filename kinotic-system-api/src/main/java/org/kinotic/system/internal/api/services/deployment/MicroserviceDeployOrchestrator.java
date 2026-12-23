@@ -128,7 +128,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
 
     private Future<Requeue> decide(MicroserviceDeployment current, DeploymentState desired, Workload workload, ProjectDeployment target) {
         ReconcileState<DeploymentState> state = current.getState();
-        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
+        boolean intentSeen = state.isIntentAnswered();
         boolean open = workload != null && workload.getStatus().isOpen();
         Future<Requeue> ret;
         if (open && intentSeen) {
@@ -155,7 +155,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private Future<Requeue> ensureWorkload(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                            ProjectDeployment target, MicroserviceArtifact artifact) {
         ReconcileState<DeploymentState> state = current.getState();
-        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
+        boolean intentSeen = state.isIntentAnswered();
         boolean open = workload != null && workload.getStatus().isOpen();
         Future<Requeue> ret;
         if (open && startedAs(current, artifact)) {
@@ -261,7 +261,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
      * doubling with each failure since the intent.
      */
     private Future<Requeue> deploy(MicroserviceDeployment current, DeploymentState desired, ProjectDeployment target, MicroserviceArtifact artifact) {
-        boolean restarted = current.getState().getObservedGeneration() >= current.getState().getGeneration();
+        boolean restarted = current.getState().isIntentAnswered();
         return projectRepository.findById(current.getProjectId(), current.getOrganizationId())
                 .compose(project -> {
                     Future<Requeue> ret;
@@ -315,7 +315,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     // The record answers the intent with what the microservice is, and why when it is not running as it should
     private Future<Requeue> answered(MicroserviceDeployment current, DeploymentState desired, DeploymentState observed, String failure) {
         ReconcileState<DeploymentState> state = current.getState();
-        boolean firstAnswer = state.getObservedGeneration() < state.getGeneration();
+        boolean firstAnswer = !state.isIntentAnswered();
         Future<Void> alerted;
         if (observed.phase() == DeploymentStatusType.FAILED) {
             alerted = raiseFailing(current, failure);
