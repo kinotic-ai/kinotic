@@ -11,6 +11,13 @@ export type SourceFingerprint = {
     repositoryFiles: string[]
 }
 
+type SourceRecord = SourceFingerprint & {
+    /**
+     * A hash of what was last handed to the destination for each entity of the source file.
+     */
+    outputs: string[]
+}
+
 type FileInputs = {
     hash: string
     imports: string[]
@@ -26,7 +33,7 @@ type FileInputs = {
 export class EntityChangeDetector {
 
     private readonly recordFile: string
-    private readonly recorded: Map<string, SourceFingerprint>
+    private readonly recorded: Map<string, SourceRecord>
     private readonly settings: string
     private readonly compilerOptions: ts.CompilerOptions
     private readonly resolutionCache: ts.ModuleResolutionCache
@@ -83,10 +90,17 @@ export class EntityChangeDetector {
     }
 
     /**
-     * Records that the entities of a source file were processed as of the given fingerprint.
+     * Whether the destination already has this output for an entity of a source file.
      */
-    public record(sourceFile: string, fingerprint: SourceFingerprint): void {
-        this.recorded.set(this.relative(sourceFile), fingerprint)
+    public hasOutput(sourceFile: string, output: string): boolean {
+        return this.recorded.get(this.relative(sourceFile))?.outputs.includes(output) ?? false
+    }
+
+    /**
+     * Records that the entities of a source file were processed as of the given fingerprint, with these outputs.
+     */
+    public record(sourceFile: string, fingerprint: SourceFingerprint, outputs: string[]): void {
+        this.recorded.set(this.relative(sourceFile), {...fingerprint, outputs})
     }
 
     /**
@@ -98,8 +112,8 @@ export class EntityChangeDetector {
         fs.writeFileSync(this.recordFile, JSON.stringify(Object.fromEntries(existing), null, 2))
     }
 
-    private readRecord(): Map<string, SourceFingerprint> {
-        let ret = new Map<string, SourceFingerprint>()
+    private readRecord(): Map<string, SourceRecord> {
+        let ret = new Map<string, SourceRecord>()
         if (fs.existsSync(this.recordFile)) {
             try {
                 ret = new Map(Object.entries(JSON.parse(fs.readFileSync(this.recordFile, 'utf8'))))
@@ -137,6 +151,6 @@ export class EntityChangeDetector {
     }
 }
 
-function hashOf(content: string): string {
+export function hashOf(content: string): string {
     return createHash('sha256').update(content).digest('hex')
 }

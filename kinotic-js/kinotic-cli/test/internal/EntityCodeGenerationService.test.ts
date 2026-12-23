@@ -367,6 +367,28 @@ describe('EntityCodeGenerationService', () => {
         expect(await generateIncrementally('https://other.example.com'), 'another destination').to.have.all.keys('Todo')
     })
 
+    it('hands over nothing when a change generates the same entity again, unless forced', async () => {
+        await generateIncrementally()
+        await generateIncrementally()
+
+        write('src/model/Todo.ts', `// a comment\n${ENTITY_SOURCE}`)
+        expect(await generateIncrementally(), 'comment added').to.deep.equal({})
+
+        // like a CLI upgrade, a change of the project configuration makes every entity generate again
+        projectConfig.validate = true
+        fs.rmSync(path.join(projectDir, '.config/c3'), {recursive: true})
+        try {
+            expect(await generateIncrementally(), 'project configuration changed').to.deep.equal({})
+        } finally {
+            projectConfig.validate = false
+        }
+        expect(readIfExists('.config/c3/entities/my.app.Todo.json'), 'generated again').to.not.be.null
+
+        const forced: string[] = []
+        await generate(true, name => forced.push(name))
+        expect(forced).to.deep.equal(['Todo'])
+    })
+
     it('continues with the entities a failed run did not process', async () => {
         write('src/model/Invoice.ts', ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
         await generate()
@@ -431,6 +453,7 @@ describe('EntityCodeGenerationService', () => {
             expect(await generateIncrementally(), 'built types of a workspace package').to.have.all.keys('Invoice')
 
             write('packages/app/node_modules/tags/package.json', JSON.stringify({name: 'tags', version: '1.1.0', types: 'index.d.ts'}))
+            write('packages/app/node_modules/tags/index.d.ts', 'export declare class Tag { label: string; color: string }\n')
             expect(await generateIncrementally(), 'version of an installed package').to.have.all.keys('Note')
         })
     }

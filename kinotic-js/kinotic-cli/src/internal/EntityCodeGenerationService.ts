@@ -23,7 +23,7 @@ import {
     pathToTsGlobPath,
     tryGetNodeModuleName, writeEntityJsonToFilesystem, writeGeneratedServiceInfoToFilesystem
 } from './Utils'
-import {EntityChangeDetector} from './EntityChangeDetector'
+import {EntityChangeDetector, hashOf} from './EntityChangeDetector'
 import chalk from 'chalk'
 
 /**
@@ -68,7 +68,7 @@ export class EntityCodeGenerationService {
      * another destination, or without a processor, generated it first.
      * @param projectConfig the project to generate for
      * @param verbose whether to log details
-     * @param entityProcessor receives each generated entity with its repositories
+     * @param entityProcessor receives each generated entity that differs from the one it last received
      * @param force whether to process every entity, changed or not
      */
     public async generateAllEntities(projectConfig: KinoticProjectConfig,
@@ -146,18 +146,24 @@ export class EntityCodeGenerationService {
         }))
 
         for (const {sourceFile, entities, fingerprint} of converted) {
+            const outputs: string[] = []
             for (const entityInfo of entities) {
-                await this.processEntity(entityInfo, config, projectConfig, pathConfig, entityProcessor)
+                const generatedServices = await this.generateEntity(entityInfo, config, projectConfig, pathConfig)
+                // Many changes, such as a CLI upgrade or an edited comment, generate the same entity again
+                const output = hashOf(JSON.stringify([projectConfig.organizationId, projectConfig.projectId, entityInfo.entity, generatedServices]))
+                if (entityProcessor && (force || !changeDetector.hasOutput(sourceFile, output))) {
+                    await entityProcessor.process(entityInfo, generatedServices)
+                }
+                outputs.push(output)
             }
-            changeDetector.record(sourceFile, fingerprint)
+            changeDetector.record(sourceFile, fingerprint, outputs)
         }
     }
 
-    private async processEntity(entityInfo: EntityInfo,
-                                config: ConversionConfiguration,
-                                projectConfig: KinoticProjectConfig,
-                                pathConfig: EntitiesPathConfig,
-                                entityProcessor?: GeneratedEntityProcessor): Promise<void> {
+    private async generateEntity(entityInfo: EntityInfo,
+                                 config: ConversionConfiguration,
+                                 projectConfig: KinoticProjectConfig,
+                                 pathConfig: EntitiesPathConfig): Promise<GeneratedServiceInfo[]> {
 
         this.logger.logVerbose(`Generated Persistence Mapping for ${entityInfo.entity.namespace}.${entityInfo.entity.name}`, config.verbose)
 
@@ -183,9 +189,7 @@ export class EntityCodeGenerationService {
             await writeGeneratedServiceInfoToFilesystem(config, generatedServiceInfo)
         }
 
-        if(entityProcessor){
-            await entityProcessor.process(entityInfo, generatedServices)
-        }
+        return generatedServices
     }
 
     /**
