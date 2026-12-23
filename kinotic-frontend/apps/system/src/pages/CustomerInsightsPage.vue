@@ -372,13 +372,22 @@ function place(activity: OrganizationActivity): string {
   return activity.deviceType ? `${where} · ${DEVICE_LABELS[activity.deviceType]}` : where
 }
 
+// a period picked while an earlier one loads makes the earlier response stale, so only the latest request's is kept
+let summaryRequest = 0
+
 async function loadSummary() {
+  const request = ++summaryRequest
   summary.value = null
   error.value = null
   try {
-    summary.value = await Kinotic.organizationActivities.findSummary(signedUpSince(), Intl.DateTimeFormat().resolvedOptions().timeZone)
+    const loaded = await Kinotic.organizationActivities.findSummary(signedUpSince(), Intl.DateTimeFormat().resolvedOptions().timeZone)
+    if (request === summaryRequest) {
+      summary.value = loaded
+    }
   } catch (e) {
-    error.value = errorMessage(e, 'Failed to load the customer insights')
+    if (request === summaryRequest) {
+      error.value = errorMessage(e, 'Failed to load the customer insights')
+    }
   }
 }
 

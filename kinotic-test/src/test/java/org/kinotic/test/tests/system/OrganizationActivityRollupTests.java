@@ -361,10 +361,15 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         ZoneId zone = ZoneId.of(timeZone);
         LocalDate signUpDay = organization.getCreated().toInstant().atZone(zone).toLocalDate();
         Date since = Date.from(signUpDay.minusDays(2).atStartOfDay(zone).toInstant());
+        // today is read before and after the call, so a run that crosses midnight in the zone accepts either day
+        LocalDate todayBefore = LocalDate.now(zone);
         List<DailySignUpCount> days = await(organizationActivities.findSummary(since, timeZone)).getSignUpsByDay();
+        LocalDate todayAfter = LocalDate.now(zone);
 
-        assertEquals(ChronoUnit.DAYS.between(signUpDay.minusDays(2), LocalDate.now(zone)) + 1, days.size(),
-                     "every day from the start of the period through today is counted");
+        long daysBefore = ChronoUnit.DAYS.between(signUpDay.minusDays(2), todayBefore) + 1;
+        long daysAfter = ChronoUnit.DAYS.between(signUpDay.minusDays(2), todayAfter) + 1;
+        assertTrue(days.size() == daysBefore || days.size() == daysAfter,
+                   "every day from the start of the period through today is counted");
         assertEquals(since, days.getFirst().getDay(), "the first day starts the period");
         assertEquals(0, days.getFirst().getCount(), "a day without a sign-up is counted as none");
         DailySignUpCount signedUp = days.stream()
