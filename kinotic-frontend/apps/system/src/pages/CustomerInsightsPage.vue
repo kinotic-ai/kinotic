@@ -23,6 +23,12 @@
                   :class="step.type === stepFilter ? 'ring-2 ring-primary-400' : ''" />
       </div>
 
+      <!-- the same columns as the funnel, so the card lines up under its first step -->
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard :icon="Database" :tint="TINTS.primary" label="Entities" :value="summary?.entityDefinitionCount ?? null"
+                  :detail="entitiesDetail" :loading="!summary && !error" />
+      </div>
+
       <SignUpsChart v-if="summary" :counts="summary.signUpsByDay" />
 
       <!-- where and on what the founders signed up -->
@@ -170,7 +176,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Database, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
@@ -305,6 +311,17 @@ const funnel = computed<FunnelStep[]>(() => {
     { type: ActivityFunnelStepType.LLM_CONNECTED, label: 'Connected own LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
     { type: ActivityFunnelStepType.ACTIVE_LAST_7_DAYS, label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
   ]
+})
+
+const entitiesDetail = computed<string | undefined>(() => {
+  const value = summary.value
+  let ret: string | undefined
+  if (value) {
+    const organizations = value.funnel.organizationCount
+    const perOrganization = organizations > 0 ? (value.entityDefinitionCount / organizations).toFixed(1) : '0'
+    ret = `Entity definitions, ${perOrganization} per organization`
+  }
+  return ret
 })
 
 function percentOf(count: number, funnel: ActivityFunnel): string {

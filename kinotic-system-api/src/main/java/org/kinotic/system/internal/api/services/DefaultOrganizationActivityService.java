@@ -143,10 +143,12 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         ActivityFunnel funnel = new ActivityFunnel();
         Map<List<String>, CampaignFunnel> byCampaign = new HashMap<>();
         Date rolledUp = null;
+        long entityDefinitionCount = 0;
         Map<String, Long> countByCountry = new HashMap<>();
         Map<DeviceType, Long> countByDeviceType = new EnumMap<>(DeviceType.class);
         for (OrganizationActivity activity : activities) {
             count(funnel, activity);
+            entityDefinitionCount += activity.getEntityDefinitionCount();
             if (activity.getUtmTags() != null || activity.getMetaAdClick() != null) {
                 CampaignFunnel ad = adOf(activity);
                 // Arrays.asList keeps the null values a List.of would refuse, and a list compares by its elements
@@ -171,6 +173,7 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
                                                 .setFunnelByCampaign(funnelByCampaign)
                                                 .setCountByCountry(countByCountry)
                                                 .setCountByDeviceType(countByDeviceType)
+                                                .setEntityDefinitionCount(entityDefinitionCount)
                                                 .setRolledUp(rolledUp);
     }
 

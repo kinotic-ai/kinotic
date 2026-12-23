@@ -333,6 +333,22 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     }
 
     @Test
+    public void theSummaryTotalsTheEntityDefinitionsOfThePeriodsOrganizations() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+
+        runRollup();
+
+        // a sign-up after every other organization's makes this the period's only organization
+        Date signedUp = Date.from(Instant.now().plus(Duration.ofDays(3650)));
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        await(activityRepository.saveSync(activity.setCreated(signedUp).setEntityDefinitionCount(3)));
+
+        OrganizationActivitySummary summary = await(organizationActivities.findSummary(Date.from(signedUp.toInstant().minus(Duration.ofMinutes(1))), "UTC"));
+        assertEquals(1, summary.getFunnel().getOrganizationCount());
+        assertEquals(3, summary.getEntityDefinitionCount());
+    }
+
+    @Test
     public void theSignUpsAreCountedOnEachDayOfThePeriod() throws Exception {
         await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
 
