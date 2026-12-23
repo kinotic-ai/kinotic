@@ -179,7 +179,7 @@ describe('EntityCodeGenerationService', () => {
     })
 
     // A fresh service per call, matching the one-generation-per-process lifecycle of `kinotic gen`.
-    async function generate(force: boolean = true, onEntity: (name: string, queries: string[]) => void = () => {}): Promise<void> {
+    async function generate(force: boolean = true, onEntity?: (name: string, queries: string[]) => void): Promise<void> {
         // Conversion errors are reported through the logger, so the tests read them from there
         const logger = new ConsoleLogger()
         logger.log = (message?: string) => {
@@ -190,10 +190,10 @@ describe('EntityCodeGenerationService', () => {
                                                         logger)
         await service.generateAllEntities(projectConfig,
                                           false,
-                                          async (entityInfo, services) => {
+                                          onEntity && (async (entityInfo, services) => {
                                               onEntity(entityInfo.entity.name,
                                                        services.flatMap(s => s.namedQueries.map(q => JSON.stringify(q))))
-                                          },
+                                          }),
                                           force)
     }
 
@@ -312,7 +312,7 @@ describe('EntityCodeGenerationService', () => {
             await generate()
             commitAll()
 
-            // the last generation ran before the first commit existed, so this one records the commit
+            // nothing was handed over yet, so every entity is, and the commit is recorded
             expect(await generateIncrementally()).to.have.all.keys('Todo', 'Invoice')
             expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
 
@@ -378,6 +378,50 @@ describe('EntityCodeGenerationService', () => {
         commitAll()
         expect(await generateIncrementally(), 'a file no entity imports changed').to.deep.equal({})
     })
+
+    it('hands over a change that a run without a processor generated first', async () => {
+        initGit()
+        commitAll()
+        await generateIncrementally()
+
+        fs.writeFileSync(path.join(projectDir, 'src/model/Todo.ts'), ENTITY_SOURCE.replace('title', 'subject'))
+        commitAll()
+        await generate(false)
+        commitAll()
+
+        expect(await generateIncrementally()).to.have.all.keys('Todo')
+    })
+
+    for (const preserveSymlinks of [false, true]) {
+        it(`follows a workspace package of a project below the repository root, with preserveSymlinks ${preserveSymlinks}`, async () => {
+            const appDir = path.join(projectDir, 'packages/app')
+            const sharedDir = path.join(projectDir, 'packages/shared')
+            fs.mkdirSync(path.join(appDir, 'src/model'), {recursive: true})
+            fs.mkdirSync(path.join(appDir, 'node_modules/@acme'), {recursive: true})
+            fs.mkdirSync(sharedDir)
+            const tsconfig = JSON.parse(fs.readFileSync(path.join(projectDir, 'tsconfig.json'), 'utf8'))
+            tsconfig.compilerOptions.preserveSymlinks = preserveSymlinks
+            fs.writeFileSync(path.join(appDir, 'tsconfig.json'), JSON.stringify(tsconfig))
+            fs.writeFileSync(path.join(sharedDir, 'package.json'), JSON.stringify({name: '@acme/shared', exports: {'.': './index.ts'}}))
+            fs.writeFileSync(path.join(sharedDir, 'index.ts'), `export * from './Step.js'\n`)
+            fs.writeFileSync(path.join(sharedDir, 'Step.ts'), 'export class Step { public at!: string }\n')
+            fs.symlinkSync(sharedDir, path.join(appDir, 'node_modules/@acme/shared'))
+            fs.writeFileSync(path.join(appDir, 'src/model/Todo.ts'), `import {Step} from '@acme/shared'\n`
+                + ENTITY_SOURCE.replace('public title!: string', 'public step!: Step'))
+            fs.writeFileSync(path.join(appDir, 'src/model/Invoice.ts'), ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
+            initGit()
+            process.chdir(appDir)
+            await generateIncrementally()
+            commitAll()
+            await generateIncrementally()
+            expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
+
+            fs.writeFileSync(path.join(sharedDir, 'Step.ts'), 'export class Step { public at!: string; public by!: string }\n')
+            commitAll()
+
+            expect(await generateIncrementally()).to.have.all.keys('Todo')
+        })
+    }
 
     it('passes an AdminRepository query tenant selection as the namedQuery argument', async () => {
         fs.writeFileSync(path.join(projectDir, 'src/model/Todo.ts'), TENANT_ENTITY_SOURCE)

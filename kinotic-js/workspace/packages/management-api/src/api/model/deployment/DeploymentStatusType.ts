@@ -9,7 +9,7 @@ export enum DeploymentStatusType {
      */
     DEPLOYING = 'DEPLOYING',
     /**
-     * A UI's site does not yet serve the published commit.
+     * The last check of a UI's site did not find it serving the published commit; the site is checked again.
      */
     PROVISIONING = 'PROVISIONING',
     /**
@@ -22,7 +22,7 @@ export enum DeploymentStatusType {
      */
     DEPLOYED = 'DEPLOYED',
     /**
-     * A UI's site serves the published commit.
+     * A UI's site was seen serving the published commit.
      */
     READY = 'READY',
     /**

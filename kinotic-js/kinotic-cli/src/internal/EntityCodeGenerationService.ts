@@ -57,12 +57,21 @@ export class EntityCodeGenerationService {
         this.conversionContext = createConversionContext(new TypescriptConverterStrategy(state, logger))
     }
 
+    /**
+     * Generates the repositories and schemas of the project's entities that changed since the last run.
+     * Runs with an entityProcessor track their own last run, so every change is handed to the processor even
+     * when a run without one generated it first.
+     * @param projectConfig the project to generate for
+     * @param verbose whether to log details
+     * @param entityProcessor receives each generated entity with its repositories
+     * @param force whether to process every entity, changed or not
+     */
     public async generateAllEntities(projectConfig: KinoticProjectConfig,
                                      verbose: boolean,
                                      entityProcessor?: GeneratedEntityProcessor,
                                      force: boolean = false){
 
-        const changeDetector = new GitChangeDetector(this.logger)
+        const changeDetector = new GitChangeDetector(this.logger, entityProcessor ? 'last-sync' : 'last-generation')
 
         const resolvedConfigs = projectConfig.entitiesPaths.map(entry => this.resolveEntitiesPathConfig(entry, projectConfig))
 
@@ -70,7 +79,7 @@ export class EntityCodeGenerationService {
         const changedFiles = force ? null : await changeDetector.getChangedFiles()
 
         if (changedFiles !== null && changedFiles.size === 0) {
-            this.logger.log('No TypeScript files changed since last generation, skipping')
+            this.logger.log('No TypeScript files changed since the last run, skipping')
             return
         }
 
@@ -88,7 +97,7 @@ export class EntityCodeGenerationService {
             await this.processEntities(config, projectConfig, resolvedPathConfig, changedFiles, entityProcessor)
         }
 
-        await changeDetector.saveLastGenerationHash()
+        await changeDetector.saveCheckpoint()
     }
 
     /**
@@ -202,9 +211,10 @@ export class EntityCodeGenerationService {
             const source = ts.sys.readFile(file) ?? ''
             for (const {fileName} of ts.preProcessFile(source).importedFiles) {
                 const {resolvedModule} = ts.resolveModuleName(fileName, file, this.tsMorphProject.getCompilerOptions(), ts.sys)
-                // A workspace package resolves to its real path, so only installed packages are under node_modules
-                if (resolvedModule && !resolvedModule.resolvedFileName.includes('/node_modules/')) {
-                    ret.push(path.resolve(resolvedModule.resolvedFileName))
+                // A workspace package is a symlink in node_modules, so its real path tells it from an installed one
+                const importedFile = resolvedModule && fs.realpathSync(resolvedModule.resolvedFileName)
+                if (importedFile && !importedFile.split(path.sep).includes('node_modules')) {
+                    ret.push(importedFile)
                 }
             }
             this.importedFiles.set(file, ret)
