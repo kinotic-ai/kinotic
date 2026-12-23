@@ -72,7 +72,7 @@ public interface OwnedOidcConfigurationService {
      *                      {@code ORGANIZATION}, {@code APPLICATION} with an {@code applicationId} and a
      *                      {@code clientRegistrationType}, or {@code TENANT} with an {@code applicationId} and a
      *                      {@code tenantId}. One saved without an {@code id} is a new configuration
-     * @param clientSecret  the client secret's value, or {@code null} or blank to keep the secret held for the
+     * @param clientSecret  the client secret's value, left out or blank to keep the secret held for the
      *                      configuration, if any; a new configuration saved without one is a public client
      * @return the configuration as saved, with its id
      */
@@ -89,7 +89,7 @@ public interface OwnedOidcConfigurationService {
 
     /**
      * Creates a copy of the organization's configuration {@code sourceId} for another of its sign-in scopes: the
-     * login of application {@code applicationId}, or the organization's own login when it is null. The copy
+     * login of application {@code applicationId}, or the organization's own login when it is left out. The copy
      * carries the source's name, provider, account, client id and client secret, starts enabled and creates no
      * users on sign-in until told to, and has an id, and so a callback URL, of its own, which the provider must
      * be given before a sign-in through it succeeds.
