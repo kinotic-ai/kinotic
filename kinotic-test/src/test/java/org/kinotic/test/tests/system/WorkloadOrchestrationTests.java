@@ -579,7 +579,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void workloadThatFailsToStartReleasesItsRoom() throws Exception {
+    public void workloadThatFailsToStartRecordsWhyAndReleasesItsRoom() throws Exception {
         vmManager.failStartWith = new RuntimeException("image not found");
 
         Exception failure = assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newForegroundWorkload())));
@@ -587,6 +587,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertTrue(failure.getCause().getMessage().contains("image not found"), failure.getCause().getMessage());
         Workload stored = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
         assertEquals(WorkloadStatus.FAILED, stored.getStatus());
+        assertTrue(stored.getFailureReason().contains("image not found"), stored.getFailureReason());
         assertEquals(4, node().getFreeCpus());
         assertEquals(10240, node().getFreeDiskMb());
     }

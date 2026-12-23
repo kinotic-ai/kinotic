@@ -322,8 +322,8 @@ public class ProjectDeployJobDefinitionFactory {
     /**
      * Passes the artifacts on when the application stays within the beta limit on microservices
      * with them deployed: the commit's microservices together with the running microservices of the
-     * application's other projects, which leaves out orphaned ones and ones asked to be removed. Fails
-     * the run, before any new runtime workload is asked for or UI published, when it does not.
+     * application's other projects, which leaves out ones asked to be removed. Fails the run, before
+     * any new runtime workload is asked for or UI published, when it does not.
      */
     private Future<ProjectArtifacts> requireRoomForMicroservices(Project project, ProjectArtifacts artifacts) {
         Integer max = managementApiProperties.getManagementApi().getBetaLimits().getMaxMicroservicesPerApplication();
@@ -333,14 +333,11 @@ public class ProjectDeployJobDefinitionFactory {
         } else {
             ret = microserviceDeploymentRepository.findAllForApplication(project.getApplicationId(), project.getOrganizationId())
                     .compose(deployments -> {
-                        // this project's microservices are the commit's, since the ones it drops are orphaned
-                        // and an orphaned microservice's VM is stopped
+                        // this project's microservices are the commit's, since the ones it drops are removed
                         Set<String> running = new HashSet<>();
                         deployments.stream()
                                    .filter(deployment -> !project.getId().equals(deployment.getProjectId()))
                                    .filter(deployment -> deployment.getState().getDeletionRequested() == null)
-                                   .filter(deployment -> deployment.getState().getDesired() == null
-                                           || deployment.getState().getDesired().phase() != DeploymentStatusType.ORPHANED)
                                    .forEach(deployment -> running.add(deployment.getId()));
                         artifacts.microservices().forEach(artifact -> running.add(deploymentId(project, artifact)));
                         int total = running.size();
@@ -357,32 +354,44 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * Writes what every microservice of the deployed commit should be — running the commit, one
-     * VM and one machine identity each — and what every microservice the commit no longer contains
-     * should be, orphaned with its VM stopped, then waits for the microservices' workers to answer:
-     * a running VM is kept and picks the new commit up through the reload sentinel the sync
-     * workload wrote, one whose run ended or whose entry module moved gets a new VM, and a
-     * microservice without a deployment gets one. A microservice that cannot be left running is
-     * recorded failed and the others still deploy; the task then fails naming the failed ones, or
-     * the ones whose worker gave no answer in time.
+     * Removes every microservice the commit no longer contains and writes what every microservice of
+     * the deployed commit should be, running the commit with one VM and one machine identity each,
+     * then waits for the removals and for the microservices' workers to answer: a running VM is kept
+     * and picks the new commit up through the reload sentinel the sync workload wrote, one whose run
+     * ended or whose entry module moved gets a new VM, and a microservice without a deployment gets
+     * one. A microservice that cannot be left running is recorded failed and the others still deploy;
+     * the task then fails naming the failed ones, or the ones that were not removed or whose worker
+     * gave no answer in time.
      */
     private Future<MicroserviceDeployments> ensureRuntimeWorkloads(Project project, ProjectArtifacts artifacts, String commitSha) {
         String source = "deploy of " + commitSha;
-        return microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId())
+        Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
+        Function<MicroserviceArtifact, Future<MicroserviceDeployment>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
+                deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source);
+        Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());
+        return listing.get()
                 .compose(existing -> {
-                    Map<String, MicroserviceDeployment> unmatched = new HashMap<>();
-                    existing.forEach(deployment -> unmatched.put(deployment.getName(), deployment));
-                    return sequentially(artifacts.microservices(), artifact -> {
-                                unmatched.remove(artifact.name());
-                                return microserviceDeploymentRepository.updateDesired(deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha),
-                                                                                      newDeployment(project, artifact), source);
-                            })
-                            .compose(rows -> sequentially(new ArrayList<>(unmatched.values()),
-                                                          orphan -> microserviceDeploymentRepository.updateDesired(orphan.getId(), new DeploymentState(DeploymentStatusType.ORPHANED, commitSha),
-                                                                                                                   null, source)));
+                    Set<String> leaving = existing.stream()
+                                                  .filter(deployment -> deployment.getState().getDeletionRequested() != null)
+                                                  .map(MicroserviceDeployment::getName)
+                                                  .collect(Collectors.toSet());
+                    List<MicroserviceDeployment> dropped = existing.stream()
+                                                                   .filter(deployment -> !contained.contains(deployment.getName()))
+                                                                   .filter(deployment -> !leaving.contains(deployment.getName()))
+                                                                   .toList();
+                    // an intent written to a record being removed would go with it, so a microservice the
+                    // commit brings back while its removal runs is asked for once the removal has finished
+                    Map<Boolean, List<MicroserviceArtifact>> byLeaving = artifacts.microservices().stream()
+                                                                                  .collect(Collectors.partitioningBy(artifact -> leaving.contains(artifact.name())));
+                    return sequentially(dropped, deployment -> microserviceDeploymentRepository.requestDeletion(deployment.getId(), source))
+                            .compose(v -> sequentially(byLeaving.get(false), ensure))
+                            .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not removed", listing,
+                                                   deployment -> deployment.getState().getDeletionRequested() == null,
+                                                   MicroserviceDeployment::getName))
+                            .compose(v -> sequentially(byLeaving.get(true), ensure));
                 })
-                .compose(v -> awaitAnswered("Microservices of project " + project.getId(), () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId()),
-                                            MicroserviceDeployment::getName, System.currentTimeMillis() + CONVERGENCE_TIMEOUT.toMillis()))
+                .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not answered", listing,
+                                       deployment -> deployment.getState().isIntentAnswered(), MicroserviceDeployment::getName))
                 .compose(rows -> requireNoneFailed(rows,
                                                    row -> row.getState().getObserved().phase() == DeploymentStatusType.FAILED,
                                                    row -> row.getName() + ": " + row.getFailureMessage(),
@@ -411,25 +420,31 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * The listed deployments once every one's worker has answered its intent, listed again every
-     * few seconds until then; fails naming the ones still unanswered at the deadline.
+     * The listed deployments once every one is settled, listed again every few seconds until then;
+     * fails with {@code failure}, naming the ones that are not, when they take longer than
+     * {@link #CONVERGENCE_TIMEOUT}.
      */
-    private <R extends Reconcilable<?>> Future<List<R>> awaitAnswered(String what, Supplier<Future<List<R>>> listing,
-                                                                     Function<R, String> nameOf, long deadline) {
+    private <R extends Reconcilable<?>> Future<List<R>> awaitAll(String failure, Supplier<Future<List<R>>> listing, Predicate<R> settled,
+                                                                Function<R, String> nameOf) {
+        return awaitAll(failure, listing, settled, nameOf, System.currentTimeMillis() + CONVERGENCE_TIMEOUT.toMillis());
+    }
+
+    private <R extends Reconcilable<?>> Future<List<R>> awaitAll(String failure, Supplier<Future<List<R>>> listing, Predicate<R> settled,
+                                                                Function<R, String> nameOf, long deadline) {
         return listing.get()
                 .compose(rows -> {
-                    List<String> unanswered = rows.stream()
-                                                  .filter(row -> row.getState().getObservedGeneration() < row.getState().getGeneration())
-                                                  .map(nameOf)
-                                                  .toList();
+                    List<String> unsettled = rows.stream()
+                                                 .filter(settled.negate())
+                                                 .map(nameOf)
+                                                 .toList();
                     Future<List<R>> ret;
-                    if (unanswered.isEmpty()) {
+                    if (unsettled.isEmpty()) {
                         ret = Future.succeededFuture(rows);
                     } else if (System.currentTimeMillis() >= deadline) {
-                        ret = Future.failedFuture(new IllegalStateException(what + " were not answered within "
-                                + CONVERGENCE_TIMEOUT.toMinutes() + " minutes: " + String.join(", ", unanswered)));
+                        ret = Future.failedFuture(new IllegalStateException(failure + " within "
+                                + CONVERGENCE_TIMEOUT.toMinutes() + " minutes: " + String.join(", ", unsettled)));
                     } else {
-                        ret = vertx.timer(CONVERGENCE_POLL_INTERVAL.toMillis()).compose(id -> awaitAnswered(what, listing, nameOf, deadline));
+                        ret = vertx.timer(CONVERGENCE_POLL_INTERVAL.toMillis()).compose(id -> awaitAll(failure, listing, settled, nameOf, deadline));
                     }
                     return ret;
                 });
@@ -468,8 +483,9 @@ public class ProjectDeployJobDefinitionFactory {
                     return published.compose(v -> sequentially(new ArrayList<>(unmatched.values()),
                                                                orphan -> uiDeploymentRepository.updateDesired(orphan.getId(), new DeploymentState(DeploymentStatusType.ORPHANED, commitSha), null, source)));
                 })
-                .compose(v -> awaitAnswered("UIs of project " + project.getId(), () -> uiDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId()),
-                                            UiDeployment::getName, System.currentTimeMillis() + CONVERGENCE_TIMEOUT.toMillis()))
+                .compose(v -> awaitAll("UIs of project " + project.getId() + " were not answered",
+                                       () -> uiDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId()),
+                                       deployment -> deployment.getState().isIntentAnswered(), UiDeployment::getName))
                 .map(UiDeployments::new);
     }
 

@@ -337,7 +337,7 @@ public class UseBuilderTools {
             Future<ProjectDeployment> ret;
             // the observation answers this commit's push once the deployment has seen that intent and stopped
             // deploying; a FAILED observation names the commit still served, not the one that failed
-            if (intended && state.getObservedGeneration() >= state.getGeneration() && state.getObserved() != null
+            if (intended && state.isIntentAnswered() && state.getObserved() != null
                 && state.getObserved().phase() != DeploymentStatusType.DEPLOYING) {
                 ret = Future.succeededFuture(deployment);
             } else if (!intended && reported != null) {
@@ -413,7 +413,7 @@ public class UseBuilderTools {
 
     private static boolean serves(UiDeployment ui, DeploymentState serving) {
         ReconcileState<DeploymentState> state = ui.getState();
-        return state.getObservedGeneration() >= state.getGeneration() && serving.equals(state.getObserved());
+        return state.isIntentAnswered() && serving.equals(state.getObserved());
     }
 
     // the project a call names, of the organization of the member the turn is answered for
