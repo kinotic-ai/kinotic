@@ -1,6 +1,7 @@
 package org.kinotic.management.api.services;
 
 import io.vertx.core.Future;
+import org.jspecify.annotations.Nullable;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -21,7 +22,11 @@ import java.util.Map;
 @McpTool
 public interface OrganizationFeatureFlagService {
 
-    /** The organization's flags, of every scope and on or off, a page at a time. */
+    /**
+     * The organization's flags, of every scope and on or off, a page at a time.
+     *
+     * @param pageable the page to return
+     */
     Future<Page<FeatureFlag>> findAll(Pageable pageable);
 
     /**
@@ -31,7 +36,7 @@ public interface OrganizationFeatureFlagService {
      * @param applicationId the application of the scope, or {@code null} for the organization itself
      * @param tenantId      the tenant of the application, or {@code null} for the application itself
      */
-    Future<Boolean> isEnabled(String name, String applicationId, String tenantId);
+    Future<Boolean> isEnabled(String name, @Nullable String applicationId, @Nullable String tenantId);
 
     /**
      * Whether each feature a flag names is on for a scope of the organization, keyed by the flag's name.
@@ -39,7 +44,7 @@ public interface OrganizationFeatureFlagService {
      * @param applicationId the application of the scope, or {@code null} for the organization itself
      * @param tenantId      the tenant of the application, or {@code null} for the application itself
      */
-    Future<Map<String, Boolean>> findAllEnabled(String applicationId, String tenantId);
+    Future<Map<String, Boolean>> findAllEnabled(@Nullable String applicationId, @Nullable String tenantId);
 
     /**
      * Saves the flag of the scope and name it carries, replacing that scope's existing flag of the name: the
@@ -48,6 +53,8 @@ public interface OrganizationFeatureFlagService {
      * whatever either carried. A name may hold at most {@value FeatureFlag#MAX_NAME_LENGTH} characters, and one
      * starting with {@value FeatureFlag#RESERVED_NAME_PREFIX} is taken only by a flag of the system.
      *
+     * @param flag the flag, with its {@code name}, whether it is {@code enabled}, and the {@code applicationId} and
+     *             {@code tenantId} of its scope
      * @return the flag as saved, with its id
      */
     Future<FeatureFlag> save(FeatureFlag flag);
@@ -55,6 +62,8 @@ public interface OrganizationFeatureFlagService {
     /**
      * Deletes the organization's flag {@code id}, so the next broader scope's flag of its name decides for its scope;
      * nothing happens for an id the organization has no flag by.
+     *
+     * @param id the flag's id
      */
     Future<Void> deleteById(String id);
 

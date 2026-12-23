@@ -11,6 +11,8 @@ public interface GenericCrudService<T, ID> {
 
     /**
      * Finds the entity with the given id.
+     *
+     * @param id the entity's id
      */
     CompletableFuture<T> findById(ID id);
 

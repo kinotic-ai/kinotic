@@ -2,6 +2,7 @@ package org.kinotic.management.api.services.telemetry;
 
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import org.jspecify.annotations.Nullable;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.model.telemetry.LogQuery;
@@ -59,7 +60,7 @@ public interface LogService {
      *         that id
      */
     @McpTool
-    Future<WorkloadLogPage> findWorkloadLog(String workloadId, String before, int limit);
+    Future<WorkloadLogPage> findWorkloadLog(String workloadId, @Nullable String before, int limit);
 
     /**
      * Opens a live tail of a Kinotic server's logs, one node's or every node's together, from start:

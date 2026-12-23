@@ -61,6 +61,8 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
      * Looks up projects in the current participant's organization whose backing GitHub repo
      * has the given {@code owner/repo} full name. Returns the empty list when no project in
      * that organization is backed by the repo.
+     *
+     * @param repoFullName the repository's full name, {@code owner/repo}
      */
     @McpTool(title = "Find by GitHub Repo")
     Future<List<Project>> findByRepoFullName(String repoFullName);

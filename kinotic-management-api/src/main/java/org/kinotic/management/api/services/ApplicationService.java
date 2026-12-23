@@ -1,6 +1,7 @@
 package org.kinotic.management.api.services;
 
 import io.vertx.core.Future;
+import org.jspecify.annotations.Nullable;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
@@ -51,7 +52,7 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * @return {@link Future} emitting the created application, or the existing
      *         application whose id matches the slugified name
      */
-    Future<Application> createApplicationIfNotExist(String name, String description, TenantManagement tenantManagement);
+    Future<Application> createApplicationIfNotExist(String name, String description, @Nullable TenantManagement tenantManagement);
 
     /**
      * Returns the sign-in providers the given application's login offers, in the order to present them, for building

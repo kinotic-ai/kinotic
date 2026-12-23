@@ -13,7 +13,7 @@ public interface IdentifiableCrudService<T extends Identifiable<ID>, ID> extends
      * {@link #save}, which overwrites, this fails with
      * {@link org.kinotic.core.api.exceptions.AlreadyExistsException} on an id collision.
      *
-     * @param entity to create, must not be {@literal null}
+     * @param entity the entity to create, must not be {@literal null}
      * @return a {@link Future} containing the new entity, or failing with
      *         {@link org.kinotic.core.api.exceptions.AlreadyExistsException} if the id is
      *         already taken
@@ -25,7 +25,7 @@ public interface IdentifiableCrudService<T extends Identifiable<ID>, ID> extends
      * in search results before returning. Use this when you need read-your-write consistency
      * immediately after creation.
      *
-     * @param entity to create, must not be {@literal null}
+     * @param entity the entity to create, must not be {@literal null}
      * @return a {@link Future} containing the new entity after it is searchable,
      *         or failing with {@link org.kinotic.core.api.exceptions.AlreadyExistsException}
      *         if the id is already taken

@@ -14,8 +14,10 @@ import org.kinotic.idl.api.utils.IdlUtil;
 import org.kinotic.idl.api.schema.C3Type;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.NamespaceDefinition;
+import org.kinotic.idl.api.schema.ParameterDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.McpToolC3Decorator;
+import org.kinotic.idl.api.schema.decorators.NotNullC3Decorator;
 import org.springframework.core.BridgeMethodResolver;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
@@ -142,8 +144,9 @@ public class DefaultSchemaService implements SchemaService {
                 // names come from the interface method: AopUtils.selectInvocableMethod returns the
                 // interface's method to the invoker, so the interface's parameter names are what
                 // named-argument binding resolves. Mcp.test.ts pins the two together.
-                functionDefinition.addParameter(IdlUtil.parameterName(new MethodParameter(function.getValue(), i)),
-                                                c3Type);
+                functionDefinition.addParameter(createParameter(new MethodParameter(function.getValue(), i),
+                                                                c3Type,
+                                                                specificMethod));
             }
 
             functionDefinition.setName(function.getKey());
@@ -160,6 +163,26 @@ public class DefaultSchemaService implements SchemaService {
         }
 
         return serviceDefinition;
+    }
+
+    /**
+     * Defines one argument of a function as the interface declares it: required unless it is an {@code Optional}
+     * or annotated {@code @Nullable}, and described by its {@code @param} Javadoc.
+     */
+    private ParameterDefinition createParameter(MethodParameter interfaceParameter, C3Type c3Type, Method specificMethod) {
+        ParameterDefinition ret = new ParameterDefinition(IdlUtil.parameterName(interfaceParameter), c3Type);
+        if (!interfaceParameter.isOptional()) {
+            ret.setDecorators(List.of(new NotNullC3Decorator()));
+        }
+        Method interfaceMethod = interfaceParameter.getMethod();
+        String description = javadocDescription(specificMethod,
+                                                interfaceMethod,
+                                                McpToolDocProcessor.parameterKey(interfaceMethod.getName(),
+                                                                                 interfaceParameter.getParameter().getName()));
+        if (description != null) {
+            ret.setMetadata(Map.of("description", description));
+        }
+        return ret;
     }
 
     private boolean isSkipped(Class<?> parameterType) {
@@ -244,7 +267,7 @@ public class DefaultSchemaService implements SchemaService {
      * the function name as a sentence, so an LLM caller always has something to choose the tool by.
      */
     private String describe(Method interfaceMethod, Method specificMethod) {
-        String ret = javadocDescription(specificMethod, interfaceMethod);
+        String ret = javadocDescription(specificMethod, interfaceMethod, interfaceMethod.getName());
         if (ret == null || ret.isEmpty()) {
             ret = IdlUtil.sentenceCase(interfaceMethod.getName());
         }
@@ -252,20 +275,20 @@ public class DefaultSchemaService implements SchemaService {
     }
 
     /**
-     * Looks up the compile-time extracted Javadoc description for a function, walking the most specific
-     * declaration first: the implementation's override, the interface's declaration, then the interface's
-     * ancestors — so an inherited CRUD function finds the doc written on the generic base.
+     * Looks up the compile-time extracted Javadoc description a function's declarations hold under {@code key},
+     * the function's own or one of its parameters', walking the most specific declaration first: the
+     * implementation's override, the interface's declaration, then the interface's ancestors — so an inherited
+     * CRUD function finds the doc written on the generic base.
      */
-    private String javadocDescription(Method specificMethod, Method interfaceMethod) {
+    private String javadocDescription(Method specificMethod, Method interfaceMethod, String key) {
         String ret = null;
-        String functionName = interfaceMethod.getName();
         Deque<Class<?>> queue = new ArrayDeque<>(List.of(specificMethod.getDeclaringClass(),
                                                          interfaceMethod.getDeclaringClass()));
         Set<Class<?>> visited = new HashSet<>();
         while (ret == null && !queue.isEmpty()) {
             Class<?> type = queue.poll();
             if (visited.add(type)) {
-                ret = javadocFor(type).get(functionName);
+                ret = javadocFor(type).get(key);
                 if (type.getSuperclass() != null && type.getSuperclass() != Object.class) {
                     queue.add(type.getSuperclass());
                 }

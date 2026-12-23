@@ -30,7 +30,8 @@ a new application …`) — pick the tool whose description starts with the titl
 matching the service half too, since inherited functions like `Count` and `Find All`
 carry the same text after the colon on every service. Never call a tool by a guessed or
 remembered name, and never parse the hash. `references/mcp-tools.md` documents each tool
-by title.
+by title, and its **Every tool's arguments** table shows a valid call of each: send exactly
+those arguments.
 
 **More than one Kinotic OS server can be connected**, such as the plugin's `kinotic-os` and a
 local Kinotic's `kinotic-local`. They offer the same tool titles but are different servers
@@ -41,8 +42,9 @@ project, token or deployment check on another. Choose the server per task:
   servers, unless they already said.
 - **An existing project** — use the server that holds it: the one whose
   `Project Service Get Repository Host` `webBaseUrl` is the host of the clone's
-  `git remote get-url origin`, and whose `Project Service Find By Id` returns the project
-  named by `projectId` in `.config/kinotic.config.ts`. Ask the user when that still leaves
+  `git remote get-url origin`, and whose `Project Service Find By Id` with
+  `{"id": "<projectId>"}` returns the project named by `projectId` in
+  `.config/kinotic.config.ts`. Ask the user when that still leaves
   more than one.
 
 ## Step 0 — Sign up or sign in to Kinotic OS
@@ -141,8 +143,9 @@ either looks like "the server never appeared" after OAuth.
    and that when Kinotic Cloud launches, paid plans will let them scale well beyond them.
    Plan within them
    from the start: every service of an application goes in its one microservice. When the
-   organization already has two applications (`Application Service Count`), offer to build
-   in one of them (`Application Service Find All` lists them) instead of creating another;
+   organization already has two applications (`Application Service Count`, no arguments), offer
+   to build in one of them (`Application Service Find All` with
+   `{"pageable": {"pageNumber": 0, "pageSize": 20}}` lists them) instead of creating another;
    deleting one is the user's decision alone.
 1. Ask the user for an application name and one-line description if not already known.
    Any human-readable name works — the server slugifies it into the application id. It
@@ -168,7 +171,7 @@ either looks like "the server never appeared" after OAuth.
    `SYSTEM`; the `entities-and-persistence` skill has the full table.
 
 3. Call the tool titled `Application Service Create Application If Not Exist` with
-   `{"name": ..., "description": ..., "tenantManagement": "SYSTEM"}`. The call is
+   `{"name": "<name>", "description": "<description>", "tenantManagement": "SYSTEM"}`. The call is
    idempotent — if the application already exists it is returned unchanged, **including
    its existing `tenantManagement`**: the argument only applies when the application is
    created. An application that already exists with `TENANT_ADMINISTRATORS` keeps it; tell
@@ -185,7 +188,8 @@ either looks like "the server never appeared" after OAuth.
    Kinotic Cloud's beta an organization can have two applications; a third is refused with
    a message that says the user is on the beta cloud. Do not retry or rename. Follow
    **Beta limits** below: tell the user, and offer to build in one of the organization's
-   existing applications (`Application Service Find All` lists them) or to delete one it no
+   existing applications (`Application Service Find All` with
+   `{"pageable": {"pageNumber": 0, "pageSize": 20}}` lists them) or to delete one it no
    longer needs, which only the user decides.
 
 ### Sign-in providers
@@ -240,7 +244,8 @@ whenever the user asks for one.
    Save` and `Owned Oidc Configuration Service Save` instead, as `references/mcp-tools.md`
    shows. Call any of these only for what the user picked, and never to change a provider the
    user did not ask about.
-4. **Check the result** with `Application Service Get Login Methods`. Tell the user what the
+4. **Check the result** with `Application Service Get Login Methods`
+   (`{"applicationId": "<id>"}`). Tell the user what the
    login now offers and whether new people can sign up. A list with nothing in it means
    nobody can sign in at the application's own login yet; say so rather than going on as if the app had a login.
 
@@ -415,7 +420,7 @@ are the source of truth.
    `state.observed.commitSha` at the pushed commit, and report a `FAILED` phase's
    `failureMessage` to the user. Follow the deploying skill's superseded-push handling.
    When the project has a microservice, inspect `Microservice Deployment Service Find All
-   For Project` for it and report failures. A deployed VM alone does not verify service health;
+   For Project` (`{"projectId": "<project id>"}`) for it and report failures. A deployed VM alone does not verify service health;
    call an application operation through its public interface when one exists.
    Full workflow and failure handling: the `deploying`
    skill. Publication is what creates the entity's storage, and it makes the definition

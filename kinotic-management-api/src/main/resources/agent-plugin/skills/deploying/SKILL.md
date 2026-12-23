@@ -193,22 +193,23 @@ one. Bound the wait and report an inconclusive timeout if neither can be establi
 
 Each microservice and each UI has a deployment record of its own, in the same `state` shape:
 
-- `Microservice Deployment Service Find All For Project` (`{"projectId": …}`) lists the
+- `Microservice Deployment Service Find All For Project` (`{"projectId": "<id>"}`) lists the
   project's microservices with `workloadId`, `machineIdentityId`, `entryPoint`,
   `allowedHosts` (the hosts its running VM was started with), `failureMessage` and
   `restartAt`. `state.observed.phase` is `DEPLOYED` (the VM runs the
   microservice at `observed.commitSha`), `FAILED` (`failureMessage` says why) or `ORPHANED`
   (the last commit dropped it; the VM keeps running). `state.conditions` carries
   `NODE_UNREACHABLE` while the platform cannot reach the node.
-  `Microservice Deployment Service Restart` (`{"deploymentId": …}`) runs a microservice in a
+  `Microservice Deployment Service Restart` (`{"deploymentId": "<the record's id>"}`) runs a microservice in a
   fresh VM from the current deployment.
-- `Ui Deployment Service Find All For Project` lists the project's UIs with the site's
+- `Ui Deployment Service Find All For Project` (`{"projectId": "<id>"}`) lists the project's UIs with the site's
   `url`, the phase `PROVISIONING` (the site does not yet serve the published commit;
   `observation` says what it answered), `READY` or `ORPHANED`.
-- `Project Service Find Deployment History` (`{"projectId": …, "pageable": …}`) lists what
+- `Project Service Find Deployment History`
+  (`{"projectId": "<id>", "pageable": {"pageNumber": 0, "pageSize": 20}}`) lists what
   happened to the deployment and the records it made, newest first, and
   `Microservice Deployment Service Find History` / `Ui Deployment Service Find History`
-  (`{"deploymentId": …, "pageable": …}`) the same for one record — how a deployment got to
+  (`{"deploymentId": "<the record's id>", "pageable": {"pageNumber": 0, "pageSize": 20}}`) the same for one record — how a deployment got to
   where it is.
 
 ## When a deployment fails
@@ -218,15 +219,16 @@ the portal's Deployment and Jobs pages show is reachable through MCP.
 
 A sync fails when `.config/kinotic.config.ts` names an `organizationId`, `applicationId` or
 `projectId` other than the project's. Before anything else on a failed sync, compare the
-three with what `Project Service Find By Id` returns for the project being deployed, set any
+three with what `Project Service Find By Id` (`{"id": "<project id>"}`) returns for the project
+being deployed, set any
 that differ to the project's, and push again.
 
-1. **Read the message.** `Project Service Find Deployment` gives `failureMessage`. It names
+1. **Read the message.** `Project Service Find Deployment` (`{"projectId": "<id>"}`) gives `failureMessage`. It names
    the step and the VM that failed, for example `Sync workload wl-… ended STOPPED with exit
    code 1`, followed by the reason when the build VM reported one. A beta limit or an
    artifact the server refused is named in the message itself.
 2. **Find the step that failed.** `Job Monitoring Service Find Tasks` with
-   `{"jobRunId": "<lastJobRunId>", "pageable": …}` lists the run's steps (`TaskRecord`s) with
+   `{"jobRunId": "<lastJobRunId>", "pageable": {"pageNumber": 0, "pageSize": 20}}` lists the run's steps (`TaskRecord`s) with
    their `status` and `error`. A step that ran a VM (sync, UI publish, SBOM) names it in
    `view.data.workloadId`.
 3. **Read that VM's log.** `Log Service Find Workload Log` with
@@ -236,12 +238,13 @@ that differ to the project's, and push again.
    `before` until it comes back null. The sync VM's `syncWorkloadId` on the deployment record
    is the same id as the sync step's.
 4. **A microservice that fails at runtime.** `Microservice Deployment Service Find All For
-   Project` gives each microservice's `failureMessage` and `workloadId`; read that workload's
+   Project` (`{"projectId": "<id>"}`) gives each microservice's `failureMessage` and `workloadId`; read that workload's
    log. The VMs it ran before are the entries of `Microservice Deployment Service Find
-   History` whose `type` is `WORKLOAD`, and each entry's `id` is that workload's id.
+   History` (arguments above) whose `type` is `WORKLOAD`, and each entry's `id` is that workload's id.
 5. **An earlier run.** `Job Monitoring Service Find Job Runs` with
-   `{"filter": {"projectId": "<id>"}, "pageable": …}` lists the project's runs, each with its
-   `status` and `error`, and `Job Monitoring Service Find Job Run` reads one.
+   `{"filter": {"projectId": "<id>"}, "pageable": {"pageNumber": 0, "pageSize": 20}}` lists the project's runs, each with its
+   `status` and `error`, and `Job Monitoring Service Find Job Run` with
+   `{"jobRunId": "<id>"}` reads one.
 
 A build VM is destroyed when its run ends, but its log stays readable for 30 days. After that
 the run keeps its message and steps, and `Log Service Find Workload Log` fails for its VM.
@@ -267,7 +270,7 @@ unchanged. Recording an SBOM checks it against the stored npm OSV advisories, in
 malicious-package advisories. OSV imports update alerts hourly; a daily scan reconciles
 all stored project SBOMs.
 
-Call `Vulnerability Alert Service Find All For Project` with `{"projectId": "<id>"}` to
+Call `Alert Service Find Vulnerabilities Most Severe First` with `{"projectId": "<id>"}` to
 inspect findings. Each alert carries its advisory, severity, affected package versions,
 known fixes and acknowledgement state. A dependency change keeps the earlier SBOM's alerts
 until the replacement SBOM is recorded; `sbomGenerated: false` means they may describe
@@ -277,7 +280,7 @@ These alerts are informational: findings do not reject deployment, and a scan er
 logged without failing SBOM recording. `RUNNING`, `sbomGenerated: true`, or an empty alert
 list is not a security approval or proof that a scan completed successfully. Report the
 findings when the task calls for a security review. QA/production promotion gates are not
-implemented by this deployment path. `Vulnerability Alert Service Acknowledge` marks an alert as seen, not fixed, and is
+implemented by this deployment path. `Alert Service Acknowledge` (`{"alertId": "<id>"}`) marks an alert as seen, not fixed, and is
 used only when the user asks to acknowledge it. The tool contracts are in create-app's
 `references/mcp-tools.md`.
 
