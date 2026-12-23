@@ -100,4 +100,9 @@ function toggleDictation(): void {
 }
 
 onUnmounted(() => dictation?.stop())
+
+defineExpose({
+  /** Puts the cursor in the input. */
+  focus: () => input.value?.focus()
+})
 </script>

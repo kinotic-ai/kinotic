@@ -17,11 +17,11 @@
       <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pb-6 pt-8 sm:px-6 sm:pt-12">
         <div role="log" aria-label="Conversation with Kin" class="flex flex-col gap-4">
           <template v-for="message in messages" :key="message.id">
-            <div v-if="message.from === 'kin' && message !== asking" class="onboarding-rise flex items-start gap-3">
+            <div v-if="message.from === 'kin'" class="onboarding-rise flex items-start gap-3">
               <span :class="[KIN_MARK_CLASS, 'mt-3']" role="img" aria-label="Kin" />
               <p class="min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 dark:bg-surface-800">{{ message.text }}</p>
             </div>
-            <div v-else-if="message.from === 'person'" class="onboarding-rise flex justify-end">
+            <div v-else class="onboarding-rise flex justify-end">
               <button v-if="message.answers && !working" type="button" :class="[ANSWER_CLASS, 'transition-opacity hover:opacity-80']"
                       v-tooltip.left="'Change this answer'" @click="reopen(message)">
                 {{ message.text }}
@@ -35,18 +35,18 @@
               <span v-for="dot in 3" :key="dot" class="h-1.5 w-1.5 animate-bounce rounded-full bg-surface-400" :style="{ animationDelay: `${dot * 0.15}s` }" />
             </span>
           </div>
-          <div v-else-if="choices.length > 0 && !working" class="onboarding-rise flex items-start gap-3">
-            <span :class="[KIN_MARK_CLASS, 'mt-5']" role="img" aria-label="Kin" />
-            <div class="min-w-0 max-w-[560px] flex-1 rounded-2xl border border-surface-200 bg-surface-0 p-2 shadow-sm dark:border-surface-700 dark:bg-surface-900">
-              <p v-if="asking" class="whitespace-pre-wrap break-words px-2 pb-2 pt-2 text-base font-medium leading-6">{{ asking.text }}</p>
-              <button v-for="(choice, index) in choices" :key="choice.label" type="button"
-                      class="group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-base leading-6 transition-colors hover:bg-surface-100 active:bg-surface-200 dark:hover:bg-surface-800 dark:active:bg-surface-700"
-                      @click="choice.choose()">
-                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-100 text-sm text-surface-600 transition-colors group-hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:group-hover:bg-surface-700" aria-hidden="true">{{ choiceLetter(index) }}</span>
-                {{ choice.label }}
-                <span v-if="choice.recommended" class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-500/20 dark:text-blue-200">Recommended</span>
-              </button>
-            </div>
+          <div v-else-if="choices.length > 0 && !working"
+               class="onboarding-rise ml-8 max-w-[560px] rounded-2xl border border-surface-200 bg-surface-0 p-2 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+            <button v-for="(choice, index) in choices" :key="choice.label" type="button"
+                    class="group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-base leading-6 transition-colors hover:bg-surface-100 active:bg-surface-200 dark:hover:bg-surface-800 dark:active:bg-surface-700"
+                    @click="choice.choose()">
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-100 text-sm text-surface-600 transition-colors group-hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:group-hover:bg-surface-700" aria-hidden="true">{{ choiceLetter(index) }}</span>
+              {{ choice.label }}
+              <span v-if="choice.recommended" class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-500/20 dark:text-blue-200">Recommended</span>
+            </button>
+            <p class="px-2 pb-1.5 pt-2 text-sm text-muted-color">
+              Or just <button type="button" class="underline underline-offset-4 hover:text-surface-950 dark:hover:text-surface-0" @click="input?.focus()">reply in chat</button>.
+            </p>
           </div>
         </div>
 
@@ -71,7 +71,7 @@
     </main>
 
     <div v-if="kinOffered || question !== 'setup'" class="shrink-0 border-t border-surface-200 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 dark:border-surface-800">
-      <OnboardingInput class="mx-auto w-full max-w-[712px]" :placeholder="placeholder"
+      <OnboardingInput ref="input" class="mx-auto w-full max-w-[712px]" :placeholder="placeholder"
                        :disabled="typing || working" @send="readTyped" />
     </div>
 
@@ -148,6 +148,7 @@ const introPlaying = ref(!reducedMotion && localStorage.getItem(INTRO_SEEN_KEY) 
 // Counts the intro's runs, so a replay asked for while it plays starts it again
 const introRun = ref(0)
 const scroller = ref<HTMLElement | null>(null)
+const input = ref<InstanceType<typeof OnboardingInput> | null>(null)
 const messages = ref<Message[]>([])
 // True until Kin has said its first message, and whenever it is about to say another
 const typing = ref(true)
@@ -176,12 +177,6 @@ const choices = computed<Choice[]>(() => {
     ret.push(...IDEAS.map(idea => ({ label: idea, choose: () => void build(idea) })))
   }
   return ret
-})
-
-/** Kin's last message where it asks the open question, which is shown above the answers in their card. */
-const asking = computed(() => {
-  const last = messages.value[messages.value.length - 1]
-  return !typing.value && !working.value && choices.value.length > 0 && last?.from === 'kin' && !error.value ? last : null
 })
 
 function choiceLetter(index: number): string {
