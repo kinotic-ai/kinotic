@@ -23,9 +23,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Converts {@link Pageable} to the object callers send on the wire: a page size, at most one of {@code pageNumber}
- * or {@code cursor}, and an optional {@link Sort} carrying its orders. A page size alone asks for the first page.
- * Every property is described, so an LLM calling a paged MCP tool can fill in a value the server accepts.
+ * Converts {@link Pageable} to the object callers send on the wire: a page size, exactly one of {@code pageNumber}
+ * or {@code cursor}, and an optional {@link Sort} carrying its orders. Every property is described, so an LLM
+ * calling a paged MCP tool can fill in a value the server accepts.
  */
 @Component
 public class PageableToC3Type implements SpecificTypeConverter {
@@ -46,10 +46,11 @@ public class PageableToC3Type implements SpecificTypeConverter {
                 .setNamespace(Pageable.class.getPackageName())
                 .setName(Pageable.class.getSimpleName())
                 .addProperty(required("pageSize", new IntC3Type(),
-                                      "Maximum number of elements to return"))
+                                      "Maximum number of elements to return. Always sent with a pageNumber, 0 for the "
+                                              + "first page, or with a cursor; a pageSize on its own is refused"))
                 .addProperty(optional("pageNumber", new IntC3Type(),
-                                      "Zero based page index, for offset paging; 0 is the first page, and the default "
-                                              + "when neither this nor cursor is sent"))
+                                      "Zero based page index, for offset paging; 0 is the first page. A page request "
+                                              + "always carries exactly one of this and cursor"))
                 .addProperty(optional("cursor", new StringC3Type(),
                                       "Cursor returned by the previous page, for cursor paging, or null for the first "
                                               + "page. Send either this or pageNumber, never both, and send a sort "

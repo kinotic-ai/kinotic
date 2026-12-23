@@ -31,20 +31,30 @@ public class PageableDeserializer extends ValueDeserializer<Pageable> {
             }
         }
 
-        boolean pageNumberPresent = node.hasNonNull("pageNumber");
-        // a cursor that is present and null asks for the first page of cursor paging, unless a pageNumber came with it
-        boolean cursorPresent = node.has("cursor");
-        if(pageNumberPresent && node.hasNonNull("cursor")){
+        Integer pageNumber = null;
+        if(node.has("pageNumber")){
+            pageNumber = node.get("pageNumber").intValue();
+        }
+
+        // We do this check with a boolean, because a null cursor indicates the first page
+        String cursor = null;
+        boolean cursorPresent = false;
+        if(node.has("cursor")){
+            cursorPresent = true;
+            cursor = node.get("cursor").stringValue();
+        }
+
+        if(!cursorPresent && pageNumber == null){
+            throw new IllegalArgumentException("Pageable must have either a cursor or pageNumber");
+        } else if (cursorPresent && pageNumber != null) {
             throw new IllegalArgumentException("Pageable cannot have both a cursor and a pageNumber");
         }
 
         Pageable ret;
-        if(pageNumberPresent){
-            ret = Pageable.create(node.get("pageNumber").intValue(), pageSize, sort);
-        }else if(cursorPresent){
-            ret = Pageable.create(node.get("cursor").stringValue(), pageSize, sort);
+        if(pageNumber == null){
+            ret = Pageable.create(cursor, pageSize, sort);
         }else{
-            ret = Pageable.create(0, pageSize, sort);
+            ret = Pageable.create(pageNumber, pageSize, sort);
         }
         return ret;
     }
