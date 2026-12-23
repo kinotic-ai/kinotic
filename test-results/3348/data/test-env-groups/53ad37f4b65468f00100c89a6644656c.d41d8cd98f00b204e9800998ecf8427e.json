@@ -1,0 +1,1 @@
+{"id":"53ad37f4b65468f00100c89a6644656c.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.domain.internal.api.services.DefaultOrganizationServiceTest.rejectsNamesThatShadowTheSitesDomainsSubdomains","name":"rejectsNamesThatShadowTheSitesDomainsSubdomains()","status":"passed","testResultsByEnv":{"default":"f31c9ac4a5317f364b3f7759b2ce7b27"}}

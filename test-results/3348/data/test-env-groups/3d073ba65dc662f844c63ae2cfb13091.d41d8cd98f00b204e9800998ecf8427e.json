@@ -1,0 +1,1 @@
+{"id":"3d073ba65dc662f844c63ae2cfb13091.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.core.application.UseDailyMessageLimitTests.aMessageOverTheLimitIsRefusedAndOnlyForItsSender","name":"aMessageOverTheLimitIsRefusedAndOnlyForItsSender()","status":"passed","testResultsByEnv":{"default":"8c4bd0895e61da7373fc4d36aa53062e"}}
