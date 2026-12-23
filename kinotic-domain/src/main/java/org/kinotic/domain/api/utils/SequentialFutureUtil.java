@@ -10,9 +10,9 @@ import java.util.function.Function;
  * Applies an asynchronous operation to items one after another, each once the operation on the item
  * before has completed, stopping at the first one that fails.
  */
-public final class SequentialFutures {
+public final class SequentialFutureUtil {
 
-    private SequentialFutures() {
+    private SequentialFutureUtil() {
     }
 
     /**
