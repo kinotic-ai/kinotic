@@ -51,21 +51,21 @@ public class DefaultAlertService implements AlertService {
     @Override
     public Future<Page<Alert>> findAll(List<AlertType> types, Pageable pageable) {
         Validate.notNull(pageable, "pageable is required");
-        return alertRepository.findAll(requireOrganizationId(), types, pageable);
+        return alertRepository.findAllOfTypes(requireOrganizationId(), types, pageable);
     }
 
     @Override
     public Future<Page<Alert>> findAllForApplication(String applicationId, List<AlertType> types, Pageable pageable) {
         Validate.notBlank(applicationId, "applicationId is required");
         Validate.notNull(pageable, "pageable is required");
-        return alertRepository.findAllForApplication(applicationId, requireOrganizationId(), types, pageable);
+        return alertRepository.findAllOfTypesForApplication(applicationId, requireOrganizationId(), types, pageable);
     }
 
     @Override
     public Future<Page<Alert>> findAllForProject(String projectId, List<AlertType> types, Pageable pageable) {
         Validate.notBlank(projectId, "projectId is required");
         Validate.notNull(pageable, "pageable is required");
-        return alertRepository.findAllForProject(projectId, requireOrganizationId(), types, pageable);
+        return alertRepository.findAllOfTypesForProject(projectId, requireOrganizationId(), types, pageable);
     }
 
     @Override

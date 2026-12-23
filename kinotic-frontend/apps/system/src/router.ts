@@ -1,6 +1,8 @@
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { Activity, Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LogIn, MessagesSquare, Network, ScrollText, Server, User, Users, Waypoints } from '@lucide/vue'
+import {
+    Activity, Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LockKeyhole, LogIn, MessagesSquare, Network, ScrollText, Server, User, Users, Waypoints
+} from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
 
@@ -216,6 +218,13 @@ const routes: RouteRecordRaw[] = [
                 path: 'license',
                 component: () => import('./pages/LicensePage.vue'),
                 meta: { sidebar: consoleItem('License', KeyRound, 110, 'Settings') }
+            },
+            // The system's grants: who runs it, and what each system user and machine may do
+            {
+                name: 'system-access',
+                path: 'members/access',
+                component: () => import('./pages/AccessPage.vue'),
+                meta: { sidebar: consoleItem('Access', LockKeyhole, 95, 'Members') }
             },
 
             {

@@ -8,6 +8,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jspecify.annotations.Nullable;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.idl.api.schema.ArrayC3Type;
 import org.kinotic.idl.api.schema.IntC3Type;
@@ -16,9 +17,9 @@ import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.persistence.idl.decorators.*;
+import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
-import org.kinotic.management.api.model.Project;
 import org.kinotic.persistence.internal.cache.DefaultCaffeineCacheFactory;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.core.io.ResourceLoader;
@@ -57,23 +58,26 @@ public class TestDataService {
     private static final String PEOPLE_WITH_ID_KEY = "people-with-id";
 
     private final ApplicationService applicationService;
-    private final EntityDefinitionService entityDefinitionService;
     private final ProjectService projectService;
+    private final EntityDefinitionService entityDefinitionService;
+    private final EntityDefinitionRepository entityDefinitionRepository;
     private final Vertx vertx;
 
     private final AsyncLoadingCache<String, List<Person>> peopleCache;
 
     public TestDataService(ApplicationService applicationService,
-                           EntityDefinitionService entityDefinitionService,
                            ProjectService projectService,
+                           EntityDefinitionService entityDefinitionService,
+                           EntityDefinitionRepository entityDefinitionRepository,
                            ResourceLoader resourceLoader,
                            ObjectMapper objectMapper,
                            DefaultCaffeineCacheFactory cacheFactory,
                            Vertx vertx) {
 
         this.applicationService = applicationService;
-        this.entityDefinitionService = entityDefinitionService;
         this.projectService = projectService;
+        this.entityDefinitionService = entityDefinitionService;
+        this.entityDefinitionRepository = entityDefinitionRepository;
         this.vertx = vertx;
 
         peopleCache = cacheFactory.<String, List<Person>>newBuilder()
@@ -81,6 +85,20 @@ public class TestDataService {
                               .maximumSize(10)
                               .expireAfterAccess(Duration.ofMinutes(5))
                               .buildAsync(new PeopleCacheLoader(resourceLoader, objectMapper));
+    }
+
+    /**
+     * Creates the sample application and, in it, the project with id {@link #SAMPLE_PROJECT_ID} that the sample
+     * {@link EntityDefinition}s name, when they are not there yet.
+     * @return a {@link Future} that will return the sample {@link Project}
+     */
+    public Future<Project> createSampleProjectIfNotExist() {
+        Project project = new Project();
+        project.setName("default");
+        project.setOrganizationId(SAMPLE_ORG_ID);
+        project.setApplicationId(SAMPLE_APP_ID);
+        return applicationService.createApplicationIfNotExist(SAMPLE_APP_ID, "Sample application", null)
+                                 .compose(v -> projectService.createProjectIfNotExist(project));
     }
 
     public ObjectC3Type createCarSchema(MultiTenancyType multiTenancyType){
@@ -99,26 +117,13 @@ public class TestDataService {
     }
 
     /**
-     * Creates the sample application and its project {@link #SAMPLE_PROJECT_ID} if they do not exist, which every
-     * sample {@link EntityDefinition} is created under. Must run as a participant of {@link #SAMPLE_ORG_ID}.
-     */
-    public Future<Project> createSampleProjectIfNotExist() {
-        Project project = new Project();
-        project.setOrganizationId(SAMPLE_ORG_ID);
-        project.setApplicationId(SAMPLE_APP_ID);
-        project.setName("Default");
-        return applicationService.createApplicationIfNotExist(SAMPLE_APP_ID, "Sample application", null)
-                                 .compose(application -> projectService.createProjectIfNotExist(project));
-    }
-
-    /**
      * Creates a {@link Car} {@link EntityDefinition} if it does not exist.
      * @return a {@link Future} that will return a {@link Pair} of the {@link EntityDefinition} and a {@link Boolean} indicating if the structure was created.
      */
     public Future<Pair<EntityDefinition, Boolean>> createCarEntityDefinitionIfNotExists(String structureNameSuffix){
         String structureId = DomainUtil.createEntityDefinitionId(new ApplicationKey(SAMPLE_ORG_ID, SAMPLE_APP_ID),
                                                                  "Car"+(structureNameSuffix != null ? structureNameSuffix : ""));
-        return entityDefinitionService.findById(structureId)
+        return findStored(structureId)
                                       .compose(structure -> {
                                    Future<Pair<EntityDefinition, Boolean>> ret;
                                    if(structure != null){
@@ -205,7 +210,7 @@ public class TestDataService {
     public Future<Pair<EntityDefinition, Boolean>> createPersonEntityDefinitionIfNotExists(String structureNameSuffix){
         String structureId = DomainUtil.createEntityDefinitionId(new ApplicationKey(SAMPLE_ORG_ID, SAMPLE_APP_ID),
                                                                  "Person"+(structureNameSuffix != null ? structureNameSuffix : ""));
-        return entityDefinitionService.findById(structureId)
+        return findStored(structureId)
                                       .compose(structure -> {
                                    Future<Pair<EntityDefinition, Boolean>> ret;
                                    if(structure != null){
@@ -215,6 +220,12 @@ public class TestDataService {
                                    }
                                    return ret;
                                });
+    }
+
+    // The record itself, as the services' idempotent creates read it: EntityDefinitionService.findById answers by
+    // the caller's visibility, which the engine can answer from before the definition was created a moment ago
+    private Future<EntityDefinition> findStored(String structureId) {
+        return entityDefinitionRepository.findById(structureId, SAMPLE_ORG_ID);
     }
 
     /**

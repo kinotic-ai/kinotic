@@ -47,13 +47,21 @@ export abstract class AbstractIterablePage<T> implements IterablePage<T> {
                 }
             }else{
 
-                const cursorPageable = this.pageable as CursorPageable
-                cursorPageable.cursor = this.currentPage.cursor as string || null
+                const cursor = this.currentPage.cursor
+                if(cursor === null || cursor === undefined){
+                    // no page follows one without a cursor
+                    ret = {done: true, value: this}
+                }else{
+                    const cursorPageable = this.pageable as CursorPageable
+                    cursorPageable.cursor = cursor
 
-                this.currentPage = await this.findNext(this.pageable)
+                    this.currentPage = await this.findNext(this.pageable)
 
-                // The last page will have a null cursor, so this will work correctly
-                ret = {done: this.isLastPage(), value: this}
+                    // A source ends with its last items and no cursor, or with a cursor that leads to a page
+                    // holding neither; the first is a page to give, the second is the end
+                    const following = this.currentPage.cursor
+                    ret = {done: !this.hasContent() && (following === null || following === undefined), value: this}
+                }
             }
         }
         return ret

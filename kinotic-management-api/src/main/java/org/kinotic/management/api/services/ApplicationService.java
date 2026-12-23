@@ -2,6 +2,8 @@ package org.kinotic.management.api.services;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.core.api.crud.Page;
+import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.common.api.oidc.OidcProviderType;
@@ -10,7 +12,11 @@ import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.services.OrganizationScopedCrudService;
 import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.idl.api.annotations.AuthzCheck;
+import org.kinotic.idl.api.annotations.AuthzResource;
+import org.kinotic.idl.api.annotations.AuthzUnchecked;
 import org.kinotic.idl.api.annotations.McpTool;
+import org.kinotic.idl.api.utils.AuthzConstants;
 
 import java.util.List;
 
@@ -36,7 +42,52 @@ import java.util.List;
  */
 @Publish
 @McpTool
+@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface ApplicationService extends OrganizationScopedCrudService<Application, String> {
+
+    /**
+     * Returns the application with the given id when the caller may see it: an application the caller may read,
+     * or one containing a project or an entity definition the caller may read.
+     *
+     * @param id the application's id
+     * @return a {@link Future} emitting the application, or null when none has the id or the caller may not see it
+     */
+    @Override
+    @AuthzUnchecked
+    Future<Application> findById(String id);
+
+    /**
+     * Returns the number of applications the caller may see: those the caller may read, and those containing a
+     * project or an entity definition the caller may read.
+     *
+     * @return a {@link Future} emitting the count
+     */
+    @Override
+    @AuthzUnchecked
+    Future<Long> count();
+
+    /**
+     * Returns a page of the applications the caller may see: those the caller may read, and those containing a
+     * project or an entity definition the caller may read.
+     *
+     * @param pageable the page to return
+     * @return a {@link Future} emitting the page
+     */
+    @Override
+    @AuthzUnchecked
+    Future<Page<Application>> findAll(Pageable pageable);
+
+    /**
+     * Searches the applications the caller may see: those the caller may read, and those containing a project
+     * or an entity definition the caller may read.
+     *
+     * @param searchText the text to search for
+     * @param pageable   the page to return
+     * @return a {@link Future} emitting the matching page
+     */
+    @Override
+    @AuthzUnchecked
+    Future<Page<Application>> search(String searchText, Pageable pageable);
 
     /**
      * Creates a new application if it does not already exist, deriving its id from the slugified name.
@@ -80,11 +131,13 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      *
      * @param applicationId the id of the application
      * @param signUp        whether a new person may sign up with an email and a password, verified by a link sent to
-     *                      the email; true only for an application whose tenants the system manages
-     *                      ({@link TenantManagement#SYSTEM}), which gives each new user a tenant of its own
+     *                      the email. Each new user gets a tenant of its own from the system where it manages the
+     *                      application's tenants ({@link TenantManagement#SYSTEM}), and otherwise founds the tenant
+     *                      of the company it names
      * @return the application's email and password sign-in as saved; fails when the id names no application in the
-     *         caller's organization, or {@code signUp} is true and the application's tenants are not the system's to manage
+     *         caller's organization
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_ACCESS, resourceId = "{applicationId}")
     Future<PasswordConfiguration> savePasswordLogin(String applicationId, boolean signUp);
 
     /**
@@ -97,11 +150,13 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * @param applicationId the id of the application
      * @param provider      one of the kinds {@code OwnedOidcConfigurationService.findManagedProviders()} lists
      * @param signUp        whether a person the provider verifies who has no user yet becomes one on their first
-     *                      sign-in; it signs people up only while the system manages the application's tenants
-     *                      ({@link TenantManagement#SYSTEM})
+     *                      sign-in, in a tenant of its own where the system manages the application's tenants
+     *                      ({@link TenantManagement#SYSTEM}), and otherwise in the tenant it founds for the company
+     *                      the sign-in names
      * @return the provider created, or the application's existing provider of that kind; fails when the id names no
      *         application in the caller's organization, or Kinotic holds no registration with {@code provider}
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_ACCESS, resourceId = "{applicationId}")
     Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp);
 
     /**
@@ -113,6 +168,7 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * @return the run deleting the application, or null when the caller's organization has no application with the
      *         id; fails while a run is deleting the application
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_DELETE)
     Future<JobRun> startDelete(String id);
 
 }

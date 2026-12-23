@@ -14,7 +14,7 @@ import java.util.Date;
 
 /**
  * The system job that deletes the records of workload runs that ended longer ago than
- * {@code kinotic.systemApi.workload.retentionDays}, with their logs. It runs hourly, and an operator can
+ * {@code kinotic.systemApi.workload.retentionDays}, with their logs. It runs hourly, and a system user can
  * run it ahead of the schedule. One sweep runs at a time across the cluster: a run started while
  * another is going is refused. A sweep deletes at most {@value #MAX_PER_SWEEP} workloads, oldest first,
  * and leaves the rest to the next; one that fails leaves what it had not deleted to the next as well.

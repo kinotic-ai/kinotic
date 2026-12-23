@@ -50,7 +50,7 @@ public class EntityDefinitionCrudTests extends KinoticTestBase {
 
 	@BeforeEach
 	public void createSampleProject() throws Exception {
-		await(runAsOrganization(() -> testDataService.createSampleProjectIfNotExist()));
+		await(runAsOrganization(testDataService::createSampleProjectIfNotExist));
 	}
 
 	@Test

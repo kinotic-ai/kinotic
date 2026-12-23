@@ -6,7 +6,7 @@ import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.ee.services.use.UseBuildBudgetService;
 import org.kinotic.domain.api.ee.model.use.UseTokenUsage;
 import org.kinotic.domain.api.model.use.UseConversation;
-import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.management.api.services.ApplicationService;
 import org.springframework.ai.chat.client.ChatClient;
 import io.vertx.core.Future;
 import org.kinotic.core.api.security.SecurityContext;
@@ -41,7 +41,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
     private final AgentPluginSkillService agentPluginSkillService;
     private final UseBuilderTools builderTools;
     private final UseBuildBudgetService buildBudgetService;
-    private final ApplicationRepository applicationRepository;
+    private final ApplicationService applicationService;
     private final UseConversationService conversationService;
     private final UseReviewService reviewService;
 
@@ -62,7 +62,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                          AgentPluginSkillService agentPluginSkillService,
                                          UseBuilderTools builderTools,
                                          UseBuildBudgetService buildBudgetService,
-                                         ApplicationRepository applicationRepository,
+                                         ApplicationService applicationService,
                                          UseReviewService reviewService) {
         super(conversationService, preferenceService);
         this.securityContext = securityContext;
@@ -73,7 +73,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
         this.agentPluginSkillService = agentPluginSkillService;
         this.builderTools = builderTools;
         this.buildBudgetService = buildBudgetService;
-        this.applicationRepository = applicationRepository;
+        this.applicationService = applicationService;
         this.conversationService = conversationService;
         this.reviewService = reviewService;
     }
@@ -105,7 +105,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
         Validate.notBlank(applicationId, "applicationId is required");
         OrganizationParticipant caller = caller();
         return requireOffered(caller)
-                .compose(v -> applicationRepository.findById(applicationId, caller.getOrganizationId()))
+                .compose(v -> applicationService.findById(applicationId))
                 .compose(application -> {
                     Validate.isTrue(application != null, "The organization has no application %s", applicationId);
                     return conversationService.findOrCreateConversation(caller, applicationId);

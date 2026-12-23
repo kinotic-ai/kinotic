@@ -5,7 +5,10 @@ import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.idl.api.annotations.AuthzCheck;
+import org.kinotic.idl.api.annotations.AuthzResource;
 import org.kinotic.idl.api.annotations.McpTool;
+import org.kinotic.idl.api.utils.AuthzConstants;
 
 import java.util.Map;
 
@@ -19,9 +22,11 @@ import java.util.Map;
  */
 @Publish
 @McpTool
+@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface OrganizationFeatureFlagService {
 
     /** The organization's flags, of every scope and on or off, a page at a time. */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_FEATURE_FLAGS)
     Future<Page<FeatureFlag>> findAll(Pageable pageable);
 
     /**
@@ -31,6 +36,7 @@ public interface OrganizationFeatureFlagService {
      * @param applicationId the application of the scope, or {@code null} for the organization itself
      * @param tenantId      the tenant of the application, or {@code null} for the application itself
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_FEATURE_FLAGS)
     Future<Boolean> isEnabled(String name, String applicationId, String tenantId);
 
     /**
@@ -39,6 +45,7 @@ public interface OrganizationFeatureFlagService {
      * @param applicationId the application of the scope, or {@code null} for the organization itself
      * @param tenantId      the tenant of the application, or {@code null} for the application itself
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_FEATURE_FLAGS)
     Future<Map<String, Boolean>> findAllEnabled(String applicationId, String tenantId);
 
     /**
@@ -50,12 +57,14 @@ public interface OrganizationFeatureFlagService {
      *
      * @return the flag as saved, with its id
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_FEATURE_FLAGS)
     Future<FeatureFlag> save(FeatureFlag flag);
 
     /**
      * Deletes the organization's flag {@code id}, so the next broader scope's flag of its name decides for its scope;
      * nothing happens for an id the organization has no flag by.
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_FEATURE_FLAGS)
     Future<Void> deleteById(String id);
 
 }

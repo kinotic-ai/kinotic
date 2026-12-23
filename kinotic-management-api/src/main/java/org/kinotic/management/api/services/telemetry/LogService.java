@@ -3,6 +3,9 @@ package org.kinotic.management.api.services.telemetry;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.idl.api.annotations.AuthzCheck;
+import org.kinotic.idl.api.annotations.AuthzResource;
+import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.model.telemetry.LogQuery;
 import org.kinotic.management.api.model.telemetry.ServerLogQuery;
@@ -19,6 +22,7 @@ import reactor.core.publisher.Flux;
  * format.
  */
 @Publish
+@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface LogService {
 
     /**
@@ -33,6 +37,7 @@ public interface LogService {
      * @param start the moment to follow from, epoch milliseconds (inclusive)
      * @return a {@link Flux} emitting raw Loki tail frames
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_TELEMETRY)
     Flux<Buffer> tail(String organizationId, String workloadId, long start);
 
     /**
@@ -41,6 +46,7 @@ public interface LogService {
      * @param query the {@link LogQuery} naming the organization, workload, time range, and limit
      * @return a {@link Future} emitting the raw Loki {@code query_range} response
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_TELEMETRY)
     Future<Buffer> history(LogQuery query);
 
     /**
@@ -58,6 +64,7 @@ public interface LogService {
      * @return a {@link Future} emitting the page, failing when the participant may read no workload of
      *         that id
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_TELEMETRY)
     @McpTool
     Future<WorkloadLogPage> findWorkloadLog(String workloadId, String before, int limit);
 
@@ -74,6 +81,7 @@ public interface LogService {
      * @param start the moment to follow from, epoch milliseconds (inclusive)
      * @return a {@link Flux} emitting raw Loki tail frames
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_TELEMETRY)
     Flux<Buffer> tailServer(String telemetryServiceName, String telemetryServiceInstanceId, long start);
 
     /**
@@ -83,5 +91,6 @@ public interface LogService {
      * @param query the {@link ServerLogQuery} naming the server, the node, the time range, and the limit
      * @return a {@link Future} emitting the raw Loki {@code query_range} response
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_TELEMETRY)
     Future<Buffer> serverHistory(ServerLogQuery query);
 }

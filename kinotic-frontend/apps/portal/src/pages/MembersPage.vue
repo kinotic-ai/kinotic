@@ -1,42 +1,92 @@
 <template>
   <div class="flex flex-col">
-    <PageHeader :title="title" :description="membersDescription" />
-
-    <CrudTable
-      ref="crudTable"
-      :headers="headers"
-      :data-source="dataSource"
-      :search="tableSearch"
-      :create-new-button-text="addLabel"
-      empty-state-text="No members yet"
-      :row-actions="rowActions"
-      :selected-id="highlightedMember?.id"
-      @update:search="tableSearch = $event"
-      @row-hover="row => hoverMember(row as MemberRow)"
-      @on-row-click="row => openMember(row as MemberRow)"
-      @add-item="openMemberForm"
-    >
-      <template #item.displayName="{ item }">
-        {{ item.displayName || '—' }}
+    <PageHeader title="Members" :description="membersDescription">
+      <template v-if="props.applicationId !== null" #actions>
+        <Button label="All grants" icon="pi pi-list" size="small" severity="secondary" text
+                v-tooltip.bottom="'Every grant in the application, including a role for a whole tenant or a machine'"
+                @click="router.push({ name: 'application-grants', params: { applicationId: props.applicationId } })" />
       </template>
+    </PageHeader>
 
-      <template #item.status="{ item }">
-        <Tag :value="item.status" :severity="statusSeverity(item.status)" />
-      </template>
+    <Tabs lazy :value="activeTab" @update:value="selectTab">
+      <!-- the organization's members are its only tab, so the page shows them with no tab bar -->
+      <TabList v-if="props.applicationId !== null">
+        <Tab value="users">
+          <span class="flex items-center gap-2"><Users :size="18" :stroke-width="1.75" aria-hidden="true" />Users</span>
+        </Tab>
+        <Tab value="machines">
+          <span class="flex items-center gap-2"><Server :size="18" :stroke-width="1.75" aria-hidden="true" />Machines</span>
+        </Tab>
+      </TabList>
+      <TabPanels>
+        <TabPanel value="users">
+          <CrudTable
+            ref="crudTable"
+            :headers="headers"
+            :data-source="dataSource"
+            :search="tableSearch"
+            :create-new-button-text="addLabel"
+            empty-state-text="No members yet"
+            :row-actions="rowActions"
+            :selected-id="highlightedMember?.id"
+            @update:search="tableSearch = $event"
+            @row-hover="row => hoverMember(row as MemberRow)"
+            @on-row-click="row => openMember(row as MemberRow)"
+            @add-item="openMemberForm"
+          >
+            <template #item.displayName="{ item }">
+              {{ item.displayName || '—' }}
+            </template>
 
-      <template #item.created="{ item }">
-        <TimePill :date="item.created" />
-      </template>
+            <template #item.status="{ item }">
+              <Tag :value="item.status" :severity="statusSeverity(item.status)" />
+            </template>
 
-    </CrudTable>
+            <template #item.created="{ item }">
+              <TimePill :date="item.created" />
+            </template>
+
+          </CrudTable>
+        </TabPanel>
+        <TabPanel v-if="props.applicationId !== null" value="machines">
+          <MachinesTable :machines="machines" :tint="TINTS.blue">
+            <template #create-hint>
+              A machine connects to this application's API with the Kinotic client, using the
+              client id and secret shown after creation.
+            </template>
+          </MachinesTable>
+        </TabPanel>
+      </TabPanels>
+    </Tabs>
 
     <!-- The picked person opens beside the list; the arrows step through the rows the table shows -->
     <SteppingDrawer v-model:visible="drawerVisible" :position="position" :total="shownMembers.length" @step="stepMember">
       <template #title>
         <span v-if="selectedMember" class="truncate text-sm font-medium text-surface-950 dark:text-surface-0">{{ selectedMember.displayName || selectedMember.email }}</span>
       </template>
-      <MemberDetail v-if="selectedMember" :member="selectedMember" :tint="memberTint" :index="position - 1" />
+      <template v-if="selectedMember">
+        <MemberDetail :member="selectedMember" :tint="memberTint" :index="position - 1">
+          <template v-if="managesAccess" #actions>
+            <Button label="Edit access" icon="pi pi-pencil" severity="secondary" outlined class="shrink-0" @click="editingAccess = selectedMember" />
+          </template>
+        </MemberDetail>
+        <!-- the key reads the access again once its editor closes -->
+        <PersonAccessPanel :key="accessVersion" class="mt-4" form-id="member-access" :user-id="selectedMember.id" :application-id="props.applicationId ?? undefined"
+                           :tint="memberTint" :resource-label="accessResourceLabel" disabled />
+      </template>
     </SteppingDrawer>
+
+    <FormDrawer :visible="editingAccess !== null" title="Edit access"
+                :description="`The groups ${editingAccess?.displayName || editingAccess?.email} is in and the roles given to them directly.`"
+                @close="closeAccessEditor">
+      <PersonAccessPanel v-if="editingAccess" ref="accessForm" form-id="member-access-form" :user-id="editingAccess.id"
+                         :application-id="props.applicationId ?? undefined" :tint="memberTint" :resource-label="accessResourceLabel"
+                         @saved="closeAccessEditor" />
+      <template #footer>
+        <Button type="button" label="Cancel" severity="secondary" outlined @click="closeAccessEditor" />
+        <Button type="submit" form="member-access-form" label="Save access" icon="pi pi-check" :loading="accessForm?.saving" :disabled="!accessForm?.canSave" />
+      </template>
+    </FormDrawer>
 
     <FormDrawer :visible="memberFormVisible" :title="addLabel" :description="addDescription" @close="memberFormVisible = false">
       <form id="member-form" @submit.prevent="submitMember">
@@ -119,19 +169,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, onMounted, ref, type Component } from 'vue'
+import { computed, markRaw, onMounted, ref, useTemplateRef, type Component } from 'vue'
+import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import AutoComplete from 'primevue/autocomplete'
 import InputText from 'primevue/inputtext'
+import Tab from 'primevue/tab'
+import TabList from 'primevue/tablist'
+import TabPanel from 'primevue/tabpanel'
+import TabPanels from 'primevue/tabpanels'
+import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import type { MenuItem } from 'primevue/menuitem'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { Check, Globe, KeyRound, Mail, ShieldCheck, UserRound } from '@lucide/vue'
+import { Check, Globe, KeyRound, Mail, Server, ShieldCheck, UserRound, Users } from '@lucide/vue'
 
 import {
   FunctionalIterablePage,
@@ -140,7 +196,7 @@ import {
   type IterablePage,
   type Page
 } from '@kinotic-ai/core'
-import { OidcProviderType, TenantManagement, type ApplicationParticipantIdentity, type OrganizationParticipantIdentity } from '@kinotic-ai/management-api'
+import { OidcProviderType, TenantManagement, type ApplicationParticipantIdentity, type OrganizationParticipantIdentity, type Resource } from '@kinotic-ai/management-api'
 
 import { CrudTable, FormDrawer, MemberDetail, SteppingDrawer, TINTS, useSteppingDrawer,
          type MemberSummary } from '@kinotic-ai/frontend-common'
@@ -148,7 +204,11 @@ import { PageHeader, TimePill } from '@kinotic-ai/frontend-common'
 import { statusSeverity, useCrudTablePage } from '@kinotic-ai/frontend-common'
 import type { CrudHeader } from '@kinotic-ai/frontend-common'
 import type { DescriptiveIdentifiable } from '@kinotic-ai/frontend-common'
-import { CopyableUrl } from '@kinotic-ai/frontend-common/management'
+import { CopyableUrl, MachinesTable, type MachineOperations } from '@kinotic-ai/frontend-common/management'
+import PersonAccessPanel from '@/components/access/PersonAccessPanel.vue'
+import { resourceLabel } from '@/components/access/applicationResources'
+import { useManagesAccess } from '@/composables/useAccess'
+import { useQueryTab } from '@/composables/useQueryTab'
 import { KinoticStates } from '@/states'
 import { findLoginProviders, type LoginProvider } from '@/pages/login/organizationLogin'
 import { APPLICATION_STATE } from '@/states/IApplicationState'
@@ -171,8 +231,9 @@ interface TenantOption {
 }
 
 /**
- * Members of the organization (applicationId null) or the users of one application, each pending until they first
- * sign in, whether or not they were sent an invitation.
+ * Members of the organization (applicationId null) or of one application. A person is pending until they first
+ * sign in, whether or not they were sent an invitation. An application's members are its users and its machines,
+ * the callers that connect to its API with a client id and secret, each on a tab of their own.
  */
 const props = withDefaults(defineProps<{
   applicationId?: string | null
@@ -212,6 +273,42 @@ const tenantsRequired = ref(false)
 const tenancyKnown = ref(props.applicationId === null)
 const tenantSuggestions = ref<TenantOption[]>([])
 
+const router = useRouter()
+
+// only an application has machines beside its users
+const TABS = props.applicationId !== null ? ['users', 'machines'] as const : ['users'] as const
+const activeTab = useQueryTab<typeof TABS[number]>(TABS)
+
+function selectTab(value: string | number): void {
+  activeTab.value = TABS.find(tab => tab === value) ?? 'users'
+}
+
+// Each call reads applicationId when it runs, so the table follows a switch to another application
+const machines: MachineOperations = {
+  findMachines: pageable => Kinotic.machines.findMachines(props.applicationId ?? '', pageable),
+  createMachine: displayName => Kinotic.machines.createMachine(displayName, props.applicationId ?? ''),
+  rotateSecret: machineId => Kinotic.machines.rotateSecret(machineId),
+  setMachineEnabled: (machineId, enabled) => Kinotic.machines.setMachineEnabled(machineId, enabled),
+  removeMachine: machineId => Kinotic.machines.removeMachine(machineId)
+}
+
+// a definition a role was granted on is named by the last part of its id
+function applicationResourceLabel(resource: Resource): string {
+  return resourceLabel(resource, [])
+}
+// how a person's access names a resource: an application's by its own names, the organization's by type and id
+const accessResourceLabel = computed(() => props.applicationId !== null ? applicationResourceLabel : undefined)
+const managesAccess = useManagesAccess(() => props.applicationId ?? undefined)
+// the person whose access the editor changes, or null while the editor is closed
+const editingAccess = ref<MemberRow | null>(null)
+const accessForm = useTemplateRef<InstanceType<typeof PersonAccessPanel>>('accessForm')
+// counts the times the access editor closed, each of which has the open person's access read again
+const accessVersion = ref(0)
+
+function closeAccessEditor(): void {
+  editingAccess.value = null
+  accessVersion.value++
+}
 const toast = useToast()
 const confirm = useConfirm()
 const userState = KinoticStates.getUserState()
@@ -225,13 +322,11 @@ const { selected: selectedMember, visible: drawerVisible, position, open: openMe
         highlighted: highlightedMember, hover: hoverMember } = useSteppingDrawer(shownMembers, member => member.id)
 
 
-// An application's members are its users, which tells them apart from the organization's members
-const title = computed<string>(() => props.applicationId !== null ? 'Users' : 'Members')
 const addLabel = computed<string>(() => props.applicationId !== null ? 'Add user' : 'Add member')
 
 const membersDescription = computed<string>(() => {
   return props.applicationId !== null
-      ? 'Everyone who signs in to this application, including people who have not signed in yet.'
+      ? 'The application\'s users, who sign in to it, including people who have not signed in yet, and the machines that connect to its API.'
       : 'Everyone in your organization, including people who have not signed in yet.'
 })
 
@@ -470,13 +565,18 @@ function rowActions(item: MemberRow): MenuItem[] {
   if (isSelf(item)) {
     return []
   }
+  const editAccess: MenuItem[] = managesAccess.value
+      ? [{ label: 'Edit access', icon: 'pi pi-pencil', command: () => { editingAccess.value = item } }]
+      : []
   if (item.pending) {
     return [
+      ...editAccess,
       { label: 'Send invitation', icon: 'pi pi-send', command: () => sendInvitationTo(item) },
       { label: 'Remove member', icon: 'pi pi-trash', command: () => confirmRemove(item) }
     ]
   }
   return [
+    ...editAccess,
     {
       label: item.enabled ? 'Disable member' : 'Enable member',
       icon: item.enabled ? 'pi pi-ban' : 'pi pi-check-circle',

@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies how an organization sets up an application's login through {@link ApplicationService}: an email and a
- * password, with sign-up only where the system manages the application's tenants, and a provider signing in through
+ * password, with sign-up whoever manages the application's tenants, and a provider signing in through
  * Kinotic's registration, offered once however often it is asked for and refused for a kind Kinotic holds no
  * registration with.
  */
@@ -63,7 +63,7 @@ public class ApplicationLoginSetupTests extends KinoticTestBase {
     }
 
     @Test
-    public void aPasswordLoginSignsPeopleUpOnlyWhereTheSystemManagesTenants() throws Exception {
+    public void aPasswordLoginSignsPeopleUpWhoeverManagesTheApplicationsTenants() throws Exception {
         String appId = "login-setup-app-" + suffix();
         await(asAdministrator(() -> applicationService.createApplicationIfNotExist(appId, "Password application", TenantManagement.SYSTEM)));
 
@@ -84,8 +84,8 @@ public class ApplicationLoginSetupTests extends KinoticTestBase {
         String administeredAppId = "login-setup-app-" + suffix();
         await(asAdministrator(() -> applicationService.createApplicationIfNotExist(administeredAppId, "Administered application",
                                                                                    TenantManagement.TENANT_ADMINISTRATORS)));
-        assertInstanceOf(IllegalArgumentException.class, failure(() -> applicationService.savePasswordLogin(administeredAppId, true)));
-        assertFalse(await(asAdministrator(() -> applicationService.savePasswordLogin(administeredAppId, false))).isCreateUserOnSignIn());
+        // sign-up founds a tenant for a company where the application's tenants are its customers
+        assertTrue(await(asAdministrator(() -> applicationService.savePasswordLogin(administeredAppId, true))).isCreateUserOnSignIn());
     }
 
     @Test

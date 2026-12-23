@@ -3,6 +3,7 @@ package org.kinotic.management.api.services;
 import io.vertx.core.Future;
 import java.util.List;
 import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.idl.api.annotations.AuthzUnchecked;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.use.UseConversation;
@@ -18,6 +19,7 @@ import reactor.core.publisher.Flux;
  * Kinotic Enterprise License turns the User Specific Experience on.
  */
 @Publish
+@AuthzUnchecked
 public interface OrganizationUseService {
 
     /**
@@ -37,7 +39,7 @@ public interface OrganizationUseService {
      * @param applicationId the id of an application of the organization
      * @return the conversation the calling member most recently continued about the application, in which Kin
      *         builds it; one is started when the member has none. Fails for an id that names no application of
-     *         the organization
+     *         the organization that the calling member sees
      */
     Future<UseConversation> createApplicationConversationIfNotExist(String applicationId);
 

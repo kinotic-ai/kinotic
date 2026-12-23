@@ -4,7 +4,10 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.idl.api.annotations.AuthzCheck;
+import org.kinotic.idl.api.annotations.AuthzResource;
 import org.kinotic.idl.api.annotations.McpTool;
+import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.alert.VulnerabilityAlert;
@@ -17,9 +20,15 @@ import java.util.List;
  * advisory that affects packages of a project's SBOM; advisories are read from OSV as they are
  * published and changed, and every SBOM is checked against them when it is recorded. A microservice
  * alert stands for a microservice whose deployment failed or whose VM keeps exiting.
+ *
+ * <p>The alerts of one project are checked on that project, and those of an application and its projects on
+ * that application. The organization's inbox is checked on the caller's organization: reading and counting it
+ * needs {@code can_read_alerts} of the organization, and acknowledging an alert, which is named by its id
+ * alone, {@code can_manage_alerts}.
  */
 @Publish
 @McpTool
+@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface AlertService {
 
     /**
@@ -30,6 +39,7 @@ public interface AlertService {
      * @param projectId a project belonging to the caller's organization
      * @return a future emitting the alerts, empty when the project has none
      */
+    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<List<VulnerabilityAlert>> findVulnerabilitiesMostSevereFirst(String projectId);
 
     /**
@@ -40,6 +50,7 @@ public interface AlertService {
      *                 the newest first
      * @return a future emitting a page of the alerts
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_ALERTS)
     Future<Page<Alert>> findAll(List<AlertType> types, Pageable pageable);
 
     /**
@@ -51,6 +62,7 @@ public interface AlertService {
      *                      for the newest first
      * @return a future emitting a page of the alerts
      */
+    @AuthzCheck(resource = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
     Future<Page<Alert>> findAllForApplication(String applicationId, List<AlertType> types, Pageable pageable);
 
     /**
@@ -62,6 +74,7 @@ public interface AlertService {
      *                  the newest first
      * @return a future emitting a page of the alerts
      */
+    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<Page<Alert>> findAllForProject(String projectId, List<AlertType> types, Pageable pageable);
 
     /**
@@ -70,6 +83,7 @@ public interface AlertService {
      * @param types the types of alert to count, empty for every type
      * @return a future emitting the count
      */
+    @AuthzCheck(permission = AuthzConstants.CAN_READ_ALERTS)
     Future<Long> countUnacknowledged(List<AlertType> types);
 
     /**
@@ -80,6 +94,7 @@ public interface AlertService {
      * @param types         the types of alert to count, empty for every type
      * @return a future emitting the count
      */
+    @AuthzCheck(resource = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
     Future<Long> countUnacknowledgedForApplication(String applicationId, List<AlertType> types);
 
     /**
@@ -89,6 +104,7 @@ public interface AlertService {
      * @param types     the types of alert to count, empty for every type
      * @return a future emitting the count
      */
+    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<Long> countUnacknowledgedForProject(String projectId, List<AlertType> types);
 
     /**
@@ -99,6 +115,7 @@ public interface AlertService {
      * @return a future completing once the alert is acknowledged
      */
     // acknowledging an alert again changes nothing, and only the annotation can say so
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_ALERTS)
     @McpTool(idempotentHint = true)
     Future<Void> acknowledge(String alertId);
 

@@ -88,7 +88,7 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
      * @param types    the types to list, empty for every type
      * @param pageable the page to return
      */
-    public Future<Page<Alert>> findAll(String orgId, Collection<AlertType> types, Pageable pageable) {
+    public Future<Page<Alert>> findAllOfTypes(String orgId, Collection<AlertType> types, Pageable pageable) {
         Validate.notBlank(orgId, "orgId cannot be blank");
         return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, typesFilter(types))));
     }
@@ -99,7 +99,7 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
      * @param types    the types to list, empty for every type
      * @param pageable the page to return
      */
-    public Future<Page<Alert>> findAllForApplication(String applicationId, String orgId, Collection<AlertType> types, Pageable pageable) {
+    public Future<Page<Alert>> findAllOfTypesForApplication(String applicationId, String orgId, Collection<AlertType> types, Pageable pageable) {
         Validate.notBlank(applicationId, "applicationId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");
         return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, applicationIdFilter(applicationId), typesFilter(types))));
@@ -111,7 +111,7 @@ public class AlertRepository extends AbstractApplicationScopedRepository<Alert> 
      * @param types    the types to list, empty for every type
      * @param pageable the page to return
      */
-    public Future<Page<Alert>> findAllForProject(String projectId, String orgId, Collection<AlertType> types, Pageable pageable) {
+    public Future<Page<Alert>> findAllOfTypesForProject(String projectId, String orgId, Collection<AlertType> types, Pageable pageable) {
         Validate.notBlank(projectId, "projectId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");
         return findAll(pageable, b -> b.routing(orgId).query(composeOrgFilter(orgId, termFilter("projectId", projectId), typesFilter(types))));

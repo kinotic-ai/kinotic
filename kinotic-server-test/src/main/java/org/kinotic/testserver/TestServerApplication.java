@@ -7,8 +7,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 /**
  * A gateway for the {@code @kinotic-ai/core} RPC tests: kinotic-core and the api gateway, with
  * {@link TestSecurityService} authenticating connections, {@link TestZoneRulesResolver} deciding where they may
- * send, and {@link ITestService} to call.
- * It needs no Elasticsearch.
+ * send, {@link TestRequestAuthorizer} admitting every request and {@link ITestService} to call.
+ * It needs no Elasticsearch and no authorization engine.
  */
 @SpringBootApplication
 @EnableKinotic

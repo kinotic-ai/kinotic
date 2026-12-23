@@ -13,6 +13,7 @@ import org.kinotic.core.api.annotations.Zone;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.idl.api.annotations.AuthzUnchecked;
 import reactor.core.publisher.Flux;
 
 /**
@@ -22,6 +23,7 @@ import reactor.core.publisher.Flux;
  * Kinotic Enterprise License turns it on.
  */
 @Publish
+@AuthzUnchecked
 @Version("1.0.0")
 @Zone(DomainUtil.APP_API_ZONE)
 public interface UseService {

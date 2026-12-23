@@ -5,6 +5,11 @@ import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.core.api.event.CRI;
+import org.kinotic.core.api.event.EventConstants;
+import org.kinotic.core.api.exceptions.AuthorizationException;
+import org.kinotic.core.api.security.RequestAuthorizer;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.ee.services.use.UseTurn;
@@ -21,10 +26,13 @@ import org.kinotic.management.api.model.deployment.UiDeployment;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.github.ProjectRepoCredentialService;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.model.GitCommit;
 import org.kinotic.management.internal.api.model.GitFile;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,7 +49,8 @@ import java.util.stream.Collectors;
  * The tools Kin builds an organization's applications with: reading and committing the files of a project's
  * repository, on whichever host it is, waiting for the deployment a commit starts, and reporting what a member
  * asked for that Kinotic cannot do and what a member says is wrong with what Kin built. A call that names a project reaches the projects of the organization of the
- * member the turn is answered for, and those alone.
+ * member the turn is answered for, and those alone: a call that reads reaches the projects the member may read, and
+ * a commit the projects the member may edit.
  */
 @Component
 public class UseBuilderTools {
@@ -59,20 +68,27 @@ public class UseBuilderTools {
     private static final int MAX_COMMITS_LISTED = 30;
     private static final int MAX_CHANGES_LISTED = 100;
     private static final Pattern COMMIT_SHA = Pattern.compile("[0-9a-fA-F]{7,64}");
+    /** The function whose check decides that a member reads a project and its deployment. */
+    private static final CRI READ_FUNCTION = functionCri(ProjectService.class, "findDeployment");
+    /** The function whose check decides that a member commits to a project's repository. */
+    private static final CRI WRITE_FUNCTION = functionCri(ProjectRepoCredentialService.class, "issueWriteToken");
     private static final String PATH = "{\"type\": \"string\", \"description\": \"The file's path in the repository, such as packages/ui/src/App.vue\"}";
 
     private final Vertx vertx;
+    private final RequestAuthorizer requestAuthorizer;
     private final ProjectRepository projectRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final Map<RepoHostType, ProjectRepoFiles> repoFiles = new EnumMap<>(RepoHostType.class);
 
     public UseBuilderTools(Vertx vertx,
+                           RequestAuthorizer requestAuthorizer,
                            ProjectRepository projectRepository,
                            ProjectDeploymentRepository projectDeploymentRepository,
                            UiDeploymentRepository uiDeploymentRepository,
                            List<ProjectRepoFiles> repoFiles) {
         this.vertx = vertx;
+        this.requestAuthorizer = requestAuthorizer;
         this.projectRepository = projectRepository;
         this.projectDeploymentRepository = projectDeploymentRepository;
         this.uiDeploymentRepository = uiDeploymentRepository;
@@ -89,7 +105,7 @@ public class UseBuilderTools {
                         "Lists the path of every file in a project's repository on its default branch.",
                         "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + "}, \"required\": [\"projectId\"]}",
                         CALL_TIMEOUT,
-                        (input, turn) -> project(input, turn).compose(project -> host(project).findFiles(project))
+                        (input, turn) -> project(input, turn, READ_FUNCTION).compose(project -> host(project).findFiles(project))
                                                            .map(tree -> String.join("\n", tree.paths())
                                                                         + (tree.truncated() ? "\n(the repository holds more files than are listed)" : ""))),
                 new UseFunctionTool(
@@ -118,7 +134,7 @@ public class UseBuilderTools {
                         "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + ", \"commitSha\": {\"type\": \"string\", "
                                 + "\"description\": \"The commit's SHA\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
                         CALL_TIMEOUT,
-                        (input, turn) -> project(input, turn)
+                        (input, turn) -> project(input, turn, READ_FUNCTION)
                                 .compose(project -> host(project).findCommitDiff(project, commitSha(input.get("commitSha"))))
                                 .map(diff -> diff.length() > MAX_CHARACTERS_READ
                                         ? diff.substring(0, MAX_CHARACTERS_READ) + "\n(the rest of the diff is left out; read the files it names)"
@@ -211,7 +227,7 @@ public class UseBuilderTools {
         Validate.isTrue(!paths.isEmpty() && paths.size() <= MAX_FILES_READ, "Name 1 to %d files to read", MAX_FILES_READ);
         String asked = (String) input.get("commitSha");
         // every file is read at one commit, so files read together fit together
-        return project(input, turn).compose(project -> (asked != null ? Future.succeededFuture(commitSha(asked))
+        return project(input, turn, READ_FUNCTION).compose(project -> (asked != null ? Future.succeededFuture(commitSha(asked))
                                                                       : host(project).findHead(project)).compose(head -> {
             List<Future<String>> contents = paths.stream().map(path -> host(project).findFile(project, head, path)).toList();
             return Future.all(contents).map(read -> {
@@ -236,7 +252,7 @@ public class UseBuilderTools {
     private Future<String> listCommits(Map<String, Object> input, UseTurn turn) {
         int limit = input.get("limit") instanceof Number asked ? asked.intValue() : DEFAULT_COMMITS_LISTED;
         Validate.inclusiveBetween(1, MAX_COMMITS_LISTED, limit, "limit is 1 to " + MAX_COMMITS_LISTED);
-        return project(input, turn).compose(project -> host(project).findCommits(project, limit)).map(commits -> {
+        return project(input, turn, READ_FUNCTION).compose(project -> host(project).findCommits(project, limit)).map(commits -> {
             StringBuilder ret = new StringBuilder();
             for (GitCommit commit : commits) {
                 ret.append("=== ").append(commit.sha()).append(" ").append(commit.committed())
@@ -273,7 +289,7 @@ public class UseBuilderTools {
                                                 "%s is both written whole and edited; do one or the other", file.path()));
         // the edits are applied to the files of one commit and committed as changes to it, so the host refuses the
         // commit when someone else changed those files in between
-        return project(input, turn).compose(project -> host(project).findHead(project).compose(head -> {
+        return project(input, turn, WRITE_FUNCTION).compose(project -> host(project).findHead(project).compose(head -> {
             List<Future<GitFile>> edited = edits.entrySet().stream()
                     .map(entry -> host(project).findFile(project, head, entry.getKey())
                                        .map(content -> new GitFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
@@ -304,7 +320,7 @@ public class UseBuilderTools {
     private Future<String> waitForDeployment(Map<String, Object> input, UseTurn turn) {
         String commitSha = Validate.notBlank((String) input.get("commitSha"), "commitSha is required");
         long deadline = System.nanoTime() + DEPLOYMENT_TIMEOUT.toNanos();
-        return project(input, turn).compose(project -> awaitDeployment(project, commitSha, deadline, turn, null))
+        return project(input, turn, READ_FUNCTION).compose(project -> awaitDeployment(project, commitSha, deadline, turn, null))
                                  .compose(deployment -> {
                                      Future<String> ret;
                                      // a deployment that failed or did not finish fails the call, so the turn records
@@ -416,17 +432,35 @@ public class UseBuilderTools {
         return state.getObservedGeneration() >= state.getGeneration() && serving.equals(state.getObserved());
     }
 
-    // the project a call names, of the organization of the member the turn is answered for
-    private Future<Project> project(Map<String, Object> input, UseTurn turn) {
+    // the project a call names, of the organization of the member the turn is answered for, when the member passes
+    // the check the given function gets. A project the member is refused is answered as one the organization lacks.
+    private Future<Project> project(Map<String, Object> input, UseTurn turn, CRI function) {
         String projectId = Validate.notBlank((String) input.get("projectId"), "projectId is required");
-        String organizationId = turn.requireParticipant(OrganizationParticipant.class).getOrganizationId();
-        return projectRepository.findById(projectId, organizationId).map(project -> {
-            Validate.validState(project != null, "The organization has no project %s", projectId);
-            Validate.validState(project.getRepoFullName() != null, "The project %s has no repository yet", projectId);
-            // the delete job is taking the project's deployment and, on Gitea, its repository away
-            Validate.validState(!project.isDeleting(), "The project %s is being deleted", projectId);
-            return project;
+        OrganizationParticipant member = turn.requireParticipant(OrganizationParticipant.class);
+        String missing = "The organization has no project " + projectId + " that the user may "
+                         + (function == WRITE_FUNCTION ? "change" : "read");
+        // read before the engine is asked, so a missing id leaves no denial in the engine's caches for the project's
+        // creation to outlive
+        return projectRepository.findById(projectId, member.getOrganizationId()).compose(project -> {
+            if (project == null) {
+                throw new IllegalStateException(missing);
+            }
+            return requestAuthorizer.authorize(function, member, JsonNodeFactory.instance.objectNode().put("projectId", projectId))
+                                    .recover(error -> Future.failedFuture(error instanceof AuthorizationException
+                                            ? new IllegalStateException(missing)
+                                            : error))
+                                    .map(authorized -> {
+                Validate.validState(project.getRepoFullName() != null, "The project %s has no repository yet", projectId);
+                // the delete job is taking the project's deployment and, on Gitea, its repository away
+                Validate.validState(!project.isDeleting(), "The project %s is being deleted", projectId);
+                return project;
+            });
         });
+    }
+
+    private static CRI functionCri(Class<?> service, String function) {
+        return CRI.create(EventConstants.SERVICE_DESTINATION_SCHEME, null,
+                          DomainUtil.MANAGEMENT_API_ZONE + "~" + service.getName(), "/" + function, null);
     }
 
     private ProjectRepoFiles host(Project project) {

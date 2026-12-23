@@ -2,6 +2,8 @@ package org.kinotic.system.api.services;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.idl.api.annotations.AuthzResource;
+import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.ee.model.use.UseProblemSummary;
@@ -19,6 +21,7 @@ import java.util.List;
  * conversation with Kin can be read here.
  */
 @Publish
+@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_READ_CONVERSATIONS)
 public interface SystemUseReviewService {
 
     /**

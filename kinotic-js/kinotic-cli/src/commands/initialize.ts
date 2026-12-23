@@ -5,28 +5,38 @@ import chalk from 'chalk'
 import { input } from '@inquirer/prompts'
 import { isKinoticProject, resolveKinoticConfigDir, saveKinoticProjectConfig } from '@/internal/state/KinoticProjectConfigUtil'
 import { KinoticProjectConfig } from '@kinotic-ai/app-api'
+import { validateLabel } from '@kinotic-ai/core'
+
+/** The zone of the system's own API, which no application may be named after. */
+const RESERVED_APPLICATION_ID = 'system-api'
+const PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9.-]*$/
 
 /**
- * Validates the application name according to server requirements:
- * - First character must be a letter
- * - Can only contain letters, numbers, periods, underscores, or dashes
+ * Validates an application id by the server's rule: lowercase letters, digits and dashes, beginning and ending
+ * with a letter or a digit, never two dashes in a row, and not an id the system keeps for itself.
  */
-function validateApplicationName(name: string): true | string {
-    if (!name || name.length === 0) {
-        return 'Application name cannot be empty'
+function validateApplicationId(id: string): true | string {
+    try {
+        validateLabel(id)
+    } catch {
+        return 'An application id holds lowercase letters, digits and dashes, and begins and ends with a letter or a digit'
     }
-
-    // First character must be a letter
-    if (!/^[a-zA-Z]/.test(name)) {
-        return 'Application name must start with a letter'
+    if (id.includes('--')) {
+        return 'An application id cannot hold two dashes in a row'
     }
-
-    // Can only contain letters, numbers, periods, underscores, or dashes
-    if (!/^[a-zA-Z][a-zA-Z0-9._-]*$/.test(name)) {
-        return 'Application name can only contain letters, numbers, periods, underscores, or dashes'
+    if (id === RESERVED_APPLICATION_ID) {
+        return `The application id '${id}' is reserved`
     }
-
     return true
+}
+
+/**
+ * Validates a project id by the server's rule: lowercase letters, digits, periods and dashes, beginning with a
+ * letter or a digit.
+ */
+function validateProjectId(id: string): true | string {
+    return PROJECT_ID_PATTERN.test(id)
+        || 'A project id holds lowercase letters, digits, periods and dashes, and begins with a letter or a digit'
 }
 
 export class Initialize extends Command {
@@ -35,14 +45,14 @@ export class Initialize extends Command {
     static description = 'This will initialize a new Kinotic Project for use with the Kinotic CLI.'
 
     static examples = [
-        '$ kinotic initialize --application my.app --entities path/to/entities --repository path/to/repository',
-        '$ kinotic init --application my.app --entities path/to/entities --repository path/to/repository',
-        '$ kinotic init -a my.app -e path/to/entities -r path/to/repository',
-        '$ kinotic init -a my.app -e path/to/entities -r path/to/repository --mirror',
+        '$ kinotic initialize --application my-app --entities path/to/entities --repository path/to/repository',
+        '$ kinotic init --application my-app --entities path/to/entities --repository path/to/repository',
+        '$ kinotic init -a my-app -e path/to/entities -r path/to/repository',
+        '$ kinotic init -a my-app -e path/to/entities -r path/to/repository --mirror',
     ]
 
     static flags = {
-        application:  Flags.string({char: 'a', description: 'The name of the application you want to use', required: false}),
+        application:  Flags.string({char: 'a', description: 'The id of the application in Kinotic OS', required: false}),
         project:      Flags.string({char: 'p', description: 'The id of the project in Kinotic OS, defaults to <application>-main', required: false}),
         entities:   Flags.string({char: 'e', description: 'Path to the directory containing the Entity definitions', required: false}),
         repository: Flags.string({char: 'r', description: 'Path to the directory to write generated Repository classes', required: false}),
@@ -60,18 +70,12 @@ export class Initialize extends Command {
         // Prompt for missing values
         let application = flags.application
         if (!application) {
-            application = await input({
-                message: 'What is the name of your application?',
-                validate: (input: string) => {
-                    if (input.trim() === '') {
-                        return 'Application name is required'
-                    }
-                    return validateApplicationName(input.trim())
-                }
-            })
+            application = (await input({
+                message: 'What is the id of your application in Kinotic OS?',
+                validate: (input: string) => validateApplicationId(input.trim())
+            })).trim()
         } else {
-            // Validate provided application name from flag
-            const validation = validateApplicationName(application)
+            const validation = validateApplicationId(application)
             if (validation !== true) {
                 this.error(validation)
             }
@@ -79,11 +83,16 @@ export class Initialize extends Command {
 
         let project = flags.project
         if (!project) {
-            project = await input({
+            project = (await input({
                 message: 'What is the id of the project in Kinotic OS?',
                 default: `${application}-main`,
-                validate: (input: string) => input.trim() !== '' || 'Project id is required'
-            })
+                validate: (input: string) => validateProjectId(input.trim())
+            })).trim()
+        } else {
+            const validation = validateProjectId(project)
+            if (validation !== true) {
+                this.error(validation)
+            }
         }
 
         let entitiesPath = flags.entities

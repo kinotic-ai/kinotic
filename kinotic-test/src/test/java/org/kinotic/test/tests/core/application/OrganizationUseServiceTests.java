@@ -1,7 +1,15 @@
 package org.kinotic.test.tests.core.application;
 
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import org.kinotic.authz.api.model.Resource;
+import org.kinotic.authz.api.model.Subject;
+import org.kinotic.authz.api.model.SubjectType;
+import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
+import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.services.ApplicationService;
+import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.services.security.PermissionService;
 import org.kinotic.domain.api.model.Application;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +101,12 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
 
     @Autowired
     private SystemUseReviewService reviewService;
+
+    @Autowired
+    private ProjectService projectService;
+
+    @Autowired
+    private PermissionService permissions;
 
     @BeforeEach
     public void serveCount() {
@@ -236,6 +250,52 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         assertTrue(events.stream().noneMatch(event -> event.getType() == UseEventType.ERROR), describe(events));
         assertNotNull(toolAnswerCompletion());
         assertTrue(toolAnswerCompletion().contains("The organization has no project no-such-project"), toolAnswerCompletion());
+    }
+
+    @Test
+    public void kinReadsTheProjectsItsMemberReadsAndChangesTheOnesTheMemberEdits() throws Exception {
+        Application application = new Application("kin-app-" + suffix(), "An application Kin builds");
+        application.setOrganizationId(TEST_ORG_ID);
+        String applicationId = await(runAsOrganization(() -> applicationService.createSync(application))).getId();
+        Project project = new Project();
+        project.setName("kin-project-" + suffix());
+        project.setOrganizationId(TEST_ORG_ID);
+        project.setApplicationId(applicationId);
+        String projectId = await(runAsOrganization(() -> projectService.createProjectIfNotExist(project))).getId();
+        String list = "List the files of " + projectId;
+        String change = "Turn the title of " + projectId + " blue";
+        modelCallsTool(list, "listProjectFiles", "{\\\"projectId\\\":\\\"" + projectId + "\\\"}");
+        modelCallsTool(change, "writeProjectFiles",
+                       "{\\\"projectId\\\":\\\"" + projectId + "\\\",\\\"message\\\":\\\"Blue title\\\","
+                       + "\\\"files\\\":[{\\\"path\\\":\\\"a.css\\\",\\\"content\\\":\\\"h1{}\\\"}]}");
+        String refusedRead = "The organization has no project " + projectId + " that the user may read";
+        String refusedChange = "The organization has no project " + projectId + " that the user may change";
+
+        // a member granted nothing on the project has none of its files listed
+        OrganizationParticipant outsider = participant(member(TEST_ORG_ID, "kin-outsider"));
+        UseConversation outside = await(runAs(outsider, useService::createConversation));
+        turn(outsider, () -> useService.chat(outside.getId(), list));
+        assertTrue(toolAnswerCompletion().contains(refusedRead), toolAnswerCompletion());
+        assertThrows(ExecutionException.class,
+                     () -> await(runAs(outsider, () -> useService.createApplicationConversationIfNotExist(applicationId))));
+
+        // a member who reads the project has Kin read it, and commit nothing to it
+        OrganizationParticipant reader = memberGranted(ProjectService.RESOURCE_TYPE + "." + AuthzConstants.VIEWER,
+                                                       new Resource(ProjectService.RESOURCE_TYPE, projectId));
+        UseConversation reading = await(runAs(reader, useService::createConversation));
+        turn(reader, () -> useService.chat(reading.getId(), list));
+        assertFalse(toolAnswerCompletion().contains(refusedRead), toolAnswerCompletion());
+        // the served model answers by the first message it knows, so the change is asked for in a conversation of its own
+        UseConversation building = await(runAs(reader, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+        turn(reader, () -> useService.chat(building.getId(), change));
+        assertTrue(toolAnswerCompletion().contains(refusedChange), toolAnswerCompletion());
+
+        // a member who edits the project has Kin's commit reach it
+        OrganizationParticipant editor = memberGranted(ProjectService.RESOURCE_TYPE + "." + AuthzConstants.EDITOR,
+                                                       new Resource(ProjectService.RESOURCE_TYPE, projectId));
+        UseConversation editing = await(runAs(editor, () -> useService.createApplicationConversationIfNotExist(applicationId)));
+        turn(editor, () -> useService.chat(editing.getId(), change));
+        assertFalse(toolAnswerCompletion().contains(refusedChange), toolAnswerCompletion());
     }
 
     @Test
@@ -424,7 +484,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         UseProblemOccurrence occurrence = eventually(
                 () -> await(runAs(REVIEWER, () -> reviewService.findProblems(new Date(0)))).stream()
                         .filter(summary -> "writeProjectFiles".equals(summary.problem().tool())
-                                           && "The organization has no project no-such-project".equals(summary.problem().signature()))
+                                           && "The organization has no project no-such-project that the user may change".equals(summary.problem().signature()))
                         .flatMap(summary -> summary.occurrences().stream())
                         .filter(found -> found.conversationId().equals(building.getId()))
                         .findFirst().orElse(null),
@@ -495,8 +555,20 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         return ret;
     }
 
-    private static OrganizationParticipant member() {
-        return new DefaultOrganizationParticipant("member-" + suffix(), TEST_ORG_ID,
+    // a member who administers the test organization, as the founder who builds with Kin does
+    private OrganizationParticipant member() throws Exception {
+        return memberGranted(AuthzConstants.ORGANIZATION_ADMIN_ROLE, new Resource(AuthzConstants.ORGANIZATION_TYPE, TEST_ORG_ID));
+    }
+
+    // a member of the test organization holding the one role on the one resource
+    private OrganizationParticipant memberGranted(String roleId, Resource resource) throws Exception {
+        OrganizationParticipantIdentity identity = member(TEST_ORG_ID, "kin-member");
+        await(runAsOrganization(() -> permissions.grant(new Subject(SubjectType.USER, identity.getId()), roleId, resource)));
+        return participant(identity);
+    }
+
+    private static OrganizationParticipant participant(OrganizationParticipantIdentity identity) {
+        return new DefaultOrganizationParticipant(identity.getId(), TEST_ORG_ID,
                                                   Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
                                                          ParticipantConstants.PARTICIPANT_TYPE_USER),
                                                   List.of("ADMIN"));
