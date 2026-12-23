@@ -1,1 +1,0 @@
-{"id":"dd0e709d1456633a02dd5ce1d9aab74a.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.MigrationExecutorIntegrationTest.whenCreateTableMigration_thenTableCreated","name":"whenCreateTableMigration_thenTableCreated()","status":"passed","testResultsByEnv":{"default":"a6f41a0c99806d54e968b5b7ab1b4136"}}
