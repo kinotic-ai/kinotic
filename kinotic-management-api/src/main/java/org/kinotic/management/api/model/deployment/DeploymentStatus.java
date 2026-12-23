@@ -2,8 +2,7 @@ package org.kinotic.management.api.model.deployment;
 
 /**
  * Lifecycle state of something the platform deploys, and why when something is wrong. One
- * shape serves a project's deployment, a microservice's VM, a UI's site and an organization's
- * storage.
+ * shape serves a project's deployment, a microservice's VM and a UI's site.
  *
  * @param type    the lifecycle state
  * @param message why it is in this state, or null when the state speaks for itself;

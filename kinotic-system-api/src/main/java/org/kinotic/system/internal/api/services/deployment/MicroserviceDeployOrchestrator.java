@@ -45,9 +45,9 @@ import java.util.Set;
  * workload wrote; one whose module moved is stopped and replaced; one whose run ended is replaced,
  * after a wait when it failed, so a crashing service restarts at this worker's pace; one on a node
  * the platform cannot reach is left alone, since it may well be running, and the deployment says so
- * beside what it reports. A deployment for which the commit dropped the microservice is left as it
- * is, and one whose removal was asked for is finalized: its VM stopped, the records and logs of its
- * runs that have ended deleted, its machine identity removed, its record deleted.
+ * beside what it reports. A deployment for which the commit dropped the microservice has its VM
+ * stopped and keeps its record, and one whose removal was asked for is finalized: its VM stopped, the
+ * records and logs of its runs that have ended deleted, its machine identity removed, its record deleted.
  */
 @Slf4j
 @Component

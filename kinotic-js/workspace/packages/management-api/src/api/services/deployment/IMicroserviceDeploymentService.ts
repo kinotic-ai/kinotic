@@ -5,15 +5,15 @@ import type { WatchEvent } from '@/api/model/reconcile/WatchEvent'
 
 /**
  * The microservice deployments of the caller's organization's projects, as the console shows
- * and acts on them. Removal is the one path that destroys a microservice's VM and identity; a
- * deployment whose microservice a commit dropped stays orphaned until it is removed here.
+ * and acts on them. Removal stops a microservice's VM and removes its deployment and identity; a
+ * deployment whose microservice a commit dropped stays orphaned, its VM stopped, until it is
+ * removed here or a later commit brings the microservice back.
  */
 export interface IMicroserviceDeploymentService {
 
     /**
      * Lists the microservice deployments of one of the caller's organization's projects,
-     * ordered by microservice name. A project that has never deployed has none. A deployment
-     * whose VM has since ended reads FAILED with the run's exit, whatever the deployment recorded.
+     * ordered by microservice name. A project that has never deployed has none.
      * @param projectId a project belonging to the caller's organization
      */
     findAllForProject(projectId: string): Promise<MicroserviceDeployment[]>

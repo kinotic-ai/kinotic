@@ -75,10 +75,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ProjectDeployJobDefinitionFactory {
 
-    /** Longer than placing and booting every microservice's VM, or a first look at every site, takes. */
     /** The start of the name of every project deploy job, which ends with the project's id. */
     public static final String JOB_NAME_PREFIX = "project-deploy-";
 
+    /** Longer than placing and booting every microservice's VM, or a first look at every site, takes. */
     private static final Duration CONVERGENCE_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration CONVERGENCE_POLL_INTERVAL = Duration.ofSeconds(2);
 
