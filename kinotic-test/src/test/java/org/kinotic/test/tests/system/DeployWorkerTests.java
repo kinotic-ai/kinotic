@@ -310,6 +310,29 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
+    public void aMicroserviceWhoseVmCouldNotBeStartedIsStartedOnALaterPass() throws Exception {
+        String projectId = "worker-start-refused";
+        deployable(projectId);
+        vmManager.failStartWith = new IllegalStateException("this node cannot pin a name to what it resolves to");
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                   found -> found.getState().getObserved() != null
+                                                           && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), describe(failed));
+        assertTrue(failed.getFailureMessage().contains("cannot pin a name"), failed.getFailureMessage());
+        assertFalse(failed.getState().isReconciled(), "a failed start leaves the record for the master's resync");
+
+        vmManager.failStartWith = null;
+        // what the master's resync of unreconciled records does
+        await(microserviceWorker.reconcile(await(microservices.findById(deployment.getId()))));
+
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+        assertEquals(1, vmManager.started.size(), "the start refused earlier is tried again with no push or restart");
+        assertNull(deployed.getFailureMessage());
+    }
+
+    @Test
     public void aMicroserviceVmMayReachTheHostsItDeclares() throws Exception {
         String projectId = "worker-egress";
         deployable(projectId);
