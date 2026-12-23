@@ -7,6 +7,7 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.WatchedParent;
+import org.kinotic.domain.api.utils.SequentialFutures;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.repositories.WorkloadRepository;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Gatherers;
 
 @Slf4j
 @Component
@@ -120,14 +122,9 @@ public class DefaultWorkloadRemovalService implements WorkloadRemovalService {
             idsByTenant.computeIfAbsent(TelemetryTenant.of(workload.getOrganizationId()), tenant -> new ArrayList<>()).add(workload.getId());
         }
         long now = System.currentTimeMillis();
-        Future<Void> ret = Future.succeededFuture();
-        for (Map.Entry<String, List<String>> tenant : idsByTenant.entrySet()) {
-            List<String> ids = tenant.getValue();
-            for (int from = 0; from < ids.size(); from += LOG_DELETE_BATCH) {
-                List<String> batch = ids.subList(from, Math.min(ids.size(), from + LOG_DELETE_BATCH));
-                ret = ret.compose(v -> lokiClient.delete(tenant.getKey(), TelemetryTenant.workloadLogSelector(batch), 0, now));
-            }
-        }
-        return ret;
+        return SequentialFutures.forEach(idsByTenant.entrySet(), tenant -> {
+            List<List<String>> batches = tenant.getValue().stream().gather(Gatherers.windowFixed(LOG_DELETE_BATCH)).toList();
+            return SequentialFutures.forEach(batches, batch -> lokiClient.delete(tenant.getKey(), TelemetryTenant.workloadLogSelector(batch), 0, now));
+        });
     }
 }
