@@ -357,6 +357,50 @@ describe('EntityCodeGenerationService', () => {
         expect(await generateIncrementally(), 'a file no entity imports changed').to.deep.equal({})
     })
 
+    it('generates every entity a change reaches, however deep it is nested', async () => {
+        const entity = (name: string, imports: string, body: string) => write(`src/model/${name}.ts`,
+            `import {Entity, Id} from '@kinotic-ai/persistence'\n${imports}\n@Entity()\nexport class ${name} {\n    @Id()\n    public id!: string\n    ${body}\n}\n`)
+        const customer = (field: string) => entity('Customer', `import {Address} from '../shared/index.js'`, `public ${field}!: string\n    public address!: Address`)
+        const geo = (field: string) => write('src/shared/Geo.ts', `export class Geo { public ${field}!: number }\n`)
+        const line = (field: string) => write('src/shared/Line.ts', `import {Geo} from './Geo.js'\nexport class Line { public ${field}!: string; public shippedFrom!: Geo[] }\n`)
+        const note = (field: string) => entity('Note', '', `public ${field}!: string`)
+        fs.rmSync(path.join(projectDir, 'src/model/Todo.ts'))
+        // Customer -> Address -> City -> Geo, Supplier extends Customer, Purchase -> Line -> Geo; Note stands alone
+        geo('lat')
+        write('src/shared/City.ts', `import {Geo} from './Geo.js'\nexport class City { public name!: string; public geo!: Geo }\n`)
+        write('src/shared/Address.ts', `import {City} from './City.js'\nexport class Address { public street!: string; public city!: City }\n`)
+        write('src/shared/index.ts', `export * from './Address.js'\n`)
+        line('sku')
+        customer('name')
+        write('src/model/Supplier.ts', `import {Entity} from '@kinotic-ai/persistence'\nimport {Customer} from './Customer.js'\n@Entity()\nexport class Supplier extends Customer { public rating!: number }\n`)
+        entity('Purchase', `import {Line} from '../shared/Line.js'`, 'public lines: Line[] = []')
+        note('text')
+        await generateIncrementally()
+        await generateIncrementally()
+        expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
+
+        geo('longitude')
+        expect(await generateIncrementally(), 'a type nested in three').to.have.all.keys('Customer', 'Supplier', 'Purchase')
+        const schemaOf = (name: string) => JSON.parse(readIfExists(`.config/c3/entities/my.app.${name}.json`) as string)
+        const property = (type: any, name: string) => type.properties.find((p: {name: string}) => p.name === name).type
+        for (const name of ['Customer', 'Supplier']) {
+            const city = property(property(schemaOf(name), 'address'), 'city')
+            expect(property(city, 'geo').properties[0].name).to.equal('longitude')
+        }
+        expect(property(property(schemaOf('Purchase'), 'lines').contains, 'shippedFrom').contains.properties[0].name).to.equal('longitude')
+
+        line('code')
+        expect(await generateIncrementally(), 'a type nested in one').to.have.all.keys('Purchase')
+
+        customer('fullName')
+        expect(await generateIncrementally(), 'an entity another extends').to.have.all.keys('Customer', 'Supplier')
+
+        note('body')
+        line('sku')
+        expect(await generateIncrementally(), 'two unrelated changes at once').to.have.all.keys('Note', 'Purchase')
+        expect(await generateIncrementally(), 'nothing changed since').to.deep.equal({})
+    })
+
     it('hands every change to each destination, whatever was generated for another', async () => {
         await generateIncrementally()
         await generateIncrementally()
