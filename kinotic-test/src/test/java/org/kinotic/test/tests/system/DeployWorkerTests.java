@@ -340,26 +340,33 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void aMicroserviceWhoseVmCouldNotBeStartedIsStartedOnALaterPass() throws Exception {
+    public void aMicroserviceWhoseVmCouldNotBeStartedIsStartedAgainAfterAWait() throws Exception {
         String projectId = "worker-start-refused";
         deployable(projectId);
         vmManager.failStartWith = new IllegalStateException("this node cannot pin a name to what it resolves to");
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
         MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
-                                                   found -> found.getState().getObserved() != null
-                                                           && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
+                                                   found -> found.getRestartAt() != null);
         assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), describe(failed));
         assertTrue(failed.getFailureMessage().contains("cannot pin a name"), failed.getFailureMessage());
-        assertFalse(failed.getState().isReconciled(), "a failed start leaves the record for the master's resync");
+        long wait = failed.getRestartAt().getTime() - System.currentTimeMillis();
+        assertTrue(wait > 20_000 && wait <= 30_000, "a refused start waits before the next, waited " + wait + "ms");
+
+        // the refused run's end calls the worker at once, and the wait holds against it
+        Thread.sleep(3_000);
+        WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, TEST_ORG_ID, deployment.getId());
+        assertEquals(1L, await(workloads.countFailedFor(parent, 0L)), "a refused start is tried once per wait");
 
         vmManager.failStartWith = null;
-        // what the master's resync of unreconciled records does
-        await(microserviceWorker.reconcile(await(microservices.findById(deployment.getId()))));
-
-        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
-        assertEquals(1, vmManager.started.size(), "the start refused earlier is tried again with no push or restart");
+        MicroserviceDeployment deployed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                     found -> found.getState().getObserved().phase() == DeploymentStatusType.DEPLOYED,
+                                                     60_000);
+        assertEquals(DeploymentStatusType.DEPLOYED, deployed.getState().getObserved().phase(),
+                     "the start refused earlier is tried again with no push or restart: " + describe(deployed));
+        assertEquals(1, vmManager.started.size());
         assertNull(deployed.getFailureMessage());
+        assertNull(deployed.getRestartAt());
     }
 
     @Test
@@ -654,7 +661,11 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     // The master ticks every two seconds; a deploy is a start on the stub node and a few writes
     private static <T> T awaitUntil(Supplier<Future<T>> read, Predicate<T> condition) throws Exception {
-        long deadline = System.currentTimeMillis() + 30_000;
+        return awaitUntil(read, condition, 30_000);
+    }
+
+    private static <T> T awaitUntil(Supplier<Future<T>> read, Predicate<T> condition, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
         T ret = await(read.get());
         while ((ret == null || !condition.test(ret)) && System.currentTimeMillis() < deadline) {
             Thread.sleep(250);
