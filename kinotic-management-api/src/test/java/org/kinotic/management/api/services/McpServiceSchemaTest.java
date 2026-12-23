@@ -7,10 +7,6 @@ import org.kinotic.idl.api.directory.ResolvableTypeConverter;
 import org.kinotic.management.api.services.deployment.MicroserviceDeploymentService;
 import org.kinotic.management.api.services.deployment.UiDeploymentService;
 import org.kinotic.management.api.services.AlertService;
-import org.kinotic.management.api.services.github.ProjectRepoCredentialService;
-import org.kinotic.management.api.services.security.OwnedOidcConfigurationService;
-import org.kinotic.management.api.services.security.OwnedPasswordConfigurationService;
-import org.kinotic.management.api.services.telemetry.LogService;
 import org.kinotic.management.internal.api.services.DefaultApplicationService;
 import org.kinotic.management.internal.api.services.DefaultProjectService;
 import org.kinotic.management.internal.api.services.deployment.DefaultMicroserviceDeploymentService;
@@ -24,6 +20,7 @@ import org.kinotic.idl.api.schema.decorators.McpToolC3Decorator;
 import org.kinotic.idl.api.schema.decorators.NotNullC3Decorator;
 import org.kinotic.idl.internal.directory.C3SchemaToC3Type;
 import org.kinotic.idl.internal.directory.DefaultResolvableTypeConverter;
+import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.idl.internal.directory.DefaultSchemaService;
 import org.kinotic.idl.internal.directory.JsonNodeToC3Type;
@@ -49,8 +46,12 @@ import org.kinotic.idl.internal.directory.jdk.URIToC3Type;
 import org.kinotic.idl.internal.directory.jdk.VoidToC3Type;
 import io.vertx.core.Future;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.ReactiveAdapterRegistry;
 import org.springframework.core.ReactiveTypeDescriptor;
+import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.springframework.util.ClassUtils;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
@@ -203,19 +204,7 @@ public class McpServiceSchemaTest {
 
     @Test
     public void everyToolSaysWhatEachArgumentIsAndWhichMayBeLeftOut() {
-        NamespaceDefinition namespaceDefinition = schemaFactory().createForServices(
-                List.of(new ServiceDeclaration(AlertService.class, AlertService.class),
-                        new ServiceDeclaration(ApplicationService.class, ApplicationService.class),
-                        new ServiceDeclaration(JobMonitoringService.class, JobMonitoringService.class),
-                        new ServiceDeclaration(LogService.class, LogService.class),
-                        new ServiceDeclaration(MicroserviceDeploymentService.class, MicroserviceDeploymentService.class),
-                        new ServiceDeclaration(OrganizationFeatureFlagService.class, OrganizationFeatureFlagService.class),
-                        new ServiceDeclaration(OwnedOidcConfigurationService.class, OwnedOidcConfigurationService.class),
-                        new ServiceDeclaration(OwnedPasswordConfigurationService.class, OwnedPasswordConfigurationService.class),
-                        new ServiceDeclaration(ProjectRepoCredentialService.class, ProjectRepoCredentialService.class),
-                        new ServiceDeclaration(ProjectService.class, ProjectService.class),
-                        new ServiceDeclaration(TenantService.class, TenantService.class),
-                        new ServiceDeclaration(UiDeploymentService.class, UiDeploymentService.class)));
+        NamespaceDefinition namespaceDefinition = schemaFactory().createForServices(publishedServices());
 
         Set<String> undescribed = new TreeSet<>();
         Set<String> optional = new TreeSet<>();
@@ -246,6 +235,22 @@ public class McpServiceSchemaTest {
                                        "OwnedOidcConfigurationService.copy.applicationId",
                                        "OwnedOidcConfigurationService.save.clientSecret"),
                                 optional);
+    }
+
+    private static List<ServiceDeclaration> publishedServices() {
+        // interfaces are not candidates of the provider by default, since it looks for components
+        ClassPathScanningCandidateComponentProvider provider = new ClassPathScanningCandidateComponentProvider(false) {
+            @Override
+            protected boolean isCandidateComponent(AnnotatedBeanDefinition beanDefinition) {
+                return beanDefinition.getMetadata().isInterface();
+            }
+        };
+        provider.addIncludeFilter(new AnnotationTypeFilter(Publish.class, false, true));
+        return provider.findCandidateComponents(ProjectService.class.getPackageName())
+                       .stream()
+                       .map(candidate -> ClassUtils.resolveClassName(candidate.getBeanClassName(), null))
+                       .map(service -> new ServiceDeclaration(service, service))
+                       .toList();
     }
 
     private static McpToolC3Decorator mcpTool(ServiceDefinition service, String functionName) {

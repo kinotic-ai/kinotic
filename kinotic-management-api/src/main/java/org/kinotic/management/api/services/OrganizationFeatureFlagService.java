@@ -50,8 +50,8 @@ public interface OrganizationFeatureFlagService {
      * Saves the flag of the scope and name it carries, replacing that scope's existing flag of the name: the
      * organization's own when {@code applicationId} is null, the application's when {@code tenantId} is null, else
      * the tenant's. Its {@code organizationId} is the caller's and its id is derived from the scope and the name,
-     * whatever either carried. A name may hold at most {@value FeatureFlag#MAX_NAME_LENGTH} characters, and one
-     * starting with {@value FeatureFlag#RESERVED_NAME_PREFIX} is taken only by a flag of the system.
+     * whatever either carried. A name may hold at most 200 characters, and one
+     * starting with {@code kinotic.} is taken only by a flag of the system.
      *
      * @param flag the flag, with its {@code name}, whether it is {@code enabled}, and the {@code applicationId} and
      *             {@code tenantId} of its scope
