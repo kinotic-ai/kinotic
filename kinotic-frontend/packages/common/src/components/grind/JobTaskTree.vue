@@ -29,8 +29,7 @@
         <span v-if="row.node.error" class="min-w-0 flex-1 truncate text-xs text-red-500"
               v-tooltip.top="row.node.error">{{ row.node.error }}</span>
 
-        <span class="ml-auto shrink-0 font-mono text-xs text-muted-color">{{ row.node.taskPath }}</span>
-        <span class="w-16 shrink-0 text-right font-mono text-xs tabular-nums"
+        <span class="ml-auto w-16 shrink-0 text-right font-mono text-xs tabular-nums"
               :class="row.node.status === ExecutionStatus.RUNNING ? 'text-primary-600 dark:text-primary-300' : 'text-muted-color'">
           {{ formatDuration(row.node.started, row.node.finished, now) }}
         </span>
