@@ -98,10 +98,10 @@ import { type Assistant, ASSISTANTS } from '@/util/onboardingAssistants'
 /**
  * The organization's onboarding, a full-screen chat with Kin. After a first-visit intro Kin asks which AI the person
  * already uses. One who names an AI chooses between connecting it, which shows the message that does so, and building
- * here. On a phone, where no AI can be connected, Kin starts at building here. There Kin asks what to build,
- * creates the application and opens its builder. Every question is answered by tapping an answer or by typing one, and
- * what is typed that answers no question goes to Kin itself, which replies in the chat. Without Kin, naming an AI
- * leads straight to connecting it.
+ * here. On a phone, where no AI can be connected, Kin starts at building here. There Kin asks what to build, which is
+ * typed or dictated, creates the application and opens its builder. Every other question is answered by tapping an
+ * answer or by typing one, and what is typed that answers no question goes to Kin itself, which replies in the chat.
+ * Without Kin, naming an AI leads straight to connecting it.
  */
 
 const debug = createDebug('onboarding')
@@ -138,7 +138,6 @@ const KIN_MARK_CLASS = 'kin-mark block h-[18px] w-5 shrink-0'
 
 const ASSISTANT_QUESTION = 'Do you use one of these AIs?'
 const BUILD_QUESTION = 'What do you want to build?'
-const IDEAS = ['A booking page', 'Order tracking', 'A stock list', 'A customer list']
 
 const route = useRoute()
 const router = useRouter()
@@ -175,8 +174,6 @@ const choices = computed<Choice[]>(() => {
     const connectLabel = `Connect ${assistant.value?.name}`
     ret.push({ label: connectLabel, recommended: true, choose: () => connect(connectLabel) },
              { label: 'Build here', choose: () => buildHere('Build here') })
-  } else if (question.value === 'build') {
-    ret.push(...IDEAS.map(idea => ({ label: idea, choose: () => void build(idea) })))
   }
   return ret
 })
@@ -201,6 +198,10 @@ watch(question, asked => {
     resumeAt = assistant.value?.id ?? null
   } else if (asked === 'build') {
     resumeAt = KIN
+    // the question has no answers to tap, so the cursor waits where one is typed
+    if (!onPhone) {
+      input.value?.focus()
+    }
   }
   void router.replace({ query: resumeAt === null ? {} : { [ASSISTANT_PARAM]: resumeAt } })
 })
