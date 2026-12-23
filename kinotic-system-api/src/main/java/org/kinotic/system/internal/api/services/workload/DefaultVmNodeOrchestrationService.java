@@ -426,7 +426,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     }
 
     // Applies the change to every open run on the node, one at a time
-    private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<?>> change) {
+    private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<Void>> change) {
         return workloadRepository.findAllForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
                 .compose(page -> {
                     List<Workload> open = page.getContent().stream().filter(workload -> workload.getStatus().isOpen()).toList();

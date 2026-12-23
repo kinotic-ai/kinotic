@@ -366,7 +366,7 @@ public class ProjectDeployJobDefinitionFactory {
     private Future<MicroserviceDeployments> ensureRuntimeWorkloads(Project project, ProjectArtifacts artifacts, String commitSha) {
         String source = "deploy of " + commitSha;
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
-        Function<MicroserviceArtifact, Future<?>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
+        Function<MicroserviceArtifact, Future<MicroserviceDeployment>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
                 deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source);
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());
         return listing.get()

@@ -22,7 +22,7 @@ public final class FutureUtil {
      * @return a future completing once the action on the last item has, or failing with the first
      *         failure, after which no further item is handled
      */
-    public static <T> Future<Void> forEachSequentially(Iterable<T> items, Function<T, Future<?>> action) {
+    public static <T> Future<Void> forEachSequentially(Iterable<T> items, Function<? super T, ? extends Future<?>> action) {
         Future<Void> ret = Future.succeededFuture();
         for (T item : items) {
             ret = ret.compose(v -> action.apply(item).mapEmpty());
@@ -39,7 +39,7 @@ public final class FutureUtil {
      * @return a future emitting the results in the order of the items, or failing with the first
      *         failure, after which no further item is handled
      */
-    public static <T, R> Future<List<R>> collectSequentially(Iterable<T> items, Function<T, Future<R>> operation) {
+    public static <T, R> Future<List<R>> collectSequentially(Iterable<T> items, Function<? super T, Future<R>> operation) {
         List<R> ret = new ArrayList<>();
         return forEachSequentially(items, item -> operation.apply(item).map(ret::add)).map(ret);
     }
