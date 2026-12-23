@@ -43,7 +43,8 @@ comes from and the file name it is mounted as: the server's own JWT key set, and
 the properties Spring imports from the directory as a config tree, each file named after the
 property it sets. The GitHub App's secrets go only to a server with githubApp set, the Turnstile
 site's secret only to one with turnstile set, the Meta Conversions API access token only to one with
-metaConversions set, the HubSpot access token only to one with hubSpot set.
+metaConversions set, the HubSpot access token only to one with hubSpot set, the Meta ads access token
+only to one with metaAds set.
 Takes (dict "name" <server key> "server" <server values> "root" $).
 */}}
 {{- define "kinotic.systemSecretFiles" -}}
@@ -73,6 +74,10 @@ Takes (dict "name" <server key> "server" <server values> "root" $).
 {{- if .server.hubSpot }}
 - object: {{ $objects.hubSpotAccessToken }}
   path: kinotic.systemApi.hubSpot.accessToken
+{{- end }}
+{{- if .server.metaAds }}
+- object: {{ $objects.metaAdsAccessToken }}
+  path: kinotic.systemApi.metaAds.accessToken
 {{- end }}
 {{- end -}}
 

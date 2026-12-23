@@ -26,9 +26,8 @@ export enum DeploymentStatusType {
      */
     READY = 'READY',
     /**
-     * The last deployed commit no longer contains the microservice or UI. A microservice's VM is
-     * stopped and a UI's site keeps serving, until the deployment is removed or a commit brings
-     * the artifact back.
+     * The last deployed commit no longer contains the UI. Its site keeps serving until the
+     * deployment is removed, and a commit that brings the UI back adopts it.
      */
     ORPHANED = 'ORPHANED',
     /**

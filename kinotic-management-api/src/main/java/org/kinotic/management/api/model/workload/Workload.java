@@ -124,8 +124,8 @@ public class Workload implements Watched {
     private Integer exitCode;
 
     /**
-     * Why the workload's run failed, as the workload reported it before it exited, or null when it
-     * reported none.
+     * Why the workload's run failed: what the workload reported before it exited, or why its node could
+     * not start it. Null when neither is known.
      */
     private String failureReason;
 

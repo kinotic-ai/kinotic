@@ -22,6 +22,7 @@ import org.kinotic.domain.api.rest.support.OidcCallbacks;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
+import org.kinotic.managementserver.internal.api.services.meta.AdAttribution;
 import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
 import org.kinotic.managementserver.internal.api.services.meta.MetaConversionsReporter;
 import org.kinotic.managementserver.internal.api.services.OrganizationSignUpRecorder;
@@ -72,8 +73,9 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     }
 
     /**
-     * {@code POST /api/auth/org/signup {email, turnstileToken}} — start email/password sign-up. Validates the request,
-     * stores a pending sign-up, and emails a verification link with the default verification email template.
+     * {@code POST /api/auth/org/signup {email, turnstileToken, adAttribution}} — start email/password sign-up. Validates
+     * the request, stores a pending sign-up with the campaign and ad {@code adAttribution} names, and emails a
+     * verification link with the default verification email template.
      * The founder's name, the org name and the password are collected later, at {@link #handleLocalComplete}. When email
      * is disabled ({@code kinotic.domain.email.enabled} is {@code false}) the response carries the verification link as
      * {@code verificationUrl}, for the UI to open at once. {@code 400} for a Turnstile token that is missing or refused,
@@ -89,7 +91,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
         turnstileVerifier.verify(body.getString("turnstileToken"))
                          .onSuccess(human -> {
                              if (human) {
-                                 startLocalSignUp(ctx, email);
+                                 startLocalSignUp(ctx, email, AdAttribution.fromRequestBody(body));
                              } else {
                                  authEndpointSupport.respondError(ctx, 400, "Finish the check that shows you are a person, then try again.");
                              }
@@ -100,8 +102,8 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
                          });
     }
 
-    private void startLocalSignUp(RoutingContext ctx, String email) {
-        signUpService.initiateLocalSignUp(email, null)
+    private void startLocalSignUp(RoutingContext ctx, String email, AdAttribution attribution) {
+        signUpService.initiateLocalSignUp(email, null, attribution.utmTags(), attribution.metaAdClick())
                 .onSuccess(verificationUrl -> ctx.response()
                         .setStatusCode(200)
                         .putHeader("Content-Type", "application/json")
@@ -132,11 +134,13 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
             String orgDescription = body.getString("orgDescription");
             String password = body.getString("password");
 
-            signUpService.completeLocalSignUp(token, displayName, orgName, orgDescription, password)
-                    .onSuccess(user -> {
-                        authEndpointSupport.respondSuccess(ctx, user);
-                        recordSignUp(ctx, body, user);
-                    })
+            // completing deletes the pending sign-up, so the campaign it was started from is read first
+            signUpService.findPendingSignUp(token)
+                    .compose(pending -> signUpService.completeLocalSignUp(token, displayName, orgName, orgDescription, password)
+                                                     .onSuccess(user -> {
+                                                         authEndpointSupport.respondSuccess(ctx, user);
+                                                         recordSignUp(ctx, body, user, pending);
+                                                     }))
                     .onFailure(ex -> {
                         log.warn("Sign-up completion failed: {}", ex.getMessage());
                         ctx.response()
@@ -238,15 +242,16 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
               .onSuccess(founder -> {
                   OrganizationLoginHandler.endOffer(ctx);
                   authEndpointSupport.respondSuccess(ctx, founder);
-                  recordSignUp(ctx, body, founder);
+                  // the pending sign-up starts at the provider's callback, so the campaign comes with this request
+                  recordSignUp(ctx, body, founder, new PendingSignUp());
               })
               .onFailure(ex -> authEndpointSupport.respondError(ctx, 400, ex.getMessage()));
     }
 
-    private void recordSignUp(RoutingContext ctx, JsonObject body, Participant founder) {
+    private void recordSignUp(RoutingContext ctx, JsonObject body, Participant founder, PendingSignUp pending) {
         if (founder instanceof OrganizationParticipant organizationFounder) {
             metaConversionsReporter.reportSignUp(ctx, body, organizationFounder);
-            signUpRecorder.record(ctx, body, organizationFounder);
+            signUpRecorder.record(ctx, body, organizationFounder, pending);
         }
     }
 

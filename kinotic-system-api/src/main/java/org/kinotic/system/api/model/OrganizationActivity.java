@@ -134,7 +134,7 @@ public class OrganizationActivity implements Identifiable<String> {
      * before creation times were kept, when a rollup first counted it.
      */
     private Date firstProjectCreated;
-    /** When the organization's first project deploy started, or {@code null} when none has. */
+    /** When the first deploy of a commit other than a project's starter template started, or {@code null} when none has. */
     private Date firstDeployed;
 
     /** When the first user of one of the organization's applications was created, or {@code null} when there is none. */
