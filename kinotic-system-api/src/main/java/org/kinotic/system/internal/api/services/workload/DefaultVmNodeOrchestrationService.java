@@ -1,7 +1,7 @@
 package org.kinotic.system.internal.api.services.workload;
 
 import org.kinotic.domain.api.utils.DomainUtil;
-import org.kinotic.domain.api.utils.SequentialFutures;
+import org.kinotic.domain.api.utils.SequentialFutureUtil;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.security.Participant;
@@ -430,7 +430,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         return workloadRepository.findAllForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
                 .compose(page -> {
                     List<Workload> open = page.getContent().stream().filter(workload -> workload.getStatus().isOpen()).toList();
-                    return SequentialFutures.forEach(open, change);
+                    return SequentialFutureUtil.forEach(open, change);
                 });
     }
 }
