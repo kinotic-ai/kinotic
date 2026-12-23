@@ -8,7 +8,7 @@
         <span class="text-xl font-semibold tracking-[-0.2px] max-sm:hidden">Onboarding</span>
       </div>
       <div class="flex items-center gap-3">
-        <button v-if="question === 'assistant' && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
+        <button v-if="!answered && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
         <RouterLink to="/applications" :class="HEADER_BUTTON_CLASS">Skip to dashboard</RouterLink>
       </div>
     </header>
@@ -98,7 +98,7 @@ import { type Assistant, ASSISTANTS } from '@/util/onboardingAssistants'
 /**
  * The organization's onboarding, a full-screen chat with Kin. After a first-visit intro Kin asks which AI the person
  * already uses. One who names an AI chooses between connecting it, which shows the message that does so, and building
- * here. On a phone, where no AI can be connected, that choice is left out. Building here, Kin asks what to build,
+ * here. On a phone, where no AI can be connected, Kin starts at building here. There Kin asks what to build,
  * creates the application and opens its builder. Every question is answered by tapping an answer or by typing one, and
  * what is typed that answers no question goes to Kin itself, which replies in the chat. Without Kin, naming an AI
  * leads straight to connecting it.
@@ -160,6 +160,8 @@ const kinOffered = ref(false)
 const working = ref(false)
 const progress = ref<string[]>([])
 const error = ref<string | null>(null)
+
+const answered = computed(() => messages.value.some(message => message.from === 'person'))
 
 /** The answers the person can tap for the question Kin is asking. */
 const choices = computed<Choice[]>(() => {
@@ -244,10 +246,7 @@ async function say(...texts: string[]): Promise<void> {
 function chooseAssistant(chosen: Assistant, text: string): void {
   add('person', text, 'assistant')
   assistant.value = chosen
-  if (kinOffered.value && onPhone) {
-    question.value = 'build'
-    void say(`You're on your phone. You can connect ${chosen.name} later on your computer.`, `Let's start now. ${BUILD_QUESTION}`)
-  } else if (kinOffered.value) {
+  if (kinOffered.value) {
     question.value = 'connect'
     void say(`Great! ${connectQuestion()}`)
   } else {
@@ -437,6 +436,9 @@ onMounted(async () => {
   } else if (resumed === KIN && offered) {
     question.value = 'build'
     await say(`Welcome back. ${BUILD_QUESTION}`)
+  } else if (offered && onPhone) {
+    question.value = 'build'
+    await say(`${greeting} Let's build your app.`, BUILD_QUESTION)
   } else {
     await say(`${greeting} Let's build your app.`, ASSISTANT_QUESTION)
   }
