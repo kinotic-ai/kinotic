@@ -2,7 +2,7 @@ package org.kinotic.system.internal.api.services.workload;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +47,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
     private <T> Future<T> verifyingNodeOnFailure(String nodeId, Future<T> call) {
         return call.onFailure(error -> {
-            if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
+            if (KinoticUtil.isServiceUnreachable(error)) {
                 nodeOrchestrationService.verifyNode(nodeId)
                                         .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager", nodeId, verifyError));
             }
@@ -86,7 +86,6 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                 // Dispatch to the VmManager on the selected node. For a
                                 // non-detached workload the reply arrives once the run ends.
                                 verifyingNodeOnFailure(node.getId(), vmManagerProxy.startWorkload(node.getId(), savedWorkload))
-                                        .compose(this::applyStartReply)
                                         .recover(error -> {
                                             Future<Void> recorded;
                                             if (error instanceof RpcServiceUnavailableException) {
@@ -99,10 +98,13 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                             } else {
                                                 log.error("Failed to start workload {} on node {}",
                                                           savedWorkload.getId(), node.getId(), error);
-                                                recorded = recordRunEnded(savedWorkload, WorkloadStatus.FAILED, "start failed").mapEmpty();
+                                                recorded = recordStartFailed(savedWorkload, error);
                                             }
-                                            return recorded.transform(_ -> Future.failedFuture(error));
+                                            return recorded.<Workload>transform(_ -> Future.failedFuture(error));
                                         })
+                                        // the node has started the run, so when its reply cannot be recorded
+                                        // the node's next report settles the record
+                                        .compose(this::applyStartReply)
                             );
                 });
     }
@@ -311,6 +313,20 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                             new StatusCondition(StatusConditionType.NODE_UNREACHABLE, message, new Date()),
                                             "unanswered call")
                               .mapEmpty();
+    }
+
+    /**
+     * Records that the workload's run failed because its node could not start it, and why.
+     */
+    private Future<Void> recordStartFailed(Workload workload, Throwable error) {
+        // written before the outcome, which the node's own report of the failure may record first
+        return workloadRepository.recordFailureReason(workload.getId(), error.getMessage())
+                                 .recover(unrecorded -> {
+                                     log.error("Could not record why workload {} failed to start", workload.getId(), unrecorded);
+                                     return Future.succeededFuture();
+                                 })
+                                 .compose(v -> recordRunEnded(workload, WorkloadStatus.FAILED, "start failed"))
+                                 .mapEmpty();
     }
 
     /**

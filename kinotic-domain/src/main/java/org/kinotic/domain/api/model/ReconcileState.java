@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -60,4 +61,12 @@ public class ReconcileState<S> extends WatchedState {
      * not.
      */
     private boolean reconciled;
+
+    /**
+     * Whether the authority has reported on the latest intent, whatever it reported.
+     */
+    @JsonIgnore
+    public boolean isIntentAnswered() {
+        return observedGeneration >= generation;
+    }
 }

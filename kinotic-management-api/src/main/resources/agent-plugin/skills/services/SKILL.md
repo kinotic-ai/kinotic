@@ -89,8 +89,10 @@ own. Add one when the application needs code of its own running on the server: a
 Before adding one, check whether the application already has a microservice, in this
 project's `packages/microservices/` or in another of the application's projects
 (`Project Service Find All For Application` with
-`{"applicationId": "<application id>", "pageable": {"pageNumber": 0, "pageSize": 20}}`, then
-`Microservice Deployment Service Find All For Project` with `{"projectId": "<project id>"}` for each); if it does, add the new services to that one instead.
+`{"applicationId": "<application id>", "pageable": {"pageNumber": 0, "pageSize": 20}}`, raising
+`pageNumber` until every project is read, then `Microservice Deployment Service Find All For
+Project` with `{"projectId": "<project id>"}` for each); if it does, add the new services to that
+one instead.
 
 To add a microservice, copy the project's starter, `.config/templates/microservice/`, to
 `packages/microservices/<name>/`, set its `package.json` `name` to `@<project slug>/<name>`,
@@ -211,9 +213,6 @@ const config: KinoticProjectConfig = {
   reaches nothing there.
 - Changing the list takes effect on the next push to the default branch: the
   microservice's VM is replaced by one started with the new list (`deploying` skill).
-  A microservice that is orphaned, by the same commit or an earlier one, is not replaced,
-  and its VM keeps the old list; to revoke a host from it, remove its deployment in the
-  console.
 
 A refused entry fails the deployment with a `failureMessage` that names the entry and why,
 such as `... covers 10.0.0.0/8, which is not on the public internet`. Fix the entry and

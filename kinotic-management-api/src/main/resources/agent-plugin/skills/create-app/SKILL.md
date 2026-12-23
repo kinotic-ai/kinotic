@@ -31,7 +31,7 @@ matching the service half too, since inherited functions like `Count` and `Find 
 carry the same text after the colon on every service. Never call a tool by a guessed or
 remembered name, and never parse the hash. `references/mcp-tools.md` documents each tool
 by title, and its **Every tool's arguments** table shows a valid call of each: send exactly
-those arguments.
+those keys, with the values of the task at hand.
 
 **More than one Kinotic OS server can be connected**, such as the plugin's `kinotic-os` and a
 local Kinotic's `kinotic-local`. They offer the same tool titles but are different servers
