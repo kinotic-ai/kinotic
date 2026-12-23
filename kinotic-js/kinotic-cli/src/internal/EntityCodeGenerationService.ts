@@ -2,7 +2,7 @@ import {C3Type, FunctionDefinition, ObjectC3Type} from '@kinotic-ai/idl'
 import fs from 'fs'
 import {Liquid} from 'liquidjs'
 import path from 'path'
-import {Project, Type} from 'ts-morph'
+import {Project, ts, Type} from 'ts-morph'
 import {fileURLToPath} from 'url'
 import {type EntitiesPathConfig, KinoticProjectConfig} from '@kinotic-ai/app-api'
 import {PageableC3Type, PageC3Type} from '@kinotic-ai/management-api'
@@ -38,6 +38,8 @@ export class EntityCodeGenerationService {
     private readonly engine: Liquid
     private readonly tsMorphProject: Project
     private readonly conversionContext: IConversionContext<Type, C3Type, TypescriptConversionState>
+    // The project files each file imports, by absolute path, since entities share most of what they import
+    private readonly importedFiles = new Map<string, string[]>()
 
     constructor(application: string,
                 fileExtensionForImports: string,
@@ -62,20 +64,18 @@ export class EntityCodeGenerationService {
 
         const changeDetector = new GitChangeDetector(this.logger)
 
-        // Named queries are declared in the repository classes, so change detection covers their paths too
         const resolvedConfigs = projectConfig.entitiesPaths.map(entry => this.resolveEntitiesPathConfig(entry, projectConfig))
-        const watchedPaths = resolvedConfigs.flatMap(c => [c.path, c.repositoryPath])
 
         // Determine which files have changed (null means full scan)
-        const changedFiles = force ? null : await changeDetector.getChangedFiles(watchedPaths)
+        const changedFiles = force ? null : await changeDetector.getChangedFiles()
 
         if (changedFiles !== null && changedFiles.size === 0) {
-            this.logger.log('No entity or repository files changed since last generation, skipping')
+            this.logger.log('No TypeScript files changed since last generation, skipping')
             return
         }
 
         if (changedFiles !== null) {
-            this.logger.log(`Incremental generation: ${changedFiles.size} changed file(s) detected`)
+            this.logger.log(`Incremental generation: processing the entities that ${changedFiles.size} changed file(s) affect`)
         }
 
         for (const resolvedPathConfig of resolvedConfigs) {
@@ -167,16 +167,49 @@ export class EntityCodeGenerationService {
     }
 
     /**
-     * Whether an entity's source file, or a repository class its named queries are declared in, is among the changed files.
+     * Whether an entity's source file, a repository class its named queries are declared in, or a project
+     * file one of them imports, directly or through other files, is among the changed files.
      */
     private hasChanged(sourcePath: string,
                        entityName: string,
                        pathConfig: EntitiesPathConfig,
                        changedFiles: Set<string>): boolean {
         const repositoryOutputPath = this.resolveRepositoryOutputPath(sourcePath, pathConfig)
-        return changedFiles.has(sourcePath)
-            || changedFiles.has(this.resolveRepositoryFile(repositoryOutputPath, entityName, false))
-            || changedFiles.has(this.resolveRepositoryFile(repositoryOutputPath, entityName, true))
+        // A Set visits the files added while it is iterated, each once, so import cycles end
+        const files = new Set([
+            sourcePath,
+            this.resolveRepositoryFile(repositoryOutputPath, entityName, false),
+            this.resolveRepositoryFile(repositoryOutputPath, entityName, true)
+        ])
+        let ret = false
+        for (const file of files) {
+            if (changedFiles.has(file)) {
+                ret = true
+                break
+            }
+            this.getImportedFiles(file).forEach(imported => files.add(imported))
+        }
+        return ret
+    }
+
+    /**
+     * Returns the absolute paths of the project files a file imports or re-exports, none when it does not exist.
+     */
+    private getImportedFiles(file: string): string[] {
+        let ret = this.importedFiles.get(file)
+        if (!ret) {
+            ret = []
+            const source = ts.sys.readFile(file) ?? ''
+            for (const {fileName} of ts.preProcessFile(source).importedFiles) {
+                const {resolvedModule} = ts.resolveModuleName(fileName, file, this.tsMorphProject.getCompilerOptions(), ts.sys)
+                // A workspace package resolves to its real path, so only installed packages are under node_modules
+                if (resolvedModule && !resolvedModule.resolvedFileName.includes('/node_modules/')) {
+                    ret.push(path.resolve(resolvedModule.resolvedFileName))
+                }
+            }
+            this.importedFiles.set(file, ret)
+        }
+        return ret
     }
 
     /**

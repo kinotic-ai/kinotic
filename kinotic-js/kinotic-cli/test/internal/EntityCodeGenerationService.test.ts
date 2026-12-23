@@ -211,6 +211,11 @@ describe('EntityCodeGenerationService', () => {
                      {cwd: projectDir, stdio: 'pipe'})
     }
 
+    function initGit(): void {
+        fs.writeFileSync(path.join(projectDir, '.gitignore'), 'node_modules\n.kinotic\n')
+        git('init', '-q')
+    }
+
     function commitAll(): void {
         git('add', '-A')
         git('commit', '-q', '-m', 'change')
@@ -300,8 +305,7 @@ describe('EntityCodeGenerationService', () => {
             fs.writeFileSync(path.join(model, folder, 'Todo.ts'), TENANT_ENTITY_SOURCE)
             fs.writeFileSync(path.join(model, 'Invoice.ts'), ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
             projectConfig.entitiesPaths = [{path: 'src/model', repositoryPath: 'src/repository', mirrorFolderStructure}]
-            fs.writeFileSync(path.join(projectDir, '.gitignore'), 'node_modules\n.kinotic\n')
-            git('init', '-q')
+            initGit()
             await generate()
             fs.writeFileSync(repositoryFile, repositorySource)
             fs.writeFileSync(adminRepositoryFile, ADMIN_REPOSITORY_WITH_TENANT_SELECTION)
@@ -331,6 +335,49 @@ describe('EntityCodeGenerationService', () => {
             expect(afterAdminQuery.Todo).to.contain('title <> :title').and.to.contain('LIMIT 5')
         })
     }
+
+    it('generates only the entities that import a changed file, directly or through other files', async () => {
+        function write(file: string, source: string): void {
+            fs.mkdirSync(path.dirname(path.join(projectDir, file)), {recursive: true})
+            fs.writeFileSync(path.join(projectDir, file), source)
+        }
+
+        // Todo -> Step -> Actor <-> Team, with Actor and Team outside the entities path; its query returns TodoCount
+        write('src/model/Todo.ts', `import {Step} from './Step.js'\n`
+            + ENTITY_SOURCE.replace('public title!: string', 'public title!: string\n    public step!: Step'))
+        write('src/model/Step.ts', `import type {Actor} from '../shared/Actor.js'\nexport class Step { public by!: Actor }\n`)
+        write('src/shared/Actor.ts', `import {LEAD} from './Team.js'\nexport class Actor { public name: string = LEAD }\n`)
+        write('src/shared/Team.ts', `import type {Actor} from './Actor.js'\nexport const LEAD = 'lead'\nexport type Team = Actor[]\n`)
+        write('src/shared/TodoCount.ts', 'export interface TodoCount { count: number }\n')
+        write('src/shared/Unused.ts', 'export const UNUSED = 1\n')
+        write('src/model/Invoice.ts', ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
+        write('src/repository/TodoRepository.ts', `import type {TodoCount} from '../shared/TodoCount.js'\n`
+            + REPOSITORY_WITH_QUERY.replace('Promise<Todo[]>', 'Promise<TodoCount[]>'))
+        initGit()
+        await generate()
+        commitAll()
+        await generateIncrementally()
+        expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
+
+        write('src/shared/Actor.ts', `import {LEAD} from './Team.js'\nexport class Actor { public name: string = LEAD; public email!: string }\n`)
+        commitAll()
+        expect(await generateIncrementally(), 'nested type changed').to.have.all.keys('Todo')
+        expect(readIfExists('.config/c3/entities/my.app.Todo.json')).to.contain('"email"')
+        commitAll()
+        await generateIncrementally()
+
+        write('src/shared/TodoCount.ts', 'export interface TodoCount { count: number, title: string }\n')
+        commitAll()
+        const afterRowType = await generateIncrementally()
+        expect(afterRowType, 'row type of a query changed').to.have.all.keys('Todo')
+        expect(afterRowType.Todo).to.match(/"returnType".*"count".*"title"/)
+        commitAll()
+        await generateIncrementally()
+
+        write('src/shared/Unused.ts', 'export const UNUSED = 2\n')
+        commitAll()
+        expect(await generateIncrementally(), 'a file no entity imports changed').to.deep.equal({})
+    })
 
     it('passes an AdminRepository query tenant selection as the namedQuery argument', async () => {
         fs.writeFileSync(path.join(projectDir, 'src/model/Todo.ts'), TENANT_ENTITY_SOURCE)
