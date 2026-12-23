@@ -1,0 +1,1 @@
+{"id":"b908332c68e7deebb9aa191c129cc740.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.aMicroserviceWhoseVmCouldNotBeStartedIsStartedAgainAfterAWait","name":"aMicroserviceWhoseVmCouldNotBeStartedIsStartedAgainAfterAWait()","status":"passed","testResultsByEnv":{"default":"30dda13935c9812e6c2cc15e17cdf440"}}
