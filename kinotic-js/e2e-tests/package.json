@@ -12,16 +12,16 @@
     "ui-test": "vitest --ui --mode development"
   },
   "dependencies": {
-    "@kinotic-ai/app-api": "^5.0.0-beta.10",
+    "@kinotic-ai/app-api": "^5.0.0-beta.14",
     "@kinotic-ai/core": "^5.0.0-beta.33",
-    "@kinotic-ai/management-api": "^5.0.0-beta.93",
+    "@kinotic-ai/management-api": "^5.0.0-beta.100",
     "@kinotic-ai/persistence": "^5.0.0-beta.24",
     "vue": "^3.5.42"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.5.0",
     "@kinotic-ai/idl": "^5.0.0-beta.7",
-    "@kinotic-ai/kinotic-cli": "^5.2.0-beta.59",
+    "@kinotic-ai/kinotic-cli": "^5.2.0-beta.66",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.1",
@@ -37,7 +37,7 @@
     "testcontainers": "^12.2.2",
     "tslib": "^2.8.1",
     "typescript": "~5.9.3",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "^5.1.0",
     "vue-tsc": "^3.3.9",
     "ws": "^8.23.0"

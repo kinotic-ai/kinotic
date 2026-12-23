@@ -61,6 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest
 public class RequestAuthorizationTests extends KinoticTestBase {
 
+    private static final String APPLICATION_SERVICE = "management-api~org.kinotic.management.api.services.ApplicationService";
     private static final String PROJECT_SERVICE = "management-api~org.kinotic.management.api.services.ProjectService";
     private static final String ENTITY_DEFINITION_SERVICE = "management-api~org.kinotic.management.api.services.EntityDefinitionService";
     private static final String MEMBER_SERVICE = "management-api~org.kinotic.management.api.services.security.MemberService";
@@ -171,6 +172,38 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         authorize(ENTITY_DEFINITION_SERVICE, "countForProject", caller, List.of(definition.getProjectId()));
         authorize(ENTITY_DEFINITION_SERVICE, "findAllForApplication", caller, List.of(application.getId(), pageable));
         authorize(ENTITY_DEFINITION_SERVICE, "search", caller, List.of(definition.getName(), pageable));
+    }
+
+    @Test
+    public void anApplicationsLoginIsSetUpByWhoManagesItsAccess() throws Exception {
+        String applicationId = application().getId();
+        OrganizationParticipantIdentity sally = member(TEST_ORG_ID, "request");
+        Subject subject = new Subject(SubjectType.USER, sally.getId());
+        Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, applicationId);
+        await(runAsOrganization(() -> permissions.grant(subject, "application.editor", onApplication)));
+        Participant caller = participant(sally.getId(), Map.of());
+
+        // an editor reads what the login offers; who may sign in is decided by who manages the application's access
+        assertTrue(awaitUntil(() -> admitted(APPLICATION_SERVICE, "getLoginMethods", caller, List.of(applicationId))),
+                   "the editor of the application never read its login methods");
+        assertRefused(APPLICATION_SERVICE, "savePasswordLogin", caller, List.of(applicationId, true), "application_can_manage_access");
+        assertRefused(APPLICATION_SERVICE, "createManagedLoginProviderIfNotExist", caller, List.of(applicationId, "GOOGLE", true),
+                      "application_can_manage_access");
+        // starting the delete takes what deleting takes
+        assertRefused(APPLICATION_SERVICE, "startDelete", caller, List.of(applicationId), "application_can_delete");
+
+        await(runAsOrganization(() -> permissions.grant(subject, "application.admin", onApplication)));
+        assertTrue(awaitUntil(() -> admitted(APPLICATION_SERVICE, "savePasswordLogin", caller, List.of(applicationId, true))),
+                   "the administrator of the application never set up its password login");
+        authorize(APPLICATION_SERVICE, "createManagedLoginProviderIfNotExist", caller, List.of(applicationId, "GOOGLE", true));
+        authorize(APPLICATION_SERVICE, "startDelete", caller, List.of(applicationId));
+
+        // an MCP client exercises none of its owner's authority over who may act
+        Participant mcpClient = participant("mcp-" + suffix(), Map.of(DomainUtil.ON_BEHALF_OF_METADATA_KEY, sally.getId(),
+                                                                      DomainUtil.DELEGATE_TYPE_METADATA_KEY, DelegateType.MCP_CLIENT.name()));
+        authorizeToolCall(APPLICATION_SERVICE, "getLoginMethods", mcpClient, Map.of("applicationId", applicationId));
+        assertToolCallRefused(APPLICATION_SERVICE, "savePasswordLogin", mcpClient, Map.of("applicationId", applicationId, "signUp", true),
+                              "can_manage_access");
     }
 
     @Test

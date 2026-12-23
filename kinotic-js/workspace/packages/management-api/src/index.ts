@@ -217,6 +217,7 @@ export * from '@/api/services/security/IPermissionService'
 export * from '@/api/services/security/IApplicationAccessService'
 export * from '@/api/services/IGitHubAppInstallationService'
 export * from '@/api/services/IAlertService'
+export * from '@/api/services/IOrganizationUseService'
 
 // Plugin
 export * from '@/api/ManagementApiPlugin'

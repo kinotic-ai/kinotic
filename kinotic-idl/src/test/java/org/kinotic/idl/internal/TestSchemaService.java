@@ -227,8 +227,8 @@ public class TestSchemaService {
         Assertions.assertFalse(notify.isDestructiveHint());
         Assertions.assertFalse(notify.isIdempotentHint());
 
-        // a declaration on the method owns the hints, so the name is never read for these two and the
-        // destructive hint "save" implies never reaches either of them
+        // a declaration that sets a hint gives all four as it writes them, so the name is never read for
+        // these two and the destructive hint "save" implies never reaches either of them
         McpToolC3Decorator draft = mcpTool(service, "savePersonDraft");
         Assertions.assertTrue(draft.isIdempotentHint());
         Assertions.assertFalse(draft.isDestructiveHint());
@@ -236,6 +236,15 @@ public class TestSchemaService {
         McpToolC3Decorator note = mcpTool(service, "savePersonNote");
         Assertions.assertTrue(note.isIdempotentHint());
         Assertions.assertFalse(note.isDestructiveHint());
+
+        // a method's own @McpTool that sets no hint leaves the hints to the name
+        McpToolC3Decorator find = mcpTool(service, "findPersonByName");
+        Assertions.assertTrue(find.isReadOnlyHint());
+
+        // and to the function's @McpToolInfo when that sets one
+        McpToolC3Decorator archive = mcpTool(service, "archivePerson");
+        Assertions.assertTrue(archive.isIdempotentHint());
+        Assertions.assertFalse(archive.isReadOnlyHint());
     }
 
     @Test
@@ -289,14 +298,14 @@ public class TestSchemaService {
         Assertions.assertEquals("Count by name", derived.getDescription());
         Assertions.assertEquals("Swept Objects Count By Name", derived.getTitle());
 
-        // a method-level @McpTool owns that method: it supplies the description and title, and the hints
-        // it does not declare are served as declared rather than borrowed from the type-level annotation
+        // a method-level @McpTool owns that method's description and title; it sets no hint, so its name
+        // hints it
         McpToolC3Decorator specific = findFunction(service, "countAll").findDecorator(McpToolC3Decorator.class);
         Assertions.assertNotNull(specific);
         Assertions.assertEquals("Counts every test object", specific.getDescription());
         // a method-level title replaces only the function half; the service half still leads
         Assertions.assertEquals("Swept Objects Count Objects", specific.getTitle());
-        Assertions.assertFalse(specific.isReadOnlyHint());
+        Assertions.assertTrue(specific.isReadOnlyHint());
 
         // a type-level readOnlyHint cannot mislabel a function it does not hold for, because the sweep
         // hints nothing — deleteAll is hinted by its own name

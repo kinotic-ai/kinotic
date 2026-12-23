@@ -271,6 +271,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         project.setDeleting(false);
         return super.findById(project.getId()).map(stored -> {
             Validate.validState(stored == null || !stored.isDeleting(), "Project %s is being deleted", project.getId());
+            project.setCreated(stored != null ? stored.getCreated() : project.getUpdated());
             if (stored != null) {
                 project.setRepoHost(stored.getRepoHost());
                 project.setRepoFullName(stored.getRepoFullName());
@@ -312,15 +313,14 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return projectRepository.findByRepoFullName(repoFullName, requireOrganizationId());
     }
 
-    // The description CrudService gives its delete says nothing of what goes with a project, and the hints are
-    // restated because a method's own @McpTool is the declaration that describes it
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    // The description CrudService gives its delete says nothing of what goes with a project
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteById(String projectId) {
         return runDeleteJob(projectId);
     }
 
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteByIdSync(String projectId) {
         return runDeleteJob(projectId);

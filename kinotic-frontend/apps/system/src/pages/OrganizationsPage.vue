@@ -26,6 +26,7 @@
       ref="crudTable"
       :headers="headers"
       :data-source="dataSource"
+      :default-sort="DEFAULT_SORT"
       :search="tableSearch"
       :is-show-add-new="false"
       :disable-modifications="true"
@@ -82,7 +83,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Building2, LayoutGrid, Users } from '@lucide/vue'
 
-import { FunctionalIterablePage, Kinotic, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
+import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { WorkloadStatus, type Organization } from '@kinotic-ai/management-api'
 import {
   CrudTable,
@@ -120,6 +121,8 @@ const headers: CrudHeader[] = [
   { field: 'members', header: 'Members', sortable: false, optional: true, width: '16%' },
   { field: 'created', header: 'Created', sortable: true, optional: true, width: '18%' }
 ]
+
+const DEFAULT_SORT = [new Order('created', Direction.DESC)]
 
 // Running workloads per organization, from one scan shared by every page of the table
 const runningByOrganization = ref<Record<string, number>>({})

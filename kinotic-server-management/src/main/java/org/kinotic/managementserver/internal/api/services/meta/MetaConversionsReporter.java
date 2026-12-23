@@ -1,5 +1,6 @@
 package org.kinotic.managementserver.internal.api.services.meta;
 
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -10,36 +11,49 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.kinotic.core.api.security.Participant;
+import org.kinotic.core.api.annotations.KinoticConsumer;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
+import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.services.FeatureFlagService;
+import org.kinotic.management.api.model.deployment.ProjectPushEvent;
 import org.kinotic.managementserver.api.config.ManagementServerProperties;
 import org.kinotic.managementserver.api.config.MetaConversionsProperties;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Date;
 
 /**
- * Tells Meta's Conversions API that a new organization signed up, as one {@code CompleteRegistration} event, when
- * {@code kinotic.managementServer.metaConversions.*} turns it on and {@link MetaConversionPolicy} allows it for the
- * visitor. The event carries the time, the portal's sign-up page, the visitor's IP address and user agent, and Meta's
- * {@code _fbc} and {@code _fbp} cookies when the browser has them; never a name, email address or phone number.
+ * Tells Meta's Conversions API how a new organization's founder came to build on Kinotic, while the system's
+ * {@link FeatureFlag#KINOTIC_CLOUD} flag is on, {@code kinotic.managementServer.metaConversions.*} names a dataset and
+ * its access token, and {@link MetaConversionPolicy} allows it for the visitor who signed up: a {@code Lead} event when
+ * the organization is created, and a {@code CompleteRegistration} event at the organization's first push to one of its
+ * projects' repositories, the push that starts its first deployment. Both events carry the time, a portal page, the
+ * IP address and user agent of the browser that signed up, and Meta's {@code _fbc} and {@code _fbp} cookies when that
+ * browser had them; never a name, email address or phone number.
  * <p>
- * Reporting never holds up or fails a sign-up: it is sent after the sign-up has succeeded, without waiting for an
- * answer, and a failure is only logged.
+ * Reporting never holds up or fails a sign-up or a deployment: it is sent without waiting for an answer, and a
+ * failure is only logged.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class MetaConversionsReporter {
 
-    private static final String EVENT_NAME = "CompleteRegistration";
+    private static final String SIGN_UP_EVENT_NAME = "Lead";
+    private static final String FIRST_DEPLOYMENT_EVENT_NAME = "CompleteRegistration";
+    private static final String SIGN_UP_PAGE = "/signup";
+    private static final String FIRST_DEPLOYMENT_PAGE = "/onboarding";
     private static final long SEND_TIMEOUT_MS = 10_000;
     private static final int MAX_USER_AGENT_LENGTH = 1_000;
 
     private final ManagementServerProperties properties;
     private final KinoticDomainProperties domainProperties;
+    private final FeatureFlagService featureFlagService;
+    private final MetaSignUpAttributionRepository attributionRepository;
     private final Vertx vertx;
     private WebClient webClient;
 
@@ -47,8 +61,8 @@ public class MetaConversionsReporter {
     public void start() {
         if (isConfigured()) {
             webClient = WebClient.create(vertx, new WebClientOptions().setFollowRedirects(false));
-        } else if (properties.getMetaConversions().isEnabled()) {
-            log.warn("Meta conversions are enabled without a dataset id or access token; sign-ups will not be reported");
+        } else if (notBlank(properties.getMetaConversions().getDatasetId())) {
+            log.warn("Meta conversions name a dataset without an access token; sign-ups will not be reported");
         }
     }
 
@@ -60,17 +74,29 @@ public class MetaConversionsReporter {
     }
 
     /**
-     * Reports the sign-up that created {@code founder}'s organization, with what the request's body carries as
-     * {@code adAttribution}. Returns at once; never throws.
+     * Reports the sign-up that created {@code founder}'s organization as a {@code Lead}, with what the request's body
+     * carries as {@code adAttribution}, and keeps what it told Meta for the organization's
+     * {@code CompleteRegistration}. Returns at once; never throws.
      *
      * @param ctx     the request that completed the sign-up, whose user agent is reported
      * @param body    the request's JSON body
      * @param founder the organization's first user, just created
      */
-    public void reportCompleteRegistration(RoutingContext ctx, JsonObject body, Participant founder) {
+    public void reportSignUp(RoutingContext ctx, JsonObject body, OrganizationParticipant founder) {
         if (webClient == null) {
             return;
         }
+        String userAgent = ctx.request().getHeader("User-Agent");
+        isKinoticCloud().onSuccess(cloud -> {
+                            if (cloud) {
+                                report(body, founder.getOrganizationId(), userAgent);
+                            }
+                        })
+                        .onFailure(err -> log.warn("Could not read the {} flag, so a sign-up is not reported to Meta: {}",
+                                                   FeatureFlag.KINOTIC_CLOUD, err.getMessage()));
+    }
+
+    private void report(JsonObject body, String organizationId, String userAgent) {
         try {
             AdAttribution attribution = AdAttribution.fromRequestBody(body);
             MetaConversionPolicy.Decision decision = MetaConversionPolicy.decide(attribution);
@@ -78,37 +104,77 @@ public class MetaConversionsReporter {
                 log.debug("Not reporting a sign-up to Meta: the visitor's choice and location do not allow it");
                 return;
             }
-            String eventId = founder instanceof OrganizationParticipant org ? org.getOrganizationId() : founder.getId();
-            JsonObject payload = buildPayload(eventId, attribution, decision, ctx.request().getHeader("User-Agent"),
-                                              System.currentTimeMillis() / 1000);
-            send(payload);
+            MetaSignUpAttribution signUp = new MetaSignUpAttribution()
+                    .setId(organizationId)
+                    .setFbc(attribution.fbc())
+                    .setFbp(attribution.fbp())
+                    .setClientIp(attribution.clientIp())
+                    .setUserAgent(userAgent != null && userAgent.length() > MAX_USER_AGENT_LENGTH
+                                  ? userAgent.substring(0, MAX_USER_AGENT_LENGTH) : userAgent)
+                    .setLimitedDataUse(decision == MetaConversionPolicy.Decision.SEND_LIMITED)
+                    .setCreated(new Date());
+            send(buildPayload(SIGN_UP_EVENT_NAME, SIGN_UP_PAGE, signUp, System.currentTimeMillis() / 1000));
+            attributionRepository.save(signUp)
+                                 .onFailure(err -> log.warn("Could not keep the sign-up of {} for its first deployment's report to Meta: {}",
+                                                            signUp.getId(), err.getMessage()));
         } catch (Exception e) {
             log.warn("Could not report a sign-up to Meta: {}", e.getMessage());
         }
     }
 
-    /** The Conversions API request body for one sign-up. Package-visible for its test. */
-    JsonObject buildPayload(String eventId, AdAttribution attribution, MetaConversionPolicy.Decision decision,
-                            String userAgent, long eventTimeSeconds) {
-        JsonObject userData = new JsonObject();
-        putIfPresent(userData, "client_ip_address", attribution.clientIp());
-        if (userAgent != null && !userAgent.isBlank()) {
-            userData.put("client_user_agent", userAgent.length() > MAX_USER_AGENT_LENGTH
-                    ? userAgent.substring(0, MAX_USER_AGENT_LENGTH) : userAgent);
+    // A push starts the deployment of the commit pushed; the organization's first one is reported
+    @KinoticConsumer
+    void onPush(ProjectPushEvent event) {
+        if (webClient == null) {
+            return;
         }
-        putIfPresent(userData, "fbc", attribution.fbc());
-        putIfPresent(userData, "fbp", attribution.fbp());
+        String organizationId = event.getOrganizationId();
+        attributionRepository.findById(organizationId)
+                             .compose(signUp -> signUp == null
+                                     ? Future.<Void>succeededFuture()
+                                     : reportFirstDeployment(signUp))
+                             .onFailure(err -> log.warn("Could not report the first deployment of organization {} to Meta: {}",
+                                                        organizationId, err.getMessage()));
+    }
 
-        JsonObject event = new JsonObject().put("event_name", EVENT_NAME)
+    private Future<Void> reportFirstDeployment(MetaSignUpAttribution signUp) {
+        long eventTimeSeconds = System.currentTimeMillis() / 1000;
+        // exactly one of the nodes that received the push spends the sign-up, while kinotic.cloud is off too, so only
+        // the organization's first push can be reported; the flag is read after the spend, right before the send
+        return attributionRepository.consume(signUp.getId())
+                                    .compose(spent -> spent ? isKinoticCloud() : Future.succeededFuture(false))
+                                    .map(report -> {
+                                        if (report) {
+                                            send(buildPayload(FIRST_DEPLOYMENT_EVENT_NAME, FIRST_DEPLOYMENT_PAGE, signUp, eventTimeSeconds));
+                                        }
+                                        return null;
+                                    });
+    }
+
+    private Future<Boolean> isKinoticCloud() {
+        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
+    }
+
+    // The Conversions API request body for one event about the organization signUp names
+    private JsonObject buildPayload(String eventName, String page, MetaSignUpAttribution signUp, long eventTimeSeconds) {
+        JsonObject userData = new JsonObject();
+        putIfPresent(userData, "client_ip_address", signUp.getClientIp());
+        if (signUp.getUserAgent() != null && !signUp.getUserAgent().isBlank()) {
+            userData.put("client_user_agent", signUp.getUserAgent());
+        }
+        putIfPresent(userData, "fbc", signUp.getFbc());
+        putIfPresent(userData, "fbp", signUp.getFbp());
+
+        JsonObject event = new JsonObject().put("event_name", eventName)
                                            .put("event_time", eventTimeSeconds)
-                                           .put("event_id", eventId)
+                                           .put("event_id", signUp.getId())
                                            .put("action_source", "website")
                                            .put("user_data", userData);
         String portalBaseUrl = domainProperties.getDomain().getPortalBaseUrl();
         if (portalBaseUrl != null && !portalBaseUrl.isBlank()) {
-            event.put("event_source_url", portalBaseUrl.replaceAll("/+$", "") + "/signup");
+            event.put("event_source_url", portalBaseUrl.replaceAll("/+$", "") + page);
         }
-        if (decision == MetaConversionPolicy.Decision.SEND_LIMITED) {
+        if (signUp.isLimitedDataUse()) {
             // country 0 and state 0 let Meta decide the visitor's location from their IP address
             event.put("data_processing_options", new JsonArray().add("LDU"))
                  .put("data_processing_options_country", 0)
@@ -127,6 +193,7 @@ public class MetaConversionsReporter {
 
     private void send(JsonObject payload) {
         MetaConversionsProperties meta = properties.getMetaConversions();
+        String eventName = payload.getJsonArray("data").getJsonObject(0).getString("event_name");
         // the URL carries the access token, so it is never logged
         String url = "https://graph.facebook.com/" + encode(meta.getApiVersion()) + "/" + encode(meta.getDatasetId())
                      + "/events?access_token=" + encode(meta.getAccessToken());
@@ -137,18 +204,19 @@ public class MetaConversionsReporter {
                  .sendJsonObject(payload)
                  .onSuccess(response -> {
                      if (response.statusCode() == 200) {
-                         log.debug("Reported a sign-up to Meta");
+                         log.debug("Reported a {} event to Meta", eventName);
                      } else {
                          JsonObject error = safeError(response.bodyAsString());
-                         log.warn("Meta refused a sign-up event: HTTP {} {}", response.statusCode(), error != null ? error.encode() : "");
+                         log.warn("Meta refused a {} event: HTTP {} {}", eventName, response.statusCode(),
+                                  error != null ? error.encode() : "");
                      }
                  })
-                 .onFailure(err -> log.warn("Could not report a sign-up to Meta: {}", err.getMessage()));
+                 .onFailure(err -> log.warn("Could not report a {} event to Meta: {}", eventName, err.getMessage()));
     }
 
     private boolean isConfigured() {
         MetaConversionsProperties meta = properties.getMetaConversions();
-        return meta.isEnabled() && notBlank(meta.getDatasetId()) && notBlank(meta.getAccessToken()) && notBlank(meta.getApiVersion());
+        return notBlank(meta.getDatasetId()) && notBlank(meta.getAccessToken()) && notBlank(meta.getApiVersion());
     }
 
     // only the error's message, type and code, which carry no token

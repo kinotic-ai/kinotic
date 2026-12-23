@@ -5,9 +5,6 @@ plugins {
 dependencies {
 	implementation project(':kinotic-core')
 	implementation project(':kinotic-api-gateway')
-	// For its participant model; TestServerApplication excludes the module's auto-configuration
-	implementation project(':kinotic-domain')
-	implementation project(':kinotic-sql')
 
 	implementation 'io.vertx:vertx-core'
 	// TestRequestAuthorizer implements RequestAuthorizer's tool-call overload, which takes an ObjectNode

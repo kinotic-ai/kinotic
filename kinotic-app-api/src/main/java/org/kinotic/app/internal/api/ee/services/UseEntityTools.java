@@ -1,5 +1,8 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import org.kinotic.domain.api.ee.services.use.UseServiceTool;
+import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
+import org.kinotic.domain.api.ee.services.use.UseTool;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
@@ -78,13 +81,13 @@ public class UseEntityTools {
                        "Lists the entities the application stores records in: the id, name and description of each. "
                                + "Call this before any other entity tool, to learn the ids they take.",
                        "{\"type\": \"object\", \"properties\": {}}", LOOKUP_TIMEOUT,
-                       (input, turn) -> findEntities(turn.getParticipant())),
+                       (input, turn) -> findEntities(turn.requireParticipant(ApplicationParticipant.class))),
                 new UseFunctionTool("readEntityDefinition",
-                       (input, turn) -> entityTitle("Read %s definition", (String) input.get("entityDefinitionId"), turn.getParticipant()),
+                       (input, turn) -> entityTitle("Read %s definition", (String) input.get("entityDefinitionId"), turn.requireParticipant(ApplicationParticipant.class)),
                        "Returns what one entity's records hold: its fields with their types, and its named queries. "
                                + "Call this before searching or saving records of an entity.",
                        "{\"type\": \"object\", \"properties\": {" + ENTITY_ID + "}, \"required\": [\"entityDefinitionId\"]}", LOOKUP_TIMEOUT,
-                       (input, turn) -> readEntityDefinition((String) input.get("entityDefinitionId"), turn.getParticipant())),
+                       (input, turn) -> readEntityDefinition((String) input.get("entityDefinitionId"), turn.requireParticipant(ApplicationParticipant.class))),
                 entityFunction("searchEntities", "search", "Search %s records",
                                "Returns a page of an entity's records that match a search text in Lucene query string "
                                        + "syntax, such as status:open AND total:>100. Use * to match every record.",
@@ -123,9 +126,10 @@ public class UseEntityTools {
                                                         .setDestructiveHint(destructive)
                                                         .setIdempotentHint(true));
         return new UseServiceTool(titled.apply(String.format(titleFormat, UNNAMED_ENTITY)),
-                                  (participant, toolInput) -> Future.succeededFuture(toolInput)
+                                  (turn, toolInput) -> Future.succeededFuture(toolInput)
                                           .map(input -> new JsonObject(input).getString("entityDefinitionId"))
-                                          .compose(entityDefinitionId -> entityTitle(titleFormat, entityDefinitionId, participant))
+                                          .compose(entityDefinitionId -> entityTitle(titleFormat, entityDefinitionId,
+                                                                                     turn.requireParticipant(ApplicationParticipant.class)))
                                           .map(titled),
                                   toolDispatcher, jsonMapper);
     }

@@ -34,13 +34,21 @@ import org.kinotic.domain.api.model.security.TenantOidcConfiguration;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
+import org.kinotic.domain.api.model.use.UseConversationReview;
+import org.kinotic.domain.api.model.use.UseMessageRole;
+import org.kinotic.domain.api.model.use.UseMessage;
 import org.kinotic.domain.api.model.use.UsePreference;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
+import org.kinotic.domain.api.model.use.UseTranscriptEntryType;
+import org.kinotic.domain.api.model.use.UseTurnTranscript;
 import org.kinotic.domain.api.model.use.UseView;
 import org.kinotic.domain.api.ee.model.use.UseViewHistory;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.GroupRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
+import org.kinotic.domain.api.ee.repositories.UseTurnTranscriptRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
@@ -58,6 +66,8 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.model.events.JobRunEvent;
+import org.kinotic.grind.api.model.events.TasksDiscoveredEvent;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
@@ -94,6 +104,8 @@ import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -119,7 +131,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * service directory entry of a service it registered; the record of a workload that ran for it and has ended; and a
  * job run made for it earlier, leaving the run of the delete as its only one. An
  * application created again under the same name starts with none of them. An application being deleted takes
- * nothing new, holds no place against the organization's limit of applications, and is still deleted. Deleting a
+ * nothing new, holds no place against the organization's limit of applications, and is still deleted. Starting
+ * the delete answers with the recorded run, which goes on to delete the application. Deleting a
  * project on its own runs a job that deletes its named queries, its entity definitions with their data, the
  * record of its migrations, its service directory entry and its earlier job run, and leaves its application with
  * what is kept for its other project; a project being deleted takes no writes and no migrations
@@ -199,6 +212,12 @@ public class ApplicationDeleteTests extends KinoticTestBase {
 
     @Autowired
     private UseConversationRepository useConversations;
+
+    @Autowired
+    private UseConversationReviewRepository useConversationReviews;
+
+    @Autowired
+    private UseTurnTranscriptRepository useTurnTranscripts;
 
     @Autowired
     private UsePreferenceRepository usePreferences;
@@ -315,8 +334,26 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                                              .setOrganizationId(organization.getId())
                                                              .setApplicationId(appId)
                                                              .setOwnerId(ownerId)
-                                                             .setTitle("Show my open orders"),
+                                                             .setTitle("Show my open orders")
+                                                             .setMessages(new ArrayList<>(List.of(new UseMessage(UseMessageRole.USER, "Show my open orders", new Date(),
+                                                                                                                 List.of(), List.of(), null, null)))),
                                         organization.getId()));
+        String reviewedConversationId = "conversation-" + suffix();
+        await(useConversationReviews.saveSync(new UseConversationReview().setId(reviewedConversationId)
+                                                                         .setOrganizationId(organization.getId())
+                                                                         .setApplicationId(appId)
+                                                                         .setOwnerId(ownerId),
+                                              organization.getId()));
+        await(useTurnTranscripts.record(new UseTurnTranscript()
+                                                .setId(reviewedConversationId + ":0")
+                                                .setOrganizationId(organization.getId())
+                                                .setApplicationId(appId)
+                                                .setConversationId(reviewedConversationId)
+                                                .setStarted(new Date())
+                                                .setEntries(List.of(new UseTranscriptEntry().setType(UseTranscriptEntryType.ANSWER)
+                                                                                            .setStarted(new Date())
+                                                                                            .setText("Your orders page is ready.")))));
+        assertNotNull(await(useTurnTranscripts.findByTurn(organization.getId(), reviewedConversationId, 0)));
         await(usePreferences.saveSync(new UsePreference().setId("preference-" + suffix())
                                                          .setOrganizationId(organization.getId())
                                                          .setApplicationId(appId)
@@ -367,6 +404,8 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, totalOf(useViews.findAllForApplication(applicationKey, Pageable.ofSize(1))));
         assertEquals(0L, await(useViewHistories.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
+        assertEquals(0L, await(useConversationReviews.countForApplication(appId, organization.getId())));
+        assertNull(await(useTurnTranscripts.findByTurn(organization.getId(), reviewedConversationId, 0)));
         assertEquals(0L, await(usePreferences.countForApplication(appId, organization.getId())));
         assertEquals(0L, totalOf(serviceDirectory.findEntriesScopedTo(organization.getId(), appId, Pageable.ofSize(1))));
         assertEquals(0L, totalOf(alerts.findAllOfTypesForApplication(appId, organization.getId(), List.of(), Pageable.ofSize(1))));
@@ -528,6 +567,31 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         await(asAdministrator(() -> applicationService.deleteById(appId)));
         assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
+    }
+
+    @Test
+    public void startingADeleteAnswersWithItsRunAndTheRunDeletesTheApplication() throws Exception {
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist("Started " + suffix(), "Deleted by a started job", TenantManagement.TENANT_ADMINISTRATORS)));
+        String appId = application.getId();
+        await(asAdministrator(() -> projectService.createSync(project(appId, "Main"))));
+
+        JobRun run = await(asAdministrator(() -> applicationService.startDelete(appId)));
+
+        assertEquals("application-delete", run.getName());
+        assertEquals(appId, run.getApplicationId());
+
+        // a watch attaches to the run while it executes, replays its events from the start and ends with it; the
+        // task records are read from the replay because a search sees them only once the index refreshes
+        List<JobRunEvent> events = jobService.watchRun(run.getId()).collectList().block(Duration.ofMinutes(2));
+        assertFalse(events.isEmpty(), "the run ended before the watch attached");
+        TasksDiscoveredEvent discovered = assertInstanceOf(TasksDiscoveredEvent.class, events.getFirst());
+        List<String> tasks = discovered.tasks().stream().map(TaskRecord::getDescription).toList();
+        assertTrue(tasks.contains("Close the application"), tasks.toString());
+        assertEquals(ExecutionStatus.COMPLETED, await(asAdministrator(() -> jobMonitoring.findJobRun(run.getId()))).getStatus());
+        assertNull(await(asAdministrator(() -> applicationService.findById(appId))));
+        assertEquals(0L, totalOf(projectRepository.findAllForApplication(appId, organization.getId(), Pageable.ofSize(1))));
+
+        assertNull(await(asAdministrator(() -> applicationService.startDelete(appId))));
     }
 
     @Test

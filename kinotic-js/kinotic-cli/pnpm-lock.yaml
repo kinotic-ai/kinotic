@@ -180,8 +180,8 @@ importers:
         specifier: ^8.5.2
         version: 8.5.2(@types/node@26.6.12)
       '@kinotic-ai/app-api':
-        specifier: 5.0.0-beta.10
-        version: 5.0.0-beta.10(@kinotic-ai/core@workspace+packages+core)
+        specifier: 5.0.0-beta.14
+        version: 5.0.0-beta.14(@kinotic-ai/core@workspace+packages+core)
       '@kinotic-ai/core':
         specifier: link:../workspace/packages/core
         version: link:../workspace/packages/core
@@ -622,8 +622,8 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@kinotic-ai/app-api@5.0.0-beta.10':
-    resolution: {integrity: sha512-6lieLujeCVYU8ZWrMHegfjWy93CMx8zYnSm87BIKnMC0Hw0XC/3CkOjBWVW1Cp8JMBfAH+8v64UNRH9zoVU1iw==}
+  '@kinotic-ai/app-api@5.0.0-beta.14':
+    resolution: {integrity: sha512-0/F+IynzxwdfP5agSngYd09eTIPSb7FfXcfKCeJG7ZmTpzhXEAqrwxHE3kwJ2jFap3+X+JWlMrOyMXFsSq6nsw==}
     peerDependencies:
       '@kinotic-ai/core': ^5.0.0-beta.32
 
@@ -1799,7 +1799,7 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@kinotic-ai/app-api@5.0.0-beta.10(@kinotic-ai/core@workspace+packages+core)':
+  '@kinotic-ai/app-api@5.0.0-beta.14(@kinotic-ai/core@workspace+packages+core)':
     dependencies:
       '@kinotic-ai/core': link:../workspace/packages/core
       rxjs: 7.8.2

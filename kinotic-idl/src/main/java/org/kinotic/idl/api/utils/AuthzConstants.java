@@ -119,6 +119,7 @@ public final class AuthzConstants {
     public static final String CAN_READ_ACCESS = "can_read_access";
     public static final String CAN_READ_ALERTS = "can_read_alerts";
     public static final String CAN_READ_CLUSTER = "can_read_cluster";
+    public static final String CAN_READ_CONVERSATIONS = "can_read_conversations";
     public static final String CAN_READ_DEPLOYMENTS = "can_read_deployments";
     public static final String CAN_READ_FEATURE_FLAGS = "can_read_feature_flags";
     public static final String CAN_READ_INTEGRATIONS = "can_read_integrations";

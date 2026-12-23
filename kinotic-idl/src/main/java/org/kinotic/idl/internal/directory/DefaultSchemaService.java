@@ -326,24 +326,21 @@ public class DefaultSchemaService implements SchemaService {
             String functionName = interfaceMethod.getName();
             String title;
             String description;
-            McpToolHints hints;
 
-            // the declaration nearest the function describes it outright, so what that declaration says —
-            // including saying nothing — is what is served. A type-level @McpTool describes the whole
-            // service rather than any one function, so it states neither of these.
+            // the declaration nearest the function titles and describes it outright, so what that
+            // declaration says — including saying nothing — is what is served. A type-level @McpTool
+            // describes the whole service rather than any one function, so it states neither of these.
             if (methodMcpTool != null) {
                 title = methodMcpTool.title();
                 description = methodMcpTool.description();
-                hints = McpToolHints.of(methodMcpTool);
             } else if (mcpToolInfo != null) {
                 title = mcpToolInfo.title();
                 description = mcpToolInfo.description();
-                hints = McpToolHints.of(mcpToolInfo);
             } else {
                 title = "";
                 description = "";
-                hints = McpToolHints.forFunctionName(functionName);
             }
+            McpToolHints hints = McpToolHints.forFunction(methodMcpTool, mcpToolInfo, functionName);
 
             if (title.isEmpty()) {
                 title = IdlUtil.titleCase(functionName);

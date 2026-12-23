@@ -62,6 +62,8 @@ public class ProjectWorkloadFactory {
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
         // The runner image also serves servers that check no request, whose projects declare no authorization
         workload.getEnvironment().put("KINOTIC_SYNC_REQUIRE_AUTHZ", "true");
+        // names the workload in the failure it reports
+        workload.getEnvironment().put("KINOTIC_WORKLOAD_ID", workload.getId());
         // The UIs are built against the address a browser reaches their application on, which the
         // address the workload itself dials is not
         workload.getEnvironment().put("KINOTIC_UI_SERVER_URL",
@@ -99,6 +101,8 @@ public class ProjectWorkloadFactory {
         workload.setDiskSizeMb(ProjectWorkloadSizes.RUNTIME_DISK_SIZE_MB);
         workload.setEntrypoint(List.of("bun", "src/generate-sbom.ts"));
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
+        // names the workload in the failure it reports
+        workload.getEnvironment().put("KINOTIC_WORKLOAD_ID", workload.getId());
         putKinoticConnection(workload, deployment.getManagementServer(), credentials);
         workload.getVolumeMounts().add(new VolumeMount().setHostPath(target.hostDir())
                                                         .setGuestPath("/workspace")

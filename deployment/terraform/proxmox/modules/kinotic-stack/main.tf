@@ -1,8 +1,7 @@
 # ── One Kinotic stack ─────────────────────────────────────────────────────────
 # Everything a stack runs on its own: the Elasticsearch nodes, OpenFGA with its database, Loki,
-# Tempo and Mimir, the one-shot migration, the three servers, and Summit 42 when the stack's Azure
-# root enables it. The stack's Elasticsearch, OpenFGA, migration and servers live on its own
-# private network, behind the shared edge;
+# Tempo and Mimir, the one-shot migration and the three servers. The stack's Elasticsearch, OpenFGA,
+# migration and servers live on its own private network, behind the shared edge;
 # its stores live on the LAN, where its nodes reach them. This module creates nothing: the root
 # creates the containers, their images and the files they read from the maps it returns, together
 # with the containers every stack shares.
@@ -144,10 +143,10 @@ locals {
     KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL     = "https://${local.management_webhook_address}"
   }
 
-  # The three servers, and Summit 42 when the stack's Azure root enables it, by image name. Each
-  # serves on its own port on the private network, behind the edge, under the hostnames its
-  # certificate carries, and adds what is its alone to the environment every server shares.
-  servers = merge({
+  # The three servers, by image name. Each serves on its own port on the private network, behind the
+  # edge, under the hostnames its certificate carries, and adds what is its alone to the environment
+  # every server shares.
+  servers = {
     kinotic-server-management = {
       vm_id       = 121 + var.vmid_offset
       private_ip  = cidrhost(var.private_cidr, 20)
@@ -155,6 +154,7 @@ locals {
       hostnames   = [var.azure.api_hostname]
       description = "the organizations' API: the portal, the CLI, MCP hosts, the GitHub webhook"
       env         = merge(local.management_env, local.gitea_env)
+      second_copy = { vm_id = 128 + var.vmid_offset, private_ip = cidrhost(var.private_cidr, 28) }
     }
     kinotic-server-system = {
       vm_id       = 122 + var.vmid_offset
@@ -187,41 +187,24 @@ locals {
         # the app server provisions no organization's record, and holds no DNS token to do it with
         KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_ENABLED = "false"
       }
+      second_copy = { vm_id = 129 + var.vmid_offset, private_ip = cidrhost(var.private_cidr, 29) }
     }
-    },
-    # A member of the cluster that runs the management server's modules in process, so it reads the
-    # management server's secrets and takes its environment, with its own certificate. Its UI is on
-    # the sites Worker, which redeploy.sh uploads it to.
-    { for hostname in compact([try(var.azure.summit42_api_hostname, null)]) : "summit-42" => {
-      vm_id       = 125 + var.vmid_offset
-      private_ip  = cidrhost(var.private_cidr, 24)
-      port        = 8080
-      hostnames   = [hostname]
-      description = "the app builder's services and its email sign-up"
-      image       = "kinoticai/summit-42:${var.summit42_version}"
-      mounts = [
-        { volume = "${var.secrets_dir}/${var.name_prefix}kinotic-server-management", path = "/etc/kinotic", read_only = true },
-        { volume = "${var.secrets_dir}/${var.name_prefix}summit-42/certs", path = "/etc/summit-42/certs", read_only = true },
-      ]
-      env = merge(local.management_env, {
-        SUMMIT42_UIBASEURL = "https://${var.azure.summit42_hostname}"
-        # The management server's dev-server profile, which Summit 42's image does not carry
-        SPRING_CONFIG_IMPORT                                    = "optional:file:/etc/kinotic/secrets.yml"
-        KINOTIC_DOMAIN_SYSTEMSECRETS_JWTSIGNINGKEYSPATH         = "/etc/kinotic/platform-secrets/jwt-signing-keys"
-        KINOTIC_DOMAIN_SECRETSTORAGE_BACKEND                    = "AZURE"
-        KINOTIC_MANAGEMENTAPI_ENTITYDEFINITION_NUMBEROFSHARDS   = "1"
-        KINOTIC_MANAGEMENTAPI_ENTITYDEFINITION_NUMBEROFREPLICAS = "1"
-        SUMMIT42_SSL_ENABLED                                    = "true"
-        SUMMIT42_SSL_CERTPATH                                   = "/etc/summit-42/certs/fullchain.pem"
-        SUMMIT42_SSL_KEYPATH                                    = "/etc/summit-42/certs/privkey.pem"
-      })
-  } })
+  }
+
+  # Every container that runs a server, by its name without the stack's prefix: each server, and the
+  # second copy of each that has one when the stack runs them, named <server>-2. A copy runs its
+  # server's image with its secrets, certificate and environment, at an address of its own, so the
+  # edge sends its server's traffic to whichever copy is up.
+  server_instances = merge(
+    { for name, server in local.servers : name => merge(server, { server = name }) },
+    var.second_copies ? { for name, server in local.servers : "${name}-2" => merge(server, server.second_copy, { server = name }) if can(server.second_copy) } : {}
+  )
 
   # The stack's own images by container name: each server's, Kinotic's three tagged kinotic_version,
   # and kinotic-migration's. Another stack's file of the same image and tag is a different file, so
   # a prefixed stack names its own.
   kinotic_images = { for name, reference in merge(
-    { for name, server in local.servers : name => try(server.image, "kinoticai/${name}:${var.kinotic_version}") },
+    { for name, server in local.servers : name => "kinoticai/${name}:${var.kinotic_version}" },
     { kinotic-migration = "kinoticai/kinotic-migration:${var.kinotic_version}" }
     ) : "${var.name_prefix}${name}" => {
     reference = reference
@@ -256,7 +239,7 @@ locals {
 
       # The servers find each other over their private addresses and form one Ignite cluster
       KINOTIC_IGNITE_DISCOVERYTYPE  = "LOCAL"
-      KINOTIC_IGNITE_LOCALADDRESSES = join(",", [for server in local.servers : "${server.private_ip}:47500"])
+      KINOTIC_IGNITE_LOCALADDRESSES = join(",", [for server in local.server_instances : "${server.private_ip}:47500"])
 
       # No collector: the agent exports each signal to its store's OTLP endpoint, under the
       # system tenant, which is what the compose collector stamps on the servers' telemetry
@@ -279,10 +262,10 @@ locals {
       ))
   })
 
-  server_containers = { for name, server in local.servers : "${var.name_prefix}${name}" => {
+  server_containers = { for name, server in local.server_instances : "${var.name_prefix}${name}" => {
     vm_id         = server.vm_id
     description   = "${var.name_prefix}${name}: ${server.description}; on :${server.port} with TLS, behind the edge"
-    image         = "${var.name_prefix}${name}"
+    image         = "${var.name_prefix}${server.server}"
     cores         = var.sizing.server_cores
     memory        = var.sizing.server_memory_mb
     order         = 30
@@ -292,13 +275,13 @@ locals {
     # routes and source-NATs the rest, Azure and the stores on the LAN among it
     interfaces = [{ bridge = var.private_network, address = "${server.private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
     # secrets.yml, the JWT key set and the certificate, placed by sync-secrets.sh and certbot
-    mounts     = try(server.mounts, [{ volume = "${var.secrets_dir}/${var.name_prefix}${name}", path = "/etc/kinotic", read_only = true }])
+    mounts     = [{ volume = "${var.secrets_dir}/${var.name_prefix}${server.server}", path = "/etc/kinotic", read_only = true }]
     entrypoint = var.images.cnb.entrypoint
     image_env  = var.images.cnb.env
     env = merge(local.server_env, server.env, {
       KINOTIC_IGNITE_LOCALADDRESS = server.private_ip
-      OTEL_SERVICE_NAME           = "${var.name_prefix}${name}"
-      OTEL_RESOURCE_ATTRIBUTES    = "service.name=${var.name_prefix}${name},service.instance.id=${var.name_prefix}${name}-${server.vm_id}"
+      OTEL_SERVICE_NAME           = "${var.name_prefix}${server.server}"
+      OTEL_RESOURCE_ATTRIBUTES    = "service.name=${var.name_prefix}${server.server},service.instance.id=${var.name_prefix}${name}-${server.vm_id}"
     })
     secrets_env      = "${var.secrets_dir}/${var.name_prefix}kinotic-servers.env"
     files            = {}
@@ -308,7 +291,9 @@ locals {
     wait_for         = local.es_healthy
     verify           = null
     done_while       = null
-    timeout          = 300
+    # The server answers its health check over the name its certificate carries
+    ready   = "curl -sf --max-time 5 --resolve '${server.hostnames[0]}:${server.port}:${server.private_ip}' 'https://${server.hostnames[0]}:${server.port}/health' >/dev/null"
+    timeout = 300
   } }
 
   containers = merge(local.es_containers, local.server_containers, {

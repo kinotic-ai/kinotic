@@ -18,6 +18,7 @@ import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.deployment.UiArtifact;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.deployment.ProjectArtifactService;
 import org.kinotic.management.api.services.vulnerability.VulnerabilityScanner;
@@ -37,6 +38,9 @@ import java.util.regex.Pattern;
 @Component
 @RequiredArgsConstructor
 public class DefaultProjectArtifactService implements ProjectArtifactService {
+
+    // The reason becomes the deployment's failure message, shown at the top of the portal's project pages
+    private static final int MAX_FAILURE_REASON_LENGTH = 4_000;
 
     // IPv4 address or CIDR, the form the vm-manager's EgressPolicyManager turns into a rule
     private static final Pattern ADDRESS_OR_CIDR = Pattern.compile("^((\\d{1,3})\\.){3}(\\d{1,3})(/([0-9]|[12][0-9]|3[0-2]))?$");
@@ -64,6 +68,7 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
     private final ObjectLockService locks;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
+    private final WorkloadRepository workloadRepository;
     private final VulnerabilityScanner vulnerabilityScanner;
     private final SecurityContext securityContext;
 
@@ -111,6 +116,28 @@ public class DefaultProjectArtifactService implements ProjectArtifactService {
                                   })
                                   .compose(saved -> projectDeploymentRepository.recordSbomGenerated(projectId, organizationId)))
                 .compose(recorded -> scanProject(dependencies));
+    }
+
+    @Override
+    public Future<Void> recordWorkloadFailure(String projectId, String workloadId, String reason) {
+        Validate.notBlank(projectId, "projectId is required");
+        Validate.notBlank(workloadId, "workloadId is required");
+        Validate.notBlank(reason, "reason is required");
+        Validate.isTrue(reason.length() <= MAX_FAILURE_REASON_LENGTH,
+                        "reason must be at most %d characters", MAX_FAILURE_REASON_LENGTH);
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return loadOwned(projectId, participant)
+                .compose(deployment -> {
+                    // a participant carries an organization and no project, so the deployment's own sync machine is
+                    // what ties the caller to this project
+                    Validate.isTrue(participant.getId().equals(deployment.getSyncMachineIdentityId()),
+                                    "Participant %s is not the sync machine of project %s", participant.getId(), projectId);
+                    Validate.isTrue(workloadId.equals(deployment.getSyncWorkloadId())
+                                            || workloadId.equals(deployment.getSbomWorkloadId()),
+                                    "Workload %s is not a sync or SBOM workload of the most recent deployment of project %s",
+                                    workloadId, projectId);
+                    return workloadRepository.recordFailureReason(workloadId, reason);
+                });
     }
 
     // Runs the recording of a report while this node holds the project's lock, so the

@@ -42,6 +42,7 @@ import org.kinotic.system.internal.api.services.deployment.SiteWorkloadFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -223,7 +224,7 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
                     + " with exit code " + finished.getExitCode();
             ret = lokiClient.queryRange(TelemetryTenant.of(finished.getOrganizationId()),
                                         TelemetryTenant.workloadLogSelector(finished.getId()),
-                                        finished.getCreated().getTime(), System.currentTimeMillis(), LOG_LINES)
+                                        finished.getCreated().toInstant(), Instant.now(), LOG_LINES)
                             .map(UseViewBuildOrchestrator::logLines)
                             // the log store is not what failed the build
                             .recover(error -> Future.succeededFuture(""))

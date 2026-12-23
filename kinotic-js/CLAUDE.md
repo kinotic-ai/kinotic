@@ -14,11 +14,13 @@ Each published package depends on the ones before it:
 
 ```
 idl → core → persistence → management-api → system-api → vm-manager
-           ↘ app-api                      ↘ kinotic-cli (pins app-api, core, idl, management-api, persistence, spawn)
+           ↘ app-api ──────↗              ↘ kinotic-cli (pins app-api, core, idl, management-api, persistence, spawn)
 ```
 
-`app-api` is what an application's project is built against: it depends on `core` alone, and
-nothing in the workspace depends on it, so a project that uses it needs no `management-api`.
+`app-api` is what an application's project is built against: it depends on `core` alone, so a
+project that uses it needs no `management-api`. `management-api` depends on it for the chat
+models and the conversation interface of the User Specific Experience, so a bump of `app-api`
+bumps `management-api` and everything downstream of it.
 Its versions start at `5.0.0-beta.3`: `5.0.0-beta.1` and `5.0.0-beta.2` on the registry are a
 package of the same name with other contents, which peer-depends on `management-api`, and the
 registry's `latest` tag still names `5.0.0-beta.1`.

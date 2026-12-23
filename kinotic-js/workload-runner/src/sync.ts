@@ -7,6 +7,7 @@ import { findArtifacts } from './artifacts.ts'
 import { dependencyHashOf } from './sbom.ts'
 import { writeSentinel } from './sentinel.ts'
 import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
+import { failureReason, reportFailure, StepFailure } from './failure.ts'
 
 /**
  * One-shot entrypoint of the sync workload: brings the shared checkout directory to the
@@ -16,7 +17,8 @@ import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
  * reload sentinel the runtime workload's supervisor polls.
  *
  * The sentinel is written last, only after everything else succeeded — the supervisor
- * therefore never restarts the microservices into a half-updated tree.
+ * therefore never restarts the microservices into a half-updated tree. A run that fails reports
+ * why to the server, with the end of what the failing step printed, before it exits.
  *
  * Environment:
  * - GIT_CLONE_URL          https URL of the repository to check out (required)
@@ -26,6 +28,7 @@ import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
  * - KINOTIC_PROJECT_ID     the project the checkout belongs to; required to report artifacts
  * - KINOTIC_SYNC_REQUIRE_AUTHZ  'true' when the server that started the workload checks requests, so the sync
  *                          stops at a published service that declares no authorization
+ * - KINOTIC_WORKLOAD_ID    this workload's id, which a failure report names
  * - KINOTIC_UI_SERVER_URL  the address a browser reaches the project's application on, handed to
  *                          every UI build as VITE_KINOTIC_HOST, VITE_KINOTIC_PORT and VITE_KINOTIC_USE_SSL
  * - KINOTIC_SERVER_* / KINOTIC_CLIENT_ID / KINOTIC_CLIENT_SECRET — standard Kinotic
@@ -48,13 +51,13 @@ function require_(name: string): string {
 function run(command: string, args: string[], cwd: string, env: Record<string, string> = {}): Promise<void> {
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, { cwd, env: { ...FORCED_COLOR_ENV, ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
-        forwardOutput(child)
+        const output = forwardOutput(child)
         child.on('error', reject)
         child.on('exit', (code, signal) => {
             if (code === 0) {
                 resolve()
             } else {
-                reject(new Error(`${command} ${args.join(' ')} exited with ${code ?? signal}`))
+                reject(new StepFailure(`${command} ${args.join(' ')} exited with ${code ?? signal}`, output.lines()))
             }
         })
     })
@@ -237,5 +240,6 @@ try {
     await main()
 } catch (error) {
     logError(`[workload-runner] sync failed: ${error instanceof Error ? error.message : String(error)}`)
+    await reportFailure(failureReason(error))
     process.exit(1)
 }

@@ -26,10 +26,9 @@ import java.util.HexFormat;
  * {@code POST /api/github/webhook}: HMAC-verifies the delivery, parses the JSON, and
  * hands a {@link GitHubWebhookEvent} to {@link GitHubWebhookProcessor}.
  * <p>
- * The {@link BodyHandler} is route-scoped (not global) with a 25 MiB cap matching
- * GitHub's documented webhook ceiling; oversized payloads are rejected with 413
- * before HMAC ever runs. HMAC verification is computed against the raw bytes
- * <strong>before</strong> any JSON decode — whitespace differences would invalidate
+ * A delivery whose URL lacks the {@code key} query parameter, {@link GitHubWebhookProcessor#webhookUrlKey(String)},
+ * is rejected with 401 before its body is read, and a body over 10 MiB with 413. HMAC verification is computed
+ * against the raw bytes <strong>before</strong> any JSON decode — whitespace differences would invalidate
  * the signature. Compare is constant-time so the expected digest doesn't leak
  * through timing.
  * <p>
@@ -50,17 +49,35 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
     private static final String SIGNATURE_PREFIX = "sha256=";
     private static final String HMAC_ALGO = "HmacSHA256";
 
-    /** GitHub's documented webhook ceiling — anything larger is rejected with 413. */
-    private static final long WEBHOOK_BODY_LIMIT_BYTES = 25L * 1024 * 1024;
+    private static final long WEBHOOK_BODY_LIMIT_BYTES = 10L * 1024 * 1024;
 
     private final Vertx vertx;
     private final GithubProperties githubProperties;
     private final GitHubWebhookProcessor webhookProcessor;
 
     public void mountRoutes(Router router) {
+        // Both run ahead of the gateway's /api/* BodyHandler, whose 16 KiB limit would reject most deliveries with 413.
+        // The key check is a route of its own because Vert.x refuses a BodyHandler after a user handler on one route.
         router.post(GitHubWebhookProcessor.WEBHOOK_PATH)
+              .order(-2)
+              .handler(this::requireUrlKey);
+        router.post(GitHubWebhookProcessor.WEBHOOK_PATH)
+              .order(-1)
               .handler(BodyHandler.create().setBodyLimit(WEBHOOK_BODY_LIMIT_BYTES))
               .handler(this::handleWebhook);
+    }
+
+    // The body is read only for a sender that knows the key, so no one else can make the server buffer one
+    private void requireUrlKey(RoutingContext ctx) {
+        String key = ctx.request().getParam(GitHubWebhookProcessor.WEBHOOK_KEY_PARAM);
+        String webhookSecret = githubProperties.getWebhookSecret();
+        if (key != null && webhookSecret != null
+                && MessageDigest.isEqual(GitHubWebhookProcessor.webhookUrlKey(webhookSecret).getBytes(StandardCharsets.US_ASCII),
+                                         key.getBytes(StandardCharsets.US_ASCII))) {
+            ctx.next();
+        } else {
+            ctx.response().setStatusCode(401).end();
+        }
     }
 
     private void handleWebhook(RoutingContext ctx) {
@@ -78,7 +95,7 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
             return;
         }
 
-        // HMAC verification runs in executeBlocking so a 25 MiB payload doesn't pin
+        // HMAC verification runs in executeBlocking so a 10 MiB payload doesn't pin
         // the event loop. ordered=false lets concurrent webhooks run in parallel.
         byte[] bodyBytes = body.getBytes();
         RepoHostType repoHost = ctx.request().getHeader(HEADER_GITEA_EVENT) != null ? RepoHostType.GITEA : RepoHostType.GITHUB;

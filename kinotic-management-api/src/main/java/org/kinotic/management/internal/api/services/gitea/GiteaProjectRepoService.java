@@ -9,7 +9,11 @@ import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.ProjectRepoToken;
 import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.services.GiteaGitAccessService;
+import org.kinotic.management.internal.api.services.ProjectRepoFiles;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +25,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 
 /**
  * Issues the credentials of projects' repositories on the Gitea server the system administers, and decides what a
@@ -31,7 +36,7 @@ import java.util.Base64;
 @Component
 @RequiredArgsConstructor
 @ConditionalOnProperty("kinotic.managementApi.gitea.apiUrl")
-public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, GiteaGitAccessService {
+public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, ProjectRepoFiles, GiteaGitAccessService {
 
     private static final Duration TOKEN_LIFETIME = Duration.ofHours(1);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
@@ -61,6 +66,36 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, GiteaGit
         String apiBaseUrl = properties.getManagementApi().getApiBaseUrl();
         Validate.validState(apiBaseUrl != null, "kinotic.managementApi.apiBaseUrl is required to issue a Gitea write token");
         return Future.succeededFuture(issue(project, GiteaRepoAccess.WRITE, apiBaseUrl + GiteaProperties.GIT_PROXY_PATH));
+    }
+
+    @Override
+    public Future<GitTree> findFiles(Project project) {
+        return giteaClient.findFiles(project.getRepoFullName(), project.getRepoDefaultBranch());
+    }
+
+    @Override
+    public Future<String> findHead(Project project) {
+        return giteaClient.findHead(project.getRepoFullName(), project.getRepoDefaultBranch());
+    }
+
+    @Override
+    public Future<String> findFile(Project project, String commitSha, String path) {
+        return giteaClient.findFile(project.getRepoFullName(), commitSha, path);
+    }
+
+    @Override
+    public Future<List<GitCommit>> findCommits(Project project, int limit) {
+        return giteaClient.findCommits(project.getRepoFullName(), project.getRepoDefaultBranch(), limit);
+    }
+
+    @Override
+    public Future<String> findCommitDiff(Project project, String commitSha) {
+        return giteaClient.findCommitDiff(project.getRepoFullName(), commitSha);
+    }
+
+    @Override
+    public Future<String> commitFiles(Project project, String parentSha, String message, List<GitFile> files) {
+        return giteaClient.commitFiles(project.getRepoFullName(), project.getRepoDefaultBranch(), parentSha, message, files);
     }
 
     @Override

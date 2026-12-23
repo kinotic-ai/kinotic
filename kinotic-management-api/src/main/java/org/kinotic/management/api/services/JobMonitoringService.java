@@ -63,7 +63,8 @@ public interface JobMonitoringService {
      *         or belongs to another organization
      */
     @AuthzCheck(permission = AuthzConstants.CAN_READ_JOBS)
-    @McpTool
+    // the name reads "run" as a verb, which would serve this read as a mutation
+    @McpTool(readOnlyHint = true)
     @ScopeOptional
     Future<JobRun> findJobRun(String jobRunId);
 

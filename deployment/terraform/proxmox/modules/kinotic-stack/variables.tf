@@ -4,7 +4,7 @@ variable "name_prefix" {
 }
 
 variable "vmid_offset" {
-  description = "Added to every container's vmid: Elasticsearch from 101, the stores from 110, Gitea 113, OpenFGA's database 114, OpenFGA and its one-shot containers 115 to 117, the migration 120, the servers 121 to 123, Summit 42 125"
+  description = "Added to every container's vmid: Elasticsearch from 101, the stores from 110, Gitea 113, OpenFGA's database 114, OpenFGA and its one-shot containers 115 to 117, the migration 120, the servers 121 to 123, the second copies of the management and app servers 128 and 129"
   type        = number
 }
 
@@ -14,7 +14,7 @@ variable "private_network" {
 }
 
 variable "private_cidr" {
-  description = "That VNet's subnet: the host takes .1, the edge .10, the Elasticsearch nodes from .11, OpenFGA .15, its one-shot containers .16 and .17 and its database .18, the servers .20, .22 and .23, the migration .21, Summit 42 .24, Gitea .27"
+  description = "That VNet's subnet: the host takes .1, the edge .10, the Elasticsearch nodes from .11, OpenFGA .15, its one-shot containers .16 and .17 and its database .18, the servers .20, .22 and .23, the migration .21, Gitea .27, the second copies .28 and .29"
   type        = string
 }
 
@@ -52,6 +52,11 @@ variable "es_data_dirs" {
   }
 }
 
+variable "second_copies" {
+  description = "Whether the management and app servers each run a second copy, which serves while the other is replaced"
+  type        = bool
+}
+
 variable "sizing" {
   description = "Memory in MiB per container, and cores per server and Elasticsearch node; Elasticsearch's heap is half its memory"
   type = object({
@@ -70,11 +75,6 @@ variable "sizing" {
 
 variable "kinotic_version" {
   description = "Tag of the three servers' images and kinotic-migration's"
-  type        = string
-}
-
-variable "summit42_version" {
-  description = "Tag of Summit 42's image, which runs when the stack's Azure outputs name a Summit 42 API host"
   type        = string
 }
 

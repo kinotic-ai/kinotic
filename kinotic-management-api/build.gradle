@@ -37,6 +37,8 @@ dependencies {
     implementation 'com.github.ben-manes.caffeine:caffeine'
 
     implementation 'org.apache.commons:commons-compress'
+    // reads the frontmatter of the agent plugin's skills
+    implementation 'org.yaml:snakeyaml'
     implementation 'commons-io:commons-io'
 
     // Maven's version order, which Maven advisories' ranges are written in

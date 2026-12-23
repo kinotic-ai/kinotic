@@ -1,5 +1,7 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
+import org.kinotic.domain.api.ee.services.use.UseTool;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Sort;
@@ -41,14 +43,14 @@ public class UseServiceTools {
                        "Lists the application's own services a view can call: the id, name and description of each, "
                                + "and whether it is online. Call this when a view needs more than the records of an entity.",
                        "{\"type\": \"object\", \"properties\": {}}", LOOKUP_TIMEOUT,
-                       (input, turn) -> findServices(turn.getParticipant())),
+                       (input, turn) -> findServices(turn.requireParticipant(ApplicationParticipant.class))),
                 new UseFunctionTool("readService", "Read service functions",
                        "Returns the functions of one service, each with its parameters in order and the type it returns. "
                                + "Call this before writing a view that calls the service.",
                        "{\"type\": \"object\", \"properties\": {\"serviceId\": {\"type\": \"string\", \"description\": "
                                + "\"The id of the service, as findServices lists it\"}}, \"required\": [\"serviceId\"]}",
                        LOOKUP_TIMEOUT,
-                       (input, turn) -> readService((String) input.get("serviceId"), turn.getParticipant())));
+                       (input, turn) -> readService((String) input.get("serviceId"), turn.requireParticipant(ApplicationParticipant.class))));
     }
 
     // the entries of the participant's application that a view may be written against

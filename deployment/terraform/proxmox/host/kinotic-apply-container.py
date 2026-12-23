@@ -26,6 +26,8 @@ kinotic-keepalive.timer, which restarts one whose entrypoint exits. A `run_once`
 (the migration) runs to completion and `verify` once per configuration, and is not kept alive.
 One with a `done_while` command counts as run only while the command succeeds, and runs again
 on the next apply when it fails.
+A container with `ready` is applied once that command succeeds after it starts, so the next
+container in the order is not stopped before this one serves.
 
 With --prepare, only the files and directories are placed: Proxmox mounts the bind mounts
 and unpacks the image over them inside the container's user namespace, which cannot take
@@ -275,6 +277,8 @@ def apply(manifest):
             f.write(fingerprint(manifest, env))
     else:
         open(keepalive, "w").close()
+        if manifest.get("ready"):
+            wait_for(manifest["ready"], timeout)
     print(f"{name} ({vmid}): applied")
 
 
