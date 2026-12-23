@@ -377,6 +377,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                         return Future.failedFuture(new IllegalArgumentException(
                                 "Project for id " + project.getId() + " already exists"));
                     }
+                    // the provisioner's to stamp, and one whose host delivers no push for the starter leaves it alone
+                    project.setStarterCommitSha(null);
                     return selectRepoProvisioner()
                                           .compose(repoProvisioner -> repoProvisioner.provision(project))
                                           .compose(provisioned -> write.apply(provisioned)
