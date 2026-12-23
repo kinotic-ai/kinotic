@@ -17,11 +17,11 @@
       <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pb-6 pt-8 sm:px-6 sm:pt-12">
         <div role="log" aria-label="Conversation with Kin" class="flex flex-col gap-4">
           <template v-for="message in messages" :key="message.id">
-            <div v-if="message.from === 'kin'" class="onboarding-rise flex items-start gap-3">
+            <div v-if="message.from === 'kin' && message !== asking" class="onboarding-rise flex items-start gap-3">
               <span :class="[KIN_MARK_CLASS, 'mt-3']" role="img" aria-label="Kin" />
               <p class="min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 dark:bg-surface-800">{{ message.text }}</p>
             </div>
-            <div v-else class="onboarding-rise flex justify-end">
+            <div v-else-if="message.from === 'person'" class="onboarding-rise flex justify-end">
               <button v-if="message.answers && !working" type="button" :class="[ANSWER_CLASS, 'transition-opacity hover:opacity-80']"
                       v-tooltip.left="'Change this answer'" @click="reopen(message)">
                 {{ message.text }}
@@ -34,6 +34,19 @@
             <span class="flex gap-1 rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-4 dark:bg-surface-800" aria-hidden="true">
               <span v-for="dot in 3" :key="dot" class="h-1.5 w-1.5 animate-bounce rounded-full bg-surface-400" :style="{ animationDelay: `${dot * 0.15}s` }" />
             </span>
+          </div>
+          <div v-else-if="choices.length > 0 && !working" class="onboarding-rise flex items-start gap-3">
+            <span :class="[KIN_MARK_CLASS, 'mt-5']" role="img" aria-label="Kin" />
+            <div class="min-w-0 max-w-[560px] flex-1 rounded-2xl border border-surface-200 bg-surface-0 p-2 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+              <p v-if="asking" class="whitespace-pre-wrap break-words px-2 pb-2 pt-2 text-base font-medium leading-6">{{ asking.text }}</p>
+              <button v-for="(choice, index) in choices" :key="choice.label" type="button"
+                      class="group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-base leading-6 transition-colors hover:bg-surface-100 active:bg-surface-200 dark:hover:bg-surface-800 dark:active:bg-surface-700"
+                      @click="choice.choose()">
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-100 text-sm text-surface-600 transition-colors group-hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:group-hover:bg-surface-700" aria-hidden="true">{{ choiceLetter(index) }}</span>
+                {{ choice.label }}
+                <span v-if="choice.recommended" class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-500/20 dark:text-blue-200">Recommended</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -48,17 +61,10 @@
               <LoaderCircle :size="14" :stroke-width="2" class="animate-spin" aria-hidden="true" />Setting up your app
             </li>
           </ul>
-          <div v-else-if="choices.length > 0" class="ml-8 flex max-w-xs flex-col gap-2">
-            <button v-for="(choice, index) in choices" :key="choice.label" type="button"
-                    class="group onboarding-rise flex min-h-[52px] items-center gap-3 rounded-xl border border-surface-300 bg-surface-0 px-4 py-2 text-left text-base font-medium leading-5 shadow-sm transition-colors hover:border-surface-950 hover:bg-surface-50 dark:border-surface-600 dark:bg-surface-900 dark:hover:border-surface-0 dark:hover:bg-surface-800"
-                    :style="{ animationDelay: `${index * 0.06}s` }"
-                    @click="choice.choose()">
-              <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-surface-500 group-hover:border-surface-950 dark:border-surface-400 dark:group-hover:border-surface-0" aria-hidden="true">
-                <span class="h-2.5 w-2.5 scale-0 rounded-full bg-surface-950 transition-transform group-hover:scale-100 group-active:scale-100 dark:bg-surface-0" />
-              </span>
-              {{ choice.label }}
-            </button>
-          </div>
+          <button v-else-if="question === 'setup' && kinOffered" type="button" :class="[HEADER_BUTTON_CLASS, 'ml-8 self-start']"
+                  @click="buildHere('Build here instead')">
+            Build here instead
+          </button>
           <p v-if="error" class="ml-8 text-sm text-red-600">{{ error }}</p>
         </template>
       </div>
@@ -112,6 +118,7 @@ interface Message {
 
 interface Choice {
   label: string
+  recommended?: boolean
   choose: () => void
 }
 
@@ -163,15 +170,23 @@ const choices = computed<Choice[]>(() => {
     }
   } else if (question.value === 'connect') {
     const connectLabel = `Connect ${assistant.value?.name}`
-    ret.push({ label: connectLabel, choose: () => connect(connectLabel) },
+    ret.push({ label: connectLabel, recommended: true, choose: () => connect(connectLabel) },
              { label: 'Build here', choose: () => buildHere('Build here') })
   } else if (question.value === 'build') {
     ret.push(...IDEAS.map(idea => ({ label: idea, choose: () => void build(idea) })))
-  } else if (kinOffered.value) {
-    ret.push({ label: 'Build here instead', choose: () => buildHere('Build here instead') })
   }
   return ret
 })
+
+/** Kin's last message where it asks the open question, which is shown above the answers in their card. */
+const asking = computed(() => {
+  const last = messages.value[messages.value.length - 1]
+  return !typing.value && !working.value && choices.value.length > 0 && last?.from === 'kin' && !error.value ? last : null
+})
+
+function choiceLetter(index: number): string {
+  return String.fromCharCode('A'.charCodeAt(0) + index)
+}
 
 const placeholder = computed(() => {
   let ret = 'Or type your answer'
@@ -239,7 +254,7 @@ function chooseAssistant(chosen: Assistant, text: string): void {
     void say(`You're on your phone. You can connect ${chosen.name} later on your computer.`, `Let's start now. ${BUILD_QUESTION}`)
   } else if (kinOffered.value) {
     question.value = 'connect'
-    void say(`Great! Your own AI works best. ${connectQuestion()}`)
+    void say(`Great! ${connectQuestion()}`)
   } else {
     question.value = 'setup'
     void say(setupMessage())
@@ -286,11 +301,14 @@ function reopen(message: Message): void {
 
 /** Takes what the person typed as the answer to Kin's question where it is one, and otherwise asks Kin. */
 function readTyped(text: string): void {
+  const lettered = choices.value.find((_, index) => choiceLetter(index) === text.trim().toUpperCase())
   const answering = !asksKin(text)
   const chosen = answering && question.value === 'assistant' ? readAssistant(text) : null
   const chosenAssistant = ASSISTANTS.find(option => option.id === chosen)
   const connects = answering && question.value === 'connect' ? readConnect(text) : null
-  if (chosenAssistant) {
+  if (lettered) {
+    lettered.choose()
+  } else if (chosenAssistant) {
     chooseAssistant(chosenAssistant, text)
   } else if (chosen === KIN && kinOffered.value) {
     useNoAssistant(text)

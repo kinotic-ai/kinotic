@@ -15,16 +15,14 @@
       </div>
 
       <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pt-8 sm:px-6 sm:pt-12">
-        <p v-for="text in KIN_SAYS" :key="text"
-           class="ml-8 max-w-[85%] self-start rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 text-surface-950 dark:bg-surface-800 dark:text-surface-0">
-          {{ text }}
+        <p class="ml-8 max-w-[85%] self-start rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 text-surface-950 dark:bg-surface-800 dark:text-surface-0">
+          Hi, I'm Kin. Let's build your app.
         </p>
-        <div class="ml-8 flex max-w-xs flex-col gap-2">
-          <span v-for="answer in ANSWERS" :key="answer"
-                class="flex min-h-[52px] items-center gap-3 rounded-xl border border-surface-300 px-4 py-2 text-base font-medium leading-5 text-surface-950 shadow-sm dark:border-surface-600 dark:text-surface-0">
-            <span class="h-5 w-5 shrink-0 rounded-full border-2 border-surface-500 dark:border-surface-400" />
-            {{ answer }}
-          </span>
+        <div class="ml-8 max-w-[560px] rounded-2xl border border-surface-200 p-2 text-base leading-6 text-surface-950 shadow-sm dark:border-surface-700 dark:text-surface-0">
+          <p class="p-2 font-medium">Do you use one of these AIs?</p>
+          <div v-for="answer in ANSWERS" :key="answer" class="flex min-h-12 items-center gap-3 px-2 py-1.5">
+            <span class="h-8 w-8 shrink-0 rounded-lg bg-surface-100 dark:bg-surface-800" />{{ answer }}
+          </div>
         </div>
       </div>
     </div>
@@ -67,7 +65,6 @@ defineProps<{
 const vFocustrap = FocusTrap
 
 // how the onboarding opens, as OnboardingPage.vue shows it
-const KIN_SAYS = ['Hi, I\'m Kin. Let\'s build your app.', 'Do you use one of these AIs?']
 const ANSWERS = ['Claude', 'ChatGPT', 'Grok', 'Not yet']
 </script>
 
