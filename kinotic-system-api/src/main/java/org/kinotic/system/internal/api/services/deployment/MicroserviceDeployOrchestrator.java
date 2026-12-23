@@ -167,7 +167,6 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         ReconcileState<DeploymentState> state = current.getState();
         boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
         boolean open = workload != null && workload.getStatus().isOpen();
-        boolean lastAnswerFailed = state.getObserved() != null && state.getObserved().phase() == DeploymentStatusType.FAILED;
         Future<Requeue> ret;
         if (open && startedAs(current, artifact)) {
             ret = running(current, desired, workload, intentSeen);
@@ -176,9 +175,10 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             // failed stop fails the pass, which the reconciler retries against the same workload
             ret = workloadOrchestrationService.stopWorkload(workload.getId())
                     .compose(v -> deploy(current, desired, target, artifact));
-        } else if (intentSeen && lastAnswerFailed) {
-            // the deployment this intent asked for failed; the next push, or a restart from the console, renews it
-            ret = Future.succeededFuture(Requeue.NONE);
+        } else if (intentSeen && current.getRestartAt() != null && current.getRestartAt().after(new Date())) {
+            // the end of a run, a start the node refused included, calls this worker at once, so the
+            // wait is honoured whatever brings the record back here; a new intent starts at once
+            ret = Future.succeededFuture(Requeue.after(Duration.between(Instant.now(), current.getRestartAt().toInstant())));
         } else if (workload != null && workload.getStatus() == WorkloadStatus.FAILED) {
             ret = restartAfterBackoff(current, desired, workload, target, artifact);
         } else {
@@ -267,7 +267,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     /**
      * Runs the microservice in a fresh VM on the project's node with its own machine identity, and
      * records the outcome: the VM and its module, and that the intent is answered, or why it could not
-     * be, which waits for the next push or a restart.
+     * be. A VM the node refused to start is tried again after the same wait as one that failed,
+     * doubling with each failure since the intent.
      */
     private Future<Requeue> deploy(MicroserviceDeployment current, DeploymentState desired, ProjectDeployment target, MicroserviceArtifact artifact) {
         boolean restarted = current.getState().getObservedGeneration() >= current.getState().getGeneration();
@@ -290,12 +291,27 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                                                 .map(restarted ? Requeue.after(MAX_RESTART_DELAY) : Requeue.NONE);
                                     } else {
                                         log.error("Microservice {} of project {} could not be deployed", current.getName(), current.getProjectId(), started.cause());
-                                        answer = failIntent(current, desired, started.cause().getMessage());
+                                        answer = failIntent(current, desired, started.cause().getMessage())
+                                                .compose(answered -> waitBeforeNextStart(current, started.cause().getMessage()));
                                     }
                                     return answer;
                                 });
                     }
                     return ret;
+                });
+    }
+
+    private Future<Requeue> waitBeforeNextStart(MicroserviceDeployment current, String failure) {
+        WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId());
+        return workloadRepository.countFailedFor(parent, current.getState().getDesiredAt())
+                .compose(failures -> {
+                    // the refused run may not be counted yet, and a refusal never starts again at once
+                    Duration delay = failures > 1 ? restartDelay(failures) : RESTART_DELAY;
+                    Instant restartAt = Instant.now().plus(delay);
+                    return microserviceDeploymentRepository.recordRestartWait(current.getId(),
+                                                                              failure + "; started again at " + restartAt,
+                                                                              Date.from(restartAt))
+                                                           .map(Requeue.after(delay));
                 });
     }
 

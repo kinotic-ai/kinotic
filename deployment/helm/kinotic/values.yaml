@@ -74,6 +74,9 @@ servers:
     # sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
     # flag is on; requires the Key Vault secret named by systemSecrets.objects.hubSpotAccessToken to exist
     hubSpot: false
+    # Mounts the Meta access token with which this server's meta-ad-lookup job reads the names of the ads that
+    # brought founders; requires the Key Vault secret named by systemSecrets.objects.metaAdsAccessToken to exist
+    metaAds: false
     service:
       type: ClusterIP
     resources: {}
@@ -230,6 +233,10 @@ systemSecrets:
     # organization's members to HubSpot as leads with it. Not created by Terraform; add it to the vault
     # by hand (az keyvault secret set) before setting hubSpot
     hubSpotAccessToken: kinotic-hubspot-access-token
+    # kinotic.systemApi.metaAds.accessToken, on a server with metaAds set: the system server reads the names
+    # of ads from Meta with it. Not created by Terraform; add it to the vault by hand (az keyvault secret set)
+    # before setting metaAds
+    metaAdsAccessToken: kinotic-meta-ads-access-token
 
 # OIDC client secrets are now resolved at runtime by SecretReferenceResolver — Azure Key
 # Vault in production (kinotic.domain.secretStorage.azure.vaultUrl) or KINOTIC_AKV_<sanitizedName>

@@ -49,4 +49,12 @@ public interface WorkloadRemovalService {
      */
     Future<Void> deleteEndedBefore(Date cutoff, int limit);
 
+    /**
+     * Deletes the workloads whose run failed, oldest first, however recently.
+     *
+     * @param limit the most workloads to delete
+     * @return a future completing once the records and their logs are gone
+     */
+    Future<Void> deleteFailed(int limit);
+
 }
