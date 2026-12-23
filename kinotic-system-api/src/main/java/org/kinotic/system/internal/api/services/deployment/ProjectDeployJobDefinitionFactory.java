@@ -367,7 +367,11 @@ public class ProjectDeployJobDefinitionFactory {
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());
         return listing.get()
-                .compose(existing -> sequentially(existing.stream().filter(deployment -> !contained.contains(deployment.getName())).toList(),
+                .compose(existing -> sequentially(existing.stream()
+                                                          .filter(deployment -> !contained.contains(deployment.getName()))
+                                                          // one already being removed may be gone before a second request reaches it
+                                                          .filter(deployment -> deployment.getState().getDeletionRequested() == null)
+                                                          .toList(),
                                                   dropped -> microserviceDeploymentRepository.requestDeletion(dropped.getId(), source)))
                 // an intent written to a record being removed would go with it, so a microservice the commit
                 // brings back while its removal runs waits for the removal to finish

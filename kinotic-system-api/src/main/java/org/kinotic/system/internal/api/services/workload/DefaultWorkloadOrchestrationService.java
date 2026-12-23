@@ -86,7 +86,6 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                 // Dispatch to the VmManager on the selected node. For a
                                 // non-detached workload the reply arrives once the run ends.
                                 verifyingNodeOnFailure(node.getId(), vmManagerProxy.startWorkload(node.getId(), savedWorkload))
-                                        .compose(this::applyStartReply)
                                         .recover(error -> {
                                             Future<Void> recorded;
                                             if (error instanceof RpcServiceUnavailableException) {
@@ -101,8 +100,11 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                                           savedWorkload.getId(), node.getId(), error);
                                                 recorded = recordStartFailed(savedWorkload, error);
                                             }
-                                            return recorded.transform(_ -> Future.failedFuture(error));
+                                            return recorded.<Workload>transform(_ -> Future.failedFuture(error));
                                         })
+                                        // the node has started the run, so when its reply cannot be recorded
+                                        // the node's next report settles the record
+                                        .compose(this::applyStartReply)
                             );
                 });
     }

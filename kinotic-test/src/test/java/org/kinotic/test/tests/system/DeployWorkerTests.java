@@ -248,6 +248,21 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
+    public void aRemovedMicroserviceWhoseVmWillNotStopHasItDestroyed() throws Exception {
+        String projectId = "worker-removed-refused";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        vmManager.failStopWith = new IllegalStateException("the VM did not shut down");
+
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        assertEquals(List.of(running), vmManager.destroyed);
+        assertNull(await(workloads.findById(running)), "the destroyed run goes with the deployment");
+    }
+
+    @Test
     public void aCommitThatDropsAMicroserviceRemovesIt() throws Exception {
         String projectId = "worker-commit-drops";
         deployable(projectId);

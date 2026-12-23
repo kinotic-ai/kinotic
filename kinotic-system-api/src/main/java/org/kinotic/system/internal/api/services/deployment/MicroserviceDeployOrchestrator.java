@@ -3,6 +3,7 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.services.Reconciler;
@@ -349,28 +350,50 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     }
 
     /**
-     * Stops the microservice's VM when one runs, removes its machine identity, and deletes the record.
-     * What is already gone is not a failure: a VM on a node the platform cannot reach is cut off by
-     * the removal of its machine at its next reconnect.
+     * Ends the microservice's VM when one runs, removes its machine identity, and deletes the record.
+     * What is already gone is not a failure: a VM on a node the system cannot reach is cut off by
+     * the removal of its machine at its next reconnect. A VM its node can neither stop nor destroy
+     * fails the removal, which is retried.
      */
     private Future<Requeue> finalizeRemoval(MicroserviceDeployment current) {
         log.info("Removing microservice {} of project {}", current.getName(), current.getProjectId());
         return workloadOf(current)
-                .compose(workload -> workload != null
-                        ? workloadOrchestrationService.stopWorkload(workload.getId())
-                                                      .recover(error -> {
-                                                          log.warn("Workload {} of microservice {} could not be stopped: {}",
-                                                                   workload.getId(), current.getName(), error.getMessage());
-                                                          return Future.succeededFuture();
-                                                      })
-                        : Future.succeededFuture())
-                // a run that could not be stopped is still open and keeps its record and logs
+                .compose(workload -> workload != null ? endRun(current, workload) : Future.succeededFuture())
+                // the run of a node that did not answer is still open and keeps its record and logs
                 .compose(v -> workloadRemovalService.deleteEndedMadeBy(
                         new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId())))
                 .compose(v -> removeMachine(current))
                 .compose(v -> clearFailing(current))
                 .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
                 .map(Requeue.NONE);
+    }
+
+    // A node refuses to stop a VM it has lost or one that will not shut down, and destroying either
+    // removes whatever is left of it
+    private Future<Void> endRun(MicroserviceDeployment current, Workload workload) {
+        return workloadOrchestrationService.stopWorkload(workload.getId())
+                .recover(error -> {
+                    Future<Void> ret;
+                    if (error instanceof RpcServiceUnavailableException) {
+                        ret = Future.failedFuture(error);
+                    } else {
+                        log.warn("Workload {} of microservice {} could not be stopped, destroying it",
+                                 workload.getId(), current.getName(), error);
+                        ret = workloadOrchestrationService.destroyWorkload(workload.getId());
+                    }
+                    return ret;
+                })
+                .recover(error -> {
+                    Future<Void> ret;
+                    if (error instanceof RpcServiceUnavailableException) {
+                        log.warn("The node of workload {} of microservice {} did not answer",
+                                 workload.getId(), current.getName(), error);
+                        ret = Future.succeededFuture();
+                    } else {
+                        ret = Future.failedFuture(error);
+                    }
+                    return ret;
+                });
     }
 
     // A machine an org member already removed from the console deletes as nothing; any other failure fails
