@@ -53,7 +53,7 @@ const option = computed(() => {
       type: 'bar',
       barMaxWidth: 28,
       data: props.counts.map(count => count.count),
-      itemStyle: { color: accentColor('blue', dark), borderRadius: 2 }
+      itemStyle: { color: accentColor('sky', dark), borderRadius: 2 }
     }]
   }
 })
