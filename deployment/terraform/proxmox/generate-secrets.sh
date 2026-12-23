@@ -81,18 +81,13 @@ turnstile_yaml="  managementServer:
       secretKey: \"\"
     metaConversions:
       # Reports each new organization and its first deployment to Meta's Conversions API while the
-      # system's kinotic.cloud feature flag is on. Set the Meta Pixel's id as datasetId and the access
-      # token from Events Manager (Settings, Conversions API)
-      datasetId: \"\"
-      accessToken: \"\""
+      # system's kinotic.cloud feature flag is on. Set the Meta Pixel's id as datasetId, and the
+      # access token in kinotic-servers.env
+      datasetId: \"\""
 system_api_yaml="  systemApi:
     hubSpot:
       # Sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
       # flag is on. Set a HubSpot service key that may write contacts
-      accessToken: \"\"
-    metaAds:
-      # Reads the names of the ads that brought founders from Meta. Set a system user's access token
-      # with the ads_read permission on the ad account
       accessToken: \"\""
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
@@ -107,6 +102,8 @@ printf '%s\n' "$master_key_yaml" | "$FILES" put "${PREFIX}kinotic-server-app/sec
 # terraform output -raw secrets_env, in deployment/terraform/azure/dev-server's $([[ "$STACK" == stage ]] && echo stage || echo default) workspace
 AZURE_CLIENT_SECRET=
 KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_APITOKEN=
+# A Meta system user's access token with the ads_read permission: reports sign-ups and reads the names of ads
+KINOTIC_MANAGEMENTAPI_META_ACCESSTOKEN=
 ENV
 
 if [[ "$STACK" == stage ]]; then

@@ -29,6 +29,8 @@ public class ManagementApiProperties {
     @Valid
     private BetaLimitsProperties betaLimits = new BetaLimitsProperties();
 
+    private MetaProperties meta = new MetaProperties();
+
     /**
      * Base URL of the management server's API as a browser reaches it (no trailing slash): the base of the
      * management server's OIDC {@code redirect_uri}s, including the callback of each organization's own OIDC

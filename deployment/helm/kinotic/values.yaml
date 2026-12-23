@@ -27,7 +27,7 @@ servers:
       # kinotic.managementServer.metaConversions.*: reports each new organization to Meta's Conversions API
       # as a Lead event, and its first deployment as a
       # CompleteRegistration, while the system's kinotic.cloud feature flag is on; nothing is sent without
-      # the dataset id and the access token, which is mounted with metaConversions set below
+      # the dataset id and the access token, which is mounted with meta set below
       metaConversions:
         # the Meta Pixel's id, which is also its dataset's
         datasetId: ""
@@ -42,9 +42,9 @@ servers:
     # Mounts the Turnstile site's secret key, with which this server verifies the token each
     # sign-up and find-my-organizations request carries
     turnstile: true
-    # Mounts the Meta Conversions API access token; requires the Key Vault secret named by
-    # systemSecrets.objects.metaConversionsAccessToken to exist
-    metaConversions: false
+    # Mounts the Meta access token, with which this server reports sign-ups and first deployments; requires the
+    # Key Vault secret named by systemSecrets.objects.metaAccessToken to exist
+    meta: false
     service:
       type: ClusterIP
     resources: {}
@@ -75,8 +75,8 @@ servers:
     # flag is on; requires the Key Vault secret named by systemSecrets.objects.hubSpotAccessToken to exist
     hubSpot: false
     # Mounts the Meta access token with which this server's meta-ad-lookup job reads the names of the ads that
-    # brought founders; requires the Key Vault secret named by systemSecrets.objects.metaAdsAccessToken to exist
-    metaAds: false
+    # brought founders; requires the Key Vault secret named by systemSecrets.objects.metaAccessToken to exist
+    meta: false
     service:
       type: ClusterIP
     resources: {}
@@ -225,18 +225,14 @@ systemSecrets:
     # kinotic.managementServer.turnstile.secretKey, on a server with turnstile set: the management server
     # verifies the token the portal's sign-up and find-my-organizations forms earn from the Turnstile site
     turnstileSecretKey: kinotic-turnstile-secret-key
-    # kinotic.managementServer.metaConversions.accessToken, on a server with metaConversions set: the
-    # management server reports new organizations to Meta's Conversions API with it. Not created by
-    # Terraform; add it to the vault by hand (az keyvault secret set) before setting metaConversions
-    metaConversionsAccessToken: kinotic-meta-conversions-access-token
+    # kinotic.managementApi.meta.accessToken, on a server with meta set: the management server reports new
+    # organizations to Meta's Conversions API with it, and the system server reads the names of ads. Not
+    # created by Terraform; add it to the vault by hand (az keyvault secret set) before setting meta
+    metaAccessToken: kinotic-meta-access-token
     # kinotic.systemApi.hubSpot.accessToken, on a server with hubSpot set: the system server sends every
     # organization's members to HubSpot as leads with it. Not created by Terraform; add it to the vault
     # by hand (az keyvault secret set) before setting hubSpot
     hubSpotAccessToken: kinotic-hubspot-access-token
-    # kinotic.systemApi.metaAds.accessToken, on a server with metaAds set: the system server reads the names
-    # of ads from Meta with it. Not created by Terraform; add it to the vault by hand (az keyvault secret set)
-    # before setting metaAds
-    metaAdsAccessToken: kinotic-meta-ads-access-token
 
 # OIDC client secrets are now resolved at runtime by SecretReferenceResolver — Azure Key
 # Vault in production (kinotic.domain.secretStorage.azure.vaultUrl) or KINOTIC_AKV_<sanitizedName>

@@ -122,12 +122,13 @@ Placed on the host before the first apply, so the servers start with everything 
 ../dev-server-secret-file.sh edit kinotic-server-management/secrets.yml
 ../dev-server-secret-file.sh edit kinotic-server-system/secrets.yml
 (cd ../azure/dev-server && terraform output -raw turnstile_secret_key)   # → managementServer.turnstile.secretKey in kinotic-server-management/secrets.yml
-# Optional: Meta's Conversions API, which reports each new organization as a Lead event and its first deployment as a CompleteRegistration, in the same file:
-#   managementServer.metaConversions.datasetId: the Meta Pixel's id, .accessToken: from Events Manager; sent while the system's kinotic.cloud feature flag is on
+# Optional: Meta. The access token of a system user of the Meta business, with the ads_read permission, that may use the dataset and view the ad account:
+../dev-server-secret-file.sh setenv kinotic-servers.env KINOTIC_MANAGEMENTAPI_META_ACCESSTOKEN
+#   With it the system server reads the names of the ads that brought founders, and the management server reports each new organization as a Lead event
+#   and its first deployment as a CompleteRegistration, once managementServer.metaConversions.datasetId in kinotic-server-management/secrets.yml is the
+#   Meta Pixel's id and while the system's kinotic.cloud feature flag is on
 # Optional: HubSpot, which every organization's members are sent to as leads, in kinotic-server-system/secrets.yml:
 #   systemApi.hubSpot.accessToken: a HubSpot service key that may write contacts; sent while the system's kinotic.cloud feature flag is on
-# Optional: the names of the Meta ads that brought founders, shown in the system console's Customer insights, in the same file:
-#   systemApi.metaAds.accessToken: a Meta system user's access token with the ads_read permission on the ad account
 ./sync-secrets.sh production <host>
 ```
 
