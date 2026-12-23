@@ -136,7 +136,7 @@ const ANSWER_CLASS = 'max-w-[85%] whitespace-pre-wrap break-words rounded-[22px]
 // Kin's mark: the Kinotic mark filled with the gradient the chat draws it in
 const KIN_MARK_CLASS = 'kin-mark block h-[18px] w-5 shrink-0'
 
-const ASSISTANT_QUESTION = 'You can build with your own AI. Do you use one of these?'
+const ASSISTANT_QUESTION = 'Do you use one of these?'
 const BUILD_QUESTION = 'What do you want to build?'
 
 const route = useRoute()
@@ -441,7 +441,7 @@ onMounted(async () => {
     question.value = 'build'
     await say(greeting, BUILD_QUESTION)
   } else {
-    await say(greeting, ASSISTANT_QUESTION)
+    await say(greeting, `${offered ? 'You can either build with me or your own AI.' : 'You can build with your own AI.'} ${ASSISTANT_QUESTION}`)
   }
 })
 
