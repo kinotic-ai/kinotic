@@ -8,7 +8,7 @@
         <span class="text-xl font-semibold tracking-[-0.2px] max-sm:hidden">Onboarding</span>
       </div>
       <div class="flex items-center gap-3">
-        <button v-if="question === 'programmer' && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
+        <button v-if="question === 'assistant' && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
         <RouterLink to="/applications" :class="HEADER_BUTTON_CLASS">Skip to dashboard</RouterLink>
       </div>
     </header>
@@ -38,14 +38,14 @@
         </div>
 
         <!-- Kept while Kin replies, so a push that arrives meanwhile is still noticed -->
-        <OnboardingAssistantSetup v-if="assistant" v-show="!typing" :key="assistant.id" :assistant="assistant" />
+        <OnboardingAssistantSetup v-if="question === 'setup' && assistant" v-show="!typing" :key="assistant.id" :assistant="assistant" />
         <template v-if="!typing">
           <ul v-if="working" class="ml-8 flex flex-col gap-1.5 text-sm text-muted-color" role="status">
             <li v-for="line in progress" :key="line" class="flex items-center gap-2">
               <Check :size="14" :stroke-width="2.5" class="text-green-600 dark:text-green-400" aria-hidden="true" />{{ line }}
             </li>
             <li class="flex items-center gap-2">
-              <LoaderCircle :size="14" :stroke-width="2" class="animate-spin" aria-hidden="true" />Setting up your application
+              <LoaderCircle :size="14" :stroke-width="2" class="animate-spin" aria-hidden="true" />Setting up your app
             </li>
           </ul>
           <div v-else-if="choices.length > 0" class="ml-8 flex flex-wrap gap-2">
@@ -83,20 +83,21 @@ import OnboardingInput from '@/components/OnboardingInput.vue'
 import OnboardingIntro from '@/components/OnboardingIntro.vue'
 import { PROFILE_STATE } from '@/states/IProfileState'
 import { USER_STATE } from '@/states/IUserState'
-import { applicationName, asksKin, KIN, readAssistant, readProgrammer } from '@/util/onboardingAnswers'
-import { ASSISTANTS, type AssistantId } from '@/util/onboardingAssistants'
+import { applicationName, asksKin, KIN, readAssistant, readConnect } from '@/util/onboardingAnswers'
+import { type Assistant, ASSISTANTS } from '@/util/onboardingAssistants'
 
 /**
- * The organization's onboarding, a full-screen chat with Kin. After a first-visit intro Kin asks whether the person
- * is a programmer. A programmer is asked which AI they build with and gets the message that connects it; anyone else,
- * and a programmer who skips that, is asked what to build, and Kin creates the application and opens its builder.
- * Every question is answered by tapping an answer or by typing one, and what is typed that answers no question goes
- * to Kin itself, which replies in the chat. Without Kin the chat starts at which AI the person builds with.
+ * The organization's onboarding, a full-screen chat with Kin. After a first-visit intro Kin asks which AI the person
+ * already uses. One who names an AI chooses between connecting it, which shows the message that does so, and building
+ * here. On a phone, where no AI can be connected, that choice is left out. Building here, Kin asks what to build,
+ * creates the application and opens its builder. Every question is answered by tapping an answer or by typing one, and
+ * what is typed that answers no question goes to Kin itself, which replies in the chat. Without Kin, naming an AI
+ * leads straight to connecting it.
  */
 
 const debug = createDebug('onboarding')
 
-type Question = 'programmer' | 'assistant' | 'build' | 'setup'
+type Question = 'assistant' | 'connect' | 'build' | 'setup'
 
 interface Message {
   id: number
@@ -125,16 +126,13 @@ const ANSWER_CLASS = 'max-w-[85%] whitespace-pre-wrap break-words rounded-[22px]
 // Kin's mark: the Kinotic mark filled with the gradient the chat draws it in
 const KIN_MARK_CLASS = 'kin-mark block h-[18px] w-5 shrink-0'
 
-const PROGRAMMER_QUESTION = 'Are you a programmer?'
-const ASSISTANT_QUESTION = 'Do you use any of these AI tools to write code?'
-const BUILD_QUESTION = 'What would you like to build?'
-const IDEAS = ['A booking page for my business', 'A customer portal for order tracking',
-               'Inventory with low-stock alerts', 'A simple CRM for our first customers']
-const PROGRAMMER_IDEAS = ['A feature request board with voting', 'An incident log with on-call handoffs',
-                          'A customer portal for order tracking', 'Inventory with low-stock alerts']
+const ASSISTANT_QUESTION = 'Do you use one of these AIs?'
+const BUILD_QUESTION = 'What do you want to build?'
+const IDEAS = ['A booking page', 'Order tracking', 'A stock list', 'A customer list']
 
 const route = useRoute()
 const router = useRouter()
+const onPhone = /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const introPlaying = ref(!reducedMotion && localStorage.getItem(INTRO_SEEN_KEY) === null)
 // Counts the intro's runs, so a replay asked for while it plays starts it again
@@ -143,35 +141,31 @@ const scroller = ref<HTMLElement | null>(null)
 const messages = ref<Message[]>([])
 // True until Kin has said its first message, and whenever it is about to say another
 const typing = ref(true)
-const question = ref<Question>('programmer')
-// Whether the person is a programmer, null until they say
-const programmer = ref<boolean | null>(null)
-// The AI the person chose, null until they answer
-const assistantId = ref<AssistantId | typeof KIN | null>(null)
+const question = ref<Question>('assistant')
+// The AI the person uses, null until they name one
+const assistant = ref<Assistant | null>(null)
 // Whether the install offers Kin, so a person with no AI of their own can build with it
 const kinOffered = ref(false)
 const working = ref(false)
 const progress = ref<string[]>([])
 const error = ref<string | null>(null)
 
-const assistant = computed(() => ASSISTANTS.find(option => option.id === assistantId.value) ?? null)
-
 /** The answers the person can tap for the question Kin is asking. */
 const choices = computed<Choice[]>(() => {
   const ret: Choice[] = []
-  if (question.value === 'programmer') {
-    ret.push({ label: 'Yes, I write code', choose: () => answerProgrammer(true, 'Yes, I write code') },
-             { label: 'No, I\'m not', choose: () => answerProgrammer(false, 'No, I\'m not') })
-  } else if (question.value === 'assistant') {
-    ret.push(...ASSISTANTS.map(option => ({ label: `${option.name} (${option.agent})`,
-                                            choose: () => answerAssistant(option.id, option.name) })))
+  if (question.value === 'assistant') {
+    ret.push(...ASSISTANTS.map(option => ({ label: option.name, choose: () => chooseAssistant(option, option.name) })))
     if (kinOffered.value) {
-      ret.push({ label: 'Skip, get started with Kin now', choose: () => answerAssistant(KIN, 'Get started with Kin now') })
+      ret.push({ label: 'Not yet', choose: () => useNoAssistant('Not yet') })
     }
+  } else if (question.value === 'connect') {
+    const connectLabel = `Connect ${assistant.value?.name}`
+    ret.push({ label: connectLabel, choose: () => connect(connectLabel) },
+             { label: 'Build here', choose: () => buildHere('Build here') })
   } else if (question.value === 'build') {
-    ret.push(...(programmer.value ? PROGRAMMER_IDEAS : IDEAS).map(idea => ({ label: idea, choose: () => void build(idea) })))
+    ret.push(...IDEAS.map(idea => ({ label: idea, choose: () => void build(idea) })))
   } else if (kinOffered.value) {
-    ret.push({ label: 'Build it here with Kin instead', choose: () => answerAssistant(KIN, 'Build it here with Kin instead') })
+    ret.push({ label: 'Build here instead', choose: () => buildHere('Build here instead') })
   }
   return ret
 })
@@ -186,8 +180,14 @@ const placeholder = computed(() => {
   return ret
 })
 
-watch(assistantId, id => {
-  void router.replace({ query: id === null ? {} : { [ASSISTANT_PARAM]: id } })
+watch(question, asked => {
+  let resumeAt: string | null = null
+  if (asked === 'setup') {
+    resumeAt = assistant.value?.id ?? null
+  } else if (asked === 'build') {
+    resumeAt = KIN
+  }
+  void router.replace({ query: resumeAt === null ? {} : { [ASSISTANT_PARAM]: resumeAt } })
 })
 
 watch([messages, typing, progress], async () => {
@@ -228,34 +228,46 @@ async function say(...texts: string[]): Promise<void> {
   typing.value = false
 }
 
-function answerProgrammer(answer: boolean, text: string): void {
-  add('person', text, 'programmer')
-  programmer.value = answer
-  if (answer) {
-    question.value = 'assistant'
-    void say(`Great, then you can bring your own tools. ${ASSISTANT_QUESTION}`)
-  } else {
-    assistantId.value = KIN
+function chooseAssistant(chosen: Assistant, text: string): void {
+  add('person', text, 'assistant')
+  assistant.value = chosen
+  if (kinOffered.value && onPhone) {
     question.value = 'build'
-    void say('No problem, you don\'t need to be. I write the code and put your app online.', BUILD_QUESTION)
+    void say(`You're on your phone. You can connect ${chosen.name} later on your computer.`, `Let's start now. ${BUILD_QUESTION}`)
+  } else if (kinOffered.value) {
+    question.value = 'connect'
+    void say(`Great! ${chosen.name} works best. ${connectQuestion()}`)
+  } else {
+    question.value = 'setup'
+    void say(setupMessage())
   }
 }
 
-function answerAssistant(answer: AssistantId | typeof KIN, text: string): void {
-  // the setup is no question to go back to: its own answer, the AI chosen, is
-  add('person', text, question.value === 'setup' ? undefined : question.value)
-  assistantId.value = answer
-  if (assistant.value) {
-    question.value = 'setup'
-    void say(setupMessage())
-  } else {
-    question.value = 'build'
-    void say(`Sounds good, we'll build it right here. ${BUILD_QUESTION}`)
-  }
+function useNoAssistant(text: string): void {
+  add('person', text, 'assistant')
+  question.value = 'build'
+  void say(`No problem. ${BUILD_QUESTION}`)
+}
+
+function connect(text: string): void {
+  add('person', text, 'connect')
+  question.value = 'setup'
+  void say(setupMessage())
+}
+
+function buildHere(text: string): void {
+  // the setup is no question to go back to: the answer that led to it is
+  add('person', text, question.value === 'setup' ? undefined : 'connect')
+  question.value = 'build'
+  void say(`OK. To connect ${assistant.value?.name} later, open Onboarding in the menu.`, BUILD_QUESTION)
+}
+
+function connectQuestion(): string {
+  return `Connect ${assistant.value?.name} now, or build here?`
 }
 
 function setupMessage(): string {
-  return `Paste this into a new ${assistant.value?.agent} session. It connects to Kinotic, helps you sign in, and asks what you want to build.`
+  return `Paste this into ${assistant.value?.agent} on your computer.`
 }
 
 /** Goes back to the question the message answered, dropping it and everything said after it. */
@@ -264,23 +276,25 @@ function reopen(message: Message): void {
   messages.value = messages.value.slice(0, messages.value.indexOf(message))
   question.value = message.answers
   error.value = null
-  if (question.value === 'programmer') {
-    programmer.value = null
-  }
-  if (question.value !== 'build') {
-    assistantId.value = null
+  if (question.value === 'assistant') {
+    assistant.value = null
   }
 }
 
 /** Takes what the person typed as the answer to Kin's question where it is one, and otherwise asks Kin. */
 function readTyped(text: string): void {
   const answering = !asksKin(text)
-  const isProgrammer = answering && question.value === 'programmer' ? readProgrammer(text) : null
   const chosen = answering && question.value === 'assistant' ? readAssistant(text) : null
-  if (isProgrammer !== null) {
-    answerProgrammer(isProgrammer, text)
-  } else if (chosen !== null && (chosen !== KIN || kinOffered.value)) {
-    answerAssistant(chosen, text)
+  const chosenAssistant = ASSISTANTS.find(option => option.id === chosen)
+  const connects = answering && question.value === 'connect' ? readConnect(text) : null
+  if (chosenAssistant) {
+    chooseAssistant(chosenAssistant, text)
+  } else if (chosen === KIN && kinOffered.value) {
+    useNoAssistant(text)
+  } else if (connects === true) {
+    connect(text)
+  } else if (connects === false) {
+    buildHere(text)
   } else if (answering && question.value === 'build') {
     void build(text)
   } else {
@@ -294,8 +308,8 @@ let conversationId: string | null = null
 /** What Kin is asking, as it is told with what the person typed instead of an answer. */
 function openQuestion(): string {
   const questions: Record<Question, string> = {
-    programmer: PROGRAMMER_QUESTION,
     assistant: `${ASSISTANT_QUESTION} ${ASSISTANTS.map(option => option.name).join(', ')}, or none of them`,
+    connect: connectQuestion(),
     build: BUILD_QUESTION,
     setup: `to paste a setup message into ${assistant.value?.agent}`
   }
@@ -312,14 +326,14 @@ async function askKin(text: string): Promise<void> {
     try {
       conversationId ??= (await Kinotic.organizationUse.createConversation()).id
       reply = await readReply(conversationId!, `I just signed up and am on the onboarding page, where you asked me: "${asked}" `
-          + `I wrote: "${text}"\nReply in at most three short sentences of plain text, then lead me back to what you asked. `
+          + `I wrote: "${text}"\nReply in at most two short sentences of plain text, in the simplest words, then ask me again. `
           + 'Do not create or change anything yet.')
     } catch (err) {
       debug('Kin could not reply: %O', err)
     }
   }
   if (mounted) {
-    add('kin', reply.trim() || 'I didn\'t catch that. Pick the answer that fits you best and we\'ll go from there.')
+    add('kin', reply.trim() || 'I didn\'t get that. Please pick one.')
     typing.value = false
   }
 }
@@ -346,7 +360,7 @@ async function build(asked: string): Promise<void> {
   add('person', asked, 'build')
   error.value = null
   progress.value = []
-  await say('On it. I\'m setting up your app, then we\'ll build it together.')
+  await say('On it!')
   if (!mounted) return
   working.value = true
   try {
@@ -365,16 +379,14 @@ async function build(asked: string): Promise<void> {
       updated: null
     }
     const application = await Kinotic.applications.createSync(applicationData)
-    progress.value.push(`Created the application ${application.name}`)
+    progress.value.push(`Created ${application.name}`)
 
     const project = new Project(null, application.id, name, asked)
     project.organizationId = USER_STATE.getOrganizationId()
     project.sourceOfTruth = ProjectType.TYPESCRIPT
     project.repoPrivate = true
     await Kinotic.projects.createSync(project)
-    progress.value.push('Created its project and repository')
-
-    await savePreference()
+    progress.value.push('Made a place for its code')
 
     await router.push({
       path: `/application/${encodeURIComponent(application.id)}/build`,
@@ -385,16 +397,6 @@ async function build(asked: string): Promise<void> {
     error.value = err instanceof Error ? err.message : String(err)
     working.value = false
   }
-}
-
-/** Saves what Kin is told of the person in every conversation from here on, where they said whether they program. */
-async function savePreference(): Promise<void> {
-  if (programmer.value === null) return
-  const preference = programmer.value
-      ? 'I am a programmer, so you can use technical terms.'
-      : 'I am not a programmer. Use plain language and leave out technical terms.'
-  await Kinotic.organizationUse.savePreference(preference)
-      .catch(err => debug('Failed to save the preference: %O', err))
 }
 
 onMounted(async () => {
@@ -413,19 +415,14 @@ onMounted(async () => {
   const firstName = PROFILE_STATE.profile?.displayName?.trim().split(/\s+/)[0]
   const greeting = firstName ? `Hi ${firstName}, I'm Kin.` : 'Hi, I\'m Kin.'
   if (resumedAssistant) {
-    assistantId.value = resumedAssistant.id
+    assistant.value = resumedAssistant
     question.value = 'setup'
     await say(`Welcome back. ${setupMessage()}`)
   } else if (resumed === KIN && offered) {
-    assistantId.value = KIN
     question.value = 'build'
     await say(`Welcome back. ${BUILD_QUESTION}`)
-  } else if (offered) {
-    await say(`${greeting} I'll help you build your app and get it online.`,
-              `To get started, I want to understand you better. ${PROGRAMMER_QUESTION}`)
   } else {
-    question.value = 'assistant'
-    await say(`${greeting} ${ASSISTANT_QUESTION} I'll set things up around it.`)
+    await say(`${greeting} Let's build your app.`, ASSISTANT_QUESTION)
   }
 })
 

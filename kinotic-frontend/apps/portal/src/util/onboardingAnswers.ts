@@ -4,10 +4,9 @@ import type { AssistantId } from '@/util/onboardingAssistants'
 export const KIN = 'kin'
 
 const NO = /\b(no|nope|nah|not|never|none|neither|nothing|don'?t|can'?t)\b/i
-// A yes that opens the message stands whatever follows it, as in "yes, but not professionally"
-const OPENING_YES = /^\s*(yes|yeah|yep|yup|sure)\b/i
-const YES = /\b(yes|yeah|yep|yup|sure|programmer|developer|dev|engineer|coder|code|coding)\b/i
-const SKIP = /\b(skip|kin)\b/i
+const SKIP = /\b(skip|kin|start)\b/i
+const HERE = /\b(here|kin|later|skip)\b/i
+const CONNECT = /\b(connect|show me|set (it )?up)\b/i
 const UNSURE = /\?\s*$|^(not sure|no idea|idk|help|i('m| am) not sure|i (don'?t|do not) know)\b/i
 const ASSISTANT_NAMES: [AssistantId, RegExp][] = [
   ['claude', /\b(claude|anthropic)\b/i],
@@ -27,20 +26,7 @@ export function asksKin(text: string): boolean {
   return UNSURE.test(text)
 }
 
-/** Whether what the person typed says they are a programmer, or null when it does not say. */
-export function readProgrammer(text: string): boolean | null {
-  let ret: boolean | null = null
-  if (OPENING_YES.test(text)) {
-    ret = true
-  } else if (NO.test(text)) {
-    ret = false
-  } else if (YES.test(text)) {
-    ret = true
-  }
-  return ret
-}
-
-/** Which AI the person typed that they build with, {@link KIN} for none of them, or null when it does not say. */
+/** Which AI the person typed that they use, {@link KIN} for none of them, or null when it does not say. */
 export function readAssistant(text: string): AssistantId | typeof KIN | null {
   const named = ASSISTANT_NAMES.find(([, name]) => name.test(text))?.[0]
   let ret: AssistantId | typeof KIN | null = null
@@ -51,6 +37,18 @@ export function readAssistant(text: string): AssistantId | typeof KIN | null {
     ret = named
   } else if (NO.test(text) || SKIP.test(text)) {
     ret = KIN
+  }
+  return ret
+}
+
+/** Whether what the person typed says to connect their AI, false to build here, or null when it does not say. */
+export function readConnect(text: string): boolean | null {
+  let ret: boolean | null = null
+  // "connect it later" and "don't connect it" both put connecting off
+  if (HERE.test(text) || NO.test(text)) {
+    ret = false
+  } else if (CONNECT.test(text)) {
+    ret = true
   }
   return ret
 }

@@ -3,9 +3,9 @@
     <div v-if="!loading && linkRequired"
          class="flex flex-wrap items-center gap-4 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 dark:border-amber-500/40 dark:bg-amber-500/10">
       <div class="min-w-[240px] flex-1">
-        <div class="text-[15px] font-semibold text-amber-900 dark:text-amber-200">GitHub isn't linked yet</div>
+        <div class="text-[15px] font-semibold text-amber-900 dark:text-amber-200">Link GitHub first</div>
         <p class="text-sm leading-6 text-amber-900 dark:text-amber-200">
-          {{ assistant.agent }} creates your project's repository under the GitHub account you link, so link it before you ask.
+          Your app's code is kept there.
         </p>
       </div>
       <Button label="Link GitHub" size="small" :loading="linking" @click="linkGitHub">
@@ -17,7 +17,7 @@
       <div class="overflow-hidden rounded-xl bg-surface-950 dark:ring-1 dark:ring-surface-700">
         <pre class="whitespace-pre-wrap break-words px-5 pb-4 pt-5 font-mono text-[13px] leading-6 text-surface-100">{{ message }}</pre>
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-surface-800 py-2.5 pl-5 pr-3">
-          <span class="text-xs text-surface-400">One message, nothing else to install first.</span>
+          <span class="text-xs text-surface-400">This sets up everything.</span>
           <button type="button"
                   :class="['inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors',
                            copied === message ? 'bg-green-500 text-white' : 'bg-surface-0 text-surface-950 hover:bg-surface-200']"
@@ -31,7 +31,7 @@
 
       <details class="mt-3 text-sm text-muted-color">
         <summary class="cursor-pointer py-1 font-medium text-surface-700 hover:text-surface-950 dark:text-surface-200 dark:hover:text-surface-0">
-          Prefer to set it up yourself?
+          Set it up yourself
         </summary>
         <div v-for="block in manualSetup" :key="block.caption" class="mt-3">
           <p>{{ block.caption }}</p>
@@ -190,7 +190,7 @@ const steps = computed<Step[]>(() => {
       id: 'ask',
       icon: User,
       title: 'Say what you want to build',
-      description: `${chosen.agent} asks what you want. Answer in your own words, and it creates the application and its project, writes the entities, services and UIs, and pushes.`,
+      description: `Tell ${chosen.agent} in your own words. It builds the app.`,
       done: projects.value.length > 0,
       doneDetail: latestProject.value?.name,
       link: latestProject.value ? { label: 'Open project', to: projectPath(latestProject.value) } : undefined
@@ -198,8 +198,8 @@ const steps = computed<Step[]>(() => {
     {
       id: 'deploy',
       icon: Eye,
-      title: 'Watch it deploy',
-      description: 'The push deploys your app, and so does every later push to the project\'s default branch.',
+      title: 'See it go online',
+      description: 'Your app goes online by itself.',
       done: deploymentPhase.value === DeploymentStatusType.RUNNING,
       failed: deploymentPhase.value === DeploymentStatusType.FAILED,
       doneDetail: 'Deployed',
