@@ -414,6 +414,28 @@ describe('EntityCodeGenerationService', () => {
         expect(await generateIncrementally('https://[2001:db8:1::]:9090'), 'one named almost the same').to.have.all.keys('Todo')
     })
 
+    it('generates an entity again when a checkout restores or another run replaces its generated files', async () => {
+        await generateIncrementally()
+        write('src/repository/TodoRepository.ts', REPOSITORY_WITH_QUERY)
+        await generateIncrementally()
+        const generated = readIfExists('src/repository/TodoRepository.ts')
+        expect(generated, 'the query method is implemented').to.include(`this.namedQuery('findByTitle'`)
+
+        // a deployment checks the committed file out again, whose query method was never implemented
+        write('src/repository/TodoRepository.ts', REPOSITORY_WITH_QUERY)
+        expect(await generateIncrementally(), 'the entity is the same').to.deep.equal({})
+        expect(readIfExists('src/repository/TodoRepository.ts')).to.equal(generated)
+
+        // generated for an edit that is undone before it is synced
+        const schema = readIfExists('.config/c3/entities/my.app.Todo.json')
+        write('src/model/Todo.ts', ENTITY_SOURCE.replace('title!: string', 'title!: string\n    public note!: string'))
+        await generate(false)
+        expect(readIfExists('.config/c3/entities/my.app.Todo.json')).to.not.equal(schema)
+        write('src/model/Todo.ts', ENTITY_SOURCE)
+        expect(await generateIncrementally(), 'the edit was never handed over').to.deep.equal({})
+        expect(readIfExists('.config/c3/entities/my.app.Todo.json')).to.equal(schema)
+    })
+
     it('generates an entity again when its schema or named queries file is gone', async () => {
         await generateIncrementally()
         write('src/repository/TodoRepository.ts', REPOSITORY_WITH_QUERY)
@@ -543,6 +565,17 @@ describe('EntityCodeGenerationService', () => {
             write('packages/app/node_modules/tags/package.json', JSON.stringify({name: 'tags', version: '1.1.0', types: 'index.d.ts'}))
             write('packages/app/node_modules/tags/index.d.ts', 'export declare class Tag { label: string; color: string }\n')
             expect(await generateIncrementally(), 'version of an installed package').to.have.all.keys('Note')
+
+            const colors = (version: string, color: string) => {
+                write('packages/app/node_modules/colors/package.json', JSON.stringify({name: 'colors', version, types: 'index.d.ts'}))
+                write('packages/app/node_modules/colors/index.d.ts', `export declare class Color { ${color}: string }\n`)
+            }
+            colors('1.0.0', 'name')
+            write('packages/app/node_modules/tags/package.json', JSON.stringify({name: 'tags', version: '1.2.0', types: 'index.d.ts'}))
+            write('packages/app/node_modules/tags/index.d.ts', `import {Color} from 'colors'\nexport declare class Tag { color: Color }\n`)
+            await generateIncrementally()
+            colors('1.1.0', 'code')
+            expect(await generateIncrementally(), 'version of a package an installed one imports').to.have.all.keys('Note')
         })
     }
 

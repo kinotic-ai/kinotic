@@ -3,36 +3,32 @@ import {createHash} from 'node:crypto'
 import path from 'path'
 import {ts} from 'ts-morph'
 
-/**
- * What an entity source file was generated from, and the repository classes of the entities it declares.
- */
-export type SourceFingerprint = {
-    value: string
-    repositoryFiles: string[]
-}
-
-type SourceRecord = SourceFingerprint & {
+type SourceRecord = {
+    fingerprint: string
+    /**
+     * The files generated for the entities of the source file.
+     */
+    generatedFiles: string[]
     /**
      * A hash of what was last handed to the destination for each entity of the source file.
      */
     outputs: string[]
-    /**
-     * The schema and named query files generated for those entities.
-     */
-    generatedFiles: string[]
 }
 
 type FileInputs = {
-    hash: string
+    /**
+     * The path and content hash of a project file, null for a file of an installed package.
+     */
+    content: string | null
     imports: string[]
     packages: string[]
 }
 
 /**
- * Detects the entity source files whose entities have to be generated again, by comparing a fingerprint of
- * everything an entity is generated from with the one recorded when it was last processed. The fingerprint
- * covers the content of the source file, of its repository classes and of every project file those import,
- * directly or through other files, together with the versions of the installed packages they import.
+ * Detects the entity source files whose entities have to be generated again, by comparing a fingerprint with the
+ * one recorded when they were last processed. The fingerprint covers the content of the source file, of the files
+ * generated for its entities, the repository classes among them, and of every project file those import, directly
+ * or through other files, together with the versions of the installed packages they reach.
  */
 export class EntityChangeDetector {
 
@@ -50,7 +46,7 @@ export class EntityChangeDetector {
      * @param compilerOptions the options imports are resolved with
      */
     constructor(destination: string, settings: object, compilerOptions: ts.CompilerOptions) {
-        this.recordFile = path.resolve('.kinotic/fingerprints', `${encodeURIComponent(destination)}.json`)
+        this.recordFile = path.resolve('.kinotic/fingerprints', `${hashOf(destination)}.json`)
         this.recorded = this.readRecord()
         this.settings = JSON.stringify([settings, compilerOptions])
         this.compilerOptions = compilerOptions
@@ -58,42 +54,15 @@ export class EntityChangeDetector {
     }
 
     /**
-     * Whether the entities of a source file have to be generated again: something they are generated from differs
-     * from when they were last recorded, or a file generated for them is gone.
+     * Whether the entities of a source file have to be generated again: something they are generated from, or a file
+     * generated for them, differs from when they were last recorded.
+     * @param sourceFile absolute path of the source file
      */
     public hasChanged(sourceFile: string): boolean {
         const last = this.recorded.get(this.relative(sourceFile))
-        return !last
-            || !last.generatedFiles.every(file => fs.existsSync(file))
-            || last.value !== this.fingerprint(sourceFile, last.repositoryFiles).value
-    }
-
-    /**
-     * Fingerprints an entity source file as it is now. Files are read once, so take the fingerprints before
-     * generation writes to the repository classes.
-     * @param sourceFile absolute path of the source file
-     * @param repositoryFiles the repository classes of the entities it declares, which need not exist
-     */
-    public fingerprint(sourceFile: string, repositoryFiles: string[]): SourceFingerprint {
-        // A Set visits the files added while it is iterated, each once, so import cycles end
-        const files = new Set([sourceFile, ...repositoryFiles.map(file => path.resolve(file))])
-        const generatedFolders = repositoryFiles.map(file => path.resolve(path.dirname(file), 'generated'))
-        const parts = new Set<string>()
-        for (const file of files) {
-            if (generatedFolders.includes(path.dirname(file))) {
-                // a base repository class is generated from the other files, so all that counts is that it is there
-                parts.add(this.relative(file))
-            } else {
-                const {hash, imports, packages} = this.readInputs(file)
-                parts.add(`${this.relative(file)}:${hash}`)
-                packages.forEach(name => parts.add(name))
-                imports.forEach(imported => files.add(imported))
-            }
-        }
-        return {
-            value: hashOf([this.settings, ...[...parts].sort()].join('\n')),
-            repositoryFiles: repositoryFiles.map(file => this.relative(file))
-        }
+        // Computed without a record too: it reads the sources, so an edit made while they are processed is left to the next run
+        const fingerprint = this.fingerprint(sourceFile, last?.generatedFiles ?? [])
+        return last?.fingerprint !== fingerprint
     }
 
     /**
@@ -115,14 +84,17 @@ export class EntityChangeDetector {
     }
 
     /**
-     * Records that the entities of a source file were processed as of the given fingerprint, with these outputs
-     * and generated files.
+     * Records that the entities of a source file were processed.
+     * @param sourceFile absolute path of the source file
+     * @param generatedFiles the files generated for its entities, as they are now
+     * @param outputs a hash of each entity handed to the destination
      */
-    public record(sourceFile: string, fingerprint: SourceFingerprint, outputs: string[], generatedFiles: string[]): void {
+    public record(sourceFile: string, generatedFiles: string[], outputs: string[]): void {
+        generatedFiles.forEach(file => this.inputs.delete(path.resolve(file)))
         this.recorded.set(this.relative(sourceFile), {
-            ...fingerprint,
-            outputs,
-            generatedFiles: generatedFiles.map(file => this.relative(file))
+            fingerprint: this.fingerprint(sourceFile, generatedFiles),
+            generatedFiles: generatedFiles.map(file => this.relative(file)),
+            outputs
         })
     }
 
@@ -147,19 +119,38 @@ export class EntityChangeDetector {
         return ret
     }
 
+    private fingerprint(sourceFile: string, generatedFiles: string[]): string {
+        // A Set visits the files added while it is iterated, each once, so import cycles end
+        const files = new Set([sourceFile, ...generatedFiles.map(file => path.resolve(file))])
+        const parts = new Set<string>()
+        for (const file of files) {
+            const {content, imports, packages} = this.readInputs(file)
+            if (content) {
+                parts.add(content)
+            }
+            packages.forEach(name => parts.add(name))
+            imports.forEach(imported => files.add(imported))
+        }
+        return hashOf([this.settings, ...[...parts].sort()].join('\n'))
+    }
+
     private readInputs(file: string): FileInputs {
         let ret = this.inputs.get(file)
         if (!ret) {
             const source = ts.sys.readFile(file)
-            ret = {hash: source === undefined ? 'missing' : hashOf(source), imports: [], packages: []}
+            // the version of an installed package stands for the content of its files
+            const installed = file.split(path.sep).includes('node_modules')
+            ret = {
+                content: installed ? null : `${this.relative(file)}:${source === undefined ? 'missing' : hashOf(source)}`,
+                imports: [],
+                packages: []
+            }
             for (const {fileName} of ts.preProcessFile(source ?? '').importedFiles) {
                 const {resolvedModule} = ts.resolveModuleName(fileName, file, this.compilerOptions, ts.sys, this.resolutionCache)
                 if (resolvedModule) {
                     // A workspace package is a symlink in node_modules, so its real path tells it from an installed one
-                    const importedFile = fs.realpathSync(resolvedModule.resolvedFileName)
-                    if (!importedFile.split(path.sep).includes('node_modules')) {
-                        ret.imports.push(importedFile)
-                    } else if (resolvedModule.packageId) {
+                    ret.imports.push(fs.realpathSync(resolvedModule.resolvedFileName))
+                    if (resolvedModule.packageId) {
                         ret.packages.push(`${resolvedModule.packageId.name}@${resolvedModule.packageId.version}`)
                     }
                 }
