@@ -8,12 +8,15 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
+import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.management.api.model.deployment.MicroserviceArtifact;
 import org.kinotic.management.api.model.deployment.ProjectArtifacts;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.deployment.ProjectArtifactService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -36,7 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The SBOM a project's deployment keeps, and what the organization's members read of it: only a
  * participant of the project's organization records an SBOM, only of the dependencies the sync
- * workload last reported, and a report of other dependencies drops it.
+ * workload last reported, and a report of other dependencies drops it. A failure the deployment's
+ * current sync or SBOM workload reports is kept on that workload, and no other workload's is.
  */
 @SpringBootTest
 public class ProjectSbomTests extends KinoticTestBase {
@@ -57,7 +61,11 @@ public class ProjectSbomTests extends KinoticTestBase {
     @Autowired
     private ProjectDependenciesRepository projectDependencies;
 
+    @Autowired
+    private WorkloadRepository workloads;
+
     private final List<String> projectIds = new ArrayList<>();
+    private final List<String> workloadIds = new ArrayList<>();
 
     @AfterEach
     public void removeCreatedRecords() throws Exception {
@@ -66,6 +74,10 @@ public class ProjectSbomTests extends KinoticTestBase {
             await(projectDeployments.deleteByIdSync(id, TEST_ORG_ID));
         }
         projectIds.clear();
+        for (String id : workloadIds) {
+            await(workloads.deleteById(id));
+        }
+        workloadIds.clear();
     }
 
     @Test
@@ -244,6 +256,48 @@ public class ProjectSbomTests extends KinoticTestBase {
      * dependencies hash to {@code hash-1}. No project record exists, so the reconcile master leaves
      * it be.
      */
+    @Test
+    public void theFailureTheSyncWorkloadReportsIsKeptOnTheWorkload() throws Exception {
+        String projectId = deployedProject("failure-recorded");
+        String syncWorkloadId = workload();
+        await(projectDeployments.recordSyncMachine(projectId, TEST_ORG_ID, SYNC_MACHINE_ID));
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, syncWorkloadId, null, null)));
+
+        await(runAs(syncMachine(), () -> projectArtifactService.recordWorkloadFailure(projectId, syncWorkloadId,
+                "Generate and publish entities failed\nerror: Entity Order was rejected")));
+
+        assertEquals("Generate and publish entities failed\nerror: Entity Order was rejected",
+                     await(workloads.findById(syncWorkloadId)).getFailureReason());
+    }
+
+    @Test
+    public void aFailureOfAWorkloadTheDeploymentDidNotRunIsRefused() throws Exception {
+        String projectId = deployedProject("failure-other-workload");
+        String otherWorkloadId = workload();
+        await(projectDeployments.recordSyncMachine(projectId, TEST_ORG_ID, SYNC_MACHINE_ID));
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, workload(), null, null)));
+
+        Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
+                () -> projectArtifactService.recordWorkloadFailure(projectId, otherWorkloadId, "failed"))));
+
+        assertTrue(failure.getMessage().contains("is not a sync or SBOM workload"), failure.getMessage());
+        assertNull(await(workloads.findById(otherWorkloadId)).getFailureReason());
+    }
+
+    @Test
+    public void aFailureReportedByAnotherProjectsMachineIsRefused() throws Exception {
+        String projectId = deployedProject("failure-other-machine");
+        String syncWorkloadId = workload();
+        await(projectDeployments.recordSyncMachine(projectId, TEST_ORG_ID, "another-projects-sync-machine"));
+        await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(null, null, syncWorkloadId, null, null)));
+
+        Exception failure = assertThrows(Exception.class, () -> await(runAs(syncMachine(),
+                () -> projectArtifactService.recordWorkloadFailure(projectId, syncWorkloadId, "failed"))));
+
+        assertTrue(failure.getMessage().contains("is not the sync machine of project"), failure.getMessage());
+        assertNull(await(workloads.findById(syncWorkloadId)).getFailureReason());
+    }
+
     private String deployedProject(String projectId) throws Exception {
         ProjectDeployment upsert = new ProjectDeployment().setId(projectId)
                                                           .setOrganizationId(TEST_ORG_ID)
@@ -255,6 +309,12 @@ public class ProjectSbomTests extends KinoticTestBase {
                                                upsert, "push of " + COMMIT));
         await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID, artifacts(COMMIT, "hash-1"), false));
         return projectId;
+    }
+
+    private String workload() throws Exception {
+        Workload created = await(workloads.createSync(new Workload("failure-" + suffix(), "image").setOrganizationId(TEST_ORG_ID)));
+        workloadIds.add(created.getId());
+        return created.getId();
     }
 
     /** express, which depends on debug, and typescript, which only development needs. */

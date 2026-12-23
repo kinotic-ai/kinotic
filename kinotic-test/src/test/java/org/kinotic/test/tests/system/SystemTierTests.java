@@ -74,6 +74,10 @@ public class SystemTierTests extends KinoticTestBase {
     private static final String CLUSTER_VULNERABILITY_SERVICE = "system-api~org.kinotic.system.api.services.ClusterVulnerabilityService";
     private static final String LICENSE_SERVICE = "system-api~org.kinotic.system.api.services.LicenseService";
     private static final String ACCESS_SERVICE = "system-api~org.kinotic.system.api.services.SystemAccessService";
+    private static final String ALERT_SERVICE = "system-api~org.kinotic.system.api.services.SystemAlertService";
+    private static final String ACTIVITY_SERVICE = "system-api~org.kinotic.system.api.services.OrganizationActivityService";
+    private static final String DIRECTORY_BROWSER_SERVICE = "system-api~org.kinotic.system.api.services.ServiceDirectoryBrowserService";
+    private static final String USE_REVIEW_SERVICE = "system-api~org.kinotic.system.api.services.SystemUseReviewService";
     private static final String NODE_SERVICE = "system-api~org.kinotic.system.api.services.workload.VmNodeOrchestrationService";
     private static final String NODE_RECORD_SERVICE = "system-api~org.kinotic.system.api.services.workload.VmNodeService";
     private static final String WORKLOAD_SERVICE = "system-api~org.kinotic.system.api.services.workload.WorkloadOrchestrationService";
@@ -176,9 +180,11 @@ public class SystemTierTests extends KinoticTestBase {
     public void supportReadsTheSystemAndIsRefusedItsWrites() throws Exception {
         SystemParticipantIdentity support = systemUser("system-user");
         Subject subject = new Subject(SubjectType.USER, support.getId());
+        Participant caller = userParticipant(support.getId());
+        // a system user granted no role reads none of the conversations applications are built in
+        assertRefused(USE_REVIEW_SERVICE, "findProblems", caller, List.of(0), "system_can_read_conversations");
         Grant grant = await(access.grant(subject, AuthzConstants.SYSTEM_SUPPORT_ROLE));
         Organization organization = organization();
-        Participant caller = userParticipant(support.getId());
 
         assertTrue(awaitUntil(() -> admitted(ORGANIZATION_SERVICE, "findOrganizations", caller, List.of(PAGE))), "support never saw the organizations");
         // a read of one organization is checked on it, which the system grant reaches through the graph
@@ -190,6 +196,18 @@ public class SystemTierTests extends KinoticTestBase {
         authorize(LICENSE_SERVICE, "findCurrent", caller, List.of());
         authorize(LICENSE_SERVICE, "findClusterId", caller, List.of());
         assertRefused(LICENSE_SERVICE, "install", caller, List.of("a key"), "system_can_manage_cluster");
+        authorize(ALERT_SERVICE, "findAll", caller, List.of(PAGE));
+        authorize(ALERT_SERVICE, "countUnacknowledged", caller, List.of());
+        assertRefused(ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"), "system_can_manage_alerts");
+        // how far each organization has come is read with the organizations, the directory with the cluster, and
+        // the conversations applications are built in by who reads conversations
+        authorize(ACTIVITY_SERVICE, "findAll", caller, Arrays.asList(null, null, PAGE));
+        authorize(ACTIVITY_SERVICE, "findSummary", caller, Arrays.asList(null, "UTC"));
+        authorize(ACTIVITY_SERVICE, "findHistory", caller, List.of(organization.getId(), 0));
+        authorize(DIRECTORY_BROWSER_SERVICE, "findAll", caller, List.of(PAGE));
+        authorize(USE_REVIEW_SERVICE, "findReviews", caller, Arrays.asList(null, null, PAGE));
+        authorize(USE_REVIEW_SERVICE, "readConversation", caller, List.of(organization.getId(), "a-conversation"));
+        authorize(USE_REVIEW_SERVICE, "findTurnTranscript", caller, List.of(organization.getId(), "a-conversation", 0));
         // a check on the caller's organization, which a system user has none of, is made on the system
         authorize(LOG_SERVICE, "serverHistory", caller, List.of(Map.of("telemetryServiceName", "kinotic-test")));
         assertRefused(MEMBER_SERVICE, "createMachine", caller, List.of("a machine"), "system_can_manage_machines");
@@ -214,6 +232,7 @@ public class SystemTierTests extends KinoticTestBase {
         Participant caller = userParticipant(maintainer.getId());
 
         assertTrue(awaitUntil(() -> admitted(WORKLOAD_SERVICE, "stopWorkload", caller, List.of("wl-1"))), "the maintainer never managed workloads");
+        authorize(ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"));
         // granting roles or holding a machine's credentials would let the maintainer make itself an administrator
         assertRefused(ACCESS_SERVICE, "grant", caller, List.of(new Subject(SubjectType.USER, maintainer.getId()), AuthzConstants.SYSTEM_ADMIN_ROLE),
                       "system_can_manage_access");

@@ -109,6 +109,7 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
+      <kinotic-use v-if="kinOffered" .service="Kinotic.organizationUse" @expand="openBuilder"></kinotic-use>
       <HeaderSearchButton @open="searchOpen = true" />
 
       <HeaderIconButton label="Send feedback about Kinotic" tooltip="Send feedback" aria-haspopup="true"
@@ -129,6 +130,9 @@
 </template>
 
 <script setup lang="ts">
+import type { UseConversation } from '@kinotic-ai/app-api';
+import '@kinotic-ai/app-api/use';
+import type { KinoticUseElement } from '@kinotic-ai/app-api/use';
 import { computed, markRaw, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { APPLICATION_STATE } from '@/states/IApplicationState';
@@ -224,10 +228,26 @@ const crumbApplicationId = computed(() => applicationId.value ?? trail.value.app
 const crumbProjectId = computed(() => projectId.value
     ?? (crumbApplicationId.value === trail.value.applicationId ? trail.value.projectId : undefined));
 
+/** Whether the install offers Kin, so its button shows. */
+const kinOffered = ref(false);
+
+// A conversation about an application expands into that application's builder, in place of the chat's own whole window
+function openBuilder(event: Event): void {
+  const conversation = (event as CustomEvent<UseConversation | null>).detail;
+  if (conversation?.applicationId) {
+    event.preventDefault();
+    (event.currentTarget as KinoticUseElement).close();
+    void router.push(`/application/${encodeURIComponent(conversation.applicationId)}/build`);
+  }
+}
+
 onMounted(() => {
   if (APPLICATION_STATE.allApplications.length === 0) {
     APPLICATION_STATE.loadAllApplications();
   }
+  Kinotic.organizationUse.isOffered()
+      .then(offered => { kinOffered.value = offered; })
+      .catch(error => debug('Failed to read whether Kin is offered: %O', error));
 });
 
 const applicationPath = computed(() => `/application/${encodeURIComponent(crumbApplicationId.value ?? '')}`);

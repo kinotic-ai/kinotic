@@ -1,6 +1,6 @@
 {
   "name": "@kinotic-ai/core",
-  "version": "5.0.0-beta.32",
+  "version": "5.0.0-beta.33",
   "type": "module",
   "files": [
     "dist"
@@ -54,7 +54,7 @@
     "@opentelemetry/sdk-node": "^0.221.0",
     "@opentelemetry/sdk-trace-node": "^2.10.0",
     "@types/debug": "^4.1.13",
-    "@types/node": "^25.6.0",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.0",
     "@vitest/coverage-v8": "^4.1.4",
     "@vitest/runner": "^4.1.4",

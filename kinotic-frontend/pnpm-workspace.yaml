@@ -6,17 +6,18 @@ packages:
 # workspace packages. management-api augments core's Kinotic singleton, so two versions
 # of it in one graph give the apps different `Kinotic.*` service types.
 catalog:
-  '@kinotic-ai/core': ^5.0.0-beta.32
+  '@kinotic-ai/app-api': ^5.0.0-beta.14
+  '@kinotic-ai/core': ^5.0.0-beta.33
   '@kinotic-ai/idl': ^5.0.0-beta.7
-  '@kinotic-ai/management-api': ^5.0.0-beta.89
-  '@kinotic-ai/persistence': ^5.0.0-beta.22
-  '@kinotic-ai/system-api': ^5.0.0-beta.59
+  '@kinotic-ai/management-api': ^5.0.0-beta.100
+  '@kinotic-ai/persistence': ^5.0.0-beta.24
+  '@kinotic-ai/system-api': ^5.0.0-beta.78
 
   # The build toolchain the apps and frontend-common's library build share
   '@vitejs/plugin-vue': ^6.0.8
   typescript: ~5.8.3
   vite: ^8.2.4
-  vue-tsc: ^2.2.12
+  vue-tsc: ^3.4.1
 
   # The charting libraries frontend-common declares as optional peers and the system console renders with
   echarts: ^6.1.0
@@ -42,6 +43,7 @@ minimumReleaseAge: 1440 # minutes; third-party releases younger than 24h are rej
 # First-party packages are trusted at any version, so a freshly-published release
 # doesn't block the build.
 minimumReleaseAgeExclude:
+  - '@kinotic-ai/app-api'
   - '@kinotic-ai/core'
   - '@kinotic-ai/idl'
   - '@kinotic-ai/management-api'

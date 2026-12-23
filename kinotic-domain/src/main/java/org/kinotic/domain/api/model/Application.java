@@ -61,6 +61,12 @@ public class Application implements OrganizationScoped<String> {
      */
     private boolean deleting = false;
 
+    /**
+     * When the application was created, or {@code null} for one created before its creation time was kept. Set when
+     * the application is created; a value a caller saves is replaced.
+     */
+    private Date created = null;
+
     private Date updated = null;
 
     public Application(String name, String description) {

@@ -53,19 +53,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies a request is authorized as the gateway and the MCP endpoint authorize it, against the contracts the
  * directory holds and the system store: Sally, an editor of project A, edits A and is refused on B, with the
  * positional body a STOMP request carries and the named one a tool call carries; a CLI delegate of hers acts as
- * her within the CLI's ceiling; a member with no grant is refused the organization's members and its vulnerability
- * inbox and its viewer is not; a check naming an application the member's scope lacks is made on the organization;
+ * her within the CLI's ceiling; a member with no grant is refused the organization's members, its alert
+ * inbox and its feature flags and its viewer is not, who reads the flags and is refused saving one; a check naming an application the member's scope lacks is made on the organization;
  * a function with no check passes on its zone; and the organization a migration seeds is administered by its
  * creator.
  */
 @SpringBootTest
 public class RequestAuthorizationTests extends KinoticTestBase {
 
+    private static final String APPLICATION_SERVICE = "management-api~org.kinotic.management.api.services.ApplicationService";
     private static final String PROJECT_SERVICE = "management-api~org.kinotic.management.api.services.ProjectService";
     private static final String ENTITY_DEFINITION_SERVICE = "management-api~org.kinotic.management.api.services.EntityDefinitionService";
     private static final String MEMBER_SERVICE = "management-api~org.kinotic.management.api.services.security.MemberService";
     private static final String PERMISSION_SERVICE = "management-api~org.kinotic.management.api.services.security.PermissionService";
-    private static final String VULNERABILITY_ALERT_SERVICE = "management-api~org.kinotic.management.api.services.vulnerability.VulnerabilityAlertService";
+    private static final String ALERT_SERVICE = "management-api~org.kinotic.management.api.services.AlertService";
+    private static final String FEATURE_FLAG_SERVICE = "management-api~org.kinotic.management.api.services.OrganizationFeatureFlagService";
     // the organization V2__kinotic_test_users seeds, and the user it names as the creator
     private static final String SEEDED_ORGANIZATION_ID = TEST_ORG_ID;
     private static final String SEEDED_CREATOR_ID = "00000000-0000-0000-0000-000000000002";
@@ -131,8 +133,11 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         assertRefused(PROJECT_SERVICE, "findDependencies", caller, List.of(b.getId()), "project_can_read");
         // a read by id is admitted unchecked: the service answers it by what the caller may see
         authorize(PROJECT_SERVICE, "findById", caller, List.of(b.getId()));
-        // an editor does not delete
+        // an editor does not delete, nor move the repository, which deletes the one Kinotic hosts
         assertRefused(PROJECT_SERVICE, "deleteById", caller, List.of(a.getId()), "project_can_delete");
+        assertRefused(PROJECT_SERVICE, "moveRepositoryToGitHub", caller, List.of(a.getId()), "project_can_delete");
+        // the hosts repositories are kept on are the system's, the same for every caller
+        authorize(PROJECT_SERVICE, "findRepositoryHosts", caller, List.of());
         // a request naming no project is refused before the engine is asked
         Project nameless = new Project();
         nameless.setName("nameless");
@@ -170,6 +175,38 @@ public class RequestAuthorizationTests extends KinoticTestBase {
     }
 
     @Test
+    public void anApplicationsLoginIsSetUpByWhoManagesItsAccess() throws Exception {
+        String applicationId = application().getId();
+        OrganizationParticipantIdentity sally = member(TEST_ORG_ID, "request");
+        Subject subject = new Subject(SubjectType.USER, sally.getId());
+        Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, applicationId);
+        await(runAsOrganization(() -> permissions.grant(subject, "application.editor", onApplication)));
+        Participant caller = participant(sally.getId(), Map.of());
+
+        // an editor reads what the login offers; who may sign in is decided by who manages the application's access
+        assertTrue(awaitUntil(() -> admitted(APPLICATION_SERVICE, "getLoginMethods", caller, List.of(applicationId))),
+                   "the editor of the application never read its login methods");
+        assertRefused(APPLICATION_SERVICE, "savePasswordLogin", caller, List.of(applicationId, true), "application_can_manage_access");
+        assertRefused(APPLICATION_SERVICE, "createManagedLoginProviderIfNotExist", caller, List.of(applicationId, "GOOGLE", true),
+                      "application_can_manage_access");
+        // starting the delete takes what deleting takes
+        assertRefused(APPLICATION_SERVICE, "startDelete", caller, List.of(applicationId), "application_can_delete");
+
+        await(runAsOrganization(() -> permissions.grant(subject, "application.admin", onApplication)));
+        assertTrue(awaitUntil(() -> admitted(APPLICATION_SERVICE, "savePasswordLogin", caller, List.of(applicationId, true))),
+                   "the administrator of the application never set up its password login");
+        authorize(APPLICATION_SERVICE, "createManagedLoginProviderIfNotExist", caller, List.of(applicationId, "GOOGLE", true));
+        authorize(APPLICATION_SERVICE, "startDelete", caller, List.of(applicationId));
+
+        // an MCP client exercises none of its owner's authority over who may act
+        Participant mcpClient = participant("mcp-" + suffix(), Map.of(DomainUtil.ON_BEHALF_OF_METADATA_KEY, sally.getId(),
+                                                                      DomainUtil.DELEGATE_TYPE_METADATA_KEY, DelegateType.MCP_CLIENT.name()));
+        authorizeToolCall(APPLICATION_SERVICE, "getLoginMethods", mcpClient, Map.of("applicationId", applicationId));
+        assertToolCallRefused(APPLICATION_SERVICE, "savePasswordLogin", mcpClient, Map.of("applicationId", applicationId, "signUp", true),
+                              "can_manage_access");
+    }
+
+    @Test
     public void aDelegateActsWithItsOwnersAuthorityWithinItsCeiling() throws Exception {
         Project a = project(application());
         OrganizationParticipantIdentity sally = member(TEST_ORG_ID, "request");
@@ -192,8 +229,12 @@ public class RequestAuthorizationTests extends KinoticTestBase {
         List<Object> listing = Arrays.asList(null, Map.of("pageNumber", 0, "pageSize", 10));
 
         assertRefused(MEMBER_SERVICE, "findMembers", caller, listing, "organization:" + TEST_ORG_ID);
-        List<Object> inbox = List.of(Map.of("pageNumber", 0, "pageSize", 10));
-        assertRefused(VULNERABILITY_ALERT_SERVICE, "findAll", caller, inbox, "organization_can_read_vulnerabilities");
+        // every type of alert: no types, then the page
+        List<Object> inbox = List.of(List.of(), Map.of("pageNumber", 0, "pageSize", 10));
+        assertRefused(ALERT_SERVICE, "findAll", caller, inbox, "organization_can_read_alerts");
+        // the organization's own scope: a name, then no application and no tenant
+        List<Object> organizationFlag = Arrays.asList("checkout.newFlow", null, null);
+        assertRefused(FEATURE_FLAG_SERVICE, "isEnabled", caller, organizationFlag, "organization_can_read_feature_flags");
 
         // a listing of the caller's own access is admitted by the zone alone
         authorize(PERMISSION_SERVICE, "listAccessible", caller, List.of(ProjectService.RESOURCE_TYPE, AuthzConstants.CAN_READ));
@@ -202,10 +243,15 @@ public class RequestAuthorizationTests extends KinoticTestBase {
                                                         new Resource(AuthzConstants.ORGANIZATION_TYPE, TEST_ORG_ID))));
         assertTrue(awaitUntil(() -> admitted(MEMBER_SERVICE, "findMembers", caller, listing)), "the viewer never saw the members");
         assertRefused(MEMBER_SERVICE, "removeMember", caller, List.of(member.getId()), "organization_can_manage_members");
-        // the vulnerability inbox is read with the organization, and an alert in it is acknowledged by who manages them
-        authorize(VULNERABILITY_ALERT_SERVICE, "findAll", caller, inbox);
-        authorize(VULNERABILITY_ALERT_SERVICE, "countUnacknowledged", caller, List.of());
-        assertRefused(VULNERABILITY_ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"), "organization_can_manage_vulnerabilities");
+        // the alert inbox is read with the organization, and an alert in it is acknowledged by who manages them
+        authorize(ALERT_SERVICE, "findAll", caller, inbox);
+        authorize(ALERT_SERVICE, "countUnacknowledged", caller, List.of(List.of()));
+        assertRefused(ALERT_SERVICE, "acknowledge", caller, List.of("an-alert"), "organization_can_manage_alerts");
+        // the feature flags are read with the organization, and one is saved or deleted by who manages them
+        authorize(FEATURE_FLAG_SERVICE, "isEnabled", caller, organizationFlag);
+        authorize(FEATURE_FLAG_SERVICE, "findAll", caller, List.of(Map.of("pageNumber", 0, "pageSize", 10)));
+        assertRefused(FEATURE_FLAG_SERVICE, "save", caller, List.of(Map.of("name", "checkout.newFlow")), "organization_can_manage_feature_flags");
+        assertRefused(FEATURE_FLAG_SERVICE, "deleteById", caller, List.of("a-flag"), "organization_can_manage_feature_flags");
 
         // re-syncing the projects' index names no application, so the check is made on the organization, which
         // the organization's viewer holds no project permission on; an editor of projects granted on the

@@ -11,6 +11,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
 import org.kinotic.domain.api.model.security.ApplicationSocialOidcConfiguration;
+import org.kinotic.domain.api.model.security.ClientRegistrationType;
 import org.kinotic.domain.api.model.security.ManagedOidcConfiguration;
 import org.kinotic.domain.api.model.security.ManagedSignIn;
 import org.kinotic.domain.api.model.security.OidcConfiguration;
@@ -472,6 +473,42 @@ public class DefaultOidcConfigurationService extends AbstractCrudService<OidcCon
                                        .setAudience(source.getAudience())
                                        .setEnabled(true);
                                  return findClientSecret(source).compose(secret -> save(target, secret));
+                             });
+    }
+
+    @Override
+    public Future<ApplicationOidcConfiguration> createManagedIfNotExist(String applicationId, OidcProviderType provider, boolean createUserOnSignIn) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        Validate.notNull(provider, "provider cannot be null");
+        String orgId = requireOrganizationId();
+        // the repository lists an application's and its tenants' rows; a tenant's of the same kind is no reason to skip
+        return oidcRepository.findOwnedByApplication(orgId, applicationId, Pageable.ofSize(100))
+                             .compose(page -> {
+                                 ApplicationOidcConfiguration existing = page.getContent().stream()
+                                                                             .filter(ApplicationOidcConfiguration.class::isInstance)
+                                                                             .map(ApplicationOidcConfiguration.class::cast)
+                                                                             .filter(configuration -> configuration.getProvider() == provider)
+                                                                             .findFirst()
+                                                                             .orElse(null);
+                                 Future<ApplicationOidcConfiguration> ret;
+                                 if (existing != null) {
+                                     ret = Future.succeededFuture(existing);
+                                 } else {
+                                     ret = enabledRegistrations().compose(registrations -> {
+                                         ApplicationSocialOidcConfiguration registration = registrations.get(provider);
+                                         Validate.isTrue(registration != null, "Kinotic manages no sign-in with %s; use the application's own credentials", provider.key());
+                                         ApplicationOidcConfiguration created = new ApplicationOidcConfiguration()
+                                                 .setApplicationId(applicationId)
+                                                 .setClientRegistrationType(ClientRegistrationType.MANAGED);
+                                         created.setOrganizationId(orgId)
+                                                .setCreateUserOnSignIn(createUserOnSignIn);
+                                         created.setName(registration.getName())
+                                                .setProvider(provider)
+                                                .setEnabled(true);
+                                         return save(created, null);
+                                     });
+                                 }
+                                 return ret;
                              });
     }
 

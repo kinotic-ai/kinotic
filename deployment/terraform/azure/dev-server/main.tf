@@ -72,20 +72,17 @@ locals {
   environment = terraform.workspace == "default" ? "dev" : terraform.workspace
 
   # Each environment's own settings: the prefix of its hostnames in the platform zone, the label its
-  # sites domain is under, and whether it runs the license key server and Summit 42, which
-  # production alone does
+  # sites domain is under, and whether it runs the license key server, which production alone does
   environments = {
     dev = {
       label_prefix    = ""
       sites_subdomain = ""
       license_server  = true
-      summit42        = true
     }
     stage = {
       label_prefix    = "stage-"
       sites_subdomain = "stage"
       license_server  = false
-      summit42        = false
     }
   }
   settings = local.environments[local.environment]
@@ -96,10 +93,7 @@ locals {
   system_api_hostname = "${local.settings.label_prefix}${var.system_api_label}.${local.global.dns_zone_name}"
   portal_hostname     = "${local.settings.label_prefix}${var.portal_label}.${local.global.dns_zone_name}"
   console_hostname    = "${local.settings.label_prefix}${var.console_label}.${local.global.dns_zone_name}"
-  # Summit 42's UI, on the sites Worker, and its server, behind the edge
-  summit42_hostname     = local.settings.summit42 ? "dev-summit42.${local.global.dns_zone_name}" : null
-  summit42_api_hostname = local.settings.summit42 ? "dev-summit42-api.${local.global.dns_zone_name}" : null
-  apps_api_domain       = module.environment.apps_api_domain
+  apps_api_domain     = module.environment.apps_api_domain
 
   common_tags = {
     environment = local.environment
@@ -127,10 +121,10 @@ module "environment" {
   cloudflare_account_id = var.cloudflare_account_id
   # the app server's hosts, proxied to the router; the host's certificate must cover them
   app_server_address = var.public_ip
-  # the portal, the system console and Summit 42's UI, served by the sites Worker from the sites
+  # the portal and the system console, served by the sites Worker from the sites
   # account at their hostnames in the platform zone, apart from the customers' sites, so no
   # published site is ever same-site with them or with the servers
-  ui_hostnames    = compact([local.portal_hostname, local.console_hostname, local.summit42_hostname])
+  ui_hostnames    = [local.portal_hostname, local.console_hostname]
   portal_base_url = "https://${local.portal_hostname}"
 }
 
@@ -225,26 +219,75 @@ data "azurerm_storage_account_blob_container_sas" "licenses_db_backups" {
   }
 }
 
-# A license is renewed yearly at the longest, so 90 days of nightly dumps reach well past any
-# mistake someone would notice
-resource "azurerm_storage_management_policy" "snapshots" {
-  count = local.settings.license_server ? 1 : 0
+# ── Storage for the Gitea backups ──────────────────────────────────────────────
+# The nightly dump of the stack's Gitea, which holds the only copy of the repositories of the
+# organizations that have not linked GitHub, in a container of the snapshot account. Uploaded with a
+# create-only SAS, as the license database's dumps are.
 
+resource "azurerm_storage_container" "gitea_backups" {
+  name                  = "gitea-backups"
+  storage_account_id    = azurerm_storage_account.snapshots.id
+  container_access_type = "private"
+}
+
+data "azurerm_storage_account_blob_container_sas" "gitea_backups" {
+  connection_string = azurerm_storage_account.snapshots.primary_connection_string
+  container_name    = azurerm_storage_container.gitea_backups.name
+  https_only        = true
+  start             = "2026-12-10T00:00:00Z"
+  expiry            = "2031-12-10T00:00:00Z"
+
+  permissions {
+    read   = false
+    add    = false
+    create = true
+    write  = true
+    delete = false
+    list   = false
+  }
+}
+
+# A license is renewed yearly at the longest, so 90 days of nightly license dumps reach well past any
+# mistake someone would notice; 30 days of Gitea dumps cover a repository deleted or overwritten by
+# mistake, and each holds every repository, so they are kept for less
+resource "azurerm_storage_management_policy" "snapshots" {
   storage_account_id = azurerm_storage_account.snapshots.id
 
-  rule {
-    name    = "expire-licenses-db-backups"
-    enabled = true
-    filters {
-      blob_types   = ["blockBlob"]
-      prefix_match = ["${azurerm_storage_container.licenses_db_backups[0].name}/"]
-    }
-    actions {
-      base_blob {
-        delete_after_days_since_creation_greater_than = 90
+  dynamic "rule" {
+    for_each = azurerm_storage_container.licenses_db_backups
+    content {
+      name    = "expire-licenses-db-backups"
+      enabled = true
+      filters {
+        blob_types   = ["blockBlob"]
+        prefix_match = ["${rule.value.name}/"]
+      }
+      actions {
+        base_blob {
+          delete_after_days_since_creation_greater_than = 90
+        }
       }
     }
   }
+
+  rule {
+    name    = "expire-gitea-backups"
+    enabled = true
+    filters {
+      blob_types   = ["blockBlob"]
+      prefix_match = ["${azurerm_storage_container.gitea_backups.name}/"]
+    }
+    actions {
+      base_blob {
+        delete_after_days_since_creation_greater_than = 30
+      }
+    }
+  }
+}
+
+moved {
+  from = azurerm_storage_management_policy.snapshots[0]
+  to   = azurerm_storage_management_policy.snapshots
 }
 
 moved {
@@ -252,14 +295,9 @@ moved {
   to   = azurerm_storage_container.licenses_db_backups[0]
 }
 
-moved {
-  from = azurerm_storage_management_policy.snapshots
-  to   = azurerm_storage_management_policy.snapshots[0]
-}
-
 # ── The servers' hostnames ────────────────────────────────────────────────────
 # An A record on the router's address for each name the servers answer to in the platform zone,
-# the management server's, the system server's and Summit 42's; the app server's are in the customers' zone
+# the management server's and the system server's; the app server's are in the customers' zone
 # (the dev-environment module). Not proxied: the servers terminate TLS themselves. certbot on
 # the host answers the DNS-01 challenges and kinotic-dyndns keeps the records on the router's
 # current address, both with the DNS token the servers hold (secrets_env).
@@ -268,7 +306,6 @@ locals {
   public_hostnames = { for name, hostname in {
     api        = local.api_hostname
     system_api = local.system_api_hostname
-    summit42   = local.summit42_api_hostname
     # the license key server's (license-server.tf)
     licenses         = local.settings.license_server ? local.licenses_hostname : null
     licenses_console = local.settings.license_server ? local.licenses_console_hostname : null
@@ -302,7 +339,7 @@ resource "cloudflare_dns_record" "public" {
   }
 }
 
-# The Turnstile site the portal's find-my-organizations form presents; the proxmox root gives the management
+# The Turnstile site the portal's sign-up and find-my-organizations forms present; the proxmox root gives the management
 # server its site key, and the operator places its secret in the management server's secrets.yml
 resource "cloudflare_turnstile_widget" "portal" {
   account_id = var.cloudflare_account_id

@@ -3,25 +3,39 @@ package org.kinotic.testserver;
 import org.kinotic.core.api.event.ZoneRules;
 import org.kinotic.core.api.event.ZoneRulesResolver;
 import org.kinotic.core.api.security.Participant;
-import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
-import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.core.api.utils.ZoneUtil;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
+import java.util.Set;
 
 /**
- * {@link ZoneRulesResolver} of the test server, which runs without the domain module's services and so without
- * the authorization engine: an organization participant hosts services in every application zone of its
- * organization, so the {@code @kinotic-ai/core} suite can publish a service in any application's zone.
+ * The zone rules of the test server's {@link TestParticipant}s, shaped like Kinotic OS's: an organization's member
+ * sends to {@link #MANAGEMENT_API_ZONE}, {@link #APP_API_ZONE} and its own {@code app.<organizationId>} zones, and
+ * subscribes within those app zones; a system participant sends to every zone and subscribes in none.
  */
 @Component
 public class TestZoneRulesResolver implements ZoneRulesResolver {
 
+    /** The zone {@link ITestService} is published in. */
+    public static final String MANAGEMENT_API_ZONE = "management-api";
+
+    public static final String APP_API_ZONE = "app-api";
+
     @Override
     public ZoneRules resolve(Participant participant) {
-        List<String> hostedZones = participant instanceof OrganizationParticipant organization
-                ? List.of(DomainUtil.APP_ZONE_PREFIX + "." + organization.getOrganizationId())
-                : List.of();
-        return DomainUtil.zoneRules(participant, hostedZones);
+        if (!(participant instanceof TestParticipant testParticipant)) {
+            throw new IllegalArgumentException("Unknown participant type " + participant.getClass().getName());
+        }
+        String organizationId = testParticipant.getOrganizationId();
+        ZoneRules ret;
+        if (organizationId == null) {
+            ret = ZoneRules.sendingToAnyZone(Set.of());
+        } else {
+            // the organization id becomes a zone label, so it must be a single label
+            ZoneUtil.validateLabel(organizationId);
+            String appsZone = "app." + organizationId;
+            ret = ZoneRules.of(Set.of(MANAGEMENT_API_ZONE, APP_API_ZONE, appsZone), Set.of(appsZone));
+        }
+        return ret;
     }
 }

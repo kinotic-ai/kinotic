@@ -1,5 +1,5 @@
 /**
- * Where the system hosts the Git repository behind each project.
+ * Where the Git repository behind a project is hosted.
  */
 export enum RepoHostType {
 
@@ -10,8 +10,8 @@ export enum RepoHostType {
     GITHUB = 'GITHUB',
 
     /**
-     * A Gitea server the system administers, as a demonstration server runs beside it: each organization is a
-     * Gitea organization holding its projects' repositories, and nothing is linked.
+     * The Gitea server the system administers: each organization is a Gitea organization holding its projects'
+     * repositories, and nothing is linked.
      */
     GITEA = 'GITEA',
 }

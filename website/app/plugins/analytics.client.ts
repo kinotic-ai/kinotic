@@ -6,9 +6,9 @@ export default defineNuxtPlugin(() => {
   const config = useRuntimeConfig()
   const projectId = (config.public.clarityProjectId as string | undefined) || ''
 
-  // Both providers start in denied/cookieless mode (Clarity through Consent Mode
-  // in its project settings) and only upgrade once applyConsent grants storage.
-  if (projectId) initClarity(projectId)
+  // Google Analytics starts in denied/cookieless mode and upgrades once applyConsent grants storage.
+  // Clarity does not load at all until the visitor allows Analytics, which applyConsent passes on.
+  initClarity(projectId)
   initGoogleAnalytics()
 
   applyConsent(readConsent() ?? NO_CONSENT)

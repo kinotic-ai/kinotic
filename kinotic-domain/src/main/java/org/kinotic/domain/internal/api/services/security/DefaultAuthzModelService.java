@@ -13,6 +13,7 @@ import org.kinotic.authz.api.services.AuthzModelGenerator;
 import org.kinotic.authz.api.services.AuthzStoreService;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.AuthzModelRevision;
 import org.kinotic.domain.api.model.AuthzStore;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
@@ -154,7 +155,19 @@ public class DefaultAuthzModelService implements AuthzModelService {
             }
             trials.add(partialModel(application.getOrganizationId(), application.getApplicationId(), left, List.of(),
                                     candidates.stream().map(ServiceDirectoryEntry::getServiceDefinition).toList())
-                               .onSuccess(model -> ret.put(store, model.permissions().keySet())));
+                               // required of a registration alone: contracts stored with more roles than a
+                               // check names still generate the model the stores run, and are registered again
+                               // only once they declare fewer
+                               .map(model -> {
+                                   model.requireCheckableServicePermissions();
+                                   return model;
+                               })
+                               .onSuccess(model -> ret.put(store, model.permissions().keySet()))
+                               // the refusal goes back to whoever registers; logged, it also says which
+                               // application's developers declared what no model can be generated from
+                               .onFailure(e -> log.warn("No model can be generated from the contracts application {} of organization {} is registering: {}",
+                                                        application.getApplicationId(), application.getOrganizationId(),
+                                                        KinoticUtil.singleLine(e.getMessage()))));
         });
         return Future.all(trials).map(ret);
     }

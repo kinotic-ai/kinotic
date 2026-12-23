@@ -1,6 +1,7 @@
 package org.kinotic.managementserver.internal.api.rest;
 
 import org.kinotic.common.api.oidc.OidcErrorCodes;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
@@ -12,14 +13,18 @@ import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.rest.support.*;
+import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.OidcConfiguration;
 import org.kinotic.domain.api.model.security.PendingSignUp;
 import org.kinotic.domain.api.rest.support.OidcCallbacks;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
-import org.kinotic.managementserver.api.config.ManagementServerProperties;
+import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
+import org.kinotic.managementserver.internal.api.services.meta.MetaConversionsReporter;
+import org.kinotic.managementserver.internal.api.services.OrganizationSignUpRecorder;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
@@ -43,12 +48,14 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     private final OidcFlowOrchestrator oidcFlowOrchestrator;
     private final AuthEndpointSupport authEndpointSupport;
     private final KinoticManagementApiProperties managementApiProperties;
-    private final ManagementServerProperties managementServerProperties;
+    private final TurnstileVerifier turnstileVerifier;
+    private final MetaConversionsReporter metaConversionsReporter;
+    private final OrganizationSignUpRecorder signUpRecorder;
 
     @Override
     public void mountRoutes(Router router) {
-        router.get("/api/auth/org/signup/methods").handler(this::handleMethods);
-        // Email/password: form submit, then completion after the user clicks the email link.
+        // Email/password: the challenge, form submit, then completion after the user clicks the email link.
+        router.get("/api/auth/org/signup").handler(this::handleLocalSignUpChallenge);
         router.post("/api/auth/org/signup").handler(this::handleLocalSignUp);
         router.post("/api/auth/org/signup/complete").handler(this::handleLocalComplete);
         // Social (OIDC): start → IdP → the registration's callback → org-naming form → complete.
@@ -57,63 +64,64 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     }
 
     /**
-     * {@code GET /api/auth/org/signup/methods} — the ways the portal's sign-up page offers: {@code password}, whether
-     * it offers signing up with an email and a password beside GitHub.
+     * {@code GET /api/auth/org/signup} — what the page must present to sign up with an email: {@code turnstileSiteKey},
+     * the Cloudflare Turnstile site whose token the {@code POST} requires, absent when the deployment requires none.
      */
-    private void handleMethods(RoutingContext ctx) {
-        ctx.response()
-           .putHeader("Content-Type", "application/json")
-           .end(new JsonObject().put("password", managementServerProperties.isPasswordSignUp()).encode());
+    private void handleLocalSignUpChallenge(RoutingContext ctx) {
+        ctx.response().putHeader("Content-Type", "application/json").end(turnstileVerifier.challenge().encode());
     }
 
     /**
-     * {@code POST /api/auth/org/signup} — start email/password sign-up. Validates the request, stores a
-     * pending sign-up, and emails a verification link with the default verification email template.
-     * The founder's name, the org name and the password are collected later, at {@link #handleLocalComplete}. When email is disabled
-     * ({@code kinotic.domain.email.enabled} is {@code false}) the response carries the verification link as {@code verificationUrl}, for the UI to open at once. Refused with 403 unless
-     * {@code kinotic.managementServer.passwordSignUp} is set.
+     * {@code POST /api/auth/org/signup {email, turnstileToken}} — start email/password sign-up. Validates the request,
+     * stores a pending sign-up, and emails a verification link with the default verification email template.
+     * The founder's name, the org name and the password are collected later, at {@link #handleLocalComplete}. When email
+     * is disabled ({@code kinotic.domain.email.enabled} is {@code false}) the response carries the verification link as
+     * {@code verificationUrl}, for the UI to open at once. {@code 400} for a Turnstile token that is missing or refused,
+     * since the route is open to anyone and would otherwise send mail on demand.
      */
     private void handleLocalSignUp(RoutingContext ctx) {
-        if (!managementServerProperties.isPasswordSignUp()) {
-            ctx.response()
-               .setStatusCode(403)
-               .putHeader("Content-Type", "application/json")
-               .end(new JsonObject().put("error", "Signing up with an email and a password is not offered.").encode());
+        JsonObject body = authEndpointSupport.readJsonBody(ctx);
+        String email = body.getString("email");
+        if (email == null || email.isBlank()) {
+            authEndpointSupport.respondError(ctx, 400, "Enter your email address.");
             return;
         }
-        try {
-            JsonObject body = ctx.body().asJsonObject();
-            String email = body.getString("email");
+        turnstileVerifier.verify(body.getString("turnstileToken"))
+                         .onSuccess(human -> {
+                             if (human) {
+                                 startLocalSignUp(ctx, email);
+                             } else {
+                                 authEndpointSupport.respondError(ctx, 400, "Finish the check that shows you are a person, then try again.");
+                             }
+                         })
+                         .onFailure(err -> {
+                             log.warn("Could not verify a sign-up's challenge: {}", err.getMessage());
+                             authEndpointSupport.respondError(ctx, 500, "Could not verify the sign-up");
+                         });
+    }
 
-            signUpService.initiateLocalSignUp(email, null)
-                    .onSuccess(verificationUrl -> ctx.response()
-                            .setStatusCode(200)
-                            .putHeader("Content-Type", "application/json")
-                            .end((verificationUrl == null
-                                    ? new JsonObject().put("message", "Verification email sent. Please check your inbox.")
-                                    : new JsonObject().put("message", "Continue at the verification link.")
-                                                      .put("verificationUrl", verificationUrl)).encode()))
-                    .onFailure(ex -> {
-                        log.warn("Sign-up failed: {}", ex.getMessage());
-                        ctx.response()
-                           .setStatusCode(400)
-                           .putHeader("Content-Type", "application/json")
-                           .end(new JsonObject().put("error", ex.getMessage()).encode());
-                    });
-        } catch (Exception e) {
-            log.error("Failed to parse sign-up request", e);
-            ctx.response()
-               .setStatusCode(400)
-               .putHeader("Content-Type", "application/json")
-               .end(new JsonObject().put("error", "Invalid request body").encode());
-        }
+    private void startLocalSignUp(RoutingContext ctx, String email) {
+        signUpService.initiateLocalSignUp(email, null)
+                .onSuccess(verificationUrl -> ctx.response()
+                        .setStatusCode(200)
+                        .putHeader("Content-Type", "application/json")
+                        .end((verificationUrl == null
+                                ? new JsonObject().put("message", "Verification email sent. Please check your inbox.")
+                                : new JsonObject().put("message", "Continue at the verification link.")
+                                                  .put("verificationUrl", verificationUrl)).encode()))
+                .onFailure(ex -> {
+                    log.warn("Sign-up failed: {}", ex.getMessage());
+                    authEndpointSupport.respondError(ctx, 400, ex.getMessage());
+                });
     }
 
     /**
      * {@code POST /api/auth/org/signup/complete} — finish email/password sign-up. Called when the user has
      * clicked the verification link and submitted their name, an org name and a password; creates the organization,
      * its admin user, and the password credential, then establishes the browser session so the
-     * user is logged in — same as the social completion at {@link #handleSocialCompleteOrg}.
+     * user is logged in — same as the social completion at {@link #handleSocialCompleteOrg}. The new organization is
+     * reported to Meta's Conversions API, from the request's {@code adAttribution}, when its rules allow, and its
+     * sign-up is recorded as an {@code OrganizationSignUp}.
      */
     private void handleLocalComplete(RoutingContext ctx) {
         try {
@@ -125,7 +133,10 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
             String password = body.getString("password");
 
             signUpService.completeLocalSignUp(token, displayName, orgName, orgDescription, password)
-                    .onSuccess(user -> authEndpointSupport.respondSuccess(ctx, user))
+                    .onSuccess(user -> {
+                        authEndpointSupport.respondSuccess(ctx, user);
+                        recordSignUp(ctx, body, user);
+                    })
                     .onFailure(ex -> {
                         log.warn("Sign-up completion failed: {}", ex.getMessage());
                         ctx.response()
@@ -195,7 +206,7 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
         Future<List<OrganizationParticipantIdentity>> existing = identityService.findOrganizationUsersByOidcIdentity(config.getId(), sub);
         signUpService.createOidcPending(pending)
               .compose(created -> offerExistingOrganizations(ctx, result.origin(), existing, created.getExpiresAt().getTime()).map(created))
-              .onSuccess(created -> redirectToCompleteOrg(ctx, result.origin(), created.getVerificationToken()))
+              .onSuccess(created -> redirectToCompleteOrg(ctx, result.origin(), created.getVerificationToken(), config.getProvider()))
               .onFailure(ex -> {
                   log.warn("Signup resolution failed: {}", ex.getMessage());
                   authEndpointSupport.redirectError(ctx, result.origin(), OidcErrorCodes.SIGNUP_FAILED);
@@ -205,7 +216,8 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     /**
      * {@code POST /api/auth/org/signup/social/complete} — finish social sign-up. The user has named their org;
      * creates the organization and the founder as its first user, bound to the verified identity, from the pending
-     * sign-up identified by the token.
+     * sign-up identified by the token. The new organization is reported to Meta's Conversions API, from the request's
+     * {@code adAttribution}, when its rules allow, and its sign-up is recorded as an {@code OrganizationSignUp}.
      */
     private void handleSocialCompleteOrg(RoutingContext ctx) {
         JsonObject body = authEndpointSupport.readJsonBody(ctx);
@@ -226,8 +238,16 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
               .onSuccess(founder -> {
                   OrganizationLoginHandler.endOffer(ctx);
                   authEndpointSupport.respondSuccess(ctx, founder);
+                  recordSignUp(ctx, body, founder);
               })
               .onFailure(ex -> authEndpointSupport.respondError(ctx, 400, ex.getMessage()));
+    }
+
+    private void recordSignUp(RoutingContext ctx, JsonObject body, Participant founder) {
+        if (founder instanceof OrganizationParticipant organizationFounder) {
+            metaConversionsReporter.reportSignUp(ctx, body, organizationFounder);
+            signUpRecorder.record(ctx, body, organizationFounder);
+        }
     }
 
     // the identity has just proven who it is, so the page it returns to may offer the organizations it signs in to,
@@ -245,11 +265,12 @@ public class OrganizationSignupHandler implements SuppliesGatewayRoutes, OidcFlo
     }
 
     /**
-     * Sends the browser to the org-naming page of the UI at {@code origin} with the pending sign-up token, or of this
-     * server's UI when {@code origin} is null.
+     * Sends the browser to the org-naming page of the UI at {@code origin} with the pending sign-up token and the
+     * key of the {@code provider} the founder signed up with, or of this server's UI when {@code origin} is null.
      */
-    private void redirectToCompleteOrg(RoutingContext ctx, String origin, String token) {
-        authEndpointSupport.redirectToPage(ctx, origin, "/register?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8));
+    private void redirectToCompleteOrg(RoutingContext ctx, String origin, String token, OidcProviderType provider) {
+        authEndpointSupport.redirectToPage(ctx, origin, "/register?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8)
+                                                        + "&provider=" + URLEncoder.encode(provider.key(), StandardCharsets.UTF_8));
     }
 
 }

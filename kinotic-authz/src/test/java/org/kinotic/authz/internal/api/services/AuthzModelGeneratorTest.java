@@ -410,6 +410,28 @@ public class AuthzModelGeneratorTest {
     }
 
     @Test
+    public void aServicePermissionHeldByMoreRolesThanACheckNamesFails() {
+        // the type's viewer, editor and admin hold its reading permission beside the declared roles
+        List<AuthzRoleDeclaration> most = new ArrayList<>();
+        for (int i = 0; i < AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION - 3; i++) {
+            most.add(role("report.r" + i, "can_read"));
+        }
+        List<AuthzRoleDeclaration> oneMore = new ArrayList<>(most);
+        oneMore.add(role("report.extra", "can_read"));
+
+        AuthzModel allowed = generator.applicationModel(List.of(), List.of(
+                service("ReportService", "report", "tenant", most, function("findById", "report", "report", "can_read"))));
+        // contracts stored with more roles still generate their model, and a registration requires fewer
+        AuthzModel refused = generator.applicationModel(List.of(), List.of(
+                service("ReportService", "report", "tenant", oneMore, function("findById", "report", "report", "can_read"))));
+
+        allowed.requireCheckableServicePermissions();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, refused::requireCheckableServicePermissions);
+        assertEquals(AuthzModel.MAX_ROLES_HOLDING_SERVICE_PERMISSION, allowed.rolesHolding("report_can_read").size());
+        assertTrue(e.getMessage().contains("'report_can_read' is held by 99 roles"), e.getMessage());
+    }
+
+    @Test
     public void aDeclaredRoleBundlingAPermissionNoFunctionRequiresFails() {
         List<ServiceDefinition> services = List.of(service("VmNodeService", "vm_node", "system",
                                                            List.of(role("vm_node.registrar", "can_fly")),
@@ -833,6 +855,39 @@ public class AuthzModelGeneratorTest {
         }
         assertEquals(whole.catalog("tenant").get("price"), partial.catalog("tenant").get("price"));
         assertFalse(partial.roles().containsKey("invoice.sender"));
+    }
+
+    @Test
+    public void aRoleOfADefinitionIsGrantableOnItsRowsWithinATenant() {
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), List.of());
+
+        assertTrue(model.grantable("entity_definition.viewer", "tenant_definition"));
+        assertEquals(Set.of("application", "entity_definition", "tenant", "tenant_definition"),
+                     model.grantableOn("entity_definition", "application"));
+        // a role of the tenant reaches a definition's rows within it through a grant on the tenant
+        assertEquals(Set.of("application", "tenant"), model.grantableOn("tenant", "application"));
+    }
+
+    @Test
+    public void aServiceTypeWithNoParentIsCarriedByTheApplication() {
+        List<ServiceDefinition> services = List.of(service("ReportService", "report", null,
+                                                           List.of(role("report.auditor", "can_audit")),
+                                                           function("findById", "report", "report", "can_read"),
+                                                           function("audit", "report", "report", "can_audit")),
+                                                   service("SectionService", "section", "report",
+                                                           function("findById", "section", "section", "can_read")));
+        AuthzModel without = generator.applicationModel(List.of(entitiesRepository()), List.of());
+        AuthzModel model = generator.applicationModel(List.of(entitiesRepository()), services);
+
+        assertEquals(without.definition(), model.definition());
+        assertFalse(model.parents().containsKey("report"));
+        for (String role : List.of("report.viewer", "report.admin", "report.auditor", "section.viewer")) {
+            assertTrue(model.grantable(role, "application"), role);
+            assertTrue(model.grantable(role, "tenant"), role);
+            assertEquals(Set.of("application", "tenant"), model.grantableOn(AuthzNameUtil.roleHome(role), "application"), role);
+            assertTrue(model.builtInRoles("application").stream().anyMatch(builtIn -> builtIn.id().equals(role)), role);
+        }
+        assertEquals(Set.of("report.admin", "section.admin", "section.editor", "section.viewer"), model.rolesHolding("section_can_read"));
     }
 
     // a catalog under the application, and its prices inside it with a role of their own

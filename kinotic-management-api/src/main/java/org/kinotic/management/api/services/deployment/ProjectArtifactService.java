@@ -11,12 +11,12 @@ import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.services.ProjectService;
 
 /**
- * Records the artifacts a project's deployment workloads find on the project's
- * {@link ProjectDeployment}, and the SBOM they generate as its {@link ProjectDependencies}. Every
- * call is authorized by the caller's organization alone, so any participant of the project's
- * organization can report on the project's behalf. The reports of one project are recorded one
- * after another, and a report fails when an earlier one of its project is still being recorded
- * after 30 seconds.
+ * Records what a project's deployment workloads report on the project's {@link ProjectDeployment}:
+ * the artifacts they find, why one of them failed, and the SBOM they generate as its
+ * {@link ProjectDependencies}. Every call is authorized by the caller's organization alone, so any
+ * participant of the project's organization can report on the project's behalf. The artifacts and
+ * the SBOM of one project are recorded one after another, and either report fails when an earlier
+ * one of its project is still being recorded after 30 seconds.
  */
 @Publish
 @AuthzResource(value = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
@@ -52,5 +52,19 @@ public interface ProjectArtifactService {
      */
     @AuthzCheck(permission = AuthzConstants.CAN_EDIT)
     Future<Void> recordSbom(String projectId, String dependencyHash, ProjectDependencies dependencies);
+
+    /**
+     * Records why one of the workloads of the project's most recent deployment run failed, as its
+     * {@code failureReason}, replacing an earlier report. When that workload's run ends unsuccessfully,
+     * the deployment fails with the reason, which {@link ProjectDeployment#getFailureMessage()} then
+     * carries. Only the project's sync machine may report, and the call fails for any other caller.
+     *
+     * @param projectId  the project whose deployment ran the workload
+     * @param workloadId the sync or SBOM workload of the project's most recent deployment run
+     * @param reason     what failed, at most 4,000 characters
+     * @return a future completing once the workload's record holds the report
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_EDIT)
+    Future<Void> recordWorkloadFailure(String projectId, String workloadId, String reason);
 
 }

@@ -67,6 +67,7 @@ locals {
       es_data_dirs    = var.es_data_dirs
       azure           = local.azure
       vm_nodes        = var.vm_nodes
+      second_copies   = true
       sizing = {
         es_cores         = var.es_cores
         es_memory_mb     = var.es_memory_mb
@@ -94,6 +95,7 @@ locals {
       es_data_dirs    = [var.stage.es_data_dir]
       azure           = data.terraform_remote_state.azure_stage[0].outputs
       vm_nodes        = var.stage.vm_nodes
+      second_copies   = false
       sizing = {
         es_cores         = 2
         es_memory_mb     = 1536
@@ -187,6 +189,20 @@ locals {
         PGDATA = "/var/lib/postgresql/data"
       }
     }
+    # Gitea's rootless image: docker-entrypoint.sh writes app.ini from the GITEA__* environment, then
+    # runs its arguments, the start script the stack places (modules/kinotic-stack)
+    gitea = {
+      entrypoint = "/usr/bin/dumb-init -- /usr/local/bin/docker-entrypoint.sh /bin/sh /etc/kinotic-gitea/start.sh"
+      env = {
+        PATH           = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        GITEA_WORK_DIR = "/var/lib/gitea"
+        GITEA_CUSTOM   = "/var/lib/gitea/custom"
+        GITEA_TEMP     = "/tmp/gitea"
+        TMPDIR         = "/tmp/gitea"
+        GITEA_APP_INI  = "/etc/gitea/app.ini"
+        HOME           = "/var/lib/gitea/git"
+      }
+    }
     # The buildpack images: the three servers and kinotic-migration
     cnb = {
       entrypoint = "/cnb/process/web"
@@ -210,6 +226,7 @@ locals {
     postgres      = proxmox_oci_image.postgres.id
     openfga       = proxmox_oci_image.openfga.id
     curl          = proxmox_oci_image.curl.id
+    gitea         = proxmox_oci_image.gitea.id
   })
 
   stack_containers = { for name, c in merge([for stack in module.stack : stack.containers]...) :
@@ -372,6 +389,7 @@ locals {
     wait_for         = c.wait_for
     verify           = c.verify
     done_while       = c.done_while
+    ready            = try(c.ready, null)
     timeout          = c.timeout
   } }
 }
@@ -390,17 +408,17 @@ module "stack" {
   tempo_ip        = each.value.tempo_ip
   mimir_ip        = each.value.mimir_ip
   es_data_dirs    = each.value.es_data_dirs
+  second_copies   = each.value.second_copies
   sizing          = each.value.sizing
   azure           = each.value.azure
   # The release redeploy.sh deployed to the stack, or the tag develop's builds move to
-  kinotic_version  = try(var.releases[each.key].kinotic, var.kinotic_version)
-  summit42_version = var.summit42_version
-  bridge           = var.bridge
-  gateway          = var.gateway
-  public_port      = local.public_port
-  images           = local.images
-  data_dir         = var.data_dir
-  secrets_dir      = var.secrets_dir
+  kinotic_version = try(var.releases[each.key].kinotic, var.kinotic_version)
+  bridge          = var.bridge
+  gateway         = var.gateway
+  public_port     = local.public_port
+  images          = local.images
+  data_dir        = var.data_dir
+  secrets_dir     = var.secrets_dir
 }
 
 # ── The private networks ──────────────────────────────────────────────────────
@@ -495,6 +513,12 @@ resource "proxmox_oci_image" "mimir" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/grafana/mimir:${var.mimir_version}"
+}
+
+resource "proxmox_oci_image" "gitea" {
+  node_name    = var.proxmox_node
+  datastore_id = var.files_datastore_id
+  reference    = "docker.io/gitea/gitea:${var.gitea_version}"
 }
 
 resource "proxmox_oci_image" "postgres" {

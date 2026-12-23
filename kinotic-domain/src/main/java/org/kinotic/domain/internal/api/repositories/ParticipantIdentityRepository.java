@@ -1,10 +1,12 @@
 package org.kinotic.domain.internal.api.repositories;
 
+import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.DelegatingParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.MachineParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
@@ -16,6 +18,7 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -43,6 +46,23 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                     ctx._source.displayName = params.displayName
                 }
             }""";
+
+    // keeps the latest sign-in when two sign-ins' updates apply out of order; a stored date is epoch millis or ISO text,
+    // since a full save of the identity writes it as ISO text
+    private static final String RECORD_SIGN_IN_SCRIPT = """
+            def stored = ctx._source.lastSignedIn;
+            long storedMillis = -1L;
+            if (stored instanceof Number) {
+                storedMillis = ((Number) stored).longValue();
+            } else if (stored != null) {
+                storedMillis = ZonedDateTime.parse(stored.toString()).toInstant().toEpochMilli();
+            }
+            if (storedMillis >= params.lastSignedInMillis) {
+                ctx.op = 'noop';
+            } else {
+                ctx._source.lastSignedIn = params.lastSignedIn;
+            }
+            """;
 
     public ParticipantIdentityRepository(CrudServiceTemplate crudServiceTemplate) {
         super("kinotic_participant_identity", ParticipantIdentity.class, crudServiceTemplate);
@@ -73,6 +93,19 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
     public Future<Void> restorePending(String id) {
         Validate.notBlank(id, "id cannot be blank");
         return crudServiceTemplate.scriptedUpdateSync(indexName, id, RESTORE_PENDING_SCRIPT, Map.of("updated", new Date()))
+                                  .mapEmpty();
+    }
+
+    /**
+     * Sets user {@code id}'s {@code lastSignedIn} to now, without changing its {@code updated} time.
+     *
+     * @param id the user
+     */
+    public Future<Void> recordSignIn(String id) {
+        Validate.notBlank(id, "id cannot be blank");
+        Instant now = Instant.now();
+        return crudServiceTemplate.scriptedUpdate(indexName, id, RECORD_SIGN_IN_SCRIPT,
+                                                  Map.of("lastSignedIn", now.toString(), "lastSignedInMillis", now.toEpochMilli()), null)
                                   .mapEmpty();
     }
 
@@ -162,6 +195,59 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 .map(page -> page.map(OrganizationParticipantIdentity.class::cast));
     }
 
+    /** The number of users of organization {@code organizationId}. */
+    public Future<Long> countOrganizationUsers(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return count(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.ORGANIZATION_USER.name()),
+                                                termFilter("organizationId", organizationId))));
+    }
+
+    /** The number of users of all the applications of organization {@code organizationId}. */
+    public Future<Long> countApplicationUsersOfOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return count(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.APPLICATION_USER.name()),
+                                                termFilter("organizationId", organizationId))));
+    }
+
+    /**
+     * The first delegate of type {@code delegateType} users authorized in organization {@code organizationId}'s own
+     * scope, revoked or not, or {@code null} when there is none.
+     */
+    public Future<DelegatingParticipantIdentity> findFirstDelegate(String organizationId, DelegateType delegateType) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(delegateType, "delegateType cannot be null");
+        return findFirst(b -> b.query(delegatesOfOrganization(organizationId, delegateType))
+                               .sort(s -> s.field(f -> f.field("created").order(SortOrder.Asc))))
+                .map(DelegatingParticipantIdentity.class::cast);
+    }
+
+    /**
+     * The user of organization {@code organizationId} who signed in most recently, or {@code null} when none of
+     * its users has signed in.
+     */
+    public Future<OrganizationParticipantIdentity> findLatestSignedInOrganizationUser(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return findFirst(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.ORGANIZATION_USER.name()),
+                                                    termFilter("organizationId", organizationId),
+                                                    existsFilter("lastSignedIn")))
+                               .sort(s -> s.field(f -> f.field("lastSignedIn").order(SortOrder.Desc))))
+                .map(OrganizationParticipantIdentity.class::cast);
+    }
+
+    /** The first user of any application of organization {@code organizationId}, or {@code null} when it has none. */
+    public Future<ApplicationParticipantIdentity> findFirstApplicationUserOfOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return findFirst(b -> b.query(composeFilter(termFilter("type", ParticipantIdentityType.APPLICATION_USER.name()),
+                                                    termFilter("organizationId", organizationId)))
+                               .sort(s -> s.field(f -> f.field("created").order(SortOrder.Asc))))
+                .map(ApplicationParticipantIdentity.class::cast);
+    }
+
+    private Query delegatesOfOrganization(String organizationId, DelegateType delegateType) {
+        return composeFilter(termFilter("delegateType", delegateType.name()),
+                             scopeFilter(organizationId, null));
+    }
+
     private Future<Page<ParticipantIdentity>> findUsers(ParticipantIdentityType type, Query scope, Pageable pageable) {
         Query ofType = termFilter("type", type.name());
         return findAll(pageable, b -> b.query(scope == null ? ofType : composeFilter(ofType, scope)));
@@ -214,6 +300,13 @@ public class ParticipantIdentityRepository extends AbstractRepository<Participan
                 termFilter("ownerId", ownerId),
                 scopeFilter(organizationId, applicationId))))
                 .map(page -> page.map(DelegatingParticipantIdentity.class::cast));
+    }
+
+    /** How many delegates of type {@code type} users authorized in organization {@code organizationId}'s own scope, revoked or not. */
+    public Future<Long> countDelegates(String organizationId, DelegateType type) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Validate.notNull(type, "type cannot be null");
+        return count(b -> b.query(delegatesOfOrganization(organizationId, type)));
     }
 
     /** Every delegate owner {@code ownerId} authorized, in any scope. */

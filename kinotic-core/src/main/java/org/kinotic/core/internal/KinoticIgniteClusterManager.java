@@ -37,7 +37,8 @@ import java.util.function.Predicate;
  * registration updates it already receives for message routing, and a {@link Flux} of the cluster membership,
  * fed by the discovery events it already receives. Both fluxes, and {@link #getClusterRegistrations}, observe the
  * whole cluster whatever the partitioning. A lookup, an update and a monitor report only the registrations of
- * current cluster members, and every address a departed node was registered on is announced when it leaves.
+ * current cluster members, and when a node leaves, every monitored address and every address this node routes to is
+ * read again, so a route or a status that named the departed node is corrected at once.
  * Monitoring an address therefore costs a local map entry, no matter how many addresses are monitored or
  * how often monitors come and go. All monitor signals are delivered on a vertx context, never on the
  * cluster threads that observe registration changes.
@@ -55,20 +56,20 @@ public class KinoticIgniteClusterManager extends IgniteClusterManager {
     private static final String VERTX_SUBSCRIPTION_CACHE = "__vertx.subs";
 
     private static final String SERVICE_ADDRESS_PREFIX = EventConstants.SERVICE_DESTINATION_SCHEME + "://";
-    // a scan of the subscription cache can fail while the cluster reshapes after a departure, so it is tried again
-    private static final int ANNOUNCE_ATTEMPTS = 3;
-    private static final long ANNOUNCE_RETRY_MILLIS = 1_000;
 
     private final Ignite ignite;
     private final ZonePartitioningService partitioning;
     private final Map<String, AddressMonitor> monitors = new ConcurrentHashMap<>();
+    // The addresses Vert.x's node selector was handed a route for and keeps until an update empties it. The
+    // selector cannot be asked what it holds, so this is what a node's departure re-reads
+    private final Set<String> routedAddresses = ConcurrentHashMap.newKeySet();
     // Hot sink shared by every serviceListenerEventsFlux subscriber; never terminates
     private final Sinks.Many<ServiceListenerEvent> serviceListenerSink = Sinks.many().multicast().directBestEffort();
     // Retains the latest membership snapshot for every clusterNodesFlux subscriber; never terminates
     private final Sinks.Many<Set<String>> clusterNodesSink = Sinks.many().replay().latest();
     private boolean clusterNodesEmitted; // touched only on the delivery context
     private boolean nodeListenerInstalled;
-    // the listener handed to vertx-ignite, which announceDeparture feeds as well
+    // the listener handed to vertx-ignite, which a node's departure reports lost continuity to
     private volatile RegistrationListener registrationUpdates;
     private volatile Vertx vertx;
     private volatile Context deliveryContext;
@@ -92,7 +93,12 @@ public class KinoticIgniteClusterManager extends IgniteClusterManager {
     @Override
     public void getRegistrations(String address, Completable<List<RegistrationInfo>> promise) {
         if(partitioning.reaches(address)){
-            super.getRegistrations(address, liveOnly(promise));
+            super.getRegistrations(address, liveOnly((registrations, err) -> {
+                if(err == null && !registrations.isEmpty()){
+                    routedAddresses.add(address);
+                }
+                promise.complete(registrations, err);
+            }));
         }else{
             promise.succeed(List.of());
         }
@@ -121,7 +127,11 @@ public class KinoticIgniteClusterManager extends IgniteClusterManager {
             @Override
             public void nodeLeft(String nodeId) {
                 emitClusterNodes(false);
-                announceDeparture(nodeId, ANNOUNCE_ATTEMPTS);
+                // vertx-ignite reports a registration change only through a continuous query event, which Ignite
+                // buffers for up to 100 ms on the node that owns the address. A node that stops takes the events
+                // it still buffered with it, the ones for its own last unregistrations among them, and an address
+                // its unregistration emptied gets no further event. Continuity is lost at every departure
+                registrationUpdates.registrationsLost();
             }
         });
     }
@@ -177,6 +187,9 @@ public class KinoticIgniteClusterManager extends IgniteClusterManager {
                 // lookup is in flight, and an update in that window would install a route getRegistrations refused
                 if(partitioning.reaches(event.address()) && registrationListener.wantsUpdatesFor(event.address())){
                     registrationListener.registrationsUpdated(event);
+                    if(event.registrations().isEmpty()){
+                        routedAddresses.remove(event.address());
+                    }
                 }
                 AddressMonitor monitor = monitors.get(event.address());
                 if(monitor != null){
@@ -193,57 +206,31 @@ public class KinoticIgniteClusterManager extends IgniteClusterManager {
                 // Continuity of registration updates was lost, so the current state of every
                 // monitored address must be re-queried
                 monitors.keySet().forEach(address -> refresh(address, false));
+                // Vert.x's node selector keeps a route until an update replaces it and does nothing on lost
+                // continuity, so each address it holds a route for is read again and passed to it as an update
+                routedAddresses.forEach(this::reannounce);
                 // The service address space cannot be re-queried address by address; subscribers
                 // rebuild their baseline from a registeredServiceAddresses snapshot
                 emitServiceListenerEvent(new ServiceListenerContinuityLost());
             }
+
+            private void reannounce(String address) {
+                if(registrationListener.wantsUpdatesFor(address)){
+                    KinoticIgniteClusterManager.super.getRegistrations(address, (registrations, err) -> {
+                        if(err == null){
+                            registrationsUpdated(new RegistrationUpdateEvent(address, registrations));
+                        }else{
+                            log.warn("Could not read the registrations of routed address {} again", address, err);
+                        }
+                    });
+                }else{
+                    // the selector dropped the route through a path this class did not see
+                    routedAddresses.remove(address);
+                }
+            }
         };
         registrationUpdates = wrapper;
         super.registrationListener(wrapper);
-    }
-
-    // Called from nodeLeft. vertx-ignite tells this node a registration changed only through a continuous query
-    // event on the subscription cache, and only one surviving node removes a departed node's registrations. When
-    // this node misses that event, or reads its local copy of the cache before the removal arrives, Vert.x's node
-    // selector and the monitors keep a cached route to the departed node, since they change only on an update.
-    // This method pushes that update itself: it finds every address the departed node was registered on in the
-    // local copy and passes registrationUpdates the registrations without that node, so the cached routes drop
-    // it at once. live() covers the reads: lookups, update events and registeredServiceAddresses skip any
-    // registration whose node is no longer a cluster member, so a later stale event or lookup cannot put it back.
-    private void announceDeparture(String nodeId, int attempts) {
-        try {
-            IgniteCache<String, Set<IgniteRegistrationInfo>> cache = ignite.cache(VERTX_SUBSCRIPTION_CACHE);
-            if(cache != null){
-                for(Cache.Entry<String, Set<IgniteRegistrationInfo>> entry : cache){
-                    List<RegistrationInfo> registrations = registrationsOf(entry);
-                    if(registrations.stream().anyMatch(info -> nodeId.equals(info.nodeId()))){
-                        List<RegistrationInfo> remaining = registrations.stream()
-                                                                        .filter(info -> !nodeId.equals(info.nodeId()))
-                                                                        .toList();
-                        announce(entry.getKey(), remaining);
-                    }
-                }
-            }
-        } catch (RuntimeException e) {
-            if(attempts > 1){
-                log.debug("The addresses of departed node {} are announced again: {}", nodeId, e.getMessage());
-                vertx.setTimer(ANNOUNCE_RETRY_MILLIS, t -> vertx.executeBlocking(() -> {
-                    announceDeparture(nodeId, attempts - 1);
-                    return null;
-                }));
-            }else{
-                log.warn("Could not announce the addresses of departed node {}", nodeId, e);
-            }
-        }
-    }
-
-    // A listener failing on one address leaves the other addresses of the departure to be announced
-    private void announce(String address, List<RegistrationInfo> remaining) {
-        try {
-            registrationUpdates.registrationsUpdated(new RegistrationUpdateEvent(address, remaining));
-        } catch (RuntimeException e) {
-            log.warn("Could not announce the departure from address {}", address, e);
-        }
     }
 
     // Completes the promise with the registrations held by current cluster members

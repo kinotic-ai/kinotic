@@ -2,6 +2,7 @@
   <div class="flex flex-col">
     <PageHeader :title="applicationId" :description="application?.description">
       <template #actions>
+        <Button v-if="kinOffered" label="Build with Kin" @click="router.push(`${basePath}/build`)" />
         <Button label="Settings" severity="secondary" outlined
                 @click="router.push(`${basePath}/settings`)">
           <template #icon><Settings :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
@@ -121,47 +122,15 @@
       </div>
       <EmptyChartCharacter v-else-if="uis.length === 0" class="py-6" title="No UI has been published yet"
                            hint="A UI a project contains is published with that project's next deployment." />
-      <ul v-else class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <!-- a UI as the website it is: a small browser window showing its address -->
-        <li v-for="ui in uis" :key="ui.id ?? `${ui.projectId}/${ui.name}`"
-            class="flex flex-col overflow-hidden rounded-xl border border-surface-200 dark:border-surface-700">
-          <div class="flex items-center gap-2 border-b border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-800/60">
-            <span class="flex shrink-0 gap-1" aria-hidden="true">
-              <span class="h-2 w-2 rounded-full bg-surface-300 dark:bg-surface-600" />
-              <span class="h-2 w-2 rounded-full bg-surface-300 dark:bg-surface-600" />
-              <span class="h-2 w-2 rounded-full bg-surface-300 dark:bg-surface-600" />
-            </span>
-            <span class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-surface-0 px-2 py-0.5 dark:bg-surface-900">
-              <Globe :size="11" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
-              <span class="truncate font-mono text-[0.6875rem] text-surface-600 dark:text-surface-300" v-tooltip.top="ui.url">{{ ui.url }}</span>
-            </span>
-          </div>
-          <div class="flex flex-1 items-center gap-3 px-4 py-4">
-            <span :class="['flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', TINTS.blue]">
-              <AppWindow :size="18" :stroke-width="1.75" aria-hidden="true" />
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-sm font-semibold text-surface-950 dark:text-surface-0">{{ ui.name }}</div>
-              <div class="flex items-center gap-1.5 text-xs">
-                <RouterLink :to="`${basePath}/project/${encodeURIComponent(ui.projectId)}`" class="truncate text-muted-color hover:underline">{{ ui.projectId }}</RouterLink>
-                <span class="text-muted-color" aria-hidden="true">·</span>
-                <a :href="ui.url" target="_blank" rel="noopener" class="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline">
-                  Open site <ArrowUpRight :size="12" :stroke-width="1.75" aria-hidden="true" />
-                </a>
-              </div>
-            </div>
-            <Tag :value="observedPhase(ui.state.observed)" :severity="observedPhaseSeverity(ui.state.observed)" />
-          </div>
-        </li>
-      </ul>
+      <UiDeploymentCards v-else class="mt-4" :deployments="uis" :project-path="projectId => `${basePath}/project/${encodeURIComponent(projectId)}`" />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, markRaw, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { AppWindow, ArrowUpRight, CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
+import { CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
@@ -170,7 +139,7 @@ import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { type Project, DeploymentStatusType, RepositoryConnectionStatus, TenantManagement, type UiDeployment } from '@kinotic-ai/management-api'
 import { createDebug, DatetimeUtil, FactList, InitialsTile, PageHeader, ProjectsIcon, StatCard, TINTS,
          EmptyChartCharacter } from '@kinotic-ai/frontend-common'
-import { deploymentStatusSeverity, observedPhase, observedPhaseSeverity } from '@kinotic-ai/frontend-common/management'
+import { UiDeploymentCards, deploymentStatusSeverity } from '@kinotic-ai/frontend-common/management'
 import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
 import { APPLICATION_STATE } from '@/states/IApplicationState'
 import { USER_STATE } from '@/states/IUserState'
@@ -190,6 +159,15 @@ const props = defineProps<{
 const PROJECT_PREVIEW_COUNT = 5
 
 const router = useRouter()
+
+/** Whether the install offers Kin, so the application can be built with it. */
+const kinOffered = ref(false)
+
+onMounted(() => {
+  Kinotic.organizationUse.isOffered()
+      .then(offered => { kinOffered.value = offered })
+      .catch(error => debug('Failed to read whether Kin is offered: %O', error))
+})
 const RepoStatus = RepositoryConnectionStatus
 
 const cardClass = 'rounded-xl border border-surface-200 bg-surface-0 p-5 dark:border-surface-700 dark:bg-surface-800/30'

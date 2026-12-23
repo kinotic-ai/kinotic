@@ -1,5 +1,5 @@
 # Minimal compose for the kinotic-test integration tests: Elasticsearch + migration + OpenFGA with its system
-# store + Loki (no Kibana, OTEL collector, or server), with the test refresh interval of
+# store + Loki + Mimir (no Kibana, OTEL collector, or server), with the test refresh interval of
 # compose.elasticsearch-test-settings.yml.
 # No service overrides here: redefining an included service ("conflicts with imported resource") fails on
 # older Docker Compose (the CI runner). The ES data volume is a named volume in compose.elasticsearch.yml,
@@ -17,3 +17,14 @@ services:
     extends:
       file: compose-otel.yml
       service: loki
+
+  # The metrics store as the deployments run it, which the organization activity rollup queries for each
+  # organization's calls
+  mimir:
+    extends:
+      file: compose-otel.yml
+      service: mimir
+
+# cleared by `down -v` between runs, as the Elasticsearch data volume is
+volumes:
+  mimir-data:

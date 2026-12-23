@@ -13,5 +13,7 @@ dependencies {
 	implementation 'io.vertx:vertx-web'
 	implementation 'io.vertx:vertx-web-client'
 
+	implementation 'co.elastic.clients:elasticsearch-java'
+
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 }

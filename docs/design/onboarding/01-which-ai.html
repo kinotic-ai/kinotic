@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Onboarding, first sign-in with intro</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+*,*::before,*::after{box-sizing:border-box}
+a{color:inherit}a:hover{color:inherit}
+.intro{opacity:0;visibility:hidden;pointer-events:none}
+@keyframes introHold{0%,86%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.capt{clip-path:inset(0 100% 0 0)}.capc{opacity:0}
+@keyframes capReveal{0%,8%{clip-path:inset(0 100% 0 0)}15%,75%{clip-path:inset(0 0 0 0)}82%,100%{clip-path:inset(0 100% 0 0)}}
+@keyframes capCursor{0%,8%{left:0;opacity:1}15%,75%{left:100%;opacity:1}82%{left:0;opacity:1}85%,100%{left:0;opacity:0}}
+@keyframes capBlink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@media (prefers-reduced-motion: no-preference){.capt{animation:capReveal 5.8s linear both}.capc{animation:capCursor 5.8s linear both}.capb{animation:capBlink .7s linear .95s 4}.intro{animation:introHold 5.8s linear both}.rise{animation:rise .7s cubic-bezier(.2,.7,.2,1) both}}
+@keyframes kinWave{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+@keyframes micPulse{0%{box-shadow:0 0 0 0 rgba(236,31,82,.45)}100%{box-shadow:0 0 0 12px rgba(236,31,82,0)}}
+@media (prefers-reduced-motion: no-preference){.kw{animation:kinWave .9s ease-in-out infinite}.micOn{animation:micPulse 1.4s ease-out infinite}}
+</style>
+</head>
+<body>
+
+<div id="ob-root" style="position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: max(900px, 100vh); background-color: #ffffff; color: #101010; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<header style="display: flex; height: 64px; padding: 0 24px 0 18px; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e5e7; gap: 12px">
+<div style="display: flex; align-items: center; gap: 12px; min-width: 0"><a href="#" aria-label="Kinotic home" style="display: flex; text-decoration: none"><span style="display: flex; width: 36px; height: 36px; flex-shrink: 0; justify-content: center; align-items: center; background-color: #101010; border-radius: 10px"><img src="kinotic-mark.svg" alt="Kinotic" style="display: block; width: 20px; height: 18px"></span></a><span style="font-size: 20px; font-weight: 600; letter-spacing: -0.2px">Onboarding</span></div>
+<div style="display: flex; align-items: center; gap: 16px"><button type="button" id="ob-replay" style="min-height: 44px; padding: 0 12px; border: 1px solid #e5e5e7; border-radius: 8px; background-color: #ffffff; color: #3f3f46; font-family: inherit; font-size: 13px; font-weight: 500">Replay intro</button><span style="color: #71717a; font-size: 13px">1 of 3</span><a href="#" style="padding: 8px 12px; border: 1px solid #e5e5e7; border-radius: 8px; color: #3f3f46; font-size: 13px; font-weight: 500; text-decoration: none">Skip to dashboard</a></div>
+</header>
+<main style="display: flex; flex: 1; flex-direction: column; gap: 24px; width: 100%; max-width: 760px; margin: 0 auto; padding: 72px 24px 48px"><div class="rise" style="animation-delay: 5.3s; "><div style="display: flex; gap: 12px; align-items: flex-start"><img src="kinotic-mark.svg" alt="Kin" style="display: block; width: 20px; height: 18px; flex-shrink: 0; margin-top: 8px; filter: grayscale(1) brightness(0.72)"><div style="min-width: 0"><p style="margin: 0; font-size: 26px; line-height: 34px; font-weight: 600; letter-spacing: -0.3px">Welcome to Kinotic. Which AI do you build with?</p><p style="margin: 6px 0 0; color: #71717a; font-size: 15px; line-height: 22px">I will set things up around it. If you do not have one, you can build right here with me.</p></div></div></div><div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-left: 32px"><div class="rise" style="animation-delay: 5.75s; display: flex; flex-direction: column"><a href="01b-already-uses-ai.html" style="display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 44px; padding: 16px; border: 1px solid #e5e5e7; border-radius: 12px; background-color: #ffffff; color: #101010; text-decoration: none"><span><span style="display: block; font-size: 15px; font-weight: 600; line-height: 20px">Claude</span><span style="display: block; color: #71717a; font-size: 12px; line-height: 16px">Claude Code</span></span></a></div><div class="rise" style="animation-delay: 5.83s; display: flex; flex-direction: column"><a href="01b-already-uses-ai.html" style="display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 44px; padding: 16px; border: 1px solid #e5e5e7; border-radius: 12px; background-color: #ffffff; color: #101010; text-decoration: none"><span><span style="display: block; font-size: 15px; font-weight: 600; line-height: 20px">ChatGPT</span><span style="display: block; color: #71717a; font-size: 12px; line-height: 16px">Codex</span></span></a></div><div class="rise" style="animation-delay: 5.91s; display: flex; flex-direction: column"><a href="01b-already-uses-ai.html" style="display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 44px; padding: 16px; border: 1px solid #e5e5e7; border-radius: 12px; background-color: #ffffff; color: #101010; text-decoration: none"><span><span style="display: block; font-size: 15px; font-weight: 600; line-height: 20px">Grok</span><span style="display: block; color: #71717a; font-size: 12px; line-height: 16px">Grok Build</span></span></a></div><div class="rise" style="animation-delay: 5.99s; display: flex; flex-direction: column"><a href="02-role.html" style="display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 44px; padding: 16px; border: 1px solid #e5e5e7; border-radius: 12px; background-color: #ffffff; color: #101010; text-decoration: none"><span><span style="display: block; font-size: 15px; font-weight: 600; line-height: 20px">None yet</span><span style="display: block; color: #71717a; font-size: 12px; line-height: 16px">Build here with Kin</span></span></a></div></div><div class="rise" style="animation-delay: 6.15s; "><div style="display: flex; flex-direction: column; gap: 10px; margin-left: 32px"><div style="display: flex; align-items: center; gap: 12px; color: #a1a1aa; font-size: 12px"><span style="flex: 1; height: 1px; background-color: #e5e5e7"></span>or tell me in your own words<span style="flex: 1; height: 1px; background-color: #e5e5e7"></span></div>
+<div id="ob-box" style="display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 8px 8px 20px; border: 1px solid #d4d4d8; border-radius: 30px; background-color: #ffffff; box-shadow: 0 1px 2px rgba(16, 16, 16, 0.05); transition: border-radius .2s ease, border-color .2s ease"><label for="kin-answer" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Your answer to Kin</label><textarea id="kin-answer" rows="1" placeholder="I mostly use..." style="flex: 1 1 0%; min-width: 0; min-height: 44px; max-height: 168px; padding: 10px 0; border: 0; outline: none; resize: none; background-color: transparent; color: #101010; font-family: inherit; font-size: 16px; line-height: 24px"></textarea><span id="ob-listening" style="display: none"><span role="status" style="display: flex; align-items: center; gap: 10px; padding: 0 6px; color: #EC1F52; font-size: 13px; font-weight: 500"><span aria-hidden="true" style="display: flex; align-items: center; gap: 3px; height: 24px"><span class="kw" style="animation-delay: 0.00s; display: block; width: 3px; height: 18px; border-radius: 2px; background-color: #EC1F52"></span><span class="kw" style="animation-delay: -0.13s; display: block; width: 3px; height: 18px; border-radius: 2px; background-color: #EC1F52"></span><span class="kw" style="animation-delay: -0.26s; display: block; width: 3px; height: 18px; border-radius: 2px; background-color: #EC1F52"></span><span class="kw" style="animation-delay: -0.39s; display: block; width: 3px; height: 18px; border-radius: 2px; background-color: #EC1F52"></span><span class="kw" style="animation-delay: -0.52s; display: block; width: 3px; height: 18px; border-radius: 2px; background-color: #EC1F52"></span></span>Listening</span></span><button type="button" id="ob-mic" aria-label="Dictate your answer" title="Dictate your answer" style="display: flex; width: 44px; height: 44px; flex-shrink: 0; justify-content: center; align-items: center; border: 0; border-radius: 999px; background-color: #f4f4f5; color: #101010; cursor: pointer; transition: background-color .2s ease, color .2s ease"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button><a href="02-role.html" id="ob-send" aria-label="Send" style="display: flex; width: 44px; height: 44px; flex-shrink: 0; justify-content: center; align-items: center; border-radius: 999px; background-color: #e5e5e7; color: #71717a; text-decoration: none; transition: background-color .2s ease, color .2s ease"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></a></div><div id="ob-note-wrap" style="display: none"><p id="ob-note" role="status" style="margin: 0; padding: 0 20px; color: #71717a; font-size: 12px; line-height: 18px"></p></div></div></div></main>
+<div class="intro" aria-hidden="true" style="position: absolute; inset: 0; z-index: 5; display: flex; justify-content: center; align-items: flex-end; background-color: #1F1F1F"><canvas id="ob-stage" style="position: absolute; inset: 0; display: block; width: 100%; height: 100%"></canvas><p style="position: relative; margin: 0 0 190px; color: #28FEB4; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; letter-spacing: 2px"><span class="capt" style="display: block; white-space: nowrap">GETTING YOUR WORKSPACE READY</span><span class="capc" aria-hidden="true" style="position: absolute; top: -3px; bottom: -3px; left: 0; width: 8px; margin-left: 4px"><span class="capb" style="display: block; width: 100%; height: 100%; background-color: #28FEB4"></span></span></p></div>
+</div>
+
+<script>
+// Stands in for the design tool's component base: state changes re-apply renderVals() to the page.
+class DCLogic {
+  constructor() { this.state = {}; }
+  setState(patch, done) { Object.assign(this.state, patch); render(); if (done) done(); }
+}
+class Component extends DCLogic {
+componentDidMount() { this.play(); }
+componentWillUnmount() { this.halt(); if (this.rec) { try { this.rec.stop(); } catch (e) {} } if (this.demoTimer) clearInterval(this.demoTimer); }
+halt() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = null; }
+replay() {
+  var root = this.rootEl; if (!root) return;
+  var els = root.querySelectorAll('.intro, .capt, .capc, .capb, .rise');
+  for (var i = 0; i < els.length; i++) { els[i].style.animationName = 'none'; }
+  void root.offsetWidth;
+  for (var j = 0; j < els.length; j++) { els[j].style.animationName = ''; }
+  this.play();
+}
+play() {
+  this.halt();
+  var cv = this.stage; if (!cv || !cv.getContext) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var MASK = ["                   +#####           ", "                  +#####.           ", "                 .#####.            ", "                .#####+   .++++.    ", "                #####+   +#####.    ", "     .....     #####+   .#####.     ", "    .#####.   ######   .#####+      ", "   .#####+   +#####    #####+       ", "   #####+   +#####    #####+   .....", "  #####+   +#####.   ######   ######", " ######   .#####.   +#####   +##### ", "+#####    #####+   +#####   +#####  ", "#####                       #####.  ", "####+                       #####   ", "####+  ++++++++   +++++++.  #####   ", "####+  ########  +########  #####   ", "####+  ########  +########  #####   ", "####+  ########  .#######+  #####   ", "####+                       #####   ", "####+                       #####   ", "#####+++++++++++++++++++++++#####   ", "#################################   ", "#################################   ", "#################################   "];
+  var box = cv.parentElement, W = box.clientWidth || 1440, H = box.clientHeight || 900;
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var s = Math.min(1, (H * 0.44) / 384, (W * 0.8) / 432), cw = 12 * s, chh = 16 * s;
+  var cx = W / 2, cy = H / 2 - 16, ox = cx - (MASK[0].length * cw) / 2, oy = cy - (MASK.length * chh) / 2;
+  var PAL = [[40, 254, 180], [40, 254, 180], [236, 31, 82], [255, 255, 255]];
+  var NOISE = '01/<>+=*:;[]', R = Math.min(W, H) * 0.27, balls = [];
+  for (var r = 0; r < MASK.length; r++) for (var c = 0; c < MASK[r].length; c++) {
+    var ch = MASK[r].charAt(c); if (ch === ' ') continue;
+    var a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * R;
+    balls.push({ x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, vx: 0, vy: 0, tx: ox + c * cw + cw / 2, ty: oy + r * chh + chh / 2,
+      ch: ch === '.' ? ':' : ch, seed: Math.random() * 100, rad: 1.4 + Math.random() * 2.8, col: PAL[(Math.random() * PAL.length) | 0],
+      lag: Math.random() * 0.5 + (c / MASK[r].length) * 0.35, mix: c / MASK[r].length });
+  }
+  var t0 = performance.now(), self = this;
+  var ease = function (p) { p = p < 0 ? 0 : p > 1 ? 1 : p; return p * p * (3 - 2 * p); };
+  function frame(now) {
+    var t = (now - t0) / 1000;
+    var crisp = ease((t - 3.4) / 0.8);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = 'rgba(31,31,31,' + (0.22 + 0.78 * crisp) + ')'; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';
+    var free = 1 - ease((t - 2.3) / 1.4);
+    for (var i = 0; i < balls.length; i++) {
+      var b = balls[i];
+      var n = Math.sin(b.x * 0.006 + t * 0.9 + b.seed) + Math.cos(b.y * 0.006 - t * 0.7 + b.seed * 1.7);
+      b.vx += Math.cos(n * 3.1) * 0.16 * free + (cx - b.x) * 0.0006; b.vy += Math.sin(n * 3.1) * 0.16 * free + (cy - b.y) * 0.0006;
+      b.vx *= 0.94; b.vy *= 0.94; b.x += b.vx; b.y += b.vy;
+      var p = ease((t - 2.3 - b.lag) / 1.1), x = b.x + (b.tx - b.x) * p, y = b.y + (b.ty - b.y) * p;
+      if (p >= 1) { b.x = b.tx; b.y = b.ty; b.vx = 0; b.vy = 0; }
+      var glyph = ease((t - 3.3 - b.lag) / 0.45);
+      var pulse = 1 + 0.35 * Math.sin(t * 2.4 + b.seed);
+      if (glyph < 1) {
+        var al = (1 - glyph) * Math.min(1, t / 0.6) * 0.85;
+        g.fillStyle = 'rgba(' + b.col[0] + ',' + b.col[1] + ',' + b.col[2] + ',' + al + ')';
+        g.beginPath(); g.arc(x, y, b.rad * pulse, 0, 6.283); g.fill();
+        g.fillStyle = 'rgba(' + b.col[0] + ',' + b.col[1] + ',' + b.col[2] + ',' + al * 0.12 + ')';
+        g.beginPath(); g.arc(x, y, b.rad * pulse * 3.4, 0, 6.283); g.fill();
+      }
+      if (glyph > 0) {
+        var settled = t > 3.9 + b.lag * 1.4;
+        var chr = settled ? b.ch : NOISE.charAt(((t * 16 + b.seed) | 0) % NOISE.length);
+        var cr = settled ? 40 : 255, cg = settled ? 254 : 255, cb = settled ? 180 : 255;
+        g.fillStyle = 'rgba(' + cr + ',' + cg + ',' + cb + ',' + glyph * (settled ? 0.92 + 0.08 * Math.sin(t * 5 + b.seed) : 0.7) + ')';
+        g.font = '600 ' + Math.round(15 * s) + "px 'JetBrains Mono', ui-monospace, monospace"; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(chr, b.tx, b.ty);
+      }
+    }
+    if (free > 0.02) {
+      g.lineWidth = 0.6;
+      for (var u = 0; u < 110; u++) for (var v = u + 1; v < 110; v++) {
+        var A = balls[u], B = balls[v], dx = A.x - B.x, dy = A.y - B.y, dd = dx * dx + dy * dy;
+        if (dd < 3600) { g.strokeStyle = 'rgba(40,254,180,' + (1 - dd / 3600) * 0.22 * free + ')'; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); }
+      }
+    }
+    if (t < 6.2) { self.raf = requestAnimationFrame(frame); } else { self.raf = null; }
+  }
+  g.fillStyle = '#1F1F1F'; g.fillRect(0, 0, W, H);
+  this.raf = requestAnimationFrame(frame);
+}
+resize() {
+  var el = this.input; if (!el) return;
+  el.style.height = '44px';
+  el.style.height = Math.min(el.scrollHeight, 168) + 'px';
+  el.style.overflowY = el.scrollHeight > 168 ? 'auto' : 'hidden';
+}
+setText(t) { var self = this; this.setState({ text: t }, function () { self.resize(); }); }
+stopMic() {
+  if (this.rec) { try { this.rec.stop(); } catch (e) {} this.rec = null; }
+  if (this.demoTimer) { clearInterval(this.demoTimer); this.demoTimer = null; }
+  this.setState({ listening: false });
+}
+demoDictation() {
+  var self = this, words = 'I have tried a couple of AI tools but nothing has stuck yet'.split(' '), i = 0;
+  var base = (this.state && this.state.text) ? this.state.text.replace(/\s*$/, ' ') : '';
+  this.setState({ listening: true, note: 'The microphone is not available in this preview, so these words are a sample of dictation.' });
+  this.demoTimer = setInterval(function () {
+    if (i >= words.length) { self.stopMic(); return; }
+    self.setText(base + words.slice(0, ++i).join(' '));
+  }, 240);
+}
+startMic() {
+  var self = this, SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { this.demoDictation(); return; }
+  var base = (this.state && this.state.text) ? this.state.text.replace(/\s*$/, ' ') : '', done = '';
+  try {
+    var rec = new SR(); this.rec = rec;
+    rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US';
+    rec.onstart = function () { self.setState({ listening: true, note: '' }); };
+    rec.onresult = function (e) {
+      var interim = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var piece = e.results[i][0].transcript;
+        if (e.results[i].isFinal) { done += piece; } else { interim += piece; }
+      }
+      self.setText(base + done + interim);
+    };
+    rec.onerror = function (e) {
+      self.rec = null;
+      if (e.error === 'no-speech') { self.setState({ listening: false, note: 'I did not hear anything. Tap the microphone to try again.' }); }
+      else { self.demoDictation(); }
+    };
+    rec.onend = function () { if (self.rec === rec) { self.rec = null; self.setState({ listening: false }); } };
+    rec.start();
+  } catch (err) { this.rec = null; this.demoDictation(); }
+}
+renderVals() {
+  var self = this, st = this.state || {}, text = st.text || '', listening = !!st.listening, note = st.note || '';
+  var open = text.length > 0;
+  return {
+    setStage: function (el) { self.stage = el; }, setRoot: function (el) { self.rootEl = el; }, replay: function () { self.replay(); },
+    setInput: function (el) { self.input = el; },
+    text: text, listening: listening, note: note, hasNote: note.length > 0,
+    placeholder: listening ? 'Listening...' : 'I mostly use...',
+    onType: function (e) { self.setText(e.target.value); },
+    toggleMic: function () { if (self.state && self.state.listening) { self.stopMic(); } else { self.startMic(); } },
+    inputBasis: open ? '100%' : '0%', boxRadius: open ? '20px' : '30px', boxBorder: listening ? '#EC1F52' : '#d4d4d8',
+    micClass: listening ? 'micOn' : '', micLabel: listening ? 'Stop dictation' : 'Dictate your answer',
+    micBg: listening ? '#EC1F52' : '#f4f4f5', micColor: listening ? '#ffffff' : '#101010',
+    sendBg: open ? '#101010' : '#e5e5e7', sendColor: open ? '#ffffff' : '#71717a'
+  };
+}
+}
+
+var view = new Component();
+var el = function (id) { return document.getElementById(id); };
+function render() {
+  var v = view.renderVals(), box = el('ob-box'), input = el('kin-answer'), mic = el('ob-mic'), send = el('ob-send');
+  box.style.borderColor = v.boxBorder; box.style.borderRadius = v.boxRadius;
+  if (input.value !== v.text) input.value = v.text;
+  input.placeholder = v.placeholder; input.style.flexBasis = v.inputBasis;
+  el('ob-listening').style.display = v.listening ? 'contents' : 'none';
+  mic.className = v.micClass; mic.title = v.micLabel; mic.setAttribute('aria-label', v.micLabel);
+  mic.style.backgroundColor = v.micBg; mic.style.color = v.micColor;
+  send.style.backgroundColor = v.sendBg; send.style.color = v.sendColor;
+  el('ob-note-wrap').style.display = v.hasNote ? 'block' : 'none'; el('ob-note').textContent = v.note;
+  return v;
+}
+var vals = render();
+vals.setRoot(el('ob-root')); vals.setStage(el('ob-stage')); vals.setInput(el('kin-answer'));
+el('ob-replay').addEventListener('click', vals.replay);
+el('ob-mic').addEventListener('click', function () { view.renderVals().toggleMic(); });
+el('kin-answer').addEventListener('input', vals.onType);
+view.componentDidMount();
+</script>
+</body>
+</html>

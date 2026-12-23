@@ -11,7 +11,10 @@ import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
+import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.LoginScope;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
@@ -22,6 +25,7 @@ import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
 import org.kinotic.domain.api.services.EntitlementService;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.management.api.config.BetaLimitsProperties;
@@ -33,6 +37,8 @@ import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.internal.api.services.security.CallerPermissions;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
+import org.kinotic.domain.api.services.security.OidcConfigurationService;
+import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
@@ -54,7 +60,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
             + " with their deployments, entity definitions and all the data stored under them; its users, machines"
             + " and delegates; the views, conversations and preferences the User Specific Experience kept for its"
             + " users; its invitations, sign-in providers and tenants; its service directory entries; the records"
-            + " and logs of the workloads that ran for it; and its earlier job runs. The projects' repositories are kept."
+            + " and logs of the workloads that ran for it; and its earlier job runs. The projects' repositories on GitHub are kept, and those Kinotic hosts are deleted."
             + " Runs as a job listed among the organization's job runs and completes when the job does. The data"
             + " cannot be recovered.";
 
@@ -63,6 +69,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     private final EntityDefinitionRepository entityDefinitionRepository;
     private final CallerPermissions permissions;
     private final ApplicationSignUpService applicationSignUpService;
+    private final OidcConfigurationService oidcConfigurationService;
+    private final PasswordConfigurationService passwordConfigurationService;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final DeleteJobRunner deleteJobRunner;
     private final EntitlementService entitlementService;
@@ -76,6 +84,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                      EntityDefinitionRepository entityDefinitionRepository,
                                      CallerPermissions permissions,
                                      ApplicationSignUpService applicationSignUpService,
+                                     OidcConfigurationService oidcConfigurationService,
+                                     PasswordConfigurationService passwordConfigurationService,
                                      UiDeploymentRepository uiDeploymentRepository,
                                      DeleteJobRunner deleteJobRunner,
                                      EntitlementService entitlementService,
@@ -90,6 +100,8 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         this.entityDefinitionRepository = entityDefinitionRepository;
         this.permissions = permissions;
         this.applicationSignUpService = applicationSignUpService;
+        this.oidcConfigurationService = oidcConfigurationService;
+        this.passwordConfigurationService = passwordConfigurationService;
         this.uiDeploymentRepository = uiDeploymentRepository;
         this.deleteJobRunner = deleteJobRunner;
         this.entitlementService = entitlementService;
@@ -212,18 +224,25 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                 : Future.failedFuture(ex));
     }
 
-    // The description CrudService gives its delete says nothing of what goes with an application, and the hints
-    // are restated because a method's own @McpTool is the declaration that describes it
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    // The description CrudService gives its delete says nothing of what goes with an application
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteById(String id) {
         return runDeleteJob(id);
     }
 
-    @McpTool(description = DELETE_DESCRIPTION, destructiveHint = true, idempotentHint = true)
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return runDeleteJob(id);
+    }
+
+    @Override
+    public Future<JobRun> startDelete(String id) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return super.findById(id).compose(application -> application == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.startApplicationDelete(application, participant));
     }
 
     private Future<Void> runDeleteJob(String id) {
@@ -257,6 +276,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         entity.setDeleting(false);
         return super.findById(entity.getId()).compose(stored -> {
             Validate.validState(stored == null || !stored.isDeleting(), "Application %s is being deleted", entity.getId());
+            entity.setCreated(stored != null ? stored.getCreated() : entity.getUpdated());
             requireUseEntitlement(entity, stored);
             return requireRoomForApplication(stored).compose(v -> resolvePrimaryUiUrl(entity, stored, applicationKey));
         });
@@ -320,6 +340,20 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
             Validate.isTrue(application != null, "The organization has no application %s", applicationId);
             return applicationSignUpService.findLoginProviders(new LoginScope(application, null));
         });
+    }
+
+    @Override
+    public Future<PasswordConfiguration> savePasswordLogin(String applicationId, boolean signUp) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        return passwordConfigurationService.save(new PasswordConfiguration().setOrganizationId(requireOrganizationId())
+                                                                            .setApplicationId(applicationId)
+                                                                            .setEnabled(true)
+                                                                            .setCreateUserOnSignIn(signUp));
+    }
+
+    @Override
+    public Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp) {
+        return oidcConfigurationService.createManagedIfNotExist(applicationId, provider, signUp);
     }
 
 }

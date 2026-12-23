@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import {
-    Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LockKeyhole, LogIn, Network, ScrollText, Server, User, Users
+    Activity, Box, BrainCircuit, Building2, ChartLine, CloudUpload, Cpu, Database, Gauge, KeyRound, LaptopMinimalCheck, LayoutDashboard, LayoutGrid, Link, LockKeyhole, LogIn, MessagesSquare, Network, ScrollText, Server, User, Users, Waypoints
 } from '@lucide/vue'
 import { ProjectsIcon, type SidebarItemMeta } from '@kinotic-ai/frontend-common'
 import { ConnectedAppsPage, OAuthConsentPage } from '@kinotic-ai/frontend-common/management'
@@ -128,19 +128,15 @@ const routes: RouteRecordRaw[] = [
                 name: 'cluster',
                 path: 'cluster',
                 component: () => import('./pages/ClusterPage.vue'),
-                meta: { sidebar: consoleItem('Cluster', Network, 20, 'System') }
+                meta: { sidebar: consoleItem('Cluster', Network, 15, 'Operations') }
             },
-            {
-                name: 'advisories',
-                path: 'advisories',
-                component: () => import('./pages/AdvisoriesPage.vue'),
-                meta: { sidebar: consoleItem('Advisory database', Database, 25, 'System') }
-            },
+            // The system's runtime sits in the Operations section rather than a Runtime section of its own
+            ...runtimeRoutes('', '', (label, icon, order) => consoleItem(label, icon, order, 'Operations'), 'console', 20, true),
             {
                 name: 'worker-nodes',
                 path: 'worker-nodes',
                 component: () => import('./pages/NodesPage.vue'),
-                meta: { sidebar: consoleItem('Worker nodes', Server, 30, 'System') }
+                meta: { sidebar: consoleItem('Worker nodes', Server, 45, 'Operations') }
             },
             {
                 name: 'worker-node',
@@ -149,50 +145,79 @@ const routes: RouteRecordRaw[] = [
                 props: true,
                 meta: { sidebarGroup: 'console' }
             },
-            // The system's runtime sits in the System section rather than one of its own
-            ...runtimeRoutes('', '', (label, icon, order) => consoleItem(label, icon, order, 'System'), 'console', 40, true),
+            {
+                name: 'service-directory',
+                path: 'service-directory',
+                component: () => import('./pages/ServiceDirectoryPage.vue'),
+                meta: { sidebar: consoleItem('Service directory', Waypoints, 55, 'Operations') }
+            },
             {
                 name: 'change-log',
                 path: 'change-log',
                 component: () => import('./pages/ChangeLogPage.vue'),
-                meta: { sidebar: consoleItem('Change log', ScrollText, 65, 'System') }
-            },
-            {
-                name: 'llm-configurations',
-                path: 'llm-configurations',
-                component: () => import('./pages/LlmConfigurationsPage.vue'),
-                meta: { sidebar: consoleItem('LLM configurations', BrainCircuit, 67, 'System') }
-            },
-            {
-                name: 'license',
-                path: 'license',
-                component: () => import('./pages/LicensePage.vue'),
-                meta: { sidebar: consoleItem('License', KeyRound, 68, 'System') }
-            },
-            {
-                name: 'sign-in-providers',
-                path: 'sign-in-providers',
-                component: () => import('./pages/SignInProvidersPage.vue'),
-                meta: { sidebar: consoleItem('Sign-in providers', LogIn, 69, 'System') }
+                meta: { sidebar: consoleItem('Change log', ScrollText, 58, 'Operations') }
             },
             {
                 name: 'organizations',
                 path: 'organizations',
                 component: () => import('./pages/OrganizationsPage.vue'),
-                meta: { sidebar: consoleItem('Organizations', Building2, 70, 'Tenants') }
+                meta: { sidebar: consoleItem('Organizations', Building2, 60, 'Tenants') }
+            },
+            {
+                name: 'customer-insights',
+                path: 'customer-insights',
+                component: () => import('./pages/CustomerInsightsPage.vue'),
+                meta: { sidebar: consoleItem('Customer insights', Activity, 65, 'Tenants') }
+            },
+            {
+                name: 'builder-reviews',
+                path: 'builder-reviews',
+                component: () => import('./pages/BuilderReviewsPage.vue'),
+                meta: { sidebar: consoleItem('Builder conversations', MessagesSquare, 70, 'Tenants') }
+            },
+            {
+                name: 'builder-review',
+                path: 'builder-reviews/:organizationId/:conversationId',
+                component: () => import('./pages/BuilderReviewPage.vue'),
+                props: true,
+                meta: { sidebarGroup: 'console' }
             },
             // The system's own members: MembersPage with no scope lists the system users
             {
                 name: 'system-users',
                 path: 'members/users',
                 component: () => import('./pages/MembersPage.vue'),
-                meta: { sidebar: consoleItem('Users', Users, 80, 'Members') }
+                meta: { sidebar: consoleItem('Users', Users, 80, 'Security') }
             },
             {
                 name: 'system-machines',
                 path: 'members/machines',
                 component: () => import('./pages/MachinesPage.vue'),
-                meta: { sidebar: consoleItem('Machines', Cpu, 90, 'Members') }
+                meta: { sidebar: consoleItem('Machines', Cpu, 85, 'Security') }
+            },
+            {
+                name: 'sign-in-providers',
+                path: 'sign-in-providers',
+                component: () => import('./pages/SignInProvidersPage.vue'),
+                meta: { sidebar: consoleItem('Sign-in providers', LogIn, 90, 'Security') }
+            },
+            {
+                name: 'advisories',
+                path: 'advisories',
+                component: () => import('./pages/AdvisoriesPage.vue'),
+                meta: { sidebar: consoleItem('Advisory database', Database, 95, 'Security') }
+            },
+            {
+                name: 'llm-configurations',
+                path: 'llm-configurations',
+                component: () => import('./pages/LlmConfigurationsPage.vue'),
+                meta: { sidebar: consoleItem('LLM configurations', BrainCircuit, 100, 'Settings') }
+            },
+            {
+                name: 'license',
+                path: 'license',
+                component: () => import('./pages/LicensePage.vue'),
+                meta: { sidebar: consoleItem('License', KeyRound, 110, 'Settings') }
             },
             // The system's grants: who runs it, and what each system user and machine may do
             {
