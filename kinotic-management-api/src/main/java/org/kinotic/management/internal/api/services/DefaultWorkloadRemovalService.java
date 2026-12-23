@@ -7,7 +7,7 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.WatchedParent;
-import org.kinotic.domain.api.utils.SequentialFutureUtil;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.repositories.WorkloadRepository;
@@ -122,9 +122,9 @@ public class DefaultWorkloadRemovalService implements WorkloadRemovalService {
             idsByTenant.computeIfAbsent(TelemetryTenant.of(workload.getOrganizationId()), tenant -> new ArrayList<>()).add(workload.getId());
         }
         long now = System.currentTimeMillis();
-        return SequentialFutureUtil.forEach(idsByTenant.entrySet(), tenant -> {
+        return FutureUtil.forEachSequentially(idsByTenant.entrySet(), tenant -> {
             List<List<String>> batches = tenant.getValue().stream().gather(Gatherers.windowFixed(LOG_DELETE_BATCH)).toList();
-            return SequentialFutureUtil.forEach(batches, batch -> lokiClient.delete(tenant.getKey(), TelemetryTenant.workloadLogSelector(batch), 0, now));
+            return FutureUtil.forEachSequentially(batches, batch -> lokiClient.delete(tenant.getKey(), TelemetryTenant.workloadLogSelector(batch), 0, now));
         });
     }
 }

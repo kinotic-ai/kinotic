@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class SequentialFutureUtilTest {
+public class FutureUtilTest {
 
     @Test
     public void anItemIsHandledOnceTheOneBeforeHasCompleted() {
@@ -20,7 +20,7 @@ public class SequentialFutureUtilTest {
         Promise<String> first = Promise.promise();
         Promise<String> second = Promise.promise();
 
-        Future<Void> done = SequentialFutureUtil.forEach(List.of("first", "second"), item -> {
+        Future<Void> done = FutureUtil.forEachSequentially(List.of("first", "second"), item -> {
             started.add(item);
             return item.equals("first") ? first.future() : second.future();
         });
@@ -38,7 +38,7 @@ public class SequentialFutureUtilTest {
         List<Integer> started = new ArrayList<>();
         IllegalStateException failure = new IllegalStateException("two failed");
 
-        Future<List<Integer>> done = SequentialFutureUtil.collect(List.of(1, 2, 3), item -> {
+        Future<List<Integer>> done = FutureUtil.collectSequentially(List.of(1, 2, 3), item -> {
             started.add(item);
             return item == 2 ? Future.failedFuture(failure) : Future.succeededFuture(item);
         });
@@ -51,7 +51,7 @@ public class SequentialFutureUtilTest {
     public void anActionThatThrowsFailsTheRun() {
         IllegalStateException thrown = new IllegalStateException("thrown");
 
-        Future<Void> done = SequentialFutureUtil.forEach(List.of(1), item -> {
+        Future<Void> done = FutureUtil.forEachSequentially(List.of(1), item -> {
             throw thrown;
         });
 
@@ -61,12 +61,12 @@ public class SequentialFutureUtilTest {
     @Test
     public void resultsAreCollectedInTheOrderOfTheItems() {
         assertEquals(List.of("a!", "b!", "c!"),
-                     SequentialFutureUtil.collect(List.of("a", "b", "c"), item -> Future.succeededFuture(item + "!")).result());
+                     FutureUtil.collectSequentially(List.of("a", "b", "c"), item -> Future.succeededFuture(item + "!")).result());
     }
 
     @Test
     public void noItemsCompleteAtOnce() {
-        assertTrue(SequentialFutureUtil.forEach(List.<String>of(), item -> Future.failedFuture("never called")).succeeded());
-        assertEquals(List.of(), SequentialFutureUtil.collect(List.<String>of(), Future::succeededFuture).result());
+        assertTrue(FutureUtil.forEachSequentially(List.<String>of(), item -> Future.failedFuture("never called")).succeeded());
+        assertEquals(List.of(), FutureUtil.collectSequentially(List.<String>of(), Future::succeededFuture).result());
     }
 }
