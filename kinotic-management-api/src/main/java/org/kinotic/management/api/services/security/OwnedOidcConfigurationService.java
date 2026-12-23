@@ -95,7 +95,7 @@ public interface OwnedOidcConfigurationService {
      * be given before a sign-in through it succeeds.
      *
      * @param sourceId      the id of the configuration to copy
-     * @param applicationId the application whose login the copy is for, or {@code null} for the organization's own login
+     * @param applicationId the application whose login the copy is for, left out for the organization's own login
      * @return the copy as saved
      */
     Future<OwnedOidcConfiguration> copy(String sourceId, @Nullable String applicationId);

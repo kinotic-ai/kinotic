@@ -1,7 +1,6 @@
 package org.kinotic.management.api.services;
 
 import io.vertx.core.Future;
-import org.jspecify.annotations.Nullable;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
@@ -44,15 +43,16 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * The organization id is derived from the authenticated participant.
      * @param name the name of the application to create
      * @param description the description of the application to create
-     * @param tenantManagement who creates and administers the application's tenants, or null for
-     *                         {@link TenantManagement#TENANT_ADMINISTRATORS}. {@code SYSTEM} applies
-     *                         to users created while it is in force, so it is chosen before the
-     *                         application has users; it is the one under which new people may sign up
-     *                         at the application's own login
+     * @param tenantManagement who creates and administers the application's tenants. {@code SYSTEM}
+     *                         gives every user a tenant of their own, and is the one under which new
+     *                         people may sign up at the application's own login;
+     *                         {@code TENANT_ADMINISTRATORS} leaves tenants to the organization and to
+     *                         customers signing up. {@code SYSTEM} applies to users created while it is
+     *                         in force, so it is chosen before the application has users
      * @return {@link Future} emitting the created application, or the existing
      *         application whose id matches the slugified name
      */
-    Future<Application> createApplicationIfNotExist(String name, String description, @Nullable TenantManagement tenantManagement);
+    Future<Application> createApplicationIfNotExist(String name, String description, TenantManagement tenantManagement);
 
     /**
      * Returns the sign-in providers the given application's login offers, in the order to present them, for building

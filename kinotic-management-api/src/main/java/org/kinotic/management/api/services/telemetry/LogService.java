@@ -54,7 +54,7 @@ public interface LogService {
      *
      * @param workloadId the workload, as a deployment record, the view of a job run's task, or a
      *                   deployment's history names it
-     * @param before     the {@code before} of the page read last, or null for the run's last lines
+     * @param before     the {@code before} of the page read last, left out for the run's last lines
      * @param limit      the most lines to return, 1 to 500
      * @return a {@link Future} emitting the page, failing when the participant may read no workload of
      *         that id

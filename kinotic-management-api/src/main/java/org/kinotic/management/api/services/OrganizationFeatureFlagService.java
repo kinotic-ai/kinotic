@@ -33,16 +33,16 @@ public interface OrganizationFeatureFlagService {
      * Whether the feature {@code name} is on for a scope of the organization.
      *
      * @param name          the flag's name
-     * @param applicationId the application of the scope, or {@code null} for the organization itself
-     * @param tenantId      the tenant of the application, or {@code null} for the application itself
+     * @param applicationId the application of the scope, left out for the organization itself
+     * @param tenantId      the tenant of the application, left out for the application itself
      */
     Future<Boolean> isEnabled(String name, @Nullable String applicationId, @Nullable String tenantId);
 
     /**
      * Whether each feature a flag names is on for a scope of the organization, keyed by the flag's name.
      *
-     * @param applicationId the application of the scope, or {@code null} for the organization itself
-     * @param tenantId      the tenant of the application, or {@code null} for the application itself
+     * @param applicationId the application of the scope, left out for the organization itself
+     * @param tenantId      the tenant of the application, left out for the application itself
      */
     Future<Map<String, Boolean>> findAllEnabled(@Nullable String applicationId, @Nullable String tenantId);
 

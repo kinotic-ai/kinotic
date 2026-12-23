@@ -226,8 +226,7 @@ public class McpServiceSchemaTest {
 
         // a model calls a tool from its schema alone, so an argument without a description is one it guesses at
         Assertions.assertEquals(Set.of(), undescribed);
-        Assertions.assertEquals(Set.of("ApplicationService.createApplicationIfNotExist.tenantManagement",
-                                       "LogService.findWorkloadLog.before",
+        Assertions.assertEquals(Set.of("LogService.findWorkloadLog.before",
                                        "OrganizationFeatureFlagService.findAllEnabled.applicationId",
                                        "OrganizationFeatureFlagService.findAllEnabled.tenantId",
                                        "OrganizationFeatureFlagService.isEnabled.applicationId",
