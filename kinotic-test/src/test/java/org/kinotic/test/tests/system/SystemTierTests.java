@@ -202,7 +202,7 @@ public class SystemTierTests extends KinoticTestBase {
         // how far each organization has come is read with the organizations, the directory with the cluster, and
         // the conversations applications are built in by who reads conversations
         authorize(ACTIVITY_SERVICE, "findAll", caller, Arrays.asList(null, null, PAGE));
-        authorize(ACTIVITY_SERVICE, "findSummary", caller, Arrays.asList((Object) null));
+        authorize(ACTIVITY_SERVICE, "findSummary", caller, Arrays.asList(null, "UTC"));
         authorize(ACTIVITY_SERVICE, "findHistory", caller, List.of(organization.getId(), 0));
         authorize(DIRECTORY_BROWSER_SERVICE, "findAll", caller, List.of(PAGE));
         authorize(USE_REVIEW_SERVICE, "findReviews", caller, Arrays.asList(null, null, PAGE));

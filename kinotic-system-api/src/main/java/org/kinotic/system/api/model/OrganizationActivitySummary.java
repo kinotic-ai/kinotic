@@ -38,6 +38,15 @@ public class OrganizationActivitySummary {
     /** The number of organizations by the type of device their founder signed up on, for those whose sign-up was recorded. */
     private Map<DeviceType, Long> countByDeviceType;
 
+    /** The number of entity definitions the organizations' projects model, all of them together. */
+    private long entityDefinitionCount;
+
+    /**
+     * The number of organizations created on each day from the start of the period, or the first sign-up when the
+     * period has no start, through today, the earliest day first and days without a sign-up included.
+     */
+    private List<DailySignUpCount> signUpsByDay;
+
     /** When the last rollup ran, or {@code null} when none has. */
     private Date rolledUp;
 

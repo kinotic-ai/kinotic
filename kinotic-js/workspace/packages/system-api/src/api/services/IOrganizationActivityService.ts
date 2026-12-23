@@ -35,10 +35,12 @@ export interface IOrganizationActivityService {
     /**
      * Returns, for the organizations that signed up at or after the given time, how many reached each
      * step from signing up to using Kinotic and where their founders signed up from, and whether the
-     * activity is being recorded. The steps count each organization's activity as of the latest rollup.
+     * activity is being recorded, and how many signed up on each day. The steps count each organization's activity
+     * as of the latest rollup.
      * @param signedUpSince the earliest sign-up to include as an ISO-8601 instant, or null to include every organization
+     * @param timeZone the IANA time zone whose days the sign-ups are counted in, such as `America/Denver`
      */
-    findSummary(signedUpSince: string | null): Promise<OrganizationActivitySummary>
+    findSummary(signedUpSince: string | null, timeZone: string): Promise<OrganizationActivitySummary>
 
     /**
      * Returns the organization's activity on each day the rollup recorded it at or after the given time, the
@@ -73,8 +75,8 @@ export class OrganizationActivityService implements IOrganizationActivityService
         return this.serviceProxy.invoke('search', [searchText, signedUpSince, reached, pageable])
     }
 
-    public findSummary(signedUpSince: string | null): Promise<OrganizationActivitySummary> {
-        return this.serviceProxy.invoke('findSummary', [signedUpSince])
+    public findSummary(signedUpSince: string | null, timeZone: string): Promise<OrganizationActivitySummary> {
+        return this.serviceProxy.invoke('findSummary', [signedUpSince, timeZone])
     }
 
     public findHistory(organizationId: string, since: string): Promise<OrganizationActivitySnapshot[]> {

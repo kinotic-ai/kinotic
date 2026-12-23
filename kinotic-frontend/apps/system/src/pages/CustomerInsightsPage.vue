@@ -23,6 +23,14 @@
                   :class="step.type === stepFilter ? 'ring-2 ring-primary-400' : ''" />
       </div>
 
+      <!-- the same columns as the funnel, so the card lines up under its first step -->
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard :icon="Database" :tint="TINTS.primary" label="Entities" :value="summary?.entityDefinitionCount ?? null"
+                  :detail="entitiesDetail" :loading="!summary && !error" />
+      </div>
+
+      <SignUpsChart v-if="summary" :counts="summary.signUpsByDay" />
+
       <!-- where and on what the founders signed up -->
       <div class="grid gap-4 lg:grid-cols-2">
         <DashboardSection v-for="breakdown in breakdowns" :key="breakdown.title" :icon="breakdown.icon" :tint="breakdown.tint"
@@ -168,7 +176,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Database, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
@@ -188,6 +196,7 @@ import {
 } from '@kinotic-ai/frontend-common'
 
 import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
+import SignUpsChart from '@/components/SignUpsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
 import { builderReviewsPath, flaggedBuilderReviewsPath } from '@/util/builderReview'
 import { formatDollars, formatTokens } from '@/util/formats'
@@ -304,6 +313,17 @@ const funnel = computed<FunnelStep[]>(() => {
   ]
 })
 
+const entitiesDetail = computed<string | undefined>(() => {
+  const value = summary.value
+  let ret: string | undefined
+  if (value) {
+    const organizations = value.funnel.organizationCount
+    const perOrganization = organizations > 0 ? (value.entityDefinitionCount / organizations).toFixed(1) : '0'
+    ret = `Entity definitions, ${perOrganization} per organization`
+  }
+  return ret
+})
+
 function percentOf(count: number, funnel: ActivityFunnel): string {
   const percent = funnel.organizationCount > 0 ? Math.round(count * 100 / funnel.organizationCount) : 0
   return `${percent}%`
@@ -352,13 +372,22 @@ function place(activity: OrganizationActivity): string {
   return activity.deviceType ? `${where} · ${DEVICE_LABELS[activity.deviceType]}` : where
 }
 
+// a period picked while an earlier one loads makes the earlier response stale, so only the latest request's is kept
+let summaryRequest = 0
+
 async function loadSummary() {
+  const request = ++summaryRequest
   summary.value = null
   error.value = null
   try {
-    summary.value = await Kinotic.organizationActivities.findSummary(signedUpSince())
+    const loaded = await Kinotic.organizationActivities.findSummary(signedUpSince(), Intl.DateTimeFormat().resolvedOptions().timeZone)
+    if (request === summaryRequest) {
+      summary.value = loaded
+    }
   } catch (e) {
-    error.value = errorMessage(e, 'Failed to load the customer insights')
+    if (request === summaryRequest) {
+      error.value = errorMessage(e, 'Failed to load the customer insights')
+    }
   }
 }
 
