@@ -21,7 +21,8 @@ import {
     GeneratedServiceInfo,
     getRelativeImportPath,
     pathToTsGlobPath,
-    tryGetNodeModuleName, writeEntityJsonToFilesystem, writeGeneratedServiceInfoToFilesystem
+    tryGetNodeModuleName,
+    writeC3Files
 } from './Utils'
 import {EntityChangeDetector, hashOf} from './EntityChangeDetector'
 import chalk from 'chalk'
@@ -139,6 +140,7 @@ export class EntityCodeGenerationService {
         }
 
         const sourceFiles = this.tsMorphProject.getFileSystem().globSync([pathToTsGlobPath(config.entitiesPath)])
+                                              .map(file => path.resolve(file))
         const changedFiles = sourceFiles.filter(file => changeDetector.hasChanged(file))
         this.logger.log(`Generating the entities of ${changedFiles.length} of ${sourceFiles.length} files in ${config.entitiesPath}`)
 
@@ -158,8 +160,10 @@ export class EntityCodeGenerationService {
 
         for (const {sourceFile, entities, fingerprint, lastOutputs} of converted) {
             const outputs: string[] = []
+            const generatedFiles: string[] = []
             for (const entityInfo of entities) {
-                const generatedServices = await this.generateEntity(entityInfo, config, projectConfig, pathConfig)
+                const generatedServices = await this.generateRepositories(entityInfo, config, projectConfig, pathConfig)
+                generatedFiles.push(...await writeC3Files(config, entityInfo.entity, generatedServices))
                 // Many changes, such as a CLI upgrade or an edited comment, generate the same entity again
                 const output = hashOf(JSON.stringify([projectConfig.organizationId, projectConfig.projectId, entityProcessor?.options,
                                                       entityInfo.entity, generatedServices]))
@@ -168,14 +172,14 @@ export class EntityCodeGenerationService {
                 }
                 outputs.push(output)
             }
-            changeDetector.record(sourceFile, fingerprint, outputs)
+            changeDetector.record(sourceFile, fingerprint, outputs, generatedFiles)
         }
     }
 
-    private async generateEntity(entityInfo: EntityInfo,
-                                 config: ConversionConfiguration,
-                                 projectConfig: KinoticProjectConfig,
-                                 pathConfig: EntitiesPathConfig): Promise<GeneratedServiceInfo[]> {
+    private async generateRepositories(entityInfo: EntityInfo,
+                                       config: ConversionConfiguration,
+                                       projectConfig: KinoticProjectConfig,
+                                       pathConfig: EntitiesPathConfig): Promise<GeneratedServiceInfo[]> {
 
         this.logger.logVerbose(`Generated Persistence Mapping for ${entityInfo.entity.namespace}.${entityInfo.entity.name}`, config.verbose)
 
@@ -193,12 +197,6 @@ export class EntityCodeGenerationService {
                                                                  entityInfo,
                                                                  projectConfig,
                                                                  repositoryOutputPath))
-        }
-
-        await writeEntityJsonToFilesystem(config, entityInfo.entity)
-
-        for(let generatedServiceInfo of generatedServices) {
-            await writeGeneratedServiceInfoToFilesystem(config, generatedServiceInfo)
         }
 
         return generatedServices

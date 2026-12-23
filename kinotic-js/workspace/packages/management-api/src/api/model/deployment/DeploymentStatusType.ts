@@ -22,7 +22,7 @@ export enum DeploymentStatusType {
      */
     DEPLOYED = 'DEPLOYED',
     /**
-     * A UI's site was seen serving the published commit.
+     * The last check of a UI's site reported it serving the published commit.
      */
     READY = 'READY',
     /**

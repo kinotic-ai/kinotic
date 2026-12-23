@@ -192,7 +192,9 @@ export class Synchronize extends Command {
         this.log(`Synchronizing Named Queries for Entity: ${application}.${entityDefinitionName}`)
 
         try {
-            if(namedQueries.length > 0) {
+            // An entity's last query is removed by saving the definition without queries. Unlike a delete, whose retry
+            // finds nothing left to do, every save makes the servers drop the queries they have cached.
+            if(namedQueries.length > 0 || (await namedQueriesService.findById(id))?.projectId === projectId) {
                 const namedQueriesDefinition = new NamedQueriesDefinition(id,
                                                                           organizationId,
                                                                           application,
@@ -200,9 +202,6 @@ export class Synchronize extends Command {
                                                                           entityDefinitionName,
                                                                           namedQueries)
                 await namedQueriesService.save(namedQueriesDefinition)
-            } else {
-                // the entity's last query may just have been removed; deleting a definition that does not exist succeeds
-                await namedQueriesService.deleteById(id)
             }
         } catch (e: any) {
             const message = e?.message || e

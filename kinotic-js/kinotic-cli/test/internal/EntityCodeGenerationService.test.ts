@@ -410,7 +410,21 @@ describe('EntityCodeGenerationService', () => {
 
         expect(await generateIncrementally(), 'generated without a processor first').to.have.all.keys('Todo')
         expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
-        expect(await generateIncrementally('https://other.example.com'), 'another destination').to.have.all.keys('Todo')
+        expect(await generateIncrementally('https://[2001:db8::1]:9090'), 'another destination').to.have.all.keys('Todo')
+        expect(await generateIncrementally('https://[2001:db8:1::]:9090'), 'one named almost the same').to.have.all.keys('Todo')
+    })
+
+    it('generates an entity again when its schema or named queries file is gone', async () => {
+        await generateIncrementally()
+        write('src/repository/TodoRepository.ts', REPOSITORY_WITH_QUERY)
+        await generateIncrementally()
+        await generateIncrementally()
+
+        for (const file of ['.config/c3/entities/my.app.Todo.json', '.config/c3/queries/TodoRepository.json']) {
+            fs.rmSync(path.join(projectDir, file))
+            expect(await generateIncrementally(), 'the entity is the same').to.deep.equal({})
+            expect(readIfExists(file), file).to.not.be.null
+        }
     })
 
     it('hands over nothing when a change generates the same entity again, unless forced', async () => {

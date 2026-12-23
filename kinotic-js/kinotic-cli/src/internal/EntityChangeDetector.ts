@@ -16,6 +16,10 @@ type SourceRecord = SourceFingerprint & {
      * A hash of what was last handed to the destination for each entity of the source file.
      */
     outputs: string[]
+    /**
+     * The schema and named query files generated for those entities.
+     */
+    generatedFiles: string[]
 }
 
 type FileInputs = {
@@ -46,7 +50,7 @@ export class EntityChangeDetector {
      * @param compilerOptions the options imports are resolved with
      */
     constructor(destination: string, settings: object, compilerOptions: ts.CompilerOptions) {
-        this.recordFile = path.resolve('.kinotic/fingerprints', `${destination.replace(/[^\w.-]+/g, '_')}.json`)
+        this.recordFile = path.resolve('.kinotic/fingerprints', `${encodeURIComponent(destination)}.json`)
         this.recorded = this.readRecord()
         this.settings = JSON.stringify([settings, compilerOptions])
         this.compilerOptions = compilerOptions
@@ -54,11 +58,14 @@ export class EntityChangeDetector {
     }
 
     /**
-     * Whether anything the entities of a source file are generated from differs from when they were last recorded.
+     * Whether the entities of a source file have to be generated again: something they are generated from differs
+     * from when they were last recorded, or a file generated for them is gone.
      */
     public hasChanged(sourceFile: string): boolean {
         const last = this.recorded.get(this.relative(sourceFile))
-        return !last || last.value !== this.fingerprint(sourceFile, last.repositoryFiles).value
+        return !last
+            || !last.generatedFiles.every(file => fs.existsSync(file))
+            || last.value !== this.fingerprint(sourceFile, last.repositoryFiles).value
     }
 
     /**
@@ -108,10 +115,15 @@ export class EntityChangeDetector {
     }
 
     /**
-     * Records that the entities of a source file were processed as of the given fingerprint, with these outputs.
+     * Records that the entities of a source file were processed as of the given fingerprint, with these outputs
+     * and generated files.
      */
-    public record(sourceFile: string, fingerprint: SourceFingerprint, outputs: string[]): void {
-        this.recorded.set(this.relative(sourceFile), {...fingerprint, outputs})
+    public record(sourceFile: string, fingerprint: SourceFingerprint, outputs: string[], generatedFiles: string[]): void {
+        this.recorded.set(this.relative(sourceFile), {
+            ...fingerprint,
+            outputs,
+            generatedFiles: generatedFiles.map(file => this.relative(file))
+        })
     }
 
     /**
