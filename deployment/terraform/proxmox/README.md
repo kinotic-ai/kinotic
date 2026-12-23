@@ -101,15 +101,17 @@ keychain to the host:
 ```bash
 deployment/terraform/dev-server-secret-file.sh list
 deployment/terraform/dev-server-secret-file.sh edit license-key-server.env     # in $EDITOR
-terraform output -raw secrets_env | deployment/terraform/dev-server-secret-file.sh put kinotic-servers.env
+terraform output -raw secrets_env | deployment/terraform/dev-server-secret-file.sh put kinotic-servers.env     # replaces the whole file, the Meta access token included
 ```
 
 A copy of the keychain file and of its password, kept away from this Mac, is the backup of every secret: the master
 key and the JWT key sets among them are generated once and cannot be issued again.
 
 Rotating the DNS token reaches the host too: store the new value, apply the `dev-server` root,
-store its `secrets_env` as the keychain's `kinotic-servers.env` again, and run
-`sync-secrets.sh`, which installs it for the servers, certbot and `kinotic-dyndns`.
+set it in the keychain's `kinotic-servers.env` with
+`dev-server-secret-file.sh setenv kinotic-servers.env KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_APITOKEN`,
+which keeps the file's other settings, such as the Meta access token, and run `sync-secrets.sh`,
+which installs it for the servers, certbot and `kinotic-dyndns`.
 
 ## Secrets and the certificates
 
@@ -134,7 +136,7 @@ Placed on the host before the first apply, so the servers start with everything 
 
 `sync-secrets.sh` also writes the Cloudflare DNS token from `kinotic-servers.env` into
 `/etc/kinotic/certbot-cloudflare.ini` on the host, which certbot and `kinotic-dyndns` read, so
-rotating the token is one `secrets_env` output and one sync.
+rotating the token is one `setenv` and one sync.
 
 Each server has a directory of its own, mounted at `/etc/kinotic` in its container: its
 `secrets.yml`, its own JWT key set, and its certificate. The master key in the three
