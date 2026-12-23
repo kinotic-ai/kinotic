@@ -30,6 +30,7 @@ import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Store;
@@ -45,7 +46,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -383,12 +383,12 @@ public class ProjectDeployJobDefinitionFactory {
                     // commit brings back while its removal runs is asked for once the removal has finished
                     Map<Boolean, List<MicroserviceArtifact>> byLeaving = artifacts.microservices().stream()
                                                                                   .collect(Collectors.partitioningBy(artifact -> leaving.contains(artifact.name())));
-                    return sequentially(dropped, deployment -> microserviceDeploymentRepository.requestDeletion(deployment.getId(), source))
-                            .compose(v -> sequentially(byLeaving.get(false), ensure))
+                    return FutureUtil.forEachSequentially(dropped, deployment -> microserviceDeploymentRepository.requestDeletion(deployment.getId(), source))
+                            .compose(v -> FutureUtil.forEachSequentially(byLeaving.get(false), ensure))
                             .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not removed", listing,
                                                    deployment -> deployment.getState().getDeletionRequested() == null,
                                                    MicroserviceDeployment::getName))
-                            .compose(v -> sequentially(byLeaving.get(true), ensure));
+                            .compose(v -> FutureUtil.forEachSequentially(byLeaving.get(true), ensure));
                 })
                 .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not answered", listing,
                                        deployment -> deployment.getState().isIntentAnswered(), MicroserviceDeployment::getName))
@@ -471,17 +471,16 @@ public class ProjectDeployJobDefinitionFactory {
                         published = Future.succeededFuture();
                     } else {
                         // a site's directory is its hostname, so a first publish mints the label first
-                        published = sequentially(artifacts.uis(), ui -> uiSitePublisher.deploymentFor(project, ui, unmatched.remove(ui.name())))
+                        published = FutureUtil.collectSequentially(artifacts.uis(), ui -> uiSitePublisher.deploymentFor(project, ui, unmatched.remove(ui.name())))
                                 .compose(rows -> (serving
                                                 ? uiSitePublisher.upload(project, target, rows, commitSha)
                                                                  .compose(finished -> requireSucceeded(finished, "UI publish"))
                                                                  .mapEmpty()
                                                 : Future.<Void>succeededFuture())
-                                        .compose(v -> sequentially(rows, row -> uiDeploymentRepository.updateDesired(row.getId(), new DeploymentState(DeploymentStatusType.READY, commitSha), null, source))))
-                                .mapEmpty();
+                                        .compose(v -> FutureUtil.forEachSequentially(rows, row -> uiDeploymentRepository.updateDesired(row.getId(), new DeploymentState(DeploymentStatusType.READY, commitSha), null, source))));
                     }
-                    return published.compose(v -> sequentially(new ArrayList<>(unmatched.values()),
-                                                               orphan -> uiDeploymentRepository.updateDesired(orphan.getId(), new DeploymentState(DeploymentStatusType.ORPHANED, commitSha), null, source)));
+                    return published.compose(v -> FutureUtil.forEachSequentially(unmatched.values(),
+                                                                                 orphan -> uiDeploymentRepository.updateDesired(orphan.getId(), new DeploymentState(DeploymentStatusType.ORPHANED, commitSha), null, source)));
                 })
                 .compose(v -> awaitAll("UIs of project " + project.getId() + " were not answered",
                                        () -> uiDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId()),
@@ -529,21 +528,6 @@ public class ProjectDeployJobDefinitionFactory {
     private Future<Boolean> sbomGenerated(Project project) {
         return projectDeploymentRepository.findById(project.getId(), project.getOrganizationId())
                 .map(deployment -> deployment != null && deployment.isSbomGenerated());
-    }
-
-    /**
-     * Applies the operation to each item in turn, each one after the previous completed,
-     * collecting the results in the items' order.
-     */
-    private static <A, R> Future<List<R>> sequentially(List<A> items, Function<A, Future<R>> operation) {
-        Future<List<R>> ret = Future.succeededFuture(new ArrayList<>());
-        for (A item : items) {
-            ret = ret.compose(results -> operation.apply(item).map(result -> {
-                results.add(result);
-                return results;
-            }));
-        }
-        return ret;
     }
 
     /**

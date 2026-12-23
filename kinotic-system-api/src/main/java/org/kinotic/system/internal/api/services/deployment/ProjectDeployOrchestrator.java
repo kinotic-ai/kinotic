@@ -17,6 +17,7 @@ import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
@@ -283,14 +284,9 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                                 .map(Requeue.NONE);
                     } else {
                         // asked once each; a child whose removal was already asked for keeps its request
-                        Future<Void> asked = Future.succeededFuture();
-                        for (MicroserviceDeployment microservice : microservices) {
-                            asked = asked.compose(v -> microserviceDeploymentRepository.requestDeletion(microservice.getId(), source));
-                        }
-                        for (UiDeployment ui : uis) {
-                            asked = asked.compose(v -> uiDeploymentRepository.requestDeletion(ui.getId(), source));
-                        }
-                        ret = asked.map(Requeue.after(CHILDREN_WAIT));
+                        ret = FutureUtil.forEachSequentially(microservices, microservice -> microserviceDeploymentRepository.requestDeletion(microservice.getId(), source))
+                                .compose(v -> FutureUtil.forEachSequentially(uis, ui -> uiDeploymentRepository.requestDeletion(ui.getId(), source)))
+                                .map(Requeue.after(CHILDREN_WAIT));
                     }
                     return ret;
                 });
