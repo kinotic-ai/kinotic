@@ -1,0 +1,1 @@
+{"id":"7585c077faf78b116e8591b43f3b2485.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.MigrationExecutorIntegrationTest.whenDuplicateVersionNumber_thenExceptionThrown","name":"whenDuplicateVersionNumber_thenExceptionThrown()","status":"passed","testResultsByEnv":{"default":"d2df0fbcc8a760363cc14a62208ee374"}}
