@@ -108,9 +108,9 @@ such application; follow the run with `Job Monitoring Service Find Job Run`.
 ## Every tool's arguments
 
 Send exactly these keys, inside one JSON object, and no others. Every argument is required
-unless it is marked *optional*; leave an optional one out, or send `null`, for what is described
-beside it. Where a value is `{"pageNumber": 0, "pageSize": 20}` it is the first page: raise `pageNumber` for the
-next, and never send a `pageSize` alone. The sections after this one describe the tools the
+unless it is marked *optional*; leave an optional one out, never send it as `null`, for what is
+described beside it. Where a value is `{"pageNumber": 0, "pageSize": 20}` it is the first page:
+raise `pageNumber` for the next, and never send a `pageSize` alone. The sections after this one describe the tools the
 skills use in full.
 
 | Tool | Arguments |
@@ -146,7 +146,7 @@ skills use in full.
 | `Job Monitoring Service Find Job Runs` | `{"filter": {"projectId": "inventory-app-main"}, "pageable": {"pageNumber": 0, "pageSize": 20}}`; `filter` takes any of `applicationId`, `projectId`, `status` and `startedSince`, and `{}` matches every run |
 | `Job Monitoring Service Find Job Run` | `{"jobRunId": "<id of the run>"}` |
 | `Job Monitoring Service Find Tasks` | `{"jobRunId": "<id of the run>", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
-| `Log Service Find Workload Log` | `{"workloadId": "wl-…", "before": null, "limit": 200}`; `before` *optional*, left out for the run's last lines; `limit` is 1 to 500 |
+| `Log Service Find Workload Log` | `{"workloadId": "wl-…", "limit": 200}`; `limit` is 1 to 500; `before` *optional*, the previous page's `before`, left out for the run's last lines |
 | `Project Repo Credential Service Issue Write Token` | `{"projectId": "inventory-app-main"}` |
 | `Alert Service Find Vulnerabilities Most Severe First` | `{"projectId": "inventory-app-main"}` |
 | `Alert Service Find All` | `{"types": [], "pageable": {"pageNumber": 0, "pageSize": 20}}` |
@@ -159,7 +159,7 @@ skills use in full.
 | `Owned Oidc Configuration Service Find Managed Providers` | `{}` |
 | `Owned Oidc Configuration Service Find All` / `Owned Password Configuration Service Find All` | `{"pageable": {"pageNumber": 0, "pageSize": 20}}` |
 | `Owned Oidc Configuration Service Find By Id` / `… Find Callback Url` / `… Delete Client Secret` / `… Delete By Id` | `{"id": "<id of the configuration>"}` |
-| `Owned Oidc Configuration Service Save` | `{"configuration": {…}, "clientSecret": null}`, the configuration as shown below; `clientSecret` *optional* |
+| `Owned Oidc Configuration Service Save` | `{"configuration": {…}}`, the configuration as shown below; `clientSecret` *optional* |
 | `Owned Oidc Configuration Service Copy` | `{"sourceId": "<id of the configuration>", "applicationId": "inventory-app"}`; `applicationId` *optional*, left out for the organization's own login |
 | `Owned Password Configuration Service Save` | `{"configuration": {…}}`, the configuration as shown below |
 | `Owned Password Configuration Service Delete By Id` | `{"id": "<id of the configuration>"}` |
@@ -328,8 +328,7 @@ For an application's login, `type` is `APPLICATION`:
     "clientRegistrationType": "MANAGED",
     "enabled": true,
     "createUserOnSignIn": true
-  },
-  "clientSecret": null
+  }
 }
 ```
 
@@ -566,9 +565,10 @@ whether it does).
 
 `destructiveHint: true`; call it only when the user asks to move the repository. Moves a project's
 repository from the system's Gitea to the GitHub account the organization linked, with every branch
-and tag, and deletes the one on Gitea. The project then deploys from GitHub, so point the clone's
-remote at the result's `repoFullName`. Fails when the repository is not on Gitea or GitHub is not
-linked.
+and tag, and deletes the one on Gitea. The project then deploys from GitHub, so point the clone at
+it: call `Project Repo Credential Service Issue Write Token` again and set the remote to the `cloneUrl`
+it answers (`git remote set-url origin <cloneUrl>`), never putting the token in the URL. Fails when
+the repository is not on Gitea or GitHub is not linked.
 
 ```json
 { "projectId": "inventory-app-main" }
@@ -615,10 +615,11 @@ lists runs (`JobRun`: `id`, `name`, `status`, `error`, `started`, `finished`), a
 
 Read-only. Reads one workload's log for the run it made.
 
-Arguments: `limit` is 1 to 500, and `before` is null for the first page.
+Arguments: `limit` is 1 to 500. Leave `before` out for the first page, and send the page's `before`
+to read further back.
 
 ```json
-{ "workloadId": "wl-…", "before": null, "limit": 200 }
+{ "workloadId": "wl-…", "limit": 200 }
 ```
 
 Result (WorkloadLogPage):

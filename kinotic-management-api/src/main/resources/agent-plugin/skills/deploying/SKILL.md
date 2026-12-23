@@ -231,7 +231,7 @@ that differ to the project's, and push again.
    their `status` and `error`. A step that ran a VM (sync, UI publish, SBOM) names it in
    `view.data.workloadId`.
 3. **Read that VM's log.** `Log Service Find Workload Log` with
-   `{"workloadId": "<id>", "before": null, "limit": 200}` returns plain lines, oldest first:
+   `{"workloadId": "<id>", "limit": 200}` returns plain lines, oldest first:
    each has `timestamp`, `stream` (`STDOUT`, `STDERR` or null) and `text`. The first page holds
    the end of the run, where the error usually is. To read further back, pass the page's
    `before` until it comes back null. The sync VM's `syncWorkloadId` on the deployment record

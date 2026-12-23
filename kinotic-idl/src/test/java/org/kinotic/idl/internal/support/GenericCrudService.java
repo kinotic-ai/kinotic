@@ -7,7 +7,12 @@ import java.util.concurrent.CompletableFuture;
  */
 public interface GenericCrudService<T, ID> {
 
-    CompletableFuture<T> save(T entity);
+    /**
+     * Saves the given value.
+     *
+     * @param value the whole value, as it is to be stored
+     */
+    CompletableFuture<T> save(T value);
 
     /**
      * Finds the entity with the given id.

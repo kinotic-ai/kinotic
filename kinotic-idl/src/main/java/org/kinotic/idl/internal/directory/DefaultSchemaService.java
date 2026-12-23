@@ -178,7 +178,7 @@ public class DefaultSchemaService implements SchemaService {
         String description = javadocDescription(specificMethod,
                                                 interfaceMethod,
                                                 McpToolDocProcessor.parameterKey(interfaceMethod.getName(),
-                                                                                 interfaceParameter.getParameter().getName()));
+                                                                                 interfaceParameter.getParameterIndex()));
         if (description != null) {
             ret.setMetadata(Map.of("description", description));
         }
