@@ -46,9 +46,9 @@ import java.util.Set;
  * module the commit names is kept, and picks the commit up through the reload sentinel the sync
  * workload wrote; one whose module moved is stopped and replaced; one whose run ended is replaced,
  * after a wait when it failed, so a crashing service restarts at this worker's pace; one on a node
- * the platform cannot reach is left alone, since it may well be running, and the deployment says so
- * beside what it reports. A deployment for which the commit dropped the microservice is left as it
- * is, and one whose removal was asked for is finalized: its VM stopped, the records and logs of its
+ * the system cannot reach is left alone, since it may well be running, and the deployment says so
+ * beside what it reports. A deployment whose removal was asked for, or whose recorded intent says
+ * the commit dropped the microservice, is finalized: its VM stopped, the records and logs of its
  * runs that have ended deleted, its machine identity removed, its record deleted.
  */
 @Slf4j
@@ -159,7 +159,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         boolean open = workload != null && workload.getStatus().isOpen();
         Future<Requeue> ret;
         if (open && startedAs(current, artifact)) {
-            ret = running(current, desired, workload, intentSeen);
+            ret = running(current, desired, workload);
         } else if (open) {
             // the replacement starts only once the VM holding the old network policy has stopped; a
             // failed stop fails the pass, which the reconciler retries against the same workload
@@ -180,12 +180,12 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     // The running supervisor picks a new commit up through the reload sentinel the sync workload wrote. A VM
     // started again after it exited answers an intent already answered and may exit again, so its alert is
     // cleared only once the VM has stayed up for the longest wait between starts
-    private Future<Requeue> running(MicroserviceDeployment current, DeploymentState desired, Workload workload, boolean intentSeen) {
+    private Future<Requeue> running(MicroserviceDeployment current, DeploymentState desired, Workload workload) {
         DeploymentState deployed = new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha());
         Duration settling = workload.getCreated() == null ? Duration.ZERO
                 : MAX_RESTART_DELAY.minus(Duration.ofMillis(System.currentTimeMillis() - workload.getCreated().getTime()));
         Future<Requeue> ret;
-        if (!intentSeen) {
+        if (!current.getState().isIntentAnswered()) {
             // answered(...) clears the alert of an intent it answers for the first time
             ret = answered(current, desired, deployed, null);
         } else if (settling.isPositive()) {
@@ -212,8 +212,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     // service costs a VM every ten minutes at most; a new intent counts from zero and starts at once
     private Future<Requeue> restartAfterBackoff(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                                 ProjectDeployment target, MicroserviceArtifact artifact) {
-        WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId());
-        return workloadRepository.countFailedFor(parent, current.getState().getDesiredAt())
+        return workloadRepository.countFailedFor(parentOf(current), current.getState().getDesiredAt())
                 .compose(failures -> {
                     Duration remaining = restartDelay(failures).minus(sinceEnded(workload));
                     String ended = runEnded(workload) + ", " + failures + " failure(s) since the last deployment";
@@ -291,9 +290,13 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 });
     }
 
+    // What the microservice's runs name as the record that made them
+    private static WatchedParent parentOf(MicroserviceDeployment deployment) {
+        return new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, deployment.getOrganizationId(), deployment.getId());
+    }
+
     private Future<Requeue> waitBeforeNextStart(MicroserviceDeployment current, String failure) {
-        WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId());
-        return workloadRepository.countFailedFor(parent, current.getState().getDesiredAt())
+        return workloadRepository.countFailedFor(parentOf(current), current.getState().getDesiredAt())
                 .compose(failures -> {
                     // the refused run may not be counted yet, and a refusal never starts again at once
                     Duration delay = failures > 1 ? restartDelay(failures) : RESTART_DELAY;
@@ -365,8 +368,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         return workloadOf(current)
                 .compose(workload -> workload != null ? endRun(current, workload) : Future.succeededFuture())
                 // the run of a node that did not answer is still open and keeps its record and logs
-                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
-                        new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, current.getOrganizationId(), current.getId())))
+                .compose(v -> workloadRemovalService.deleteEndedMadeBy(parentOf(current)))
                 .compose(v -> removeMachine(current))
                 .compose(v -> clearFailing(current))
                 .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
