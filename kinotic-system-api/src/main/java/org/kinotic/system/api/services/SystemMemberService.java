@@ -19,7 +19,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * manage through {@code MachineService}.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID)
 public interface SystemMemberService {
 
     /**

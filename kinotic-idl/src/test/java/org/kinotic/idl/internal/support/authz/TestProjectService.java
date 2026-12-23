@@ -9,7 +9,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A resource service whose checks are derived from its functions' shapes, with two stated by {@link AuthzCheck}.
  */
-@AuthzResource(value = "project", parent = "application")
+@AuthzResource(resourceType = "project", parent = "application")
 public interface TestProjectService {
 
     CompletableFuture<TestProject> findById(String id);

@@ -10,6 +10,6 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * Created by Navíd Mitchell 🤪 on 7/27/26.
  */
 @McpTool
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface TestCrudSweptService extends CrudService<Application, String> {
 }

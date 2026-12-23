@@ -88,7 +88,7 @@ public class AuthzModelGeneratorTest {
                                                String... implies) {
         FunctionDefinition ret = new FunctionDefinition().setName(name);
         ret.setDecorators(List.of(new AuthzCheckC3Decorator()
-                                          .setResource(resource)
+                                          .setResourceType(resource)
                                           .setResourceId("{id}")
                                           .setPermissionResource(permissionResource)
                                           .setPermission(permission)
@@ -304,7 +304,7 @@ public class AuthzModelGeneratorTest {
     public void aResolvedCheckAddsEveryPermissionItsResolverMayRequire() {
         FunctionDefinition runQuery = new FunctionDefinition().setName("runQuery");
         runQuery.setDecorators(List.of(new AuthzCheckC3Decorator()
-                                               .setResource("report")
+                                               .setResourceType("report")
                                                .setResourceId("{id}")
                                                .setPermissionResource("report")
                                                .setPermissionResolver("statement")
@@ -792,7 +792,7 @@ public class AuthzModelGeneratorTest {
     public void aServiceNamesTheTypesItDecidesTheParentOfItsOwnAndThePermissionsItRequires() {
         FunctionDefinition runQuery = new FunctionDefinition().setName("runQuery");
         runQuery.setDecorators(List.of(new AuthzCheckC3Decorator()
-                                               .setResource("report")
+                                               .setResourceType("report")
                                                .setResourceId("{id}")
                                                .setPermissionResource("report")
                                                .setPermissionResolver("statement")

@@ -24,7 +24,7 @@ public final class AuthzCheckC3Decorator extends C3Decorator {
      * The type of the resource the check is made on: a literal such as {@code application}, or a template such
      * as {@code {entityDefinitionId}} when the type is an argument of the call.
      */
-    private String resource;
+    private String resourceType;
 
     /**
      * The id of the resource the check is made on, as a template over the function's parameters and the
@@ -35,7 +35,7 @@ public final class AuthzCheckC3Decorator extends C3Decorator {
     /**
      * The type the permission is named for: the service's own type for a check on one of its resources, and
      * also the service's own type for a check made on the parent, where the permission reads as
-     * "{@code <type>_<permission>} within this parent". A literal or a template like {@link #resource}.
+     * "{@code <type>_<permission>} within this parent". A literal or a template like {@link #resourceType}.
      */
     private String permissionResource;
 

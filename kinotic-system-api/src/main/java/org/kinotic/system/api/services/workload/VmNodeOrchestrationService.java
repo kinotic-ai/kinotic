@@ -26,7 +26,7 @@ import java.util.List;
  * For querying nodes (findById, findAll, search) use {@link VmNodeService} directly.
  */
 @Publish
-@AuthzResource(value = VmNodeService.RESOURCE_TYPE, parent = AuthzConstants.SYSTEM_TYPE,
+@AuthzResource(resourceType = VmNodeService.RESOURCE_TYPE, parent = AuthzConstants.SYSTEM_TYPE,
                roles = @AuthzRole(id = VmNodeOrchestrationService.REGISTRAR_ROLE, permissions = AuthzConstants.CAN_REGISTER_NODE))
 public interface VmNodeOrchestrationService {
 
@@ -45,7 +45,7 @@ public interface VmNodeOrchestrationService {
      * @return a future that will complete with the registered node, or fail with an
      *         {@link org.kinotic.core.api.exceptions.AuthorizationException} when the caller is not a system machine
      */
-    @AuthzCheck(resource = AuthzConstants.SYSTEM_TYPE, permission = AuthzConstants.CAN_REGISTER_NODE)
+    @AuthzCheck(resourceType = AuthzConstants.SYSTEM_TYPE, permission = AuthzConstants.CAN_REGISTER_NODE)
     Future<VmNode> registerNode(VmNodeRegistration registration);
 
     /**
@@ -61,7 +61,7 @@ public interface VmNodeOrchestrationService {
      * @param problems what the node can no longer guarantee, empty when it is fit
      * @return a future that will complete with the updated node, or fail if the node is not registered
      */
-    @AuthzCheck(resource = AuthzConstants.SYSTEM_TYPE, permission = AuthzConstants.CAN_REGISTER_NODE)
+    @AuthzCheck(resourceType = AuthzConstants.SYSTEM_TYPE, permission = AuthzConstants.CAN_REGISTER_NODE)
     Future<VmNode> heartbeat(List<String> problems);
 
     /**
@@ -77,7 +77,7 @@ public interface VmNodeOrchestrationService {
      * @param reports one report per workload
      * @return a future that will complete when the reports have been applied
      */
-    @AuthzCheck(resource = AuthzConstants.SYSTEM_TYPE, permission = AuthzConstants.CAN_REGISTER_NODE)
+    @AuthzCheck(resourceType = AuthzConstants.SYSTEM_TYPE, permission = AuthzConstants.CAN_REGISTER_NODE)
     Future<Void> reportWorkloadStatus(List<WorkloadStatusReport> reports);
 
     /**

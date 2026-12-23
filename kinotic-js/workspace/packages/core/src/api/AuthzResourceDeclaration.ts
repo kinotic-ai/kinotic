@@ -9,7 +9,7 @@ export interface AuthzResourceDeclaration {
      * the type's permissions (`report_can_read`) and roles (`report.editor`), and is the type of the resource every
      * function is checked on unless the function names another with {@link AuthzCheck}.
      */
-    value: string
+    resourceType: string
     /**
      * The type that contains this one, such as `tenant` for `report`: a grant made on a resource of the parent type
      * inherits to every resource of this type inside it, and a function naming no resource of its own, such as a

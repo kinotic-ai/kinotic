@@ -27,7 +27,7 @@ import java.util.List;
 @Publish
 @Version("1.0.0")
 @Zone(DomainUtil.APP_API_ZONE)
-@AuthzResource(value = AuthzConstants.TENANT_TYPE, parent = AuthzConstants.APPLICATION_TYPE,
+@AuthzResource(resourceType = AuthzConstants.TENANT_TYPE, parent = AuthzConstants.APPLICATION_TYPE,
                resourceId = "{" + AuthzConstants.TENANT_ID_REFERENCE + "}")
 public interface TenantAdministrationService {
 

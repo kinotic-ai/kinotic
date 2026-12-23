@@ -15,7 +15,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * reverts the application to the built-in invitation email.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface InviteEmailTemplateService extends ApplicationScopedCrudService<InviteEmailTemplate, String> {
 
     @AuthzCheck(permission = AuthzConstants.CAN_EDIT, resourceId = "{entity.applicationId}")
@@ -26,15 +26,15 @@ public interface InviteEmailTemplateService extends ApplicationScopedCrudService
     @Override
     Future<InviteEmailTemplate> saveSync(InviteEmailTemplate entity);
 
-    @AuthzCheck(resource = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+    @AuthzCheck(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
     @Override
     Future<InviteEmailTemplate> findById(String id);
 
-    @AuthzCheck(permission = AuthzConstants.CAN_EDIT, resource = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+    @AuthzCheck(permission = AuthzConstants.CAN_EDIT, resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
     @Override
     Future<Void> deleteById(String id);
 
-    @AuthzCheck(permission = AuthzConstants.CAN_EDIT, resource = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+    @AuthzCheck(permission = AuthzConstants.CAN_EDIT, resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
     @Override
     Future<Void> deleteByIdSync(String id);
 

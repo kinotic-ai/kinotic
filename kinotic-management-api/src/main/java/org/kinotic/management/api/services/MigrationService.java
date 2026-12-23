@@ -13,7 +13,7 @@ import org.kinotic.management.api.model.MigrationResult;
  * This service allows external clients to apply their own migrations to projects.
  */
 @Publish
-@AuthzResource(value = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
+@AuthzResource(resourceType = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
 public interface MigrationService {
 
     /**

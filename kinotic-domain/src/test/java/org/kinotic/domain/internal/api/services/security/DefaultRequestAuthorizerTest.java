@@ -652,7 +652,7 @@ class DefaultRequestAuthorizerTest {
 
     // a check on the definition the request names, whose permission the named resolver decides
     private static AuthzCheckC3Decorator resolved(String resolver) {
-        return new AuthzCheckC3Decorator().setResource("entity_definition")
+        return new AuthzCheckC3Decorator().setResourceType("entity_definition")
                                           .setResourceId("{entityDefinitionId}")
                                           .setPermissionResource("entity_definition")
                                           .setPermissionResolver(resolver)
@@ -665,7 +665,7 @@ class DefaultRequestAuthorizerTest {
     }
 
     private static AuthzCheckC3Decorator check(String resource, String resourceId, String permissionResource, String permission, boolean consistent) {
-        return new AuthzCheckC3Decorator().setResource(resource)
+        return new AuthzCheckC3Decorator().setResourceType(resource)
                                           .setResourceId(resourceId)
                                           .setPermissionResource(permissionResource)
                                           .setPermission(permission)

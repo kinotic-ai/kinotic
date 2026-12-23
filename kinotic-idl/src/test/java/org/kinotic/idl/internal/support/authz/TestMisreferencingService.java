@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A resource service whose declared object id names a parameter the function does not have.
  */
-@AuthzResource("widget")
+@AuthzResource(resourceType = "widget")
 public interface TestMisreferencingService {
 
     @AuthzCheck(permission = "can_read", resourceId = "{missing}")

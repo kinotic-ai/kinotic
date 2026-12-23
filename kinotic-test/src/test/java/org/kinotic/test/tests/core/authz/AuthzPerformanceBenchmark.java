@@ -774,7 +774,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     }
 
     // A service an application's runtime registers, as kinotic sync generates it from a class declaring
-    // @AuthzResource({value: 'report', parent: 'tenant'}): each function's check is derived when it registers
+    // @AuthzResource({resourceType: 'report', parent: 'tenant'}): each function's check is derived when it registers
     private static ServiceDefinition registeredReportService() {
         ServiceDefinition ret = new ServiceDefinition().setNamespace(REPORT_NAMESPACE).setName("ReportService");
         ret.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType("report").setParent("tenant")));
@@ -1472,7 +1472,7 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         ServiceDefinition ret = new ServiceDefinition().setNamespace("org.kinotic.benchmark").setName("TenantService");
         ret.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType("tenant").setParent("application")));
         FunctionDefinition find = new FunctionDefinition().setName("findById");
-        find.setDecorators(List.of(new AuthzCheckC3Decorator().setResource("tenant").setResourceId("{id}")
+        find.setDecorators(List.of(new AuthzCheckC3Decorator().setResourceType("tenant").setResourceId("{id}")
                                                               .setPermissionResource("tenant").setPermission("can_read")));
         ret.addFunction(find);
         return ret;

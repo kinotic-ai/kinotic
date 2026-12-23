@@ -29,7 +29,7 @@ import org.kinotic.management.api.model.github.GitHubInstallCompletion;
  * organization without completing the round-trip below.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface GitHubAppInstallationService {
 
     /**

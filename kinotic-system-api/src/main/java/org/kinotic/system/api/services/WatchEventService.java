@@ -16,7 +16,7 @@ import java.util.List;
  * The ledger of every watched record on the platform, as the console reads it.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID)
 public interface WatchEventService {
 
     /**

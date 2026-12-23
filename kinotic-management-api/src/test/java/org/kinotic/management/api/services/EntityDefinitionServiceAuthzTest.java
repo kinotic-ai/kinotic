@@ -27,9 +27,9 @@ public class EntityDefinitionServiceAuthzTest {
         AuthzCheckC3Decorator deleteById = check(service, "deleteById");
         assertEquals(AuthzConstants.CAN_DELETE, deleteById.getPermission());
         assertEquals(deleteById.getPermission(), unPublish.getPermission());
-        assertEquals(deleteById.getResource(), unPublish.getResource());
+        assertEquals(deleteById.getResourceType(), unPublish.getResourceType());
         assertEquals(deleteById.getPermissionResource(), unPublish.getPermissionResource());
-        assertEquals(EntityDefinitionService.RESOURCE_TYPE, unPublish.getResource());
+        assertEquals(EntityDefinitionService.RESOURCE_TYPE, unPublish.getResourceType());
         assertEquals("{entityDefinitionId}", unPublish.getResourceId());
     }
 
@@ -38,7 +38,7 @@ public class EntityDefinitionServiceAuthzTest {
         AuthzCheckC3Decorator publish = check(service(), "publish");
 
         assertEquals(AuthzConstants.CAN_EDIT, publish.getPermission());
-        assertEquals(EntityDefinitionService.RESOURCE_TYPE, publish.getResource());
+        assertEquals(EntityDefinitionService.RESOURCE_TYPE, publish.getResourceType());
         assertEquals("{entityDefinitionId}", publish.getResourceId());
     }
 

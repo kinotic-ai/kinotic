@@ -14,12 +14,12 @@ import java.lang.annotation.Target;
  *
  * <p>{@link #resourceId()} is a template over the function's parameters: {@code {nodeId}} is a parameter's value,
  * {@code {registration.id}} a property of an object parameter, and {@code {@organizationId}},
- * {@code {@applicationId}} or {@code {@tenantId}} the matching id of the caller's scope. {@link #resource()}
+ * {@code {@applicationId}} or {@code {@tenantId}} the matching id of the caller's scope. {@link #resourceType()}
  * names a type and takes no template: what a request names is always an id.
  *
  * <p>Examples: {@code @AuthzCheck(permission = "can_report", resourceId = "{registration.id}")} on
  * {@code heartbeat(Registration registration)}, whose name derives no permission and whose id is inside the
- * body; {@code @AuthzCheck(resource = "system", permission = "can_register_node")} on {@code registerNode} of
+ * body; {@code @AuthzCheck(resourceType = "system", permission = "can_register_node")} on {@code registerNode} of
  * the service typed {@code vm_node}, checked on the system, where the node is not yet, for a permission of the
  * node type.
  */
@@ -39,7 +39,7 @@ public @interface AuthzCheck {
      * The type of the resource the check is made on, when it is not the service's own type, such as the parent
      * for a create. A type name, never a template.
      */
-    String resource() default "";
+    String resourceType() default "";
 
     /**
      * The id of the resource the check is made on, as a template such as {@code {nodeId}} or

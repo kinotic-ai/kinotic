@@ -143,7 +143,7 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
                                               .filter(function -> function.getName().equals("generate"))
                                               .findFirst().orElseThrow()
                                               .findDecorator(AuthzCheckC3Decorator.class);
-        assertEquals("tenant:{@tenantId}", generate.getResource() + ":" + generate.getResourceId());
+        assertEquals("tenant:{@tenantId}", generate.getResourceType() + ":" + generate.getResourceId());
         assertEquals(type + "_can_generate", generate.getPermissionResource() + "_" + generate.getPermission());
         // the application has the roles of the service from its registration, a viewer of its type and the role it
         // declares, which its store holds nothing of and is not reconciled for
@@ -211,8 +211,8 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         definition.setDecorators(List.of(new AuthzResourceC3Decorator()
                                                  .setResourceType(type)
                                                  .setRoles(List.of(new AuthzRoleDeclaration().setId(type + ".generator").setPermissions(List.of("can_generate"))))));
-        definition.addFunction(function("findReport", new AuthzCheckC3Decorator().setPermission(AuthzConstants.CAN_READ).setResource(type).setResourceId("{name}"), "name"));
-        definition.addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate").setResource(type).setResourceId("{name}"), "name"));
+        definition.addFunction(function("findReport", new AuthzCheckC3Decorator().setPermission(AuthzConstants.CAN_READ).setResourceType(type).setResourceId("{name}"), "name"));
+        definition.addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate").setResourceType(type).setResourceId("{name}"), "name"));
         ServiceDirectoryEntry entry = entry(TEST_APP_ID, ZONE, definition);
         await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
                                  AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()), AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, TEST_APP_ID))));
@@ -401,7 +401,7 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         ret.setDecorators(List.of(resource));
         ret.addFunction(function("findReports", null));
         ret.addFunction(function("generate", generateChecked
-                ? new AuthzCheckC3Decorator().setPermission("can_generate").setResource(AuthzConstants.TENANT_TYPE)
+                ? new AuthzCheckC3Decorator().setPermission("can_generate").setResourceType(AuthzConstants.TENANT_TYPE)
                 : new AuthzCheckC3Decorator().setUnchecked(true), "name"));
         ret.addFunction(function("ping", new AuthzCheckC3Decorator().setUnchecked(true)));
         return ret;

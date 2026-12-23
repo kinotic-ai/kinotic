@@ -14,7 +14,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * Published in the system zone, which only SYSTEM participants and the system's own cluster members may address.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_CLUSTER)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_CLUSTER)
 public interface LicenseService {
 
     /** The license the cluster runs on, or {@code null} when no valid key is installed. */

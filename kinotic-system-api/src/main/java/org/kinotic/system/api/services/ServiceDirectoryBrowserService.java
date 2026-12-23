@@ -15,7 +15,7 @@ import org.kinotic.core.api.directory.ServiceDirectoryEntry;
  * Published in the system zone, which only SYSTEM participants and the system's own cluster members may address.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_READ_CLUSTER)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_READ_CLUSTER)
 public interface ServiceDirectoryBrowserService {
 
     /**

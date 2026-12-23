@@ -21,7 +21,7 @@ import java.util.List;
  * conversation with Kin can be read here.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_READ_CONVERSATIONS)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_READ_CONVERSATIONS)
 public interface SystemUseReviewService {
 
     /**
