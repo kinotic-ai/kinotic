@@ -3,9 +3,9 @@ import {beforeAll, describe, expect, it} from 'vitest'
 import {generateRandomString, managementServer, restBase} from '../TestHelpers.js'
 
 /**
- * Signing up with an email and a password on a server that offers it and shows links in the UI in place of email, as the
- * e2e stack and a demonstration server do: the verification link comes back with the request, and the sign-up
- * completes there.
+ * Signing up with an email and a password on a server that shows links in the UI in place of email and has no Turnstile
+ * site, as the e2e stack and a demonstration server do: the verification link comes back with the request, and the
+ * sign-up completes there.
  */
 describe('OrganizationSignup', () => {
 
@@ -21,10 +21,10 @@ describe('OrganizationSignup', () => {
         return fetch(`${baseUrl}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
     }
 
-    it('offers signing up with a password where the deployment sets it', async () => {
-        const res = await fetch(`${baseUrl}/api/auth/org/signup/methods`)
+    it('asks for no Turnstile token where the deployment has no Turnstile site', async () => {
+        const res = await fetch(`${baseUrl}/api/auth/org/signup`)
         expect(res.status).toBe(200)
-        expect(await res.json()).toEqual({password: true})
+        expect(await res.json()).toEqual({})
     })
 
     it('hands back the verification link, again when asked again, and completes the sign-up there', async () => {

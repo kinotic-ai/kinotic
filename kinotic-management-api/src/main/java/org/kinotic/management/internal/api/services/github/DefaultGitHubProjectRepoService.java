@@ -3,57 +3,105 @@ package org.kinotic.management.internal.api.services.github;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.core.api.security.SecurityContext;
-import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.ProjectRepoToken;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.model.github.GitHubAppInstallation;
 import org.kinotic.management.api.services.github.GitHubProjectRepoService;
-import org.kinotic.management.api.services.github.ProjectRepoCredentialService;
 import org.kinotic.management.internal.api.repositories.GitHubAppInstallationRepository;
+import org.kinotic.management.internal.api.services.ProjectRepoFiles;
+import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(value = "kinotic.managementApi.repoHost", havingValue = "GITHUB", matchIfMissing = true)
-public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService, ProjectRepoCredentialService {
+public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService, ProjectRepoTokenIssuer, ProjectRepoFiles {
 
     private final ProjectRepository projectRepository;
     private final GitHubAppInstallationRepository installationRepository;
     private final GitHubApiClient apiClient;
-    private final SecurityContext securityContext;
 
     @Override
-    public Future<ProjectRepoToken> issueRepoToken(String organizationId, String projectId) {
-        return issueToken(organizationId, projectId, GitHubApiClient.READ_CONTENTS);
+    public RepoHostType repoHost() {
+        return RepoHostType.GITHUB;
     }
 
     @Override
-    public Future<ProjectRepoToken> issueWriteToken(String projectId) {
-        Validate.notBlank(projectId, "projectId is required");
-        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
-        return issueToken(participant.getOrganizationId(), projectId, GitHubApiClient.WRITE_CONTENTS);
+    public Future<ProjectRepoToken> issueReadToken(Project project) {
+        return issueToken(project, GitHubApiClient.READ_CONTENTS);
     }
 
-    private Future<ProjectRepoToken> issueToken(String organizationId, String projectId, Map<String, String> permissions) {
-        return resolve(organizationId, projectId).compose(ctx ->
-                apiClient.getToken(ctx.install().getGithubInstallationId(),
-                                   ctx.project().getRepoId(),
-                                   permissions)
+    @Override
+    public Future<ProjectRepoToken> issueWriteToken(Project project) {
+        return issueToken(project, GitHubApiClient.WRITE_CONTENTS);
+    }
+
+    @Override
+    public Future<GitTree> findFiles(Project project) {
+        return issueReadToken(project).compose(token -> apiClient.findFiles(token.getToken(),
+                                                                            project.getRepoFullName(),
+                                                                            project.getRepoDefaultBranch()));
+    }
+
+    @Override
+    public Future<String> findHead(Project project) {
+        return issueReadToken(project).compose(token -> apiClient.findHead(token.getToken(),
+                                                                           project.getRepoFullName(),
+                                                                           project.getRepoDefaultBranch()));
+    }
+
+    @Override
+    public Future<String> findFile(Project project, String commitSha, String path) {
+        return issueReadToken(project).compose(token -> apiClient.findFile(token.getToken(),
+                                                                           project.getRepoFullName(),
+                                                                           commitSha,
+                                                                           path));
+    }
+
+    @Override
+    public Future<List<GitCommit>> findCommits(Project project, int limit) {
+        return issueReadToken(project).compose(token -> apiClient.findCommits(token.getToken(),
+                                                                              project.getRepoFullName(),
+                                                                              project.getRepoDefaultBranch(),
+                                                                              limit));
+    }
+
+    @Override
+    public Future<String> findCommitDiff(Project project, String commitSha) {
+        return issueReadToken(project).compose(token -> apiClient.findCommitDiff(token.getToken(),
+                                                                                 project.getRepoFullName(),
+                                                                                 commitSha));
+    }
+
+    @Override
+    public Future<String> commitFiles(Project project, String parentSha, String message, List<GitFile> files) {
+        return issueWriteToken(project).compose(token -> apiClient.commitFiles(token.getToken(),
+                                                                               project.getRepoFullName(),
+                                                                               project.getRepoDefaultBranch(),
+                                                                               parentSha,
+                                                                               message,
+                                                                               files));
+    }
+
+    private Future<ProjectRepoToken> issueToken(Project project, Map<String, String> permissions) {
+        return requireInstallation(project).compose(install ->
+                apiClient.getToken(install.getGithubInstallationId(), project.getRepoId(), permissions)
                          .map(base -> new ProjectRepoToken(
                                  base.getToken(),
                                  base.getExpiresAt(),
-                                 "https://github.com/" + ctx.project().getRepoFullName() + ".git",
-                                 ctx.project().getRepoDefaultBranch())));
+                                 "https://github.com/" + project.getRepoFullName() + ".git",
+                                 project.getRepoDefaultBranch())));
     }
 
     @Override
@@ -76,26 +124,34 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
                                                                refName, sha)));
     }
 
-    // GitHubProjectRepoService callers are trusted in-process code passing the organizationId, and
-    // issueWriteToken passes its caller's, so authorization is validation of that organizationId:
-    // the org-scoped project lookup finds nothing for a project of another org, and the org must
-    // still have a GitHub install.
+    // GitHubProjectRepoService callers are trusted in-process code passing the organizationId, so
+    // authorization is validation of that organizationId: the org-scoped project lookup finds nothing
+    // for a project of another org
     private Future<RepoContext> resolve(String organizationId, String projectId) {
         return projectRepository.findById(projectId, organizationId).compose(project -> {
-            if (project == null || project.getRepoFullName() == null || project.getRepoId() == null) {
+            if (project == null || project.getRepoFullName() == null || project.getRepoHost() != RepoHostType.GITHUB) {
                 throw new IllegalStateException("Project " + projectId + " of organization "
                         + organizationId + " has no GitHub repo provisioned");
             }
-            return installationRepository.findAll(organizationId, Pageable.ofSize(1))
-                    .map(Page::getContent)
-                    .map(installs -> {
-                        if (installs.isEmpty()) {
-                            throw new IllegalStateException(
-                                    "GitHub install for organization " + organizationId + " no longer exists");
-                        }
-                        return new RepoContext(project, installs.getFirst());
-                    });
+            return requireInstallation(project).map(install -> new RepoContext(project, install));
         });
+    }
+
+    // The project's organization must still have a GitHub install
+    private Future<GitHubAppInstallation> requireInstallation(Project project) {
+        if (project.getRepoId() == null) {
+            throw new IllegalStateException("Project " + project.getId() + " of organization "
+                    + project.getOrganizationId() + " has no GitHub repo provisioned");
+        }
+        return installationRepository.findAll(project.getOrganizationId(), Pageable.ofSize(1))
+                .map(Page::getContent)
+                .map(installs -> {
+                    if (installs.isEmpty()) {
+                        throw new IllegalStateException(
+                                "GitHub install for organization " + project.getOrganizationId() + " no longer exists");
+                    }
+                    return installs.getFirst();
+                });
     }
 
     private record RepoContext(Project project, GitHubAppInstallation install) {}

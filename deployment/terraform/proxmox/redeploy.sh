@@ -5,9 +5,9 @@
 #   redeploy.sh stage [--dry-run]         develop's newest build of Kinotic's images, its
 #                                         sha-<commit> tag, kinotic-frontend as this checkout
 #                                         has it, and the vm-manager vm_manager_version resolves to
-#   redeploy.sh production [--dry-run]    stage's release; then Summit 42 and the license key
-#                                         server, which production alone runs and which follow
-#                                         their own repositories
+#   redeploy.sh production [--dry-run]    stage's release; then the license key server, which
+#                                         production alone runs and which follows its own
+#                                         repository
 #
 #   --dry-run prints the decisions and changes nothing
 #
@@ -129,8 +129,15 @@ else
   echo "==> Images: $STACK runs Kinotic $deployed; replacing its servers and migration with $kinotic"
   # The marker is per vmid, so the migration's replacement would otherwise not run
   ssh "root@$HOST" "rm -f '$STATE/$(stack migration | python3 -c 'import sys, json; print(json.load(sys.stdin)["vm_id"])').ran'"
+  # One container at a time, each serving before the next is replaced, so a server with a second
+  # copy stays up throughout; a container's image is replaced with the first container that runs it
+  for name in $(stack rollout | python3 -c 'import sys, json; print(" ".join(json.load(sys.stdin)))'); do
+    echo "==> Replacing $name"
+    apply_for_stack -target="proxmox_virtual_environment_container.fleet[\"$name\"]" -target="proxmox_virtual_environment_file.manifest[\"$name\"]"
+    ssh "root@$HOST" "python3 /var/lib/vz/snippets/kinotic-apply-container.py '/var/lib/vz/snippets/kinotic-$name.manifest.json'"
+  done
   apply_for_stack
-  wait_for $(stack server_hostnames | python3 -c 'import sys, json; print(" ".join(h for n, h in json.load(sys.stdin).items() if n != "summit-42"))')
+  wait_for $(stack server_hostnames | python3 -c 'import sys, json; print(" ".join(json.load(sys.stdin).values()))')
 fi
 
 # ---- the portal and the system console -------------------------------------------------------
@@ -177,64 +184,21 @@ done
 
 [[ "$STACK" == production ]] || exit 0
 
-# ---- Summit 42's image and the license key server's ------------------------------------------
-# Neither is promoted from stage: each follows its own repository's default branch, by its tag's
-# digest on Docker Hub. The marker holds one "name=digest" word per image.
+# ---- The license key server's image ----------------------------------------------------------
+# Not promoted from stage: it follows its own repository's default branch, by its tag's digest on
+# Docker Hub. The marker holds one "name=digest" word per image.
 deployed_images="$(ssh "root@$HOST" "cat '$MARKER' 2>/dev/null || true")"
 deployed_digest() { tr ' ' '\n' <<<"$deployed_images" | sed -n "s/^$1=//p"; }
-wanted_images="" changed=() changed_hosts=() replace=()
-summit42_image="$(terraform -chdir="$HERE" output -json summit42_image | python3 -c 'import sys, json; print(json.load(sys.stdin) or "")')"
-if [[ -n "$summit42_image" ]]; then
-  digest="$(hub_digest "$summit42_image")"
-  wanted_images="summit-42=$digest"
-  if [[ "$digest" != "$(deployed_digest summit-42)" ]]; then
-    changed+=(summit-42)
-    changed_hosts+=("$(stack server_hostnames | python3 -c 'import sys, json; print(json.load(sys.stdin)["summit-42"])')")
-    replace+=(-replace='proxmox_oci_image.stack["summit-42"]' -replace='proxmox_virtual_environment_container.fleet["summit-42"]')
-  fi
-fi
 digest="$(hub_digest "kinoticai/license-key-server:$(out license_server_version)")"
-wanted_images="$wanted_images license-key-server=$digest"
-if [[ "$digest" != "$(deployed_digest license-key-server)" ]]; then
-  changed+=(license-key-server)
-  changed_hosts+=("$(azure license_server_hostnames | python3 -c 'import sys, json; print(json.load(sys.stdin)[0])')")
-  replace+=(-replace=proxmox_oci_image.license_key_server -replace='proxmox_virtual_environment_container.fleet["license-key-server"]')
-fi
-if (( ${#changed[@]} == 0 )); then
-  echo "==> Images: Summit 42 and the license key server are what the host runs"
+if [[ "$digest" == "$(deployed_digest license-key-server)" ]]; then
+  echo "==> Images: the license key server is what the host runs"
 elif $DRY_RUN; then
-  echo "==> Images: a new digest for ${changed[*]}; would replace their containers"
+  echo "==> Images: a new digest for the license key server; would replace its container"
 else
-  echo "==> Images: a new digest for ${changed[*]}; replacing their containers"
-  apply_for_stack "${replace[@]}"
+  echo "==> Images: a new digest for the license key server; replacing its container"
+  apply_for_stack -replace=proxmox_oci_image.license_key_server -replace='proxmox_virtual_environment_container.fleet["license-key-server"]'
   # A replaced container keeps its vmid, which the apply step does not treat as a change
-  ssh "root@$HOST" "python3 /var/lib/vz/snippets/kinotic-apply-container.py $(printf "'/var/lib/vz/snippets/kinotic-%s.manifest.json' " "${changed[@]}")"
-  wait_for "${changed_hosts[@]}"
-  ssh "root@$HOST" "echo '${wanted_images# }' > '$MARKER'"
-fi
-
-# ---- Summit 42's UI --------------------------------------------------------------------------
-summit42_hostname="$(azure summit42_hostname)"
-if [[ -n "$summit42_hostname" ]]; then
-  summit42_commit="$(git ls-remote https://github.com/kinotic-ai/summit-42 refs/heads/main | cut -f1)"
-  deployed_commit="$(curl -fsS --max-time 10 "https://$summit42_hostname/version.json" 2>/dev/null \
-    | python3 -c 'import sys, json; print(json.load(sys.stdin).get("commitSha", ""))' 2>/dev/null || true)"
-  if [[ "$summit42_commit" == "$deployed_commit" ]]; then
-    echo "==> Summit 42: $summit42_hostname serves summit-42 $summit42_commit"
-  elif $DRY_RUN; then
-    echo "==> Summit 42: main is $summit42_commit, $summit42_hostname serves ${deployed_commit:-nothing}; would build and deploy"
-  else
-    echo "==> Summit 42: main is $summit42_commit, $summit42_hostname serves ${deployed_commit:-nothing}; building"
-    checkout="$(mktemp -d)"
-    git clone -q --depth 1 https://github.com/kinotic-ai/summit-42 "$checkout"
-    (cd "$checkout/frontend" && bun install --frozen-lockfile && \
-      VITE_KINOTIC_HOST="$(azure api_hostname)" VITE_KINOTIC_PORT=443 VITE_KINOTIC_USE_SSL=true \
-      VITE_SUMMIT42_API_URL="https://$(azure summit42_api_hostname)" bun run build)
-    printf '{"commitSha":"%s"}\n' "$(git -C "$checkout" rev-parse HEAD)" > "$checkout/frontend/dist/version.json"
-    account="$(azure sites_storage_blob_endpoint | sed -E 's#https://([^.]+)\..*#\1#')"
-    az storage blob upload-batch --auth-mode login --account-name "$account" \
-      --destination sites --destination-path "$summit42_hostname" \
-      --source "$checkout/frontend/dist" --overwrite --only-show-errors --no-progress >/dev/null
-    rm -rf "$checkout"
-  fi
+  ssh "root@$HOST" "python3 /var/lib/vz/snippets/kinotic-apply-container.py /var/lib/vz/snippets/kinotic-license-key-server.manifest.json"
+  wait_for "$(azure license_server_hostnames | python3 -c 'import sys, json; print(json.load(sys.stdin)[0])')"
+  ssh "root@$HOST" "echo 'license-key-server=$digest' > '$MARKER'"
 fi

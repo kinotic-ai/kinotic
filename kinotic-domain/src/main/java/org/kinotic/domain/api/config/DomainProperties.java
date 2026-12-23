@@ -54,6 +54,12 @@ public class DomainProperties {
     private PublishedSitesProperties publishedSites = new PublishedSitesProperties();
 
     /**
+     * Settings of the User Specific Experience.
+     */
+    @Valid
+    private UseProperties use = new UseProperties();
+
+    /**
      * Base URL every application's API host is a label under, as a browser reaches it (scheme + domain + optional
      * port, no trailing slash): with {@code https://apps-api.kinotic.io}, application {@code orders} of organization
      * {@code acme} is served at {@code https://acme--orders.apps-api.kinotic.io}, which is also its OAuth issuer, the

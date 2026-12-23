@@ -26,6 +26,7 @@ public class KinoticTestComposeBoostrap {
 
     private static final int ELASTICSEARCH_PORT = 9200;
     private static final int LOKI_PORT = 3100;
+    private static final int MIMIR_PORT = 9009;
     private static final String PROJECT_NAME = "kinotic-test";
     // the label compose puts on every container, volume and network of a project, valued with the project's name
     private static final String COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
@@ -122,11 +123,20 @@ public class KinoticTestComposeBoostrap {
 
             boolean lokiReady = ContainerHealthChecker.waitForContainerHealth(
                 "loki",
-                () -> ContainerHealthChecker.isLokiReady("127.0.0.1", LOKI_PORT),
+                () -> ContainerHealthChecker.isGrafanaBackendReady("127.0.0.1", LOKI_PORT),
                 90, 2000
             );
             if (!lokiReady) {
                 throw new RuntimeException("loki failed to become ready");
+            }
+
+            boolean mimirReady = ContainerHealthChecker.waitForContainerHealth(
+                "mimir",
+                () -> ContainerHealthChecker.isGrafanaBackendReady("127.0.0.1", MIMIR_PORT),
+                90, 2000
+            );
+            if (!mimirReady) {
+                throw new RuntimeException("mimir failed to become ready");
             }
 
             synchronized (containerLock) {

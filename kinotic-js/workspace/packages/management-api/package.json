@@ -1,6 +1,6 @@
 {
   "name": "@kinotic-ai/management-api",
-  "version": "5.0.0-beta.89",
+  "version": "5.0.0-beta.100",
   "type": "module",
   "files": [
     "dist"
@@ -40,13 +40,14 @@
     "@kinotic-ai/core": "workspace:^"
   },
   "dependencies": {
+    "@kinotic-ai/app-api": "workspace:*",
     "@kinotic-ai/idl": "workspace:*",
     "@kinotic-ai/persistence": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@kinotic-ai/core": "workspace:*",
-    "@types/node": "^25.3.2",
+    "@types/node": "^26.6.12",
     "tslib": "^2.8.1",
     "typescript": "^5.9.3"
   }

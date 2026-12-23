@@ -56,6 +56,19 @@ export function groupSourceOf(applicationId?: string): GroupSource {
   return ret
 }
 
+/** What holding a role through a group gives its members, said under the group's Roles card. */
+export function groupRolesHint(group: Group | null, applicationId?: string): string {
+  let ret: string
+  if (!applicationId) {
+    ret = 'Every member holds these roles on the organization and everything inside it.'
+  } else if (group?.defaultGroup) {
+    ret = 'Every user joins this group when created, so these roles are what a new user starts with, each within their own tenant.'
+  } else {
+    ret = 'Every member holds these roles across the application, each within their own tenant.'
+  }
+  return ret
+}
+
 async function everyPage(pages: IterablePage<Group>): Promise<Group[]> {
   const groups: Group[] = []
   for await (const page of pages) {

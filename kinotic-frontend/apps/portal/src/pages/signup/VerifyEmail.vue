@@ -1,24 +1,33 @@
 <template>
-  <AuthPageShell>
-    <div class="login-form">
-      <!-- Password form -->
+  <SignUpModalShell :label="request.token ? 'Name your organization' : 'Something went wrong'">
+    <div v-if="!request.token" class="login-form">
+      <div class="text-center py-8">
+        <span class="login-status-icon pi pi-exclamation-triangle"></span>
+        <h2 class="signup-title">Something went wrong</h2>
+        <p class="mb-6 leading-normal">
+          Click Start over to try signing up again.
+        </p>
+        <Button label="Start over" class="login-submit" @click="$router.push('/signup')" />
+      </div>
+    </div>
+
+    <div v-else class="login-form">
       <div class="login-form__step">
-        <div class="text-center mb-6">
-          <span class="login-icon-badge">
-            <span class="pi pi-shield"></span>
-          </span>
-          <h2 class="text-2xl font-semibold mb-2 text-center leading-tight">Create your organization</h2>
-          <p class="mt-1 mb-6 leading-normal text-muted-color text-center">Enter your name, name your organization and set a password to finish.</p>
-        </div>
+        <h2 class="signup-title">Name your organization</h2>
+        <p class="login-form__subtitle">Add your name, a name for your organization, and a password.</p>
 
         <div class="login-field">
           <InputText
+            ref="displayNameInput"
             v-model="request.displayName"
             class="login-input"
             placeholder="Your name"
+            :invalid="errors.displayName !== null"
+            :aria-describedby="errors.displayName ? 'display-name-error' : undefined"
             @keyup.enter="focusOrgName"
           />
         </div>
+        <small v-if="errors.displayName" id="display-name-error" class="login-field-error">{{ errors.displayName }}</small>
 
         <div class="login-field">
           <InputText
@@ -26,9 +35,12 @@
             v-model="request.orgName"
             class="login-input"
             placeholder="Organization name"
+            :invalid="errors.orgName !== null"
+            :aria-describedby="errors.orgName ? 'org-name-error' : undefined"
             @keyup.enter="focusPassword"
           />
         </div>
+        <small v-if="errors.orgName" id="org-name-error" class="login-field-error">{{ errors.orgName }}</small>
 
         <SetPasswordFields
           ref="passwordFields"
@@ -36,66 +48,79 @@
           v-model:confirm="confirmPassword"
           @submit="handleSubmit"
         />
+        <small v-if="errors.password" class="login-field-error" role="alert">{{ errors.password }}</small>
 
+        <Message v-if="formError" severity="error" :closable="false" class="mb-4">{{ formError }}</Message>
         <Button
           label="Create organization"
           class="login-submit"
           :loading="loading"
-          :disabled="!canSubmit"
           @click="handleSubmit"
         />
       </div>
     </div>
-  </AuthPageShell>
+  </SignUpModalShell>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import { useToast } from 'primevue/usetoast'
+import Message from 'primevue/message'
 import type { SignUpCompleteRequest } from '@kinotic-ai/management-api'
 
-import { AuthPageShell } from '@kinotic-ai/frontend-common'
+import SignUpModalShell from '@/components/SignUpModalShell.vue'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
+import { collectAdAttribution } from '@/composables/useAdAttribution'
 import SetPasswordFields from '@/components/SetPasswordFields.vue'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { KINOTIC_UI } from '@/IKinoticUI'
 import { KinoticStates } from '@/states/index'
 import { type IUserState } from '@/states/IUserState'
 
-const toast = useToast()
 const { trackSignUp } = useSignUpAnalytics()
+
+// Looked up while the visitor fills in the form, and sent with the request that creates the organization so the
+// management server can report the sign-up to Meta; never rejects.
+const adAttribution = collectAdAttribution()
 const userState: IUserState = KinoticStates.getUserState()
 const route = useRoute()
 
 const request = ref<SignUpCompleteRequest>({
-  token: '',
+  token: (route.query.token as string) || '',
   displayName: '',
   orgName: '',
   password: '',
 })
 const confirmPassword = ref('')
 const loading = ref(false)
+// what is wrong with each field, found when the form is submitted
+const errors = reactive<{ displayName: string | null, orgName: string | null, password: string | null }>({
+  displayName: null,
+  orgName: null,
+  password: null,
+})
+// what the server or the network answered the last submit with
+const formError = ref<string | null>(null)
 
+const displayNameInput = ref<InstanceType<typeof InputText>>()
 const orgNameInput = ref<InstanceType<typeof InputText>>()
 const passwordFields = ref<InstanceType<typeof SetPasswordFields>>()
 
-const canSubmit = computed<boolean>(() => {
-  return !!request.value.displayName
-      && !!request.value.orgName
-      && !!request.value.password
-      && !!confirmPassword.value
-      && request.value.password === confirmPassword.value
-})
+watch(() => request.value.displayName, () => { errors.displayName = null; formError.value = null })
+watch(() => request.value.orgName, () => { errors.orgName = null; formError.value = null })
+watch([() => request.value.password, confirmPassword], () => { errors.password = null; formError.value = null })
 
 onMounted(() => {
-  request.value.token = (route.query.token as string) || ''
-  if (!request.value.token) {
-    displayAlert('No verification token provided.')
+  if (request.value.token) {
+    focusDisplayName()
   }
 })
+
+function focusDisplayName() {
+  (displayNameInput.value as any)?.$el?.focus()
+}
 
 function focusOrgName() {
   (orgNameInput.value as any)?.$el?.focus()
@@ -106,40 +131,31 @@ function focusPassword() {
 }
 
 async function handleSubmit() {
-  if (!request.value.token) {
-    displayAlert('No verification token provided.')
-    return
-  }
   request.value.displayName = request.value.displayName.trim()
-  if (!request.value.displayName) {
-    displayAlert('Your name is required')
-    return
-  }
   request.value.orgName = request.value.orgName.trim()
-  if (!request.value.orgName) {
-    displayAlert('Organization name is required')
-    return
-  }
-  if (!request.value.password) {
-    displayAlert('Password is required')
-    return
-  }
-  if (request.value.password !== confirmPassword.value) {
-    displayAlert('Passwords do not match')
+  errors.displayName = request.value.displayName ? null : 'Enter your name.'
+  errors.orgName = request.value.orgName ? null : 'Enter a name for your organization.'
+  errors.password = !request.value.password ? 'Enter a password.'
+                  : request.value.password !== confirmPassword.value ? 'The passwords don\'t match.' : null
+  if (errors.displayName || errors.orgName || errors.password) {
+    if (errors.displayName) focusDisplayName()
+    else if (errors.orgName) focusOrgName()
+    else focusPassword()
     return
   }
 
+  formError.value = null
   loading.value = true
   try {
     const response = await fetch(apiUrl('/api/auth/org/signup/complete'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify(request.value),
+      body: JSON.stringify({ ...request.value, adAttribution: await adAttribution }),
     })
 
     if (!response.ok) {
-      displayAlert(await readAuthError(response, 'Sign-up failed'))
+      formError.value = await readAuthError(response, 'Something went wrong. Try again.')
       return
     }
 
@@ -148,19 +164,9 @@ async function handleSubmit() {
     await userState.login()
     await KINOTIC_UI.navigate('/')
   } catch (error: unknown) {
-    displayAlert(error instanceof Error ? error.message : 'Sign-up failed')
+    formError.value = error instanceof Error ? error.message : 'Something went wrong. Try again.'
   } finally {
     loading.value = false
   }
-}
-
-
-function displayAlert(text: string) {
-  toast.add({
-    severity: 'error',
-    summary: 'Error',
-    detail: text,
-    life: 10000
-  })
 }
 </script>

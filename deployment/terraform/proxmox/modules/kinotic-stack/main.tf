@@ -1,8 +1,7 @@
 # ── One Kinotic stack ─────────────────────────────────────────────────────────
 # Everything a stack runs on its own: the Elasticsearch nodes, OpenFGA with its database, Loki,
-# Tempo and Mimir, the one-shot migration, the three servers, and Summit 42 when the stack's Azure
-# root enables it. The stack's Elasticsearch, OpenFGA, migration and servers live on its own
-# private network, behind the shared edge;
+# Tempo and Mimir, the one-shot migration and the three servers. The stack's Elasticsearch, OpenFGA,
+# migration and servers live on its own private network, behind the shared edge;
 # its stores live on the LAN, where its nodes reach them. This module creates nothing: the root
 # creates the containers, their images and the files they read from the maps it returns, together
 # with the containers every stack shares.
@@ -16,9 +15,13 @@ locals {
   private_gateway      = cidrhost(var.private_cidr, 1)
   es_ips               = [for i in range(length(var.es_data_dirs)) : cidrhost(var.private_cidr, 11 + i)]
   migration_private_ip = cidrhost(var.private_cidr, 21)
+  gitea_private_ip     = cidrhost(var.private_cidr, 27)
   config_root          = "${var.data_dir}/config"
   data_root            = "${var.data_dir}/data"
   compose_dir          = "${path.module}/../../../../docker-compose"
+
+  # The management server's private address and port, which Gitea's push webhooks are delivered to
+  management_webhook_address = "${cidrhost(var.private_cidr, 20)}:58503"
 
   # The cluster is healthy once every node has joined; the migration and the servers wait for it,
   # and the host reaches the private network directly
@@ -125,21 +128,33 @@ locals {
     KINOTIC_MANAGEMENTAPI_LOKIURL    = local.service_urls["http://loki:3100"]
     KINOTIC_MANAGEMENTAPI_TEMPOURL   = local.service_urls["http://tempo:3200"]
     KINOTIC_MANAGEMENTAPI_MIMIRURL   = local.service_urls["http://mimir:9009"]
-    # the Turnstile site the portal's find-my-organizations form presents; its secret is in secrets.yml
+    # the Turnstile site the portal's sign-up and find-my-organizations forms present; its secret is in secrets.yml
     KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY = var.azure.turnstile_site_key
   }
 
-  # The three servers, and Summit 42 when the stack's Azure root enables it, by image name. Each
-  # serves on its own port on the private network, behind the edge, under the hostnames its
-  # certificate carries, and adds what is its alone to the environment every server shares.
-  servers = merge({
+  # Where the management and system servers reach the stack's Gitea, which hosts the repositories of
+  # organizations that have not linked GitHub; its passwords are in each server's gitea.yml. Nothing
+  # outside the private network reaches Gitea: a person's Git client and a deployment's sync workload
+  # clone and push through the management server's /git, which checks the token each presents, one
+  # the system issued for that repository, and forwards to Gitea with a credential of its own.
+  gitea_env = {
+    KINOTIC_MANAGEMENTAPI_GITEA_APIURL             = "http://${local.gitea_private_ip}:3000"
+    KINOTIC_MANAGEMENTAPI_GITEA_WORKLOADGITBASEURL = "https://${var.azure.api_hostname}/git"
+    KINOTIC_MANAGEMENTAPI_GITEA_WEBHOOKBASEURL     = "https://${local.management_webhook_address}"
+  }
+
+  # The three servers, by image name. Each serves on its own port on the private network, behind the
+  # edge, under the hostnames its certificate carries, and adds what is its alone to the environment
+  # every server shares.
+  servers = {
     kinotic-server-management = {
       vm_id       = 121 + var.vmid_offset
       private_ip  = cidrhost(var.private_cidr, 20)
       port        = 58503
       hostnames   = [var.azure.api_hostname]
       description = "the organizations' API: the portal, the CLI, MCP hosts, the GitHub webhook"
-      env         = local.management_env
+      env         = merge(local.management_env, local.gitea_env)
+      second_copy = { vm_id = 128 + var.vmid_offset, private_ip = cidrhost(var.private_cidr, 28) }
     }
     kinotic-server-system = {
       vm_id       = 122 + var.vmid_offset
@@ -147,7 +162,7 @@ locals {
       port        = 58504
       hostnames   = [var.azure.system_api_hostname]
       description = "the system's own API: the system console, the nodes' vm-manager"
-      env = {
+      env = merge(local.gitea_env, {
         KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL = "https://${var.azure.system_api_hostname}"
         KINOTIC_SYSTEMSERVER_CONSOLEBASEURL    = "https://${var.azure.console_hostname}"
         # What a workload dials, by the name its certificate carries, and the one destination its
@@ -160,7 +175,7 @@ locals {
         KINOTIC_MANAGEMENTAPI_LOKIURL                      = local.service_urls["http://loki:3100"]
         KINOTIC_MANAGEMENTAPI_TEMPOURL                     = local.service_urls["http://tempo:3200"]
         KINOTIC_MANAGEMENTAPI_MIMIRURL                     = local.service_urls["http://mimir:9009"]
-      }
+      })
     }
     kinotic-server-app = {
       vm_id       = 123 + var.vmid_offset
@@ -172,41 +187,24 @@ locals {
         # the app server provisions no organization's record, and holds no DNS token to do it with
         KINOTIC_DOMAIN_PUBLISHEDSITES_CLOUDFLARE_ENABLED = "false"
       }
+      second_copy = { vm_id = 129 + var.vmid_offset, private_ip = cidrhost(var.private_cidr, 29) }
     }
-    },
-    # A member of the cluster that runs the management server's modules in process, so it reads the
-    # management server's secrets and takes its environment, with its own certificate. Its UI is on
-    # the sites Worker, which redeploy.sh uploads it to.
-    { for hostname in compact([try(var.azure.summit42_api_hostname, null)]) : "summit-42" => {
-      vm_id       = 125 + var.vmid_offset
-      private_ip  = cidrhost(var.private_cidr, 24)
-      port        = 8080
-      hostnames   = [hostname]
-      description = "the app builder's services and its email sign-up"
-      image       = "kinoticai/summit-42:${var.summit42_version}"
-      mounts = [
-        { volume = "${var.secrets_dir}/${var.name_prefix}kinotic-server-management", path = "/etc/kinotic", read_only = true },
-        { volume = "${var.secrets_dir}/${var.name_prefix}summit-42/certs", path = "/etc/summit-42/certs", read_only = true },
-      ]
-      env = merge(local.management_env, {
-        SUMMIT42_UIBASEURL = "https://${var.azure.summit42_hostname}"
-        # The management server's dev-server profile, which Summit 42's image does not carry
-        SPRING_CONFIG_IMPORT                                    = "optional:file:/etc/kinotic/secrets.yml"
-        KINOTIC_DOMAIN_SYSTEMSECRETS_JWTSIGNINGKEYSPATH         = "/etc/kinotic/platform-secrets/jwt-signing-keys"
-        KINOTIC_DOMAIN_SECRETSTORAGE_BACKEND                    = "AZURE"
-        KINOTIC_MANAGEMENTAPI_ENTITYDEFINITION_NUMBEROFSHARDS   = "1"
-        KINOTIC_MANAGEMENTAPI_ENTITYDEFINITION_NUMBEROFREPLICAS = "1"
-        SUMMIT42_SSL_ENABLED                                    = "true"
-        SUMMIT42_SSL_CERTPATH                                   = "/etc/summit-42/certs/fullchain.pem"
-        SUMMIT42_SSL_KEYPATH                                    = "/etc/summit-42/certs/privkey.pem"
-      })
-  } })
+  }
+
+  # Every container that runs a server, by its name without the stack's prefix: each server, and the
+  # second copy of each that has one when the stack runs them, named <server>-2. A copy runs its
+  # server's image with its secrets, certificate and environment, at an address of its own, so the
+  # edge sends its server's traffic to whichever copy is up.
+  server_instances = merge(
+    { for name, server in local.servers : name => merge(server, { server = name }) },
+    var.second_copies ? { for name, server in local.servers : "${name}-2" => merge(server, server.second_copy, { server = name }) if can(server.second_copy) } : {}
+  )
 
   # The stack's own images by container name: each server's, Kinotic's three tagged kinotic_version,
   # and kinotic-migration's. Another stack's file of the same image and tag is a different file, so
   # a prefixed stack names its own.
   kinotic_images = { for name, reference in merge(
-    { for name, server in local.servers : name => try(server.image, "kinoticai/${name}:${var.kinotic_version}") },
+    { for name, server in local.servers : name => "kinoticai/${name}:${var.kinotic_version}" },
     { kinotic-migration = "kinoticai/kinotic-migration:${var.kinotic_version}" }
     ) : "${var.name_prefix}${name}" => {
     reference = reference
@@ -241,7 +239,7 @@ locals {
 
       # The servers find each other over their private addresses and form one Ignite cluster
       KINOTIC_IGNITE_DISCOVERYTYPE  = "LOCAL"
-      KINOTIC_IGNITE_LOCALADDRESSES = join(",", [for server in local.servers : "${server.private_ip}:47500"])
+      KINOTIC_IGNITE_LOCALADDRESSES = join(",", [for server in local.server_instances : "${server.private_ip}:47500"])
 
       # No collector: the agent exports each signal to its store's OTLP endpoint, under the
       # system tenant, which is what the compose collector stamps on the servers' telemetry
@@ -264,10 +262,10 @@ locals {
       ))
   })
 
-  server_containers = { for name, server in local.servers : "${var.name_prefix}${name}" => {
+  server_containers = { for name, server in local.server_instances : "${var.name_prefix}${name}" => {
     vm_id         = server.vm_id
     description   = "${var.name_prefix}${name}: ${server.description}; on :${server.port} with TLS, behind the edge"
-    image         = "${var.name_prefix}${name}"
+    image         = "${var.name_prefix}${server.server}"
     cores         = var.sizing.server_cores
     memory        = var.sizing.server_memory_mb
     order         = 30
@@ -277,13 +275,13 @@ locals {
     # routes and source-NATs the rest, Azure and the stores on the LAN among it
     interfaces = [{ bridge = var.private_network, address = "${server.private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
     # secrets.yml, the JWT key set and the certificate, placed by sync-secrets.sh and certbot
-    mounts     = try(server.mounts, [{ volume = "${var.secrets_dir}/${var.name_prefix}${name}", path = "/etc/kinotic", read_only = true }])
+    mounts     = [{ volume = "${var.secrets_dir}/${var.name_prefix}${server.server}", path = "/etc/kinotic", read_only = true }]
     entrypoint = var.images.cnb.entrypoint
     image_env  = var.images.cnb.env
     env = merge(local.server_env, server.env, {
       KINOTIC_IGNITE_LOCALADDRESS = server.private_ip
-      OTEL_SERVICE_NAME           = "${var.name_prefix}${name}"
-      OTEL_RESOURCE_ATTRIBUTES    = "service.name=${var.name_prefix}${name},service.instance.id=${var.name_prefix}${name}-${server.vm_id}"
+      OTEL_SERVICE_NAME           = "${var.name_prefix}${server.server}"
+      OTEL_RESOURCE_ATTRIBUTES    = "service.name=${var.name_prefix}${server.server},service.instance.id=${var.name_prefix}${name}-${server.vm_id}"
     })
     secrets_env      = "${var.secrets_dir}/${var.name_prefix}kinotic-servers.env"
     files            = {}
@@ -293,12 +291,14 @@ locals {
     wait_for         = local.es_healthy
     verify           = null
     done_while       = null
-    timeout          = 300
+    # The server answers its health check over the name its certificate carries
+    ready   = "curl -sf --max-time 5 --resolve '${server.hostnames[0]}:${server.port}:${server.private_ip}' 'https://${server.hostnames[0]}:${server.port}/health' >/dev/null"
+    timeout = 300
   } }
 
   containers = merge(local.es_containers, local.server_containers, {
     "${var.name_prefix}openfga-db" = {
-      vm_id         = 113 + var.vmid_offset
+      vm_id         = 114 + var.vmid_offset
       description   = "Postgres: OpenFGA's database, the relationships of every authorization store"
       image         = "postgres"
       cores         = 2
@@ -493,6 +493,73 @@ locals {
       verify           = null
       done_while       = null
       timeout          = 300
+    }
+    "${var.name_prefix}gitea" = {
+      vm_id         = 113 + var.vmid_offset
+      description   = "Gitea: the repositories of the organizations that have not linked GitHub, on :3000 of the private network alone; the servers administer it and forward Git to it"
+      image         = "gitea"
+      cores         = 2
+      memory        = 1024
+      order         = 20
+      start_on_boot = true
+      run_once      = false
+      interfaces    = [{ bridge = var.private_network, address = "${local.gitea_private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
+      # The repositories and the SQLite database, and the app.ini Gitea completes with the secrets it
+      # generates on its first start, both kept across containers; kinotic-gitea-backup uploads a dump
+      # of them every night
+      mounts = [
+        { volume = "${local.data_root}/${var.name_prefix}gitea", path = "/var/lib/gitea", read_only = false },
+        { volume = "${local.data_root}/${var.name_prefix}gitea-config", path = "/etc/gitea", read_only = false },
+        { volume = "${local.config_root}/${var.name_prefix}gitea", path = "/etc/kinotic-gitea", read_only = true },
+      ]
+      entrypoint = var.images.gitea.entrypoint
+      image_env  = var.images.gitea.env
+      env = {
+        GITEA__security__INSTALL_LOCK        = "true"
+        GITEA__server__ROOT_URL              = "http://${local.gitea_private_ip}:3000/"
+        GITEA__server__DISABLE_SSH           = "true"
+        GITEA__service__DISABLE_REGISTRATION = "true"
+        GITEA__service__REQUIRE_SIGNIN_VIEW  = "true"
+        # Gitea hosts Git repositories and nothing else: no workflow of a pushed repository is ever
+        # queued for a runner, and no package registry is offered
+        GITEA__actions__ENABLED  = "false"
+        GITEA__packages__ENABLED = "false"
+        # git's receive.maxInputSize, in bytes: one push carries at most 500 MiB, which bounds how far
+        # past kinotic.managementApi.gitea.organizationStorageLimit an organization's last push takes it
+        GITEA__git_0X2E_config__receive_0X2E_maxInputSize = "524288000"
+        GITEA__database__DB_TYPE                          = "sqlite3"
+        # Webhooks may go only to the management server
+        GITEA__security__EGRESS_MODE       = "strict"
+        GITEA__security__ALLOWED_HOST_LIST = local.management_webhook_address
+        # Push webhooks go to the management server's private address, which its certificate, issued
+        # for its public hostname, does not name; the deliveries are HMAC-signed, and this network
+        # holds only the stack's own containers
+        GITEA__webhook__SKIP_TLS_VERIFY = "true"
+        KINOTIC_GITEA_ADMIN_USERNAME    = "kinotic_admin"
+      }
+      privileged_ports = false
+      # KINOTIC_GITEA_ADMIN_PASSWORD, the password the servers' gitea.yml holds
+      secrets_env = "${var.secrets_dir}/${var.name_prefix}gitea.env"
+      # compose.gitea.yml's command: the database is migrated and the administrator created before
+      # the server starts, so the servers' first request finds both
+      files = { "start.sh" = <<-EOT
+        set -e
+        # Gitea creates this with its first repository, and gitea dump fails without it
+        mkdir -p "$GITEA_WORK_DIR/git/repositories"
+        gitea -c "$GITEA_APP_INI" migrate
+        gitea -c "$GITEA_APP_INI" admin user list --admin | grep -q " $KINOTIC_GITEA_ADMIN_USERNAME " \
+          || gitea -c "$GITEA_APP_INI" admin user create --admin --must-change-password=false \
+               --username "$KINOTIC_GITEA_ADMIN_USERNAME" --password "$KINOTIC_GITEA_ADMIN_PASSWORD" \
+               --email "$KINOTIC_GITEA_ADMIN_USERNAME@kinotic.invalid"
+        exec gitea -c "$GITEA_APP_INI" web
+      EOT
+      }
+      uid        = 1000
+      gid        = 1000
+      wait_for   = null
+      verify     = "curl -sf http://${local.gitea_private_ip}:3000/api/healthz >/dev/null"
+      done_while = null
+      timeout    = 300
     }
     "${var.name_prefix}kinotic-migration" = {
       vm_id         = 120 + var.vmid_offset

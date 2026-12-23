@@ -6,8 +6,13 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
+import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.services.OrganizationScopedCrudService;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.idl.api.annotations.AuthzCheck;
 import org.kinotic.idl.api.annotations.AuthzResource;
 import org.kinotic.idl.api.annotations.AuthzUnchecked;
 import org.kinotic.idl.api.annotations.McpTool;
@@ -32,7 +37,8 @@ import java.util.List;
  * that have ended, which leaves the run of the delete as its record. The delete completes when
  * the job does and fails with the job's failure. A job that fails after it marked the application leaves it
  * marked, with whatever the job had not yet deleted; deleting it again continues. A delete made while the
- * job runs for the application is refused.
+ * job runs for the application is refused. {@link #startDelete} starts the same job and answers with its run
+ * while it executes.
  */
 @Publish
 @McpTool
@@ -118,5 +124,51 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * @return the providers; fails when the id names no application in the caller's organization
      */
     Future<List<ApplicationLoginProvider>> getLoginMethods(String applicationId);
+
+    /**
+     * Makes the given application's login take an email and a password, replacing the email and password sign-in it
+     * offered before, so {@link #getLoginMethods(String)} lists it as a provider of type {@code PASSWORD}.
+     *
+     * @param applicationId the id of the application
+     * @param signUp        whether a new person may sign up with an email and a password, verified by a link sent to
+     *                      the email. Each new user gets a tenant of its own from the system where it manages the
+     *                      application's tenants ({@link TenantManagement#SYSTEM}), and otherwise founds the tenant
+     *                      of the company it names
+     * @return the application's email and password sign-in as saved; fails when the id names no application in the
+     *         caller's organization
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_ACCESS, resourceId = "{applicationId}")
+    Future<PasswordConfiguration> savePasswordLogin(String applicationId, boolean signUp);
+
+    /**
+     * Makes the given application's login offer a sign-in with {@code provider} through Kinotic's own registration
+     * with the provider, which needs no client of the organization's own, so {@link #getLoginMethods(String)} lists
+     * it as a provider of type {@code OIDC}. The new provider is enabled, and named as Kinotic's registration is
+     * (Google, Microsoft). An application that already has a provider of that kind keeps it as it is, whichever
+     * registration it signs in through and whether enabled or not.
+     *
+     * @param applicationId the id of the application
+     * @param provider      one of the kinds {@code OwnedOidcConfigurationService.findManagedProviders()} lists
+     * @param signUp        whether a person the provider verifies who has no user yet becomes one on their first
+     *                      sign-in, in a tenant of its own where the system manages the application's tenants
+     *                      ({@link TenantManagement#SYSTEM}), and otherwise in the tenant it founds for the company
+     *                      the sign-in names
+     * @return the provider created, or the application's existing provider of that kind; fails when the id names no
+     *         application in the caller's organization, or Kinotic holds no registration with {@code provider}
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_ACCESS, resourceId = "{applicationId}")
+    Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp);
+
+    /**
+     * Starts the job that deletes the application, as {@link #deleteById} does, and answers once the run and its
+     * tasks are recorded, while the job executes. The run is followed through {@link JobMonitoringService}, and its
+     * outcome is the delete's.
+     *
+     * @param id the id of the application to delete
+     * @return the run deleting the application, or null when the caller's organization has no application with the
+     *         id; fails while a run is deleting the application
+     */
+    @AuthzCheck(permission = AuthzConstants.CAN_DELETE)
+    Future<JobRun> startDelete(String id);
 
 }

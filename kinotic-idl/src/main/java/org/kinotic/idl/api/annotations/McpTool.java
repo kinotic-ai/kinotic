@@ -14,7 +14,11 @@ import java.lang.annotation.Target;
  * A tool's title is the service's title followed by the function's: the annotation on the interface sets the
  * first, the one on the method sets the second. The description and hints are read from the method only.
  * Anything the method leaves empty comes from the function itself: its name becomes its half of the title,
- * its Javadoc becomes the description, and the words in its name become the hints.
+ * its Javadoc becomes the description, and when the method sets no hint, the words in its name become the
+ * hints.
+ *
+ * A tool call names no instance of a scoped service, so on a service published per instance only a function
+ * annotated {@code @ScopeOptional}, which any instance answers, can be a tool.
  *
  * Use {@link McpToolInfo} to describe a function without exposing it. Both annotations are inherited, so a
  * base interface such as a CRUD contract can describe functions that only its subtypes expose.
@@ -42,11 +46,12 @@ public @interface McpTool {
     String title() default "";
 
     /**
-     * Indicates the tool does not modify its environment. All four hints are read together from the
-     * method's annotation, exactly as it writes them. A function with no annotation of its own is hinted by
-     * the words in its name instead: {@code save} or {@code delete} make it destructive and idempotent, a
-     * name ending in {@code IfNotExist} makes it idempotent, {@code create} or {@code send} leave all three
-     * false, and a name that only reads ({@code find}, {@code get}, {@code peopleCount}) makes it read-only.
+     * Indicates the tool does not modify its environment. An annotation that sets any of the four hints
+     * gives all four exactly as it writes them, so a hint it leaves out is false. One that sets none leaves
+     * them to the function's {@link McpToolInfo} when that sets one, and otherwise to the words in the
+     * function's name: {@code save} or {@code delete} make it destructive and idempotent, a name ending in
+     * {@code IfNotExist} makes it idempotent, {@code create} or {@code send} leave all three false, and a
+     * name that only reads ({@code find}, {@code get}, {@code peopleCount}) makes it read-only.
      */
     boolean readOnlyHint() default false;
 

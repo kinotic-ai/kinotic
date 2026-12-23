@@ -73,6 +73,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
 
     private final KinoticSystemApiProperties orchestratorProperties;
     private final VmNodeRepository vmNodeRepository;
+    private final PlacementAlertRecorder placementAlertRecorder;
     private final WorkloadRepository workloadRepository;
     private final EventBusService eventBusService;
     private final RelationshipService relationships;
@@ -99,6 +100,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 .compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "registration"))
                 // the node is on the system in the graph, so a grant made there reaches it
                 .compose(v -> relationships.ensure(AuthzStoreService.SYSTEM, List.of(containment(nodeId))))
+                // looked at once the node is taking workloads, which the room it reported waits on
+                .onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
                 .compose(v -> vmNodeRepository.findById(nodeId));
     }
 
@@ -190,6 +193,10 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                             written = written.compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "heartbeat")
                                                                        .mapEmpty());
                         }
+                        if (reportChanged || marked) {
+                            // the node may be taking workloads again, with room a refused one waits on
+                            written = written.onSuccess(v -> placementAlertRecorder.roomChanged(nodeId));
+                        }
                         ret = written.compose(v -> reportChanged || marked
                                 ? vmNodeRepository.findById(nodeId)
                                 : Future.succeededFuture(node.setLastSeen(new Date()).setHealthMessage(message)));
@@ -272,7 +279,9 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         Future<Void> ret;
         if (report.getStatus().isComplete()) {
             ret = workloadRepository.endRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
-                                 .compose(ended -> ended ? vmNodeRepository.releaseSync(nodeId, workload) : Future.succeededFuture());
+                                 .compose(ended -> ended
+                                         ? vmNodeRepository.releaseSync(nodeId, workload).onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
+                                         : Future.succeededFuture());
         } else {
             ret = workloadRepository.updateRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
                                  .mapEmpty();
@@ -417,6 +426,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 })
                 // the graph before the record: a removal that fails leaves the record for the master to try again
                 .compose(v -> released(nodeId))
+                .compose(v -> placementAlertRecorder.clearForRemovedNode(nodeId))
                 .compose(v -> vmNodeRepository.deleteByIdSync(nodeId))
                 .map(Requeue.NONE));
     }

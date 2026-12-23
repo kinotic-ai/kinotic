@@ -21,9 +21,16 @@ servers:
     # URLs of its API and the portal are kinotic.managementApi.apiBaseUrl and kinotic.domain.portalBaseUrl below
     managementServer:
       # kinotic.managementServer.turnstile.siteKey: the Cloudflare Turnstile site the portal's
-      # find-my-organizations form presents; its secret is mounted with turnstile set below
+      # sign-up and find-my-organizations forms present; its secret is mounted with turnstile set below
       turnstile:
         siteKey: ""
+      # kinotic.managementServer.metaConversions.*: reports each new organization to Meta's Conversions API
+      # as a Lead event, and its first deployment as a
+      # CompleteRegistration, while the system's kinotic.cloud feature flag is on; nothing is sent without
+      # the dataset id and the access token, which is mounted with metaConversions set below
+      metaConversions:
+        # the Meta Pixel's id, which is also its dataset's
+        datasetId: ""
     # The Secret holding this server's certificate when tls.enabled
     tlsSecretName: kinotic-server-management-tls
     # Mounts the system GitHub App's private key and webhook secret, which a server loading
@@ -33,8 +40,11 @@ servers:
     # record when an organization signs up
     cloudflareDns: true
     # Mounts the Turnstile site's secret key, with which this server verifies the token each
-    # find-my-organizations request carries
+    # sign-up and find-my-organizations request carries
     turnstile: true
+    # Mounts the Meta Conversions API access token; requires the Key Vault secret named by
+    # systemSecrets.objects.metaConversionsAccessToken to exist
+    metaConversions: false
     service:
       type: ClusterIP
     resources: {}
@@ -60,6 +70,10 @@ servers:
     githubApp: true
     # the system server creates an organization's sites record before its first site is published
     cloudflareDns: true
+    # Mounts the HubSpot service key, with which this server's hubspot-contact-sync job
+    # sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
+    # flag is on; requires the Key Vault secret named by systemSecrets.objects.hubSpotAccessToken to exist
+    hubSpot: false
     service:
       type: ClusterIP
     resources: {}
@@ -117,6 +131,27 @@ kinotic:
     # kinotic.domain.portalBaseUrl: the portal (no trailing slash), where the management server's
     # browser flows return and where the emailed verification and invite links open
     portalBaseUrl: "http://localhost:9090"
+    # kinotic.domain.use.* — the User Specific Experience
+    use:
+      # The most messages one member of an organization may send Kin in its portal on one
+      # UTC day. Empty sets no limit, which suits an installation whose own LLM account
+      # pays for its users.
+      memberDailyMessageLimit:
+      # The most messages the users of all of one organization's applications may send Kin
+      # together on one UTC day. Empty sets no limit.
+      applicationDailyMessageLimit:
+      # kinotic.domain.use.build.* — what the installation spends on Kin building applications
+      build:
+        # The US dollars all organizations together may spend on builds in one week. Empty sets
+        # no budget, which suits an installation whose organizations pay for their own builds.
+        weeklyBudget:
+        # The US dollars of builds each organization may spend in one week whatever the others spend
+        organizationWeeklyGuarantee:
+        # The prices of the model that builds, in US dollars per million tokens
+        inputTokenPrice:
+        cacheReadTokenPrice:
+        cacheWriteTokenPrice:
+        outputTokenPrice:
     # kinotic.domain.email.* — outbound mail via Azure Communication Services
     email:
       # When false, no email is sent and every link a person must open (sign-up verification,
@@ -193,8 +228,16 @@ systemSecrets:
     # server creates an organization's sites record at sign-up, the system server before its first publish
     cloudflareDnsApiToken: kinotic-cloudflare-dns-api-token
     # kinotic.managementServer.turnstile.secretKey, on a server with turnstile set: the management server
-    # verifies the token the portal's find-my-organizations form earns from the Turnstile site
+    # verifies the token the portal's sign-up and find-my-organizations forms earn from the Turnstile site
     turnstileSecretKey: kinotic-turnstile-secret-key
+    # kinotic.managementServer.metaConversions.accessToken, on a server with metaConversions set: the
+    # management server reports new organizations to Meta's Conversions API with it. Not created by
+    # Terraform; add it to the vault by hand (az keyvault secret set) before setting metaConversions
+    metaConversionsAccessToken: kinotic-meta-conversions-access-token
+    # kinotic.systemApi.hubSpot.accessToken, on a server with hubSpot set: the system server sends every
+    # organization's members to HubSpot as leads with it. Not created by Terraform; add it to the vault
+    # by hand (az keyvault secret set) before setting hubSpot
+    hubSpotAccessToken: kinotic-hubspot-access-token
 
 # OIDC client secrets are now resolved at runtime by SecretReferenceResolver — Azure Key
 # Vault in production (kinotic.domain.secretStorage.azure.vaultUrl) or KINOTIC_AKV_<sanitizedName>

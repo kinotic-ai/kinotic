@@ -1,0 +1,28 @@
+{
+  "name": "kinotic",
+  "version": "0.7.18",
+  "description": "Build Kinotic applications with Claude: onboard onto Kinotic OS, create apps and projects through the Kinotic MCP server, and develop, deploy, and run entities, services, and frontends",
+  "author": {
+    "name": "Kinotic AI",
+    "url": "https://kinotic.ai"
+  },
+  "homepage": "https://kinotic.ai",
+  "repository": "https://github.com/kinotic-ai/agent-plugin",
+  "license": "Apache-2.0",
+  "privacyPolicyUrl": "https://kinotic.ai/privacy",
+  "icon": "./.claude-plugin/icon.png",
+  "keywords": [
+    "kinotic",
+    "typescript",
+    "bun",
+    "persistence",
+    "microservices",
+    "deployment"
+  ],
+  "mcpServers": {
+    "kinotic-os": {
+      "type": "http",
+      "url": "https://api.kinotic.ai/mcp"
+    }
+  }
+}

@@ -124,6 +124,12 @@ public class Workload implements Watched {
     private Integer exitCode;
 
     /**
+     * Why the workload's run failed, as the workload reported it before it exited, or null when it
+     * reported none.
+     */
+    private String failureReason;
+
+    /**
      * What the platform keeps on this workload beside the node's own report: what it inferred, such
      * as the node falling silent while the run was live, and the deployment the workload belongs to.
      */

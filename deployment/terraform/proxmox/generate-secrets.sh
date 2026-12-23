@@ -17,7 +17,8 @@
 #                                             server; the org and system servers', which load the
 #                                             GitHub module, also the GitHub App's private key and
 #                                             webhook secret; the org server's also the Turnstile
-#                                             site's secret key
+#                                             site's secret key and the Meta Conversions API's
+#                                             dataset id and access token
 #   kinotic-<org|system|app>-server/platform-secrets/jwt-signing-keys
 #                                             the server's own JWT key set: an activeKeyId and
 #                                             a keys list, so a key can be added at migration
@@ -77,14 +78,25 @@ turnstile_yaml="  managementServer:
     turnstile:
       # The portal's Turnstile site's secret key: terraform output -raw turnstile_secret_key, in
       # deployment/terraform/azure/dev-server
-      secretKey: \"\""
+      secretKey: \"\"
+    metaConversions:
+      # Reports each new organization and its first deployment to Meta's Conversions API while the
+      # system's kinotic.cloud feature flag is on. Set the Meta Pixel's id as datasetId and the access
+      # token from Events Manager (Settings, Conversions API)
+      datasetId: \"\"
+      accessToken: \"\""
+hubspot_yaml="  systemApi:
+    hubSpot:
+      # Sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
+      # flag is on. Set a HubSpot service key that may write contacts
+      accessToken: \"\""
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
   printf '{"activeKeyId":"v1","keys":[{"id":"v1","key":"%s"}]}\n' "$(key)" \
     | "$FILES" put "$PREFIX$server/platform-secrets/jwt-signing-keys"
 done
 printf '%s\n' "$master_key_yaml" "$github_yaml" "$turnstile_yaml" | "$FILES" put "${PREFIX}kinotic-server-management/secrets.yml"
-printf '%s\n' "$master_key_yaml" "$github_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
+printf '%s\n' "$master_key_yaml" "$github_yaml" "$hubspot_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
 printf '%s\n' "$master_key_yaml" | "$FILES" put "${PREFIX}kinotic-server-app/secrets.yml"
 
 "$FILES" put "${PREFIX}kinotic-servers.env" <<ENV

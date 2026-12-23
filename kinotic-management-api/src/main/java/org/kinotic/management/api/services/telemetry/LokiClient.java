@@ -4,6 +4,8 @@ import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import reactor.core.publisher.Flux;
 
+import java.time.Instant;
+
 /**
  * Transport to the Loki HTTP API: historical {@code query_range} requests, live {@code tail} over a
  * WebSocket, and {@code delete} requests. Responses are returned as raw {@link Buffer}s for passthrough
@@ -16,12 +18,12 @@ public interface LokiClient {
      *
      * @param tenant the Loki tenant ({@code X-Scope-OrgID})
      * @param query  the LogQL query selecting the log streams to return
-     * @param start  start of the time range, epoch milliseconds (inclusive)
-     * @param end    end of the time range, epoch milliseconds (exclusive)
+     * @param start  start of the time range (inclusive), to the nanosecond
+     * @param end    end of the time range (exclusive), to the nanosecond
      * @param limit  maximum number of log entries to return
      * @return a {@link Future} of the raw Loki response body
      */
-    Future<Buffer> queryRange(String tenant, String query, long start, long end, int limit);
+    Future<Buffer> queryRange(String tenant, String query, Instant start, Instant end, int limit);
 
     /**
      * Opens a Loki {@code tail} WebSocket and emits each tail frame's raw bytes: first the entries from

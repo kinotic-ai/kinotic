@@ -3,6 +3,9 @@ import DocusApp from 'docus/app/app.vue'
 import { CONSENT_COOKIE } from '~/utils/consent'
 
 const consent = useCookieConsent()
+const route = useRoute()
+// The marketing site's pages render the cookie dialog themselves (SiteCookieDialog), in the site's design.
+const siteLayout = computed(() => route.meta.layout === 'site')
 
 // Every prerendered page carries the open banner. This inline script runs before first paint
 // and hides it for a visitor with a saved choice, until loadSavedChoice has closed it.
@@ -25,7 +28,7 @@ onMounted(async () => {
 <template>
   <DocusApp />
   <CookieConsent
-    v-if="consent.visible.value"
+    v-if="consent.visible.value && !siteLayout"
     data-cookie-consent
     :current="consent.current.value"
     @save="consent.save"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { trackClarityEvent } from '~/utils/clarity'
 import { trackGoogleAnalyticsEvent } from '~/utils/googleAnalytics'
+import { trackMetaPixelCustomEvent } from '~/utils/metaPixel'
 
 /**
  * The Kinotic Cloud beta call to action: a button that opens sign-up on the Kinotic Cloud portal and
@@ -17,6 +18,7 @@ const EVENT_NAME = 'cloud_beta_cta_clicked'
 function trackClick() {
   trackGoogleAnalyticsEvent(EVENT_NAME, { placement: props.placement })
   trackClarityEvent(EVENT_NAME, { cloud_beta_cta_placement: props.placement })
+  trackMetaPixelCustomEvent('StartFreeBeta', { placement: props.placement })
 }
 </script>
 

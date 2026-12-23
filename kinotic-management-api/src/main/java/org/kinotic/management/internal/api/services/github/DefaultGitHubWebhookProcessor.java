@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.event.EventService;
 import org.kinotic.management.api.model.github.GitHubWebhookEvent;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
 import org.kinotic.management.api.model.RepositoryConnectionStatus;
 import org.kinotic.management.api.repositories.ProjectRepository;
@@ -110,7 +111,7 @@ public class DefaultGitHubWebhookProcessor implements GitHubWebhookProcessor {
     }
 
     private Future<Void> markDisconnected(String repoFullName) {
-        return projectRepository.findByRepoFullName(repoFullName)
+        return findByRepo(RepoHostType.GITHUB, repoFullName)
                 .compose(projects -> {
                     if (projects.isEmpty()) {
                         log.debug("Installation lost access to {}; no Kinotic project backed by it", repoFullName);
@@ -135,7 +136,7 @@ public class DefaultGitHubWebhookProcessor implements GitHubWebhookProcessor {
         if (event.getRepoFullName() == null || commitSha == null) {
             ret = Future.succeededFuture();
         } else {
-            ret = projectRepository.findByRepoFullName(event.getRepoFullName())
+            ret = findByRepo(event.getRepoHost(), event.getRepoFullName())
                     .compose(projects -> {
                         if (projects.isEmpty()) {
                             log.debug("No Kinotic project for repo {}; dropping the push of {}", event.getRepoFullName(), commitSha);
@@ -150,6 +151,12 @@ public class DefaultGitHubWebhookProcessor implements GitHubWebhookProcessor {
                     });
         }
         return ret;
+    }
+
+    // The same full name can name a GitHub repository and a Gitea one, so a delivery reaches only the projects on its host
+    private Future<List<Project>> findByRepo(RepoHostType repoHost, String repoFullName) {
+        return projectRepository.findByRepoFullName(repoFullName)
+                                .map(projects -> projects.stream().filter(project -> project.getRepoHost() == repoHost).toList());
     }
 
     // The commit a push to the default branch delivered, or null for any other delivery: another

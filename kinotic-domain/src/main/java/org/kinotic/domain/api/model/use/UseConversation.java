@@ -11,8 +11,9 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * One conversation between a user of an application and the Kinotic assistant of the User Specific Experience.
- * A conversation belongs to the user who started it, and only that user reads or continues it.
+ * One conversation between a user and Kin, the assistant of the User Specific Experience. A conversation belongs
+ * to the user who started it, and only that user continues it. No other user reads it; a conversation in which an
+ * application is built is also read by the system's reviewers.
  */
 @Getter
 @Setter
@@ -24,6 +25,9 @@ public class UseConversation implements ApplicationScoped<String> {
 
     private String organizationId;
 
+    /**
+     * The application the user is signed in to, or null for a member of the organization itself.
+     */
     private String applicationId;
 
     /**

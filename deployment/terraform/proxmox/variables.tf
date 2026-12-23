@@ -60,7 +60,7 @@ variable "private_network" {
 }
 
 variable "private_cidr" {
-  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, Summit 42 .24, the license key server .25 and its database .26"
+  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, the second copies .28 and .29, the license key server .25 and its database .26"
   type        = string
   default     = "10.10.0.0/24"
 }
@@ -132,15 +132,9 @@ variable "kinotic_version" {
   default     = "5.0.0-SNAPSHOT"
 }
 
-variable "summit42_version" {
-  description = "Tag of Summit 42's image, which production runs (the dev-server Azure root's settings)"
-  type        = string
-  default     = "0.1.0-SNAPSHOT"
-}
-
 variable "elasticsearch_version" {
   type    = string
-  default = "9.5.1"
+  default = "9.6.0"
 }
 
 variable "loki_version" {
@@ -174,6 +168,12 @@ variable "curl_version" {
   description = "The curl image the one-shot store creation runs; the tag compose.openfga.yml runs"
   type        = string
   default     = "8.17.0"
+}
+
+variable "gitea_version" {
+  description = "Each stack's Gitea, which hosts the repositories of organizations that have not linked GitHub; the rootless image compose.gitea.yml runs"
+  type        = string
+  default     = "28.2.0-rootless"
 }
 
 variable "postgres_version" {

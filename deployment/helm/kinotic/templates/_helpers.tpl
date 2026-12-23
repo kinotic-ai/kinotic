@@ -42,7 +42,8 @@ The files a server's system-secrets volume holds, as a YAML list of the Key Vaul
 comes from and the file name it is mounted as: the server's own JWT key set, and
 the properties Spring imports from the directory as a config tree, each file named after the
 property it sets. The GitHub App's secrets go only to a server with githubApp set, the Turnstile
-site's secret only to one with turnstile set.
+site's secret only to one with turnstile set, the Meta Conversions API access token only to one with
+metaConversions set, the HubSpot access token only to one with hubSpot set.
 Takes (dict "name" <server key> "server" <server values> "root" $).
 */}}
 {{- define "kinotic.systemSecretFiles" -}}
@@ -64,6 +65,14 @@ Takes (dict "name" <server key> "server" <server values> "root" $).
 {{- if .server.turnstile }}
 - object: {{ $objects.turnstileSecretKey }}
   path: kinotic.managementServer.turnstile.secretKey
+{{- end }}
+{{- if .server.metaConversions }}
+- object: {{ $objects.metaConversionsAccessToken }}
+  path: kinotic.managementServer.metaConversions.accessToken
+{{- end }}
+{{- if .server.hubSpot }}
+- object: {{ $objects.hubSpotAccessToken }}
+  path: kinotic.systemApi.hubSpot.accessToken
 {{- end }}
 {{- end -}}
 
@@ -89,9 +98,23 @@ KINOTIC_APIGATEWAY_STOMPPORT: "{{ $server.gatewayPort }}"
 # ── Public URLs + email ───────────────────────────────────
 KINOTIC_DOMAIN_APPAPIBASEURL: "{{ $root.Values.kinotic.domain.appApiBaseUrl }}"
 KINOTIC_DOMAIN_PORTALBASEURL: "{{ $root.Values.kinotic.domain.portalBaseUrl }}"
+{{- with $root.Values.kinotic.domain.use.memberDailyMessageLimit }}
+KINOTIC_DOMAIN_USE_MEMBERDAILYMESSAGELIMIT: "{{ . }}"
+{{- end }}
+{{- with $root.Values.kinotic.domain.use.applicationDailyMessageLimit }}
+KINOTIC_DOMAIN_USE_APPLICATIONDAILYMESSAGELIMIT: "{{ . }}"
+{{- end }}
+{{- range $name, $value := $root.Values.kinotic.domain.use.build }}
+{{- if not (kindIs "invalid" $value) }}
+KINOTIC_DOMAIN_USE_BUILD_{{ upper $name }}: "{{ $value }}"
+{{- end }}
+{{- end }}
 {{- with $server.managementServer }}
 {{- with .turnstile }}
 KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY: "{{ .siteKey }}"
+{{- end }}
+{{- with .metaConversions }}
+KINOTIC_MANAGEMENTSERVER_METACONVERSIONS_DATASETID: "{{ .datasetId }}"
 {{- end }}
 {{- end }}
 {{- with $server.systemServer }}

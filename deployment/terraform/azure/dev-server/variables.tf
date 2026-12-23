@@ -35,7 +35,7 @@ variable "console_label" {
 }
 
 variable "trusted_ui_hostnames" {
-  description = "Hostnames of the UIs built on Kinotic beside the portal and Summit 42 that the management server accepts CORS requests from and returns its sign-in, sign-up and invitation flows to"
+  description = "Hostnames of the UIs built on Kinotic beside the portal that the management server accepts CORS requests from and returns its sign-in, sign-up and invitation flows to"
   type        = list(string)
   default     = []
 }

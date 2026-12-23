@@ -44,6 +44,22 @@ public class ProjectRepository extends AbstractApplicationScopedRepository<Proje
         });
     }
 
+    /**
+     * The guard for writes that name both an application and one of its projects: fails with an
+     * {@link IllegalArgumentException} when application {@code applicationId} of the organization has no project
+     * {@code projectId}, and with an {@link IllegalStateException} when the project is being deleted.
+     */
+    public Future<Void> requireOfApplication(String projectId, String applicationId, String orgId) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        return findById(projectId, orgId).map(project -> {
+            // one refusal for a missing project and another application's, so it names no project the caller cannot reach
+            Validate.isTrue(project != null && project.getApplicationId().equals(applicationId),
+                            "No project of application %s has id %s", applicationId, projectId);
+            Validate.validState(!project.isDeleting(), "Project %s is being deleted", projectId);
+            return null;
+        });
+    }
+
     public Future<List<Project>> findByRepoFullName(String repoFullName) {
         return findAll(Pageable.ofSize(50),
                        b -> b.query(termFilter("repoFullName", repoFullName)))

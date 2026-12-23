@@ -2,6 +2,7 @@ package org.kinotic.domain.api.services.security;
 
 import io.vertx.core.Future;
 import org.kinotic.authz.api.model.Grant;
+import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.core.api.crud.IdentifiableCrudService;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -137,6 +138,12 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
      * a provider alone a password as well.
      */
     Future<Void> setPassword(String identityId, String password);
+
+    /** Records that user {@code identityId} signed in now, as its {@code lastSignedIn}. */
+    Future<Void> recordSignIn(String identityId);
+
+    /** Counts the identities of organization {@code organizationId} and finds when its users last signed in. */
+    Future<OrganizationIdentitySummary> summarizeOrganization(String organizationId);
 
     /** The system users. */
     Future<Page<SystemParticipantIdentity>> findSystemUsers(Pageable pageable);

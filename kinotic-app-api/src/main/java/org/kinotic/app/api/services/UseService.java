@@ -3,10 +3,10 @@ package org.kinotic.app.api.services;
 import java.util.List;
 import io.vertx.core.Future;
 import org.kinotic.domain.api.model.use.UseConversation;
-import org.kinotic.app.api.model.use.UseEvent;
+import org.kinotic.domain.api.model.use.UseEvent;
 import org.kinotic.domain.api.model.use.UsePreference;
-import org.kinotic.app.api.model.use.UseViewInfo;
-import org.kinotic.app.api.model.use.UseEventType;
+import org.kinotic.domain.api.model.use.UseViewInfo;
+import org.kinotic.domain.api.model.use.UseEventType;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.annotations.Version;
 import org.kinotic.core.api.annotations.Zone;
@@ -18,7 +18,7 @@ import reactor.core.publisher.Flux;
 
 /**
  * The User Specific Experience of an application: the conversations a signed-in user of the application holds with
- * the Kinotic assistant. Every call acts for the calling user alone, who reads and continues only the conversations
+ * Kin, its assistant. Every call acts for the calling user alone, who reads and continues only the conversations
  * they started. Every call fails while the application does not offer the User Specific Experience, or no installed
  * Kinotic Enterprise License turns it on.
  */
@@ -57,10 +57,10 @@ public interface UseService {
     /**
      * Sends the user's message and streams the assistant's turn: its reply as {@link UseEventType#TEXT}
      * chunks, interleaved with what it is doing. The assistant calls the functions the application's services
-     * offer as tools, as the calling user. A function that only reads runs at once; before any other, the stream
-     * carries an {@link UseEventType#APPROVAL_REQUIRED} event and the turn waits, up to ten minutes, for
-     * {@link #decideApproval}. The turn runs to its end whether or not the stream is still subscribed, and records its reply in the
-     * conversation. The stream completes when the turn is over, and ends with an {@link UseEventType#ERROR}
+     * offer as tools, as the calling user. A function that only reads runs at once; before any other, the turn
+     * ends with an {@link UseEventType#APPROVAL_REQUIRED} event, and the reply waits in the conversation for
+     * {@link #decideApproval}, however long the user takes. The turn runs to its end whether or not the stream is
+     * still subscribed, and records its reply in the conversation. The stream completes when the turn is over, and ends with an {@link UseEventType#ERROR}
      * event when the turn fails or a turn of the conversation is already running.
      *
      * @param conversationId the id of a conversation of the calling user
@@ -80,15 +80,19 @@ public interface UseService {
     Flux<UseEvent> followRunningTurn(String conversationId);
 
     /**
-     * Approves or declines an action a running turn of the conversation waits on. A declined action is not taken,
-     * and the assistant is told the user declined it.
+     * Approves or declines the action the conversation's last reply waits on, and streams the turn that carries the
+     * reply on as {@link #chat} streams a turn. An approved action is taken first; a declined one is not taken, and
+     * the assistant is told the user declined it. A message sent in place of a decision ends the wait, and the
+     * action is not taken.
      *
      * @param conversationId the id of a conversation of the calling user
-     * @param approvalId     the id of the approval, from its {@link UseEventType#APPROVAL_REQUIRED} event
+     * @param approvalId     the id of the approval, from its {@link UseEventType#APPROVAL_REQUIRED} event or the
+     *                       conversation's last message
      * @param approved       whether the assistant may take the action
-     * @return a future that fails when no running turn of the conversation waits on the approval
+     * @return the turn's events, which end with an {@link UseEventType#ERROR} event when the conversation waits on
+     * no approval with the id
      */
-    Future<Void> decideApproval(String conversationId, String approvalId, boolean approved);
+    Flux<UseEvent> decideApproval(String conversationId, String approvalId, boolean approved);
 
     /**
      * Lists the views the assistant wrote for the calling user in the application, the most recently changed

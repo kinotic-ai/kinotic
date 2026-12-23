@@ -81,7 +81,7 @@
                 <div :class="ROW_CLASS">
                   <div>
                     <label for="app-use" :class="LABEL_CLASS">Offer the User Specific Experience</label>
-                    <p :class="HELP_CLASS">Lets each user of the application build views of their own with the Kinotic assistant. Turning it on takes a Kinotic Enterprise License.</p>
+                    <p :class="HELP_CLASS">Lets each user of the application build views of their own with Kin. Turning it on takes a Kinotic Enterprise License.</p>
                   </div>
                   <ToggleSwitch input-id="app-use" v-model="useEnabled" />
                 </div>

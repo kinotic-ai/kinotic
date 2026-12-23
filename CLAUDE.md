@@ -77,7 +77,7 @@ When bridging a `CompletableFuture` into Vert.x, always pass the context: `Futur
 
 ## MCP tools
 
-`@McpTool` on a `@Publish`ed service interface exposes every function as an MCP tool, and everything about each tool is derived: the title from the service and method names, the description from the method's Javadoc, and the behavior hints from the words in the method name (`find`/`get` → read-only, `save`/`delete` → destructive and idempotent, `create`/`send` → neither, `...IfNotExist` → idempotent). Don't add a method-level `@McpTool` that restates what derivation already produces — use one only to override a derivation that comes out wrong, e.g. `ProjectService.findByRepoFullName` retitles itself "Find by GitHub Repo", and `retryRepoInitialization` sets `openWorldHint` which no name can imply.
+`@McpTool` on a `@Publish`ed service interface exposes every function as an MCP tool, and everything about each tool is derived: the title from the service and method names, the description from the method's Javadoc, and the behavior hints from the words in the method name (`find`/`get` → read-only, `save`/`delete` → destructive and idempotent, `create`/`send` → neither, `...IfNotExist` → idempotent). A method-level `@McpTool` is what exposes a single function of a service that has no type-level one (`LogService.findWorkloadLog`), and a bare one still derives everything. Set a value on it only to override a derivation that comes out wrong, e.g. `ProjectService.findByRepoFullName` retitles itself "Find by GitHub Repo", `JobMonitoringService.findJobRun` sets `readOnlyHint` because its name reads "run" as a verb, and `retryRepoInitialization` sets `openWorldHint` which no name can imply. An annotation that sets any hint to `true` gives all four hints exactly as written, so one that overrides a hint also sets every other hint the function needs, including those its name implies, and one that overrides none sets no hint.
 
 ## Package Structure (Crucial!!)
 
@@ -89,6 +89,12 @@ Both Java and TypeScript modules follow the same layout convention. The rule is:
   - `internal/api/model/` — DTOs and value objects only used within this module
 
 The `internal/api/` structure mirrors `api/` for implementations. Example: `api/services/ITodoService` -> `internal/api/services/DefaultTodoService`. 
+
+A package holds only what its name says. A `services/` package holds services and nothing else. A type that only carries data (a record, a DTO, a parameter or result type of a service method) is a model and lives in a `model/` package, never beside the service that takes or returns it: `api/model/` when another module uses it, `internal/api/model/` when none does. An exception lives in `exceptions/` (`api/exceptions/`). The `ee` tree mirrors each of these (`api/ee/model/`, `api/ee/exceptions/`, `internal/api/ee/model/`). The package is always the one in the type's own module: a type is never moved to another module to find it a home when that would add a dependency.
+
+A model is a Data Transfer Object (Fowler, *Patterns of Enterprise Application Architecture*): it carries data and nothing else. What decides is what the type holds, never its Java kind, so a record that holds a client, a callback or another service is not a model. A type that holds live collaborators or behavior is a pattern object of the services that use it and shares their package: a Parameter Object or Context Object (Fowler; *Core J2EE Patterns*) that hands a service its collaborators, a Method Object or Command (Beck; GoF) that runs one operation and holds its state while it runs, a Strategy or Adapter (GoF) that a service calls through.
+
+Name a class for the pattern it implements, so that its name states its purpose. The codebase is built from the patterns a Java developer already knows (GoF, *Effective Java*, *Patterns of Enterprise Application Architecture*, the JDK's and Spring's own), and a class that implements one ends in that pattern's name: `Service`, `Repository`, `Factory`, `Builder`, `Adapter`, `Decorator`, `Proxy`, `Strategy`, `Command`, `Handler`, `Listener`, `Visitor`, and `Context` or `Parameters` for a Parameter Object. Where no pattern names the role, the suffix is the agent noun for what the class does (`Provisioner`, `Resolver`, `Orchestrator`). The bare name of the thing a class manages or carries is the name of a model, never of a service or of a pattern object, and a role a pattern already names is never given a coined name.
 
 When creating code to store data, call it a Repository, not a Store. If there is advanced logic needed outside of CRUD, create a Service that delegates to the Repository.
 
@@ -152,6 +158,8 @@ While `kinoticVersion` in `gradle.properties` is a `-SNAPSHOT`, no released arti
 
 Migrations are the exception: users are onboarding onto the beta, so their data must survive every deploy. A migration that has been applied is never edited, `V1__init.sql` included. A schema change or a change to seeded rows is a new versioned file (`V<n>__<description>.sql`, with environment suffixes when it only applies to some environments). A column is added with `ALTER TABLE ... ADD COLUMN`, and a sub-field of an `OBJECT` column by adding the column again with only the new sub-field, which Elasticsearch merges into the existing mapping. Elasticsearch cannot retype a mapped field, so a column that changes type is a new column beside the old one. The change that adds it carries the existing rows' values into the new column, and the old column then stays mapped and unused.
 
+A migration runs while the previous release's servers still serve. A deploy replaces one container at a time, the migration first, so for a few minutes servers of both releases run against the new schema, and every migration must work with the previous release's code. Adding a table, a column or seeded rows does: a server ignores a stored field its model lacks. Deleting or rewriting data the previous release reads, or changing what a column means, does not. Split such a change across two releases: first the code that stops reading the data, then, in a later release, the migration that removes or rewrites it. The only other way is a deploy in a planned downtime window, and the change says so.
+
 ## Keep migrations in sync with persisted entities
 
 Every entity stored through an Elasticsearch-backed Repository gets its index mapping from the
@@ -185,7 +193,8 @@ where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositor
 the job's server does not run.
 
 Two things outlive a delete: the run of the delete job itself, which is the organization's record of
-it, and a project's GitHub repository, which is the organization's own.
+it, and a project's GitHub repository, which is the organization's own. A repository the system's Gitea
+hosts for a project is deleted with it.
 
 ## Keep docs in sync with code
 

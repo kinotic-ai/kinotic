@@ -242,6 +242,21 @@ public interface OidcConfigurationService extends IdentifiableCrudService<OidcCo
     Future<OwnedOidcConfiguration> copy(String sourceId, String applicationId);
 
     /**
+     * Offers a sign-in with {@code provider} at the login of the caller's organization's application
+     * {@code applicationId}, through Kinotic's registration with the provider, unless the application already has a
+     * configuration of that provider kind. A new configuration is enabled, uses {@link ClientRegistrationType#MANAGED},
+     * and is named as the system's registration is.
+     *
+     * @param applicationId      the application, one of the caller's organization's
+     * @param provider           a kind the system holds an enabled registration of
+     * @param createUserOnSignIn whether the new configuration signs new people up on their first sign-in
+     * @return the configuration created, or the application's existing configuration of {@code provider}, unchanged,
+     *         whatever its registration and whether enabled or not; fails when the system holds no enabled
+     *         registration of {@code provider}
+     */
+    Future<ApplicationOidcConfiguration> createManagedIfNotExist(String applicationId, OidcProviderType provider, boolean createUserOnSignIn);
+
+    /**
      * The client secret of {@code configuration}, or {@code null} for a public client, which the
      * configuration's {@code confidentialClient} tells without a read of the secret storage. Reads the
      * owning organization's scope of the secret storage only. Checks no participant.

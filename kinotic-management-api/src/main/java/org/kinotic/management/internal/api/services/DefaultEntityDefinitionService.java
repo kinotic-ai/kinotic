@@ -149,7 +149,11 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
             return Future.failedFuture(e);
         }
 
-        return requireNotDeleting(entityDefinition)
+        String organizationId = requireOrganizationId();
+        // composed so that a blank id fails the returned future instead of throwing
+        return Future.succeededFuture()
+                .compose(v -> applications.requireById(entityDefinition.getApplicationId(), organizationId))
+                .compose(application -> projects.requireNotDeleting(entityDefinition.getProjectId(), organizationId))
                 .compose(v -> requireProject(entityDefinition))
                 .compose(v -> locks.createExclusively(containment(entityDefinition).object(),
                                                               () -> super.findById(entityDefinition.getId()),
