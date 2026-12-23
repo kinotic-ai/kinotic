@@ -25,7 +25,7 @@ import java.util.List;
  * or the application it is of, and is checked on that.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface MicroserviceDeploymentService {
 
     /**
@@ -36,7 +36,7 @@ public interface MicroserviceDeploymentService {
      * @return a future emitting the deployments, empty when the project has none
      */
     @McpTool
-    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
+    @AuthzCheck(resourceType = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<List<MicroserviceDeployment>> findAllForProject(String projectId);
 
     /**

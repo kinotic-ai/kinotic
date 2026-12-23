@@ -18,7 +18,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * and project-scoped queries are inherited with automatic organization enforcement.
  */
 @Publish
-@AuthzResource(value = EntityDefinitionService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
+@AuthzResource(resourceType = EntityDefinitionService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
 public interface EntityDefinitionService extends ProjectScopedCrudService<EntityDefinition, String> {
 
     /** The resource type an entity definition is in the system's authorization model. */

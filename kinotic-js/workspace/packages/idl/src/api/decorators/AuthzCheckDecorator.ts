@@ -12,7 +12,7 @@ export class AuthzCheckDecorator extends C3Decorator {
     /**
      * The type of the resource the check is made on, when it is not the derived one.
      */
-    public resource: string | null = null
+    public resourceType: string | null = null
 
     /**
      * The id of the resource the check is made on, as a template over the function's parameters and the

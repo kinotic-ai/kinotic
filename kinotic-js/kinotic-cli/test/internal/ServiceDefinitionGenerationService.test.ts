@@ -47,7 +47,7 @@ class BaseReportService {
 }
 
 @Publish('com.acme.reports')
-@AuthzResource({value: 'report', parent: 'tenant', roles: [{id: 'report.generator', permissions: ['can_generate']}]})
+@AuthzResource({resourceType: 'report', parent: 'tenant', roles: [{id: 'report.generator', permissions: ['can_generate']}]})
 export class ReportService extends BaseReportService {
 
     override async findReports(): Promise<Report[]> {
@@ -285,7 +285,7 @@ describe('ServiceDefinitionGenerationService', () => {
         const check = generateFn.decorators![0] as AuthzCheckDecorator
         expect(check.type).to.equal('AuthzCheck')
         expect(check.permission).to.equal('can_generate')
-        expect(check.resource).to.be.null
+        expect(check.resourceType).to.be.null
         expect(check.resourceId).to.be.null
         expect(check.implies).to.deep.equal([])
         expect(check.consistent).to.equal(true)
@@ -491,7 +491,7 @@ export class GreetingService extends BaseGreetingService {
         writeService(`import {AuthzCheck, AuthzResource, Publish} from '@kinotic-ai/core'
 
 @Publish('com.acme.greetings')
-@AuthzResource({value: 'greeting', parent: null})
+@AuthzResource({resourceType: 'greeting', parent: null})
 export class GreetingService {
     @AuthzCheck({permission: 'can_greet', resourceId: null})
     greet(name: string): Promise<string> {
@@ -511,7 +511,7 @@ export class GreetingService {
     it('reads the resource a published service inherits from the class it extends', async () => {
         writeService(`import {AuthzResource, Publish} from '@kinotic-ai/core'
 
-@AuthzResource({value: 'greeting', parent: 'tenant'})
+@AuthzResource({resourceType: 'greeting', parent: 'tenant'})
 class BaseGreetingService {
     findGreetings(): Promise<string[]> {
         return Promise.resolve([])
@@ -538,10 +538,10 @@ export class GreetingService extends BaseGreetingService {
         ['a check on a function of a service declaring no resource', ['', "@AuthzCheck({permission: 'can_greet'})"], 'declares no @AuthzResource for it to be made on'],
         ['a function marked @AuthzUnchecked beside its @AuthzCheck', ["@AuthzResource('greeting')", "@AuthzUnchecked\n    @AuthzCheck({permission: 'can_greet'})"], 'an unchecked function has no check'],
         ['an @AuthzResource naming its type in an array', ["@AuthzResource(['greeting'] as any)", ''], 'takes the resource type or an object literal'],
-        ['an @AuthzResource role declaring no id', ["@AuthzResource({value: 'greeting', roles: [{permissions: ['can_greet']}] as any})", ''], 'must declare its id'],
+        ['an @AuthzResource role declaring no id', ["@AuthzResource({resourceType: 'greeting', roles: [{permissions: ['can_greet']}] as any})", ''], 'must declare its id'],
         ['an @AuthzCheck declaring a string', ["@AuthzResource('greeting')", "@AuthzCheck('can_greet' as any)"], 'takes an object literal'],
         ['an @AuthzCheck declaring a shorthand property', ["@AuthzResource('greeting')", '@AuthzCheck({permission})'], 'Unsupported object member: permission'],
-        ['an @AuthzResource spreading another declaration', ["@AuthzResource({...declared, value: 'greeting'})", ''], 'Unsupported object member: ...declared']
+        ['an @AuthzResource spreading another declaration', ["@AuthzResource({...declared, resourceType: 'greeting'})", ''], 'Unsupported object member: ...declared']
     ] as const) {
         it(`refuses ${refused}`, async () => {
             writeService(`import {AuthzCheck, AuthzResource, AuthzUnchecked, Publish} from '@kinotic-ai/core'

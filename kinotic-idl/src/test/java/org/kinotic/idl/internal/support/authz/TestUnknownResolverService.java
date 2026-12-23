@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A resource service naming a permission resolver that no resolver has the name of, which the conversion rejects.
  */
-@AuthzResource("report")
+@AuthzResource(resourceType = "report")
 public interface TestUnknownResolverService {
 
     @AuthzCheck(permissionResolver = "nobody", resourceId = "{reportId}")

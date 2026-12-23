@@ -21,7 +21,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
 @Publish
 @Version("1.0.0")
 @Zone(DomainUtil.APP_API_ZONE)
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE,
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE,
                roles = @AuthzRole(id = AuthzConstants.APPLICATION_RUNTIME_ROLE,
                                   permissions = {AuthzConstants.CAN_REGISTER_SERVICES, AuthzConstants.CAN_READ_FEATURE_FLAGS}))
 public interface ApplicationServiceDirectory {

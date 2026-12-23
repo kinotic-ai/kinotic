@@ -22,7 +22,7 @@ import org.kinotic.management.api.model.PendingInviteSummary;
  * application's.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface MemberService {
 
     /** Lists the caller's organization's members: its users. */

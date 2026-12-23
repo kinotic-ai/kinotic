@@ -17,7 +17,7 @@ import org.kinotic.system.api.model.workload.VmNode;
  * on the system reaches every node, and one made on a node reaches that node alone.
  */
 @Publish
-@AuthzResource(value = VmNodeService.RESOURCE_TYPE, parent = AuthzConstants.SYSTEM_TYPE)
+@AuthzResource(resourceType = VmNodeService.RESOURCE_TYPE, parent = AuthzConstants.SYSTEM_TYPE)
 public interface VmNodeService extends IdentifiableCrudService<VmNode, String> {
 
     /** The resource type a node is in the authorization model. */

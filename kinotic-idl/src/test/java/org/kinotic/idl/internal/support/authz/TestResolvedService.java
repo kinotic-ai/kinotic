@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A resource service whose query is checked for the permission a resolver decides per request.
  */
-@AuthzResource("report")
+@AuthzResource(resourceType = "report")
 public interface TestResolvedService {
 
     @AuthzCheck(permissionResolver = TestStatementPermissionResolver.NAME, resourceId = "{reportId}")

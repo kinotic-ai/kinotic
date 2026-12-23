@@ -25,7 +25,7 @@ import java.util.List;
  * or the application it is of, and is checked on that.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface UiDeploymentService {
 
     /**
@@ -36,7 +36,7 @@ public interface UiDeploymentService {
      * @return a future emitting the deployments, empty when the project has none
      */
     @McpTool
-    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
+    @AuthzCheck(resourceType = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<List<UiDeployment>> findAllForProject(String projectId);
 
     /**
@@ -47,7 +47,7 @@ public interface UiDeploymentService {
      * @return a future emitting the deployments, empty when the application has none
      */
     @McpTool
-    @AuthzCheck(resource = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
+    @AuthzCheck(resourceType = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
     Future<List<UiDeployment>> findAllForApplication(String applicationId);
 
     /**

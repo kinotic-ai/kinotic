@@ -114,7 +114,7 @@ public class SystemModelSyncTests extends KinoticTestBase {
     // A system service with a resource type of its own, as the directory would hold it, with no handler behind it
     private static ServiceDirectoryEntry probe(String permission) {
         FunctionDefinition function = new FunctionDefinition().setName("probe");
-        function.setDecorators(List.of(new AuthzCheckC3Decorator().setResource(PROBE_TYPE)
+        function.setDecorators(List.of(new AuthzCheckC3Decorator().setResourceType(PROBE_TYPE)
                                                                   .setResourceId("{id}")
                                                                   .setPermissionResource(PROBE_TYPE)
                                                                   .setPermission(permission)));

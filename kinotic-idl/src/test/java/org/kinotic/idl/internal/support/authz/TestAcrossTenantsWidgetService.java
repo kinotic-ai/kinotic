@@ -7,7 +7,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A service of a type other than the definition's declared acting across tenants, which the conversion refuses.
  */
-@AuthzResource(value = "widget", acrossTenants = true)
+@AuthzResource(resourceType = "widget", acrossTenants = true)
 public interface TestAcrossTenantsWidgetService {
 
     CompletableFuture<String> findById(String id);

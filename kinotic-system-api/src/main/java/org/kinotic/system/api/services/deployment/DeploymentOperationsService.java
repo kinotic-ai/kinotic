@@ -12,7 +12,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * request before it reaches this service, which checks nothing about the caller.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_WORKLOADS)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_WORKLOADS)
 public interface DeploymentOperationsService {
 
     /**

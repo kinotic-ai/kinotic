@@ -28,7 +28,7 @@ import java.util.List;
  */
 @Publish
 @McpTool
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface AlertService {
 
     /**
@@ -39,7 +39,7 @@ public interface AlertService {
      * @param projectId a project belonging to the caller's organization
      * @return a future emitting the alerts, empty when the project has none
      */
-    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
+    @AuthzCheck(resourceType = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<List<VulnerabilityAlert>> findVulnerabilitiesMostSevereFirst(String projectId);
 
     /**
@@ -62,7 +62,7 @@ public interface AlertService {
      *                      for the newest first
      * @return a future emitting a page of the alerts
      */
-    @AuthzCheck(resource = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
+    @AuthzCheck(resourceType = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
     Future<Page<Alert>> findAllForApplication(String applicationId, List<AlertType> types, Pageable pageable);
 
     /**
@@ -74,7 +74,7 @@ public interface AlertService {
      *                  the newest first
      * @return a future emitting a page of the alerts
      */
-    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
+    @AuthzCheck(resourceType = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<Page<Alert>> findAllForProject(String projectId, List<AlertType> types, Pageable pageable);
 
     /**
@@ -94,7 +94,7 @@ public interface AlertService {
      * @param types         the types of alert to count, empty for every type
      * @return a future emitting the count
      */
-    @AuthzCheck(resource = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
+    @AuthzCheck(resourceType = AuthzConstants.APPLICATION_TYPE, resourceId = "{applicationId}")
     Future<Long> countUnacknowledgedForApplication(String applicationId, List<AlertType> types);
 
     /**
@@ -104,7 +104,7 @@ public interface AlertService {
      * @param types     the types of alert to count, empty for every type
      * @return a future emitting the count
      */
-    @AuthzCheck(resource = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
+    @AuthzCheck(resourceType = AuthzConstants.PROJECT_TYPE, resourceId = "{projectId}")
     Future<Long> countUnacknowledgedForProject(String projectId, List<AlertType> types);
 
     /**

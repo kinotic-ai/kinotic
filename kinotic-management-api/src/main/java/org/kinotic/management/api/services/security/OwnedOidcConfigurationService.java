@@ -23,7 +23,7 @@ import java.util.List;
  */
 @Publish
 @McpTool
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface OwnedOidcConfigurationService {
 
     /** The organization's configurations, of every kind and enabled or not, oldest first, a page at a time. */

@@ -118,7 +118,7 @@ function checkKey(check: any): string {
     } else if (check.unchecked) {
         ret = 'unchecked'
     } else {
-        ret = JSON.stringify([check.permission ?? null, check.resource ?? null, check.resourceId ?? null,
+        ret = JSON.stringify([check.permission ?? null, check.resourceType ?? null, check.resourceId ?? null,
                               check.implies ?? [], check.consistent === true])
     }
     return ret

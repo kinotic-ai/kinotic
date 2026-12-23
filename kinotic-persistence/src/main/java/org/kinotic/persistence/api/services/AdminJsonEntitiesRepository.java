@@ -33,7 +33,7 @@ import java.util.List;
  */
 @Publish
 @Zone(DomainUtil.APP_API_ZONE)
-@AuthzResource(value = AuthzConstants.ENTITY_DEFINITION_TYPE, parent = AuthzConstants.APPLICATION_TYPE, acrossTenants = true)
+@AuthzResource(resourceType = AuthzConstants.ENTITY_DEFINITION_TYPE, parent = AuthzConstants.APPLICATION_TYPE, acrossTenants = true)
 public interface AdminJsonEntitiesRepository {
 
     /**

@@ -35,7 +35,7 @@ import java.util.List;
  */
 @Publish
 @McpTool
-@AuthzResource(value = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
+@AuthzResource(resourceType = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
 public interface ProjectService extends ApplicationScopedCrudService<Project, String> {
 
     /** The resource type a project is in the authorization model. */

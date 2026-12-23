@@ -1735,7 +1735,7 @@ class OpenFgaIntegrationTest {
     private static FunctionDefinition function(String name, String resource, String permissionResource, String permission) {
         FunctionDefinition ret = new FunctionDefinition().setName(name);
         ret.setDecorators(List.of(new AuthzCheckC3Decorator()
-                                          .setResource(resource)
+                                          .setResourceType(resource)
                                           .setResourceId("{id}")
                                           .setPermissionResource(permissionResource)
                                           .setPermission(permission)));

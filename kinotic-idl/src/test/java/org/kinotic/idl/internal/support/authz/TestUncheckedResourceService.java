@@ -10,7 +10,7 @@ import java.util.concurrent.CompletableFuture;
  * functions one by one.
  */
 @AuthzUnchecked
-@AuthzResource("widget")
+@AuthzResource(resourceType = "widget")
 public interface TestUncheckedResourceService {
 
     CompletableFuture<String> findById(String id);

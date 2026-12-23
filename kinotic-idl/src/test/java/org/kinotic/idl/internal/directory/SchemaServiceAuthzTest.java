@@ -93,7 +93,7 @@ public class SchemaServiceAuthzTest {
     public void viewVerbsCheckTheNamedResource() {
         AuthzCheckC3Decorator findById = check(convert(TestProjectService.class), "findById");
 
-        assertEquals("project", findById.getResource());
+        assertEquals("project", findById.getResourceType());
         assertEquals("{id}", findById.getResourceId());
         assertEquals("project", findById.getPermissionResource());
         assertEquals("can_read", findById.getPermission());
@@ -103,7 +103,7 @@ public class SchemaServiceAuthzTest {
     public void listingWithinTheParentChecksTheParent() {
         AuthzCheckC3Decorator findAll = check(convert(TestProjectService.class), "findAllForApplication");
 
-        assertEquals("application", findAll.getResource());
+        assertEquals("application", findAll.getResourceType());
         assertEquals("{applicationId}", findAll.getResourceId());
         assertEquals("project", findAll.getPermissionResource());
         assertEquals("can_read", findAll.getPermission());
@@ -113,7 +113,7 @@ public class SchemaServiceAuthzTest {
     public void saveChecksTheArgumentCarryingAnId() {
         AuthzCheckC3Decorator save = check(convert(TestProjectService.class), "save");
 
-        assertEquals("project", save.getResource());
+        assertEquals("project", save.getResourceType());
         assertEquals("{value.id}", save.getResourceId());
         assertEquals("can_edit", save.getPermission());
     }
@@ -122,7 +122,7 @@ public class SchemaServiceAuthzTest {
     public void createChecksTheParentNamedByTheArgument() {
         AuthzCheckC3Decorator create = check(convert(TestProjectService.class), "createProjectIfNotExist");
 
-        assertEquals("application", create.getResource());
+        assertEquals("application", create.getResourceType());
         assertEquals("{project.applicationId}", create.getResourceId());
         assertEquals("project", create.getPermissionResource());
         assertEquals("can_edit", create.getPermission());
@@ -132,7 +132,7 @@ public class SchemaServiceAuthzTest {
     public void declaredPermissionKeepsTheDerivedObject() {
         AuthzCheckC3Decorator retry = check(convert(TestProjectService.class), "retryRepoInitialization");
 
-        assertEquals("project", retry.getResource());
+        assertEquals("project", retry.getResourceType());
         assertEquals("{projectId}", retry.getResourceId());
         assertEquals("can_edit", retry.getPermission());
         assertTrue(retry.getImplies().isEmpty());
@@ -153,7 +153,7 @@ public class SchemaServiceAuthzTest {
     public void aFunctionNamingNothingChecksTheCallersScope() {
         AuthzCheckC3Decorator count = check(convert(TestProjectService.class), "count");
 
-        assertEquals("application", count.getResource());
+        assertEquals("application", count.getResourceType());
         assertEquals("{@applicationId}", count.getResourceId());
         assertEquals("project", count.getPermissionResource());
     }
@@ -179,13 +179,13 @@ public class SchemaServiceAuthzTest {
         ServiceDefinition service = convert(TestVmNodeService.class);
 
         AuthzCheckC3Decorator register = check(service, "register");
-        assertEquals("system", register.getResource());
+        assertEquals("system", register.getResourceType());
         assertEquals("kinotic", register.getResourceId());
         assertEquals("vm_node", register.getPermissionResource());
         assertEquals("can_register_node", register.getPermission());
 
         AuthzCheckC3Decorator heartbeat = check(service, "heartbeat");
-        assertEquals("vm_node", heartbeat.getResource());
+        assertEquals("vm_node", heartbeat.getResourceType());
         assertEquals("{registration.id}", heartbeat.getResourceId());
 
         AuthzCheckC3Decorator delete = check(service, "deleteByVmNodeId");
@@ -199,20 +199,20 @@ public class SchemaServiceAuthzTest {
 
         assertEquals("{@organizationId}", service.findDecorator(AuthzResourceC3Decorator.class).getResourceId());
         AuthzCheckC3Decorator findMembers = check(service, "findMembers");
-        assertEquals("organization", findMembers.getResource());
+        assertEquals("organization", findMembers.getResourceType());
         assertEquals("{@organizationId}", findMembers.getResourceId());
         assertEquals("organization", findMembers.getPermissionResource());
         assertEquals("can_read_members", findMembers.getPermission());
         assertFalse(findMembers.isConsistent());
         // an argument with an id, and a create, are checked on the service's object too
         assertEquals("{@organizationId}", check(service, "saveRole").getResourceId());
-        assertEquals("organization", check(service, "saveRole").getResource());
+        assertEquals("organization", check(service, "saveRole").getResourceType());
         assertEquals("{@organizationId}", check(service, "createInvite").getResourceId());
         assertEquals("organization", check(service, "createInvite").getPermissionResource());
 
         // a function naming its own object is checked on it, not on the service's
         AuthzCheckC3Decorator findProject = check(service, "findProject");
-        assertEquals("project", findProject.getResource());
+        assertEquals("project", findProject.getResourceType());
         assertEquals("{projectId}", findProject.getResourceId());
         assertEquals("project", findProject.getPermissionResource());
     }
@@ -234,7 +234,7 @@ public class SchemaServiceAuthzTest {
         AuthzCheckC3Decorator mark = check(service, "listAccessible");
         assertTrue(mark.isUnchecked());
         assertNull(mark.getPermission());
-        assertNull(mark.getResource());
+        assertNull(mark.getResourceType());
         assertEquals(List.of("type", "permission"),
                      function(service, "listAccessible").getParameters().stream().map(ParameterDefinition::getName).toList());
     }
@@ -287,7 +287,7 @@ public class SchemaServiceAuthzTest {
         // a verb deriving nothing, and one deriving a permission, both take the service's
         assertEquals("can_manage_workloads", check(service, "deployWorkload").getPermission());
         assertEquals("can_manage_workloads", check(service, "deleteWorkload").getPermission());
-        assertEquals("system:kinotic", check(service, "deployWorkload").getResource() + ":" + check(service, "deployWorkload").getResourceId());
+        assertEquals("system:kinotic", check(service, "deployWorkload").getResourceType() + ":" + check(service, "deployWorkload").getResourceId());
         assertEquals("can_read_workloads", check(service, "findWorkload").getPermission());
     }
 
@@ -331,7 +331,7 @@ public class SchemaServiceAuthzTest {
         assertEquals(TestStatementPermissionResolver.NAME, check.getPermissionResolver());
         assertNull(check.getPermission());
         assertEquals(List.of("can_read", "can_delete"), check.getPossiblePermissions().stream().map(AuthzPermissionChoice::getPermission).toList());
-        assertEquals("report", check.getResource());
+        assertEquals("report", check.getResourceType());
         assertEquals("{reportId}", check.getResourceId());
     }
 

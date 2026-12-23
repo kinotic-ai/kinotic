@@ -34,7 +34,7 @@ import java.util.Set;
  * entity no role held by a user names is reached by the application's microservices alone.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface ApplicationAccessService {
 
     /**

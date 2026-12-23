@@ -162,7 +162,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     public Future<Void> authorize(ScopedParticipant participant, String entityDefinitionId, Statement statement, boolean acrossTenants) {
         Validate.notBlank(entityDefinitionId, "entityDefinitionId cannot be blank");
         Validate.notNull(statement, "statement cannot be null");
-        AuthzCheckC3Decorator check = new AuthzCheckC3Decorator().setResource(AuthzConstants.ENTITY_DEFINITION_TYPE)
+        AuthzCheckC3Decorator check = new AuthzCheckC3Decorator().setResourceType(AuthzConstants.ENTITY_DEFINITION_TYPE)
                                                                  .setPermissionResource(AuthzConstants.ENTITY_DEFINITION_TYPE)
                                                                  .setResourceId(STATEMENT_DEFINITION_ID)
                                                                  .setAcrossTenants(acrossTenants);
@@ -457,7 +457,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // caller's tenant, which carries every type of its application and where the caller holds the type's permissions
     // through its grants; either way a scope level is then the caller's own, as scopeLevelOf decides
     private Resource checkedOn(AuthzCheckC3Decorator check, ParticipantScope scope, String store) {
-        Resource declared = new Resource(check.getResource(), check.getResourceId());
+        Resource declared = new Resource(check.getResourceType(), check.getResourceId());
         return scopeLevelOf(AuthzStoreService.places(store, declared.type()) ? declared : SCOPE_LEVELS.getFirst(), scope);
     }
 

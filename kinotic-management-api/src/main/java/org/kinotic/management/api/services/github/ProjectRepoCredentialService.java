@@ -14,7 +14,7 @@ import org.kinotic.management.api.services.ProjectService;
  * that organization, or a service acting for one, that commits code into a project.
  */
 @Publish
-@AuthzResource(value = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
+@AuthzResource(resourceType = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
 @McpTool
 public interface ProjectRepoCredentialService {
 

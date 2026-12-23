@@ -30,7 +30,7 @@ import reactor.core.publisher.Flux;
  * recorded on {@link JobRun#getNodeId()}.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface JobMonitoringService {
 
     /**

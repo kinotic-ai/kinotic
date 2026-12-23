@@ -22,7 +22,7 @@ import java.util.List;
  * participants may address.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, parent = AuthzConstants.SYSTEM_TYPE)
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, parent = AuthzConstants.SYSTEM_TYPE)
 public interface OrganizationActivityService {
 
     /**
