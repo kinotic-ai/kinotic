@@ -28,18 +28,17 @@ import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.grind.api.model.JobDefinition;
-import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.Tasks;
-import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.telemetry.MimirClient;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
-import org.kinotic.system.internal.api.services.deployment.ProjectDeployJobDefinitionFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 
@@ -77,7 +76,7 @@ public class OrganizationActivityRollupJob {
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
     private final ParticipantIdentityService participantIdentityService;
-    private final JobRunRepository jobRunRepository;
+    private final ProjectDeploymentRepository projectDeploymentRepository;
     private final EntityDefinitionRepository entityDefinitionRepository;
     private final MimirClient mimirClient;
     private final OrganizationActivityRepository activityRepository;
@@ -154,7 +153,8 @@ public class OrganizationActivityRollupJob {
                                                         .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
         Future<Long> entityDefinitions = entityDefinitionRepository.count(organizationId);
         Future<OrganizationIdentitySummary> identities = participantIdentityService.summarizeOrganization(organizationId);
-        Future<JobRun> firstDeploy = jobRunRepository.findEarliestRun(ProjectDeployJobDefinitionFactory.JOB_NAME_PREFIX, organizationId);
+        Future<ProjectDeployment> firstDeploy = projectDeploymentRepository.findAll(organizationId, Pageable.create(0, 1, Sort.by(Order.asc("firstDeployed"))))
+                                                                           .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
         Future<UseTurnSummary> builtInWeek = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(WEEK)));
         Future<UseTurnSummary> builtInMonth = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(MONTH)));
         Future<Long> buildSpend = buildBudgetService.findSpendThisWeek(organizationId);
@@ -198,9 +198,9 @@ public class OrganizationActivityRollupJob {
                                                                      firstCreated(applicationCreated, activity.getApplicationCount(), now)));
                          activity.setFirstProjectCreated(firstOf(before.getFirstProjectCreated(),
                                                                  firstCreated(projectCreated, activity.getProjectCount(), now)));
-                         // deploy runs are swept after 30 days, so the earliest one still kept may be later than one recorded before
+                         // a deployment is deleted with its project, so the earliest one still kept may be later than one recorded before
                          activity.setFirstDeployed(firstOf(before.getFirstDeployed(),
-                                                           firstDeploy.result() != null ? firstDeploy.result().getStarted() : null));
+                                                           firstDeploy.result() != null ? firstDeploy.result().getFirstDeployed() : null));
                          // a review is deleted with its conversation, so the earliest turn still kept may be later than one recorded before
                          activity.setFirstBuiltWithKin(firstOf(before.getFirstBuiltWithKin(), builtInMonth.result().firstStarted()));
                          // an organization that signed up before kinotic.cloud was on has no sign-up record

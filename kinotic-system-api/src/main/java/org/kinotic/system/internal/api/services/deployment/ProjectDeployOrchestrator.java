@@ -232,9 +232,22 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
         // The job starts when its events are subscribed, so the DEPLOYING record is in place before
         // any task runs. The run is recorded before its first event, so the worker's next call for
         // this record, which waits for this one to return, finds the run.
+        // A failure to record leaves the run unstarted, and the worker's next call deploys again.
         return recordDeploying(existing, jobRunId, generation)
                 .compose(v -> Future.fromCompletionStage(handle.getEvents().next().toFuture(), vertx.getOrCreateContext()))
-                .mapEmpty();
+                .compose(v -> recordFirstDeployed(project, existing, commitSha));
+    }
+
+    // The starter template is deployed like any commit, but is not yet something the organization built
+    private Future<Void> recordFirstDeployed(Project project, ProjectDeployment existing, String commitSha) {
+        return existing.getFirstDeployed() != null || project.isStarterCommit(commitSha)
+                ? Future.succeededFuture()
+                : projectDeploymentRepository.recordFirstDeployed(project.getId(), project.getOrganizationId(), new Date())
+                                             // the date is only reported on, and the project's next deployment records it instead
+                                             .recover(err -> {
+                                                 log.warn("Could not record the first deployment of project {}", project.getId(), err);
+                                                 return Future.succeededFuture();
+                                             });
     }
 
     /**

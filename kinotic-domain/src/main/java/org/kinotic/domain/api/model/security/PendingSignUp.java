@@ -1,5 +1,7 @@
 package org.kinotic.domain.api.model.security;
 
+import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.UtmTags;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -53,4 +55,10 @@ public class PendingSignUp implements PendingVerification {
 
     /** Id of the OIDC configuration that produced the identity; null for PASSWORD. */
     private String oidcConfigId;
+
+    /** The UTM tags of the link that brought the founder to the website, or {@code null} when none are known. */
+    private UtmTags utmTags;
+
+    /** Meta's ids of the ad that brought the founder to the website, or {@code null} when none are known. */
+    private MetaAdClick metaAdClick;
 }

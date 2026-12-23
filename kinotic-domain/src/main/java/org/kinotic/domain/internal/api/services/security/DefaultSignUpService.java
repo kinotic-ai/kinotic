@@ -1,5 +1,7 @@
 package org.kinotic.domain.internal.api.services.security;
 
+import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.UtmTags;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +45,7 @@ public class DefaultSignUpService implements SignUpService {
     private final OrganizationDnsRecordProvisioner dnsRecordProvisioner;
 
     @Override
-    public Future<String> initiateLocalSignUp(String email, EmailTemplate emailTemplate) {
+    public Future<String> initiateLocalSignUp(String email, EmailTemplate emailTemplate, UtmTags utmTags, MetaAdClick metaAdClick) {
         Validate.notBlank(email, "Email is required");
         emailService.validateTemplate(emailTemplate);
 
@@ -54,6 +56,8 @@ public class DefaultSignUpService implements SignUpService {
                 .setEmail(email)
                 .setAuthType(AuthType.PASSWORD)
                 .setVerificationToken(token)
+                .setUtmTags(utmTags)
+                .setMetaAdClick(metaAdClick)
                 .setCreated(now)
                 .setExpiresAt(new Date(now.getTime() + LOCAL_TTL_MS));
         return pendingSignUpRepository.findByEmail(email)
@@ -77,6 +81,12 @@ public class DefaultSignUpService implements SignUpService {
                     }
                     return ret;
                 });
+    }
+
+    @Override
+    public Future<PendingSignUp> findPendingSignUp(String token) {
+        Validate.notBlank(token, "Verification token is required");
+        return pendingSignUpRepository.findValidByToken(token);
     }
 
     @Override

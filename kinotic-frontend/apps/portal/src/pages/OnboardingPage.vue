@@ -1,307 +1,222 @@
 <template>
-  <div class="relative flex min-h-screen flex-col overflow-hidden bg-surface-0 text-surface-950 dark:bg-surface-900 dark:text-surface-0">
+  <div class="relative flex h-dvh flex-col overflow-hidden bg-surface-0 text-surface-950 dark:bg-surface-900 dark:text-surface-0">
     <header class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-surface-200 px-4 md:pl-[18px] md:pr-6 dark:border-surface-800">
       <div class="flex min-w-0 items-center gap-3">
         <RouterLink to="/applications" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-surface-950 dark:ring-1 dark:ring-surface-700">
           <img src="@/assets/header-logo.svg" class="h-[18px] w-5" alt="Kinotic" />
         </RouterLink>
-        <span class="text-xl font-semibold tracking-[-0.2px]">Onboarding</span>
+        <span class="text-xl font-semibold tracking-[-0.2px] max-sm:hidden">Onboarding</span>
       </div>
-      <div class="flex items-center gap-4">
-        <button v-if="assistantId === null && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
-        <span class="text-[13px] text-muted-color max-sm:hidden">{{ stepCount }}</span>
+      <div class="flex items-center gap-3">
+        <button v-if="!answered && !reducedMotion" type="button" :class="HEADER_BUTTON_CLASS" @click="introPlaying = true">Replay intro</button>
         <RouterLink to="/applications" :class="HEADER_BUTTON_CLASS">Skip to dashboard</RouterLink>
       </div>
     </header>
 
-    <!-- Remounted for each exchange, so each one rises in as the conversation moves on -->
-    <main :key="assistantId ?? 'choose'" class="mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-6 px-6 pb-12 pt-10 sm:pt-[72px]">
-      <template v-if="assistantId === null">
-        <div class="onboarding-rise flex items-start gap-3">
-          <span :class="[KIN_MARK_CLASS, 'mt-2']" role="img" aria-label="Kin" />
-          <div class="min-w-0">
-            <h1 class="text-[26px] font-semibold leading-[34px] tracking-[-0.3px]">Welcome to Kinotic. Which AI do you build with?</h1>
-            <p class="mt-1.5 text-[15px] leading-[22px] text-muted-color">I will set things up around it.</p>
-          </div>
-        </div>
-        <div class="grid gap-3 sm:ml-8 sm:grid-cols-3">
-          <button v-for="(option, index) in ASSISTANTS" :key="option.id" type="button"
-                  class="onboarding-rise rounded-xl border border-surface-200 bg-surface-0 p-4 text-left transition-colors hover:border-surface-950 dark:border-surface-700 dark:bg-surface-900 dark:hover:border-surface-0"
-                  :style="{ animationDelay: `${0.45 + index * 0.08}s` }"
-                  @click="assistantId = option.id">
-            <span class="block text-[15px] font-semibold leading-5">{{ option.name }}</span>
-            <span class="block text-xs leading-4 text-muted-color">{{ option.agent }}</span>
-          </button>
-          <button v-if="kinOffered" type="button"
-                  class="onboarding-rise rounded-xl border border-surface-200 bg-surface-0 p-4 text-left transition-colors hover:border-surface-950 sm:col-span-3 dark:border-surface-700 dark:bg-surface-900 dark:hover:border-surface-0"
-                  :style="{ animationDelay: `${0.45 + ASSISTANTS.length * 0.08}s` }"
-                  @click="assistantId = KIN">
-            <span class="block text-[15px] font-semibold leading-5">I don't have anything</span>
-            <span class="block text-xs leading-4 text-muted-color">Build right here with Kin</span>
-          </button>
-        </div>
-      </template>
-
-      <OnboardingKinBuild v-else-if="assistant === null" :mark-class="KIN_MARK_CLASS" @back="assistantId = null" @question="kinQuestion = $event" />
-
-      <template v-else>
-        <div class="flex items-start gap-3">
-          <span :class="[KIN_MARK_CLASS, 'mt-0.5']" role="img" aria-label="Kin" />
-          <p class="text-[15px] leading-[22px] text-surface-700 dark:text-surface-200">Welcome to Kinotic. Which AI do you build with?</p>
-        </div>
-        <div class="flex justify-end">
-          <button type="button" class="rounded-[22px] bg-[#DBFBEF] px-4 py-2.5 text-[15px] leading-[22px] text-[#0B3D2C] transition-opacity hover:opacity-80"
-                  v-tooltip.left="'Choose another AI'" @click="assistantId = null">
-            {{ assistant.name }}
-          </button>
-        </div>
-
-        <div class="onboarding-rise flex items-start gap-3">
-          <span :class="[KIN_MARK_CLASS, 'mt-2']" role="img" aria-label="Kin" />
-          <div class="min-w-0">
-            <h1 class="text-[26px] font-semibold leading-[34px] tracking-[-0.3px]">Paste this into a new {{ assistant.agent }} session.</h1>
-            <p class="mt-1.5 text-[15px] leading-[22px] text-muted-color">It installs the Kinotic plugin, helps you sign in, and asks what you want to build.</p>
-          </div>
-        </div>
-
-        <div class="onboarding-rise flex flex-col gap-6 sm:ml-8" style="animation-delay: 0.3s">
-          <div v-if="!loading && linkRequired"
-               class="flex flex-wrap items-center gap-4 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 dark:border-amber-500/40 dark:bg-amber-500/10">
-            <div class="min-w-[240px] flex-1">
-              <div class="text-[15px] font-semibold text-amber-900 dark:text-amber-200">GitHub isn't linked yet</div>
-              <p class="text-sm leading-6 text-amber-900 dark:text-amber-200">
-                {{ assistant.agent }} creates your project's repository under the GitHub account you link, so link it before you ask.
-              </p>
+    <main ref="scroller" class="min-h-0 flex-1 overflow-y-auto">
+      <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pb-6 pt-8 sm:px-6 sm:pt-12">
+        <div role="log" aria-label="Conversation with Kin" class="flex flex-col gap-4">
+          <template v-for="message in messages" :key="message.id">
+            <div v-if="message.from === 'kin'" class="onboarding-rise flex items-start gap-3">
+              <span :class="[KIN_MARK_CLASS, 'mt-3']" role="img" aria-label="Kin" />
+              <p class="min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 dark:bg-surface-800">{{ message.text }}</p>
             </div>
-            <Button label="Link GitHub" size="small" :loading="linking" @click="linkGitHub">
-              <template #icon><GitBranch :size="15" :stroke-width="1.75" class="mr-1.5" aria-hidden="true" /></template>
-            </Button>
-          </div>
-
-          <div>
-            <div class="overflow-hidden rounded-xl bg-surface-950 dark:ring-1 dark:ring-surface-700">
-              <pre class="whitespace-pre-wrap break-words px-5 pb-4 pt-5 font-mono text-[13px] leading-6 text-surface-100">{{ message }}</pre>
-              <div class="flex flex-wrap items-center justify-between gap-3 border-t border-surface-800 py-2.5 pl-5 pr-3">
-                <span class="text-xs text-surface-400">One message, nothing else to install first.</span>
-                <button type="button"
-                        :class="['inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors',
-                                 copied === message ? 'bg-green-500 text-white' : 'bg-surface-0 text-surface-950 hover:bg-surface-200']"
-                        @click="copy(message)">
-                  <Check v-if="copied === message" :size="15" :stroke-width="3" aria-hidden="true" />
-                  <Copy v-else :size="15" :stroke-width="2" aria-hidden="true" />
-                  {{ copied === message ? 'Copied' : 'Copy message' }}
-                </button>
-              </div>
+            <div v-else class="onboarding-rise flex justify-end">
+              <button v-if="message.answers && !working" type="button" :class="[ANSWER_CLASS, 'transition-opacity hover:opacity-80']"
+                      v-tooltip.left="'Change this answer'" @click="reopen(message)">
+                {{ message.text }}
+              </button>
+              <p v-else :class="ANSWER_CLASS">{{ message.text }}</p>
             </div>
-
-            <details class="mt-3 text-sm text-muted-color">
-              <summary class="cursor-pointer py-1 font-medium text-surface-700 hover:text-surface-950 dark:text-surface-200 dark:hover:text-surface-0">
-                Prefer to set it up yourself?
-              </summary>
-              <div v-for="block in manualSetup" :key="block.caption" class="mt-3">
-                <p>{{ block.caption }}</p>
-                <div class="mt-2 overflow-hidden rounded-lg bg-surface-950 dark:ring-1 dark:ring-surface-700">
-                  <div class="flex items-start gap-3 px-3.5 py-3">
-                    <pre class="min-w-0 flex-1 overflow-x-auto font-mono text-xs leading-5 text-surface-100">{{ block.text }}</pre>
-                    <button type="button" class="rounded p-1 text-surface-400 transition hover:bg-surface-800 hover:text-surface-0"
-                            :aria-label="`Copy: ${block.caption}`" v-tooltip.top="copied === block.text ? 'Copied' : 'Copy'" @click="copy(block.text)">
-                      <Copy :size="13" :stroke-width="1.75" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </details>
+          </template>
+          <div v-if="typing" class="flex items-center gap-3" role="status" aria-label="Kin is typing">
+            <span :class="KIN_MARK_CLASS" aria-hidden="true" />
+            <span class="flex gap-1 rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-4 dark:bg-surface-800" aria-hidden="true">
+              <span v-for="dot in 3" :key="dot" class="h-1.5 w-1.5 animate-bounce rounded-full bg-surface-400" :style="{ animationDelay: `${dot * 0.15}s` }" />
+            </span>
           </div>
+          <div v-else-if="choices.length > 0 && !working"
+               class="onboarding-rise ml-8 max-w-[560px] rounded-2xl border border-surface-200 bg-surface-0 p-2 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+            <button v-for="(choice, index) in choices" :key="choice.label" type="button"
+                    class="group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-base leading-6 transition-colors hover:bg-surface-100 active:bg-surface-200 dark:hover:bg-surface-800 dark:active:bg-surface-700"
+                    @click="choice.choose()">
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-100 text-sm text-surface-600 transition-colors group-hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-300 dark:group-hover:bg-surface-700" aria-hidden="true">{{ choiceLetter(index) }}</span>
+              {{ choice.label }}
+              <span v-if="choice.recommended" class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-500/20 dark:text-blue-200">Recommended</span>
+            </button>
+            <p class="px-2 pb-1.5 pt-2 text-sm text-muted-color">
+              Or just <button type="button" class="underline underline-offset-4 hover:text-surface-950 dark:hover:text-surface-0" @click="input?.focus()">reply in chat</button>.
+            </p>
+          </div>
+        </div>
 
-          <ol class="overflow-hidden rounded-xl border border-surface-200 dark:border-surface-700">
-            <li v-for="(step, index) in steps" :key="step.id"
-                class="flex items-start gap-3 border-b border-surface-200 px-4 py-3 last:border-b-0 dark:border-surface-700">
-              <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
-                <Check v-if="step.done" :size="18" :stroke-width="2.5" class="text-green-600 dark:text-green-400" aria-hidden="true" />
-                <X v-else-if="step.failed" :size="18" :stroke-width="2.5" class="text-red-600 dark:text-red-400" aria-hidden="true" />
-                <LoaderCircle v-else-if="index === currentIndex" :size="18" :stroke-width="2" class="animate-spin text-sky-600 dark:text-sky-400" aria-hidden="true" />
-                <component :is="step.icon" v-else :size="18" :stroke-width="1.75" class="text-surface-400" aria-hidden="true" />
-              </span>
-              <div class="min-w-0 flex-1">
-                <h2 class="text-[15px] font-medium leading-6">{{ step.title }}</h2>
-                <p v-if="index === currentIndex" class="mt-0.5 text-sm leading-6 text-muted-color">{{ step.description }}</p>
-                <RouterLink v-if="step.link" :to="step.link.to"
-                            class="mt-1 inline-flex items-center gap-1 text-xs font-medium text-surface-600 hover:text-surface-950 dark:text-surface-300 dark:hover:text-surface-0">
-                  {{ step.link.label }}
-                  <ArrowRight :size="12" :stroke-width="2" aria-hidden="true" />
-                </RouterLink>
-              </div>
-              <span :class="['mt-1 whitespace-nowrap text-xs font-medium', statusClass(step, index)]">{{ statusLabel(step, index) }}</span>
+        <!-- Kept while Kin replies, so a push that arrives meanwhile is still noticed -->
+        <OnboardingAssistantSetup v-if="question === 'setup' && assistant" v-show="!typing" :key="assistant.id" :assistant="assistant" />
+        <template v-if="!typing">
+          <ul v-if="working" class="ml-8 flex flex-col gap-1.5 text-sm text-muted-color" role="status">
+            <li v-for="line in progress" :key="line" class="flex items-center gap-2">
+              <Check :size="14" :stroke-width="2.5" class="text-green-600 dark:text-green-400" aria-hidden="true" />{{ line }}
             </li>
-          </ol>
-          <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-        </div>
-      </template>
+            <li class="flex items-center gap-2">
+              <LoaderCircle :size="14" :stroke-width="2" class="animate-spin" aria-hidden="true" />Setting up your app
+            </li>
+          </ul>
+          <button v-else-if="question === 'setup' && kinOffered" type="button" :class="[HEADER_BUTTON_CLASS, 'ml-8 self-start']"
+                  @click="buildHere('Build here instead')">
+            Build here instead
+          </button>
+          <p v-if="error" class="ml-8 text-sm text-red-600">{{ error }}</p>
+        </template>
+      </div>
     </main>
+
+    <div v-if="kinOffered || question !== 'setup'" class="shrink-0 border-t border-surface-200 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 dark:border-surface-800">
+      <OnboardingInput ref="input" class="mx-auto w-full max-w-[712px]" :placeholder="placeholder"
+                       :disabled="typing || working" @send="readTyped" />
+    </div>
 
     <OnboardingIntro v-if="introPlaying" :key="introRun" @done="endIntro" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Button from 'primevue/button'
-import { ArrowRight, Check, Copy, Eye, GitBranch, LoaderCircle, Plug, User, X } from '@lucide/vue'
-import { Kinotic, Pageable } from '@kinotic-ai/core'
-import { DelegateType, type DelegatingParticipantIdentity, DeploymentStatusType, type GitHubAppInstallation, type Project,
-         RepoHostType, type RepositoryHost } from '@kinotic-ai/management-api'
-import { apiUrl, createDebug } from '@kinotic-ai/frontend-common'
+import { Check, LoaderCircle } from '@lucide/vue'
+import { Kinotic } from '@kinotic-ai/core'
+import { UseEventType } from '@kinotic-ai/app-api'
+import { type Application, Project, ProjectType, TenantManagement } from '@kinotic-ai/management-api'
+import { createDebug } from '@kinotic-ai/frontend-common'
+import OnboardingAssistantSetup from '@/components/OnboardingAssistantSetup.vue'
+import OnboardingInput from '@/components/OnboardingInput.vue'
 import OnboardingIntro from '@/components/OnboardingIntro.vue'
-import OnboardingKinBuild from '@/components/OnboardingKinBuild.vue'
-import { repositoryHost } from '@/util/repositoryHost'
+import { PROFILE_STATE } from '@/states/IProfileState'
+import { USER_STATE } from '@/states/IUserState'
+import { applicationName, asksKin, describesApplication, KIN, readAssistant, readConnect } from '@/util/onboardingAnswers'
+import { type Assistant, ASSISTANTS } from '@/util/onboardingAssistants'
 
 /**
- * The organization's onboarding, a full-screen conversation with Kin: after a first-visit intro the person says
- * which AI they build with, and gets one message to paste into its coding agent, which installs the Kinotic
- * plugin, explains the sign-in and asks what to build. The steps that follow are checked off from the
- * organization's real state as they happen, and the page moves on to the application once its first push arrives.
+ * The organization's onboarding, a full-screen chat with Kin. After a first-visit intro Kin asks which AI the person
+ * already uses. One who names an AI chooses between connecting it, which shows the message that does so, and building
+ * here. On a phone, where no AI can be connected, Kin starts at building here. There Kin asks what to build, which is
+ * typed or dictated, creates the application and opens its builder. Every other question is answered by tapping an
+ * answer or by typing one, and what is typed that answers no question goes to Kin itself, which replies in the chat.
+ * Without Kin, naming an AI leads straight to connecting it.
  */
 
 const debug = createDebug('onboarding')
 
-// This deployment's MCP server
-const MCP_URL = new URL(apiUrl('/mcp'), window.location.origin).toString()
-// The MCP server the Kinotic plugin connects to by itself
-const PLUGIN_MCP_URL = 'https://api.kinotic.ai/mcp'
-const MCP_HOST = new URL(MCP_URL).hostname
-const LOCAL_KINOTIC = ['localhost', '127.0.0.1'].includes(MCP_HOST)
-// A Kinotic the plugin does not connect to by itself is added to the agent as an MCP server of its own
-const OWN_SERVER = MCP_URL !== PLUGIN_MCP_URL
-const OWN_SERVER_NAME = LOCAL_KINOTIC ? 'kinotic-local' : `kinotic-${MCP_HOST.replaceAll('.', '-')}`
-// How the page refers to this Kinotic where the plugin's own server is another one
-const OWN_KINOTIC = LOCAL_KINOTIC ? 'local Kinotic' : `Kinotic at ${MCP_HOST}`
-// How many projects the page reads to find the most recently updated one
-const PROJECT_SAMPLE_SIZE = 20
-// How many of the user's delegates the page reads to find an authorized MCP client
-const DELEGATE_SAMPLE_SIZE = 50
-const POLL_INTERVAL_MS = 5000
-// How long a copy button reads "Copied"
-const COPIED_RESET_MS = 2000
+type Question = 'assistant' | 'connect' | 'build' | 'setup'
+
+interface Message {
+  id: number
+  from: 'kin' | 'person'
+  text: string
+  /** The question this message answered, which the person can go back to. */
+  answers?: Question
+}
+
+interface Choice {
+  label: string
+  recommended?: boolean
+  choose: () => void
+}
 
 // Set in this browser once the intro has played, so it plays on the first visit alone
 const INTRO_SEEN_KEY = 'kinotic.onboarding.introSeen'
 // The query parameter that names the chosen AI, so a reload or the return from linking GitHub resumes there
 const ASSISTANT_PARAM = 'ai'
+// How long Kin types before a message that is already known
+const TYPING_MS = 700
+// The space left above a message scrolled to the top
+const SCROLL_MARGIN = 16
 
 const HEADER_BUTTON_CLASS = 'inline-flex min-h-9 items-center rounded-lg border border-surface-200 bg-surface-0 px-3 text-[13px] font-medium text-surface-700 transition-colors hover:border-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-200'
+const ANSWER_CLASS = 'max-w-[85%] whitespace-pre-wrap break-words rounded-[22px] rounded-br-md bg-[#DBFBEF] px-4 py-2.5 text-left text-base leading-6 text-[#0B3D2C]'
 // Kin's mark: the Kinotic mark filled with the gradient the chat draws it in
 const KIN_MARK_CLASS = 'kin-mark block h-[18px] w-5 shrink-0'
 
-type AssistantId = 'claude' | 'chatgpt' | 'grok'
-// The answer of a person who has no AI to build with, and builds with Kin
-const KIN = 'kin'
+const ASSISTANT_QUESTION = 'Do you use one of these?'
+const BUILD_QUESTION = 'What do you want to build?'
 
-interface Assistant {
-  id: AssistantId
-  /** The AI, as the person knows it. */
-  name: string
-  /** Its coding agent, which the Kinotic plugin installs into. */
-  agent: string
-  /** Shell commands that install the Kinotic plugin into the agent. */
-  installCommands: string[]
-  /** How this Kinotic's MCP server is added to the agent beside the plugin's own. */
-  ownServer: { how: string, lines: string[] }
-  /** The plugin's MCP server as the agent lists it. */
-  pluginServer: string
-  /** What the person does to sign the agent in to the given MCP server. */
-  signIn: (server: string) => string
-}
-
-const ASSISTANTS: Assistant[] = [
-  {
-    id: 'claude',
-    name: 'Claude',
-    agent: 'Claude Code',
-    installCommands: ['claude plugin marketplace add kinotic-ai/agent-plugin', 'claude plugin install kinotic@kinotic'],
-    ownServer: { how: 'by running', lines: [`claude mcp add -s user --transport http ${OWN_SERVER_NAME} ${MCP_URL}`] },
-    pluginServer: 'plugin:kinotic:kinotic-os',
-    signIn: server => `Run /mcp in Claude Code, select ${server} and authenticate, then approve the consent screen that opens in your browser. If ${server} isn't listed, run /reload-plugins first.`
-  },
-  {
-    id: 'chatgpt',
-    name: 'ChatGPT',
-    agent: 'Codex',
-    installCommands: ['codex plugin marketplace add kinotic-ai/agent-plugin', 'codex plugin add kinotic@kinotic'],
-    ownServer: { how: 'by running', lines: [`codex mcp add ${OWN_SERVER_NAME} --url ${MCP_URL}`] },
-    pluginServer: 'kinotic-os',
-    signIn: server => `Run codex mcp login ${server} in a terminal, then approve the consent screen that opens in your browser.`
-  },
-  {
-    id: 'grok',
-    name: 'Grok',
-    agent: 'Grok Build',
-    installCommands: ['grok plugin install kinotic-ai/agent-plugin --trust'],
-    ownServer: {
-      how: 'by adding this to ~/.grok/config.toml',
-      // Grok Build has no client metadata document of its own, so it signs in as the one Kinotic publishes
-      lines: [`[mcp_servers.${OWN_SERVER_NAME}]`, `url = "${MCP_URL}"`, 'oauth_client_id = "https://kinotic.ai/oauth/grok-build-client.json"']
-    },
-    pluginServer: 'kinotic-os',
-    signIn: server => `Run /mcps in Grok Build, select ${server} and press i, then approve the consent screen that opens in your browser.`
-  }
-]
-
-interface Step {
-  id: 'signIn' | 'ask' | 'deploy'
-  /** Shown while the step is still ahead. */
-  icon: Component
-  title: string
-  description: string
-  done: boolean
-  failed?: boolean
-  /** What is done, e.g. the connected client, shown beside a checked step. */
-  doneDetail?: string
-  /** Where to see what the step made. */
-  link?: { label: string, to: string }
-}
-
-const loading = ref(true)
-const linking = ref(false)
-const error = ref<string | null>(null)
-// The text last copied, while its button reads "Copied"
-const copied = ref<string | null>(null)
 const route = useRoute()
 const router = useRouter()
+const onPhone = /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const introPlaying = ref(!reducedMotion && localStorage.getItem(INTRO_SEEN_KEY) === null)
 // Counts the intro's runs, so a replay asked for while it plays starts it again
 const introRun = ref(0)
-// The AI the person chose, null until they answer
-const assistantId = ref<AssistantId | typeof KIN | null>(
-    route.query[ASSISTANT_PARAM] === KIN ? KIN : ASSISTANTS.find(option => option.id === route.query[ASSISTANT_PARAM])?.id ?? null)
+const scroller = ref<HTMLElement | null>(null)
+const input = ref<InstanceType<typeof OnboardingInput> | null>(null)
+const messages = ref<Message[]>([])
+// True until Kin has said its first message, and whenever it is about to say another
+const typing = ref(true)
+const question = ref<Question>('assistant')
+// The AI the person uses, null until they name one
+const assistant = ref<Assistant | null>(null)
 // Whether the install offers Kin, so a person with no AI of their own can build with it
 const kinOffered = ref(false)
-// Which of Kin's two questions is shown, while the person builds with Kin
-const kinQuestion = ref(1)
-const installation = ref<GitHubAppInstallation | null>(null)
-const repoHost = ref<RepositoryHost | null>(null)
-const projects = ref<Project[]>([])
-const mcpClient = ref<DelegatingParticipantIdentity | null>(null)
-// Where the latest project's deployment stands, null until it has one
-const deploymentPhase = ref<DeploymentStatusType | null>(null)
+const working = ref(false)
+const progress = ref<string[]>([])
+const error = ref<string | null>(null)
 
-const assistant = computed(() => ASSISTANTS.find(option => option.id === assistantId.value) ?? null)
+const answered = computed(() => messages.value.some(message => message.from === 'person'))
 
-/** Where the person is in the questions: two with an AI of their own, three building with Kin. */
-const stepCount = computed(() => {
-  let ret = '1 of 2'
-  if (assistantId.value === KIN) {
-    ret = `${kinQuestion.value + 1} of 3`
-  } else if (assistantId.value !== null) {
-    ret = '2 of 2'
+/** The answers the person can tap for the question Kin is asking. */
+const choices = computed<Choice[]>(() => {
+  const ret: Choice[] = []
+  if (question.value === 'assistant') {
+    ret.push(...ASSISTANTS.map(option => ({ label: option.name, choose: () => chooseAssistant(option, option.name) })))
+    if (kinOffered.value) {
+      ret.push({ label: 'No, I\'ll use Kin', choose: () => useNoAssistant('No, I\'ll use Kin') })
+    }
+  } else if (question.value === 'connect') {
+    const connectLabel = `Connect ${assistant.value?.name}`
+    ret.push({ label: connectLabel, recommended: true, choose: () => connect(connectLabel) },
+             { label: 'Build here', choose: () => buildHere('Build here') })
   }
   return ret
 })
 
-watch(assistantId, id => {
-  void router.replace({ query: id === null ? {} : { [ASSISTANT_PARAM]: id } })
+function choiceLetter(index: number): string {
+  return String.fromCharCode('A'.charCodeAt(0) + index)
+}
+
+const placeholder = computed(() => {
+  let ret = 'Or type your answer'
+  if (question.value === 'build') {
+    ret = 'An app that...'
+  } else if (question.value === 'setup') {
+    ret = 'Ask Kin anything'
+  }
+  return ret
 })
+
+watch(question, asked => {
+  let resumeAt: string | null = null
+  if (asked === 'setup') {
+    resumeAt = assistant.value?.id ?? null
+  } else if (asked === 'build') {
+    resumeAt = KIN
+    // the question has no answers to tap, so the cursor waits where one is typed
+    if (!onPhone) {
+      input.value?.focus()
+    }
+  }
+  void router.replace({ query: resumeAt === null ? {} : { [ASSISTANT_PARAM]: resumeAt } })
+})
+
+watch([messages, typing, progress], async () => {
+  await nextTick()
+  const container = scroller.value
+  if (!container) return
+  // the setup is taller than the screen, so it is read from Kin's message down
+  const lastMessage = container.querySelector('[role=log]')?.lastElementChild
+  const top = question.value === 'setup' && !typing.value && lastMessage
+      ? container.scrollTop + lastMessage.getBoundingClientRect().top - container.getBoundingClientRect().top - SCROLL_MARGIN
+      : container.scrollHeight
+  container.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' })
+}, { deep: true })
 
 function endIntro(): void {
   introPlaying.value = false
@@ -309,235 +224,261 @@ function endIntro(): void {
   localStorage.setItem(INTRO_SEEN_KEY, 'true')
 }
 
-/** The message the person pastes into their coding agent; empty until they choose one. */
-const message = computed(() => {
-  const chosen = assistant.value
-  if (chosen === null) return ''
-  const tasks = [`Install the Kinotic plugin by running:\n${indented(chosen.installCommands)}`]
-  if (OWN_SERVER) {
-    tasks.push(`Add my ${OWN_KINOTIC} ${chosen.ownServer.how}:\n${indented(chosen.ownServer.lines)}`)
-  }
-  tasks.push(OWN_SERVER
-      ? `Tell me what I need to do to sign in to my ${OWN_KINOTIC}, the ${OWN_SERVER_NAME} server.`
-      : 'Tell me what I need to do to sign in to Kinotic.')
-  tasks.push('Then ask me what I want to build.')
-  return `I want to build and deploy an app on Kinotic. Set yourself up first:\n\n${tasks.map((task, index) => `${index + 1}. ${task}`).join('\n')}`
-})
-
-/** The same setup for a person who would rather do it by hand. */
-const manualSetup = computed(() => {
-  const chosen = assistant.value
-  if (chosen === null) return []
-  const blocks = [{ caption: 'Install the Kinotic plugin by running these in a terminal:', text: chosen.installCommands.join('\n') }]
-  if (OWN_SERVER) {
-    blocks.push({ caption: `Add your ${OWN_KINOTIC} ${chosen.ownServer.how}:`, text: chosen.ownServer.lines.join('\n') })
-  }
-  return blocks
-})
-
-function indented(lines: string[]): string {
-  return lines.map(line => `   ${line}`).join('\n')
-}
-
-function mostRecent(list: Project[]): Project | null {
-  return [...list].sort((a, b) => new Date(b.updated ?? 0).getTime() - new Date(a.updated ?? 0).getTime())[0] ?? null
-}
-
-/** The project updated most recently, which the page names and links to. */
-const latestProject = computed(() => mostRecent(projects.value))
-
-function projectPath(project: Project): string {
-  return `/application/${encodeURIComponent(project.applicationId)}/project/${encodeURIComponent(project.id ?? '')}`
-}
-
-// GitHub must be linked before the agent can create a project's repository there; another host needs no link
-const linkRequired = computed(() => repoHost.value?.type === RepoHostType.GITHUB && installation.value === null)
-
-const steps = computed<Step[]>(() => {
-  const chosen = assistant.value
-  if (chosen === null) return []
-  return [
-    {
-      id: 'signIn',
-      icon: Plug,
-      // the client that connected may be another agent than the one chosen here, so it is named as it signed in
-      title: mcpClient.value ? `${mcpClient.value.displayName ?? chosen.agent} is connected` : `Waiting for ${chosen.agent} to connect`,
-      description: chosen.signIn(OWN_SERVER ? OWN_SERVER_NAME : chosen.pluginServer),
-      done: mcpClient.value !== null,
-      doneDetail: 'Connected',
-      link: mcpClient.value ? { label: 'Connected apps', to: '/account/connected-apps' } : undefined
-    },
-    {
-      id: 'ask',
-      icon: User,
-      title: 'Say what you want to build',
-      description: `${chosen.agent} asks what you want. Answer in your own words, and it creates the application and its project, writes the entities, services and UIs, and pushes.`,
-      done: projects.value.length > 0,
-      doneDetail: latestProject.value?.name,
-      link: latestProject.value ? { label: 'Open project', to: projectPath(latestProject.value) } : undefined
-    },
-    {
-      id: 'deploy',
-      icon: Eye,
-      title: 'Watch it deploy',
-      description: 'The push deploys your app, and so does every later push to the project\'s default branch.',
-      done: deploymentPhase.value === DeploymentStatusType.RUNNING,
-      failed: deploymentPhase.value === DeploymentStatusType.FAILED,
-      doneDetail: 'Deployed',
-      link: latestProject.value && deploymentPhase.value !== null
-          ? { label: 'Open deployment', to: `${projectPath(latestProject.value)}/deployment` }
-          : undefined
-    }
-  ]
-})
-
-// The first step not done is the one the page is waiting on
-const currentIndex = computed(() => steps.value.findIndex(step => !step.done))
-
-// What the row says at its right edge: what is done, or how far ahead the step is
-function statusLabel(step: Step, index: number): string {
-  let ret: string
-  if (step.done) {
-    ret = step.doneDetail ?? 'Done'
-  } else if (step.failed) {
-    ret = 'Failed'
-  } else if (index === currentIndex.value) {
-    ret = step.id === 'signIn' ? 'Listening' : 'Waiting'
-  } else {
-    ret = index === currentIndex.value + 1 ? 'Next' : 'Then'
-  }
-  return ret
-}
-
-function statusClass(step: Step, index: number): string {
-  let ret: string
-  if (step.done) {
-    ret = 'text-green-700 dark:text-green-400'
-  } else if (step.failed) {
-    ret = 'text-red-600 dark:text-red-400'
-  } else if (index === currentIndex.value) {
-    ret = 'text-sky-600 dark:text-sky-400'
-  } else {
-    ret = 'text-muted-color'
-  }
-  return ret
-}
-
-async function linkGitHub(): Promise<void> {
-  linking.value = true
-  try {
-    window.location.href = await Kinotic.githubAppInstallations.startInstall(route.fullPath)
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
-    linking.value = false
-  }
-}
-
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
-
-async function copy(text: string): Promise<void> {
-  await navigator.clipboard.writeText(text)
-  copied.value = text
-  clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => { copied.value = null }, COPIED_RESET_MS)
-}
-
-async function loadInstallation(): Promise<void> {
-  try {
-    installation.value = await Kinotic.githubAppInstallations.findForCurrentOrg()
-  } catch (err) {
-    debug('Failed to read the GitHub link: %O', err)
-  }
-}
-
-async function loadRepositoryHost(): Promise<void> {
-  repoHost.value = await repositoryHost()
-}
-
-async function loadMcpClient(): Promise<void> {
-  const page = await Kinotic.delegates.findMyDelegates(Pageable.create(0, DELEGATE_SAMPLE_SIZE))
-  mcpClient.value = (page.content ?? []).find(delegate => delegate.enabled && delegate.delegateType === DelegateType.MCP_CLIENT) ?? null
-}
-
-/** Reads the projects and where the latest one's deployment stands, and shows the two together. */
-async function loadProjects(): Promise<void> {
-  const found = (await Kinotic.projects.findAll(Pageable.create(0, PROJECT_SAMPLE_SIZE))).content ?? []
-  const projectId = mostRecent(found)?.id
-  const deployment = projectId ? await Kinotic.projects.findDeployment(projectId) : null
-  // set only once both are read, so the phase shown is always that of the project shown
-  projects.value = found
-  deploymentPhase.value = deployment?.state.observed?.phase ?? null
-}
-
-// A deployment exists from the project's first push on
-const pushed = computed(() => deploymentPhase.value !== null)
-
-let pollTimer: ReturnType<typeof setInterval> | undefined
-// False once the page is left, so a read still in flight then neither navigates nor starts polling
+let nextMessageId = 0
+// False once the page is left, so a reply still on its way is dropped
 let mounted = true
-let refreshing = false
-// True once the progress has been read, so only a push that arrives after that read counts as new
-let baselined = false
 
-// The steps exist once an AI is chosen, so until then there is always something to wait for
-const complete = computed(() => steps.value.length > 0 && currentIndex.value === -1)
+function add(from: Message['from'], text: string, answers?: Question): Message {
+  messages.value.push({ id: nextMessageId++, from, text, answers })
+  return messages.value[messages.value.length - 1]!
+}
 
-/** Reads the progress, one read at a time, and opens the application whose first push arrived since the last read. */
-async function refresh(): Promise<void> {
-  if (refreshing) return
-  refreshing = true
-  const pushedBefore = pushed.value
-  // both reads settle before the next refresh may start, and a failed client read leaves the push check to run
-  const [projectsRead, clientRead] = await Promise.allSettled([loadProjects(), loadMcpClient()])
-  refreshing = false
-  if (projectsRead.status === 'fulfilled') {
-    // a push that arrives while the person watches takes them to the application it built; one that was there at
-    // the first read leaves them here, since they came back on purpose
-    const project = latestProject.value
-    if (mounted && baselined && !pushedBefore && pushed.value && project) {
-      clearInterval(pollTimer)
-      void router.push(`/application/${encodeURIComponent(project.applicationId)}`)
-    }
-    baselined = true
+/** Has Kin type for a moment and then say each of the texts. */
+async function say(...texts: string[]): Promise<void> {
+  for (const text of texts) {
+    typing.value = true
+    await new Promise(resolve => setTimeout(resolve, reducedMotion ? 0 : TYPING_MS))
+    if (!mounted) return
+    add('kin', text)
   }
-  const failed = [projectsRead, clientRead].find(read => read.status === 'rejected')
-  if (failed) {
-    throw failed.reason
+  typing.value = false
+}
+
+function chooseAssistant(chosen: Assistant, text: string): void {
+  add('person', text, 'assistant')
+  assistant.value = chosen
+  if (kinOffered.value) {
+    question.value = 'connect'
+    void say(`Great! ${connectQuestion()}`)
+  } else {
+    question.value = 'setup'
+    void say(setupMessage())
   }
 }
 
-async function poll(): Promise<void> {
-  try {
-    await refresh()
-  } catch (err) {
-    debug('Failed to refresh the onboarding steps: %O', err)
+function useNoAssistant(text: string): void {
+  add('person', text, 'assistant')
+  question.value = 'build'
+  void say(`Great! ${BUILD_QUESTION}`)
+}
+
+function connect(text: string): void {
+  add('person', text, 'connect')
+  question.value = 'setup'
+  void say(setupMessage())
+}
+
+function buildHere(text: string): void {
+  // the setup is no question to go back to: the answer that led to it is
+  add('person', text, question.value === 'setup' ? undefined : 'connect')
+  question.value = 'build'
+  void say(`OK. To connect ${assistant.value?.name} later, open Onboarding in the menu.`, BUILD_QUESTION)
+}
+
+function connectQuestion(): string {
+  return `Connect ${assistant.value?.name} now, or build here?`
+}
+
+function setupMessage(): string {
+  return `Paste this into ${assistant.value?.agent} on your computer.`
+}
+
+/** Goes back to the question the message answered, dropping it and everything said after it. */
+function reopen(message: Message): void {
+  if (typing.value || !message.answers) return
+  messages.value = messages.value.slice(0, messages.value.indexOf(message))
+  question.value = message.answers
+  error.value = null
+  if (question.value === 'assistant') {
+    assistant.value = null
   }
-  if (complete.value) {
-    clearInterval(pollTimer)
+}
+
+/** Takes what the person typed as the answer to Kin's question where it is one, and otherwise asks Kin. */
+function readTyped(text: string): void {
+  const lettered = choices.value.find((_, index) => choiceLetter(index) === text.trim().toUpperCase())
+  const answering = !asksKin(text)
+  const chosen = answering && question.value === 'assistant' ? readAssistant(text) : null
+  const chosenAssistant = ASSISTANTS.find(option => option.id === chosen)
+  const connects = answering && question.value === 'connect' ? readConnect(text) : null
+  if (lettered) {
+    lettered.choose()
+  } else if (chosenAssistant) {
+    chooseAssistant(chosenAssistant, text)
+  } else if (chosen === KIN && kinOffered.value) {
+    useNoAssistant(text)
+  } else if (connects === true) {
+    connect(text)
+  } else if (connects === false) {
+    buildHere(text)
+  } else if (answering && question.value === 'build' && describesApplication(text)) {
+    void build(text)
+  } else {
+    void askKin(text)
+  }
+}
+
+// The conversation Kin answers in, started by the first thing it is asked
+let conversationId: string | null = null
+
+/** What Kin is asking, as it is told with what the person typed instead of an answer. */
+function openQuestion(): string {
+  const questions: Record<Question, string> = {
+    assistant: `${ASSISTANT_QUESTION} ${ASSISTANTS.map(option => option.name).join(', ')}, or none of them`,
+    connect: connectQuestion(),
+    build: BUILD_QUESTION,
+    setup: `Paste the setup message into ${assistant.value?.agent}, or build here instead`
+  }
+  return questions[question.value]
+}
+
+/** The answers Kin may recognize in what the person typed, by the word Kin replies with, each with what it means. */
+function recognizedAnswers(text: string): Record<string, { meaning: string, choose: () => void }> {
+  const here = { meaning: 'I want to build here with you', choose: () => buildHere(text) }
+  let ret: Record<string, { meaning: string, choose: () => void }>
+  if (question.value === 'assistant') {
+    ret = { KIN: { meaning: 'I want to build with you, or use none of these', choose: () => useNoAssistant(text) } }
+    for (const option of ASSISTANTS) {
+      ret[option.id.toUpperCase()] = { meaning: `I use ${option.name}`, choose: () => chooseAssistant(option, text) }
+    }
+  } else if (question.value === 'connect') {
+    ret = { CONNECT: { meaning: `I want to connect ${assistant.value?.name}`, choose: () => connect(text) }, HERE: here }
+  } else if (question.value === 'build') {
+    ret = { BUILD: { meaning: 'I described or asked for an app to build', choose: () => void build(text) } }
+  } else {
+    ret = { HERE: here }
+  }
+  return ret
+}
+
+/** Has Kin take what the person typed as an answer where it means one, and otherwise reply and leave the question open. */
+async function askKin(text: string): Promise<void> {
+  const answers = recognizedAnswers(text)
+  const words = Object.entries(answers).map(([word, answer]) => `[${word}] if I mean "${answer.meaning}"`).join(', ')
+  const asked = openQuestion()
+  const message = add('person', text)
+  typing.value = true
+  let reply = ''
+  if (kinOffered.value) {
+    try {
+      conversationId ??= (await Kinotic.organizationUse.createConversation()).id
+      reply = await readReply(conversationId!, `I just signed up and am on the onboarding page, where you asked me: "${asked}" `
+          + `I wrote: "${text}"\nIf that answers you, reply with one of these words in its brackets and nothing else: ${words}. `
+          + 'Otherwise reply in at most two short sentences of plain text, in the simplest words, then ask me again. '
+          + 'Do not create or change anything yet.')
+    } catch (err) {
+      debug('Kin could not reply: %O', err)
+    }
+  }
+  if (!mounted) return
+  const recognized = answers[/^\s*\[(\w+)\]/.exec(reply)?.[1]?.toUpperCase() ?? '']
+  if (recognized) {
+    // the answer adds the message again, as one the person can go back to
+    messages.value = messages.value.filter(other => other.id !== message.id)
+    recognized.choose()
+  } else {
+    add('kin', reply.trim() || `I didn't get that. ${asked}`)
+    typing.value = false
+  }
+}
+
+function readReply(conversation: string, message: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let reply = ''
+    Kinotic.organizationUse.chat(conversation, message).subscribe({
+      next: event => {
+        if (event.type === UseEventType.TEXT) {
+          reply += event.text ?? ''
+        } else if (event.type === UseEventType.ERROR) {
+          reject(new Error(event.text ?? 'The reply failed'))
+        }
+      },
+      error: reject,
+      complete: () => resolve(reply)
+    })
+  })
+}
+
+// The application created for what the person described, which a retry reuses when only its project failed
+let application: Application | null = null
+
+/** Creates the application and its project, then opens the builder with what the person described as its first message. */
+async function build(asked: string): Promise<void> {
+  add('person', asked, 'build')
+  error.value = null
+  progress.value = []
+  await say('On it!')
+  if (!mounted) return
+  working.value = true
+  try {
+    const name = applicationName(asked)
+    const applicationData: Application = {
+      id: '',
+      name,
+      organizationId: USER_STATE.getOrganizationId(),
+      description: asked,
+      tenantManagement: TenantManagement.TENANT_ADMINISTRATORS,
+      primaryUiId: null,
+      primaryUiUrl: null,
+      useEnabled: false,
+      deleting: false,
+      created: null,
+      updated: null
+    }
+    if (application?.name !== name) {
+      application = await Kinotic.applications.createSync(applicationData)
+    }
+    progress.value.push(`Created ${application.name}`)
+
+    const project = new Project(null, application.id, name, asked)
+    project.organizationId = USER_STATE.getOrganizationId()
+    project.sourceOfTruth = ProjectType.TYPESCRIPT
+    project.repoPrivate = true
+    await Kinotic.projects.createSync(project)
+    progress.value.push('Made a place for its code')
+
+    await router.push({
+      path: `/application/${encodeURIComponent(application.id)}/build`,
+      state: { message: asked }
+    })
+  } catch (err) {
+    debug('Failed to set up the application: %O', err)
+    error.value = err instanceof Error ? err.message : String(err)
+    working.value = false
   }
 }
 
 onMounted(async () => {
-  Kinotic.organizationUse.isOffered()
-      .then(offered => { kinOffered.value = offered })
-      .catch(err => debug('Failed to read whether Kin is offered: %O', err))
-  try {
-    await Promise.all([loadInstallation(), refresh(), loadRepositoryHost()])
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    loading.value = false
-  }
-  if (mounted && !complete.value) {
-    pollTimer = setInterval(() => { void poll() }, POLL_INTERVAL_MS)
+  // Kin greets the person by name and asks what the install can offer, so both are read before it says anything
+  const [offered] = await Promise.all([
+    Kinotic.organizationUse.isOffered().catch(err => {
+      debug('Failed to read whether Kin is offered: %O', err)
+      return false
+    }),
+    PROFILE_STATE.load().catch(err => debug('Failed to load the profile: %O', err))
+  ])
+  if (!mounted) return
+  kinOffered.value = offered
+  const resumed = route.query[ASSISTANT_PARAM]
+  const resumedAssistant = ASSISTANTS.find(option => option.id === resumed)
+  const firstName = PROFILE_STATE.profile?.displayName?.trim().split(/\s+/)[0]
+  const greeting = firstName ? `Hi ${firstName}, I'm Kin.` : 'Hi, I\'m Kin.'
+  if (resumedAssistant) {
+    assistant.value = resumedAssistant
+    question.value = 'setup'
+    await say(`Welcome back. ${setupMessage()}`)
+  } else if (resumed === KIN && offered) {
+    question.value = 'build'
+    await say(`Welcome back. ${BUILD_QUESTION}`)
+  } else if (offered && onPhone) {
+    question.value = 'build'
+    await say(greeting, BUILD_QUESTION)
+  } else {
+    await say(greeting, `${offered ? 'You can either build with me or your own AI.' : 'You can build with your own AI.'} ${ASSISTANT_QUESTION}`)
   }
 })
 
-onUnmounted(() => {
-  mounted = false
-  clearInterval(pollTimer)
-  clearTimeout(copiedTimer)
-})
+onUnmounted(() => { mounted = false })
 </script>
 
 <style>
@@ -548,7 +489,7 @@ onUnmounted(() => {
 
 @media (prefers-reduced-motion: no-preference) {
   .onboarding-rise {
-    animation: onboarding-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: onboarding-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
 }
 
