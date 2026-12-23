@@ -1,6 +1,7 @@
 package org.kinotic.system.internal.api.services.workload;
 
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.api.utils.SequentialFutures;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.security.Participant;
@@ -425,16 +426,11 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     }
 
     // Applies the change to every open run on the node, one at a time
-    private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<Void>> change) {
+    private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<?>> change) {
         return workloadRepository.findAllForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
                 .compose(page -> {
-                    Future<Void> chain = Future.succeededFuture();
-                    for (Workload workload : page.getContent()) {
-                        if (workload.getStatus().isOpen()) {
-                            chain = chain.compose(v -> change.apply(workload));
-                        }
-                    }
-                    return chain;
+                    List<Workload> open = page.getContent().stream().filter(workload -> workload.getStatus().isOpen()).toList();
+                    return SequentialFutures.forEach(open, change);
                 });
     }
 }
