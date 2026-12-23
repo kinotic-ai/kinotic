@@ -3,8 +3,7 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
-import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.services.Reconciler;
@@ -381,7 +380,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         return workloadOrchestrationService.stopWorkload(workload.getId())
                 .recover(error -> {
                     Future<Void> ret;
-                    if (nodeUnreachable(error)) {
+                    if (KinoticUtil.isServiceUnreachable(error)) {
                         ret = Future.failedFuture(error);
                     } else {
                         log.warn("Workload {} of microservice {} could not be stopped, destroying it",
@@ -392,7 +391,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 })
                 .recover(error -> {
                     Future<Void> ret;
-                    if (nodeUnreachable(error)) {
+                    if (KinoticUtil.isServiceUnreachable(error)) {
                         log.warn("The node of workload {} of microservice {} did not answer",
                                  workload.getId(), current.getName(), error);
                         ret = Future.succeededFuture();
@@ -401,11 +400,6 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                     }
                     return ret;
                 });
-    }
-
-    // A node that is not connected has no service to call, and one that leaves mid-call never answers
-    private static boolean nodeUnreachable(Throwable error) {
-        return error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException;
     }
 
     // A machine an org member already removed from the console deletes as nothing; any other failure fails

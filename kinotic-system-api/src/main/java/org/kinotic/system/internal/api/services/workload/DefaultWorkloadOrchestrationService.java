@@ -2,7 +2,7 @@ package org.kinotic.system.internal.api.services.workload;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +47,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
     private <T> Future<T> verifyingNodeOnFailure(String nodeId, Future<T> call) {
         return call.onFailure(error -> {
-            if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
+            if (KinoticUtil.isServiceUnreachable(error)) {
                 nodeOrchestrationService.verifyNode(nodeId)
                                         .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager", nodeId, verifyError));
             }
