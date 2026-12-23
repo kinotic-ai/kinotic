@@ -461,6 +461,9 @@ export class EgressPolicyManager {
     }
 
     private restartResolver(): void {
+        // Re-applying every workload's names after a boot restarts dnsmasq several times within
+        // seconds, past systemd's start limit, which would refuse every restart after it
+        spawnSync('systemctl', ['reset-failed', RESOLVER_SERVICE], { encoding: 'utf-8' })
         const result = spawnSync('systemctl', ['restart', RESOLVER_SERVICE], { encoding: 'utf-8' })
         if (result.status !== 0) {
             const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim()
