@@ -67,6 +67,12 @@ public class Project implements ApplicationScoped<String> {
     private String repoDefaultBranch;
 
     /**
+     * The commit the backing repository was initialized with, the rendered project template, or {@code null} when
+     * the host delivers no push for it. Stamped by the repo provisioner.
+     */
+    private String starterCommitSha;
+
+    /**
      * Visibility chosen for the backing repository at create time. The SPA sets
      * this before save; the platform passes it through to GitHub.
      */

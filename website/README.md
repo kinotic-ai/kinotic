@@ -32,6 +32,8 @@ Microsoft Clarity (`app/utils/clarity.ts`) loads only once the visitor allows An
 
 The HubSpot tracking code (`app/utils/hubspot.ts`, account 248135517, the same account that receives the contact form) also loads only once the visitor allows Analytics. HubSpot's own cookie banner is turned off with `window.disableHubSpotCookieBanner`, and the site passes its choice to HubSpot with `setHubSpotConsent`: Analytics as `analytics` and Marketing as `advertisement`. If Analytics is turned off after it has loaded, `revokeCookieConsent` deletes its tracking cookies. The contact form sends the `hubspotutk` cookie with each submission, so HubSpot links a message to the visitor's page views when the tracking code is running.
 
+The campaign tags of the first tagged link a visitor arrives by (`utm_*`, `fbclid`, `fb_campaign_id`, `fb_adset_id`, `fb_ad_id`) are saved in the `kinotic-utm` cookie for 90 days, whatever the cookie choice (`app/utils/landingTags.ts`), and the portal sends them with the sign-up, which **Customer insights** groups by campaign.
+
 The visitor's cookie choice is saved in the `kinotic-consent` cookie on the site's domain, so the portal on its subdomain applies the same choice. To report on `placement` in Google Analytics, register it as an event-scoped custom dimension.
 
 ## Deployment

@@ -98,6 +98,7 @@ class GitHubProjectRepoProvisionerTest {
         assertEquals("acme/demo", project.getRepoFullName());
         assertEquals(99L, project.getRepoId());
         assertEquals("main", project.getRepoDefaultBranch());
+        assertEquals("commit-sha", project.getStarterCommitSha(), "the push of the template is told apart from the project's own");
         assertEquals(RepositoryConnectionStatus.CONNECTED, project.getRepoConnectionStatus());
 
         @SuppressWarnings("unchecked")

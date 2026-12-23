@@ -14,19 +14,16 @@
         </span>
       </div>
 
-      <div class="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-6 pt-10 sm:pt-[72px]">
-        <div class="min-w-0 sm:ml-8">
-          <h1 class="text-[26px] font-semibold leading-[34px] tracking-[-0.3px] text-surface-950 dark:text-surface-0">
-            Welcome to Kinotic. Which AI do you build with?
-          </h1>
-          <p class="mt-1.5 text-[15px] leading-[22px] text-muted-color">I will set things up around it.</p>
-        </div>
-        <div class="grid gap-3 sm:ml-8 sm:grid-cols-3">
-          <div v-for="assistant in ASSISTANTS" :key="assistant.name"
-               class="rounded-xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900">
-            <span class="block text-[15px] font-semibold leading-5 text-surface-950 dark:text-surface-0">{{ assistant.name }}</span>
-            <span class="block text-xs leading-4 text-muted-color">{{ assistant.agent }}</span>
-          </div>
+      <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pt-8 sm:px-6 sm:pt-12">
+        <p v-for="text in KIN_SAYS" :key="text"
+           class="ml-8 max-w-[85%] self-start rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 text-surface-950 dark:bg-surface-800 dark:text-surface-0">
+          {{ text }}
+        </p>
+        <div class="ml-8 flex flex-wrap gap-2">
+          <span v-for="answer in ANSWERS" :key="answer"
+                class="rounded-[22px] border border-surface-300 px-4 py-3 text-[15px] font-medium leading-5 text-surface-950 dark:border-surface-600 dark:text-surface-0">
+            {{ answer }}
+          </span>
         </div>
       </div>
     </div>
@@ -68,11 +65,9 @@ defineProps<{
 
 const vFocustrap = FocusTrap
 
-// the onboarding's choices, as OnboardingPage.vue shows them
-const ASSISTANTS = [
-  { name: 'Claude', agent: 'Claude Code' },
-  { name: 'ChatGPT', agent: 'Codex' },
-  { name: 'Grok', agent: 'Grok Build' },
-]
+// how the onboarding opens, as OnboardingPage.vue shows it
+const KIN_SAYS = ['Hi, I\'m Kin. I\'ll help you build your app and get it online.',
+                  'To get started, I want to understand you better. Are you a programmer?']
+const ANSWERS = ['Yes, I write code', 'No, I\'m not']
 </script>
 

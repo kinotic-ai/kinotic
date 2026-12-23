@@ -148,6 +148,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                 project.setRepoFullName(stored.getRepoFullName());
                 project.setRepoId(stored.getRepoId());
                 project.setRepoDefaultBranch(stored.getRepoDefaultBranch());
+                project.setStarterCommitSha(stored.getStarterCommitSha());
                 project.setRepoPrivate(stored.isRepoPrivate());
                 project.setRepoConnectionStatus(stored.getRepoConnectionStatus());
             }

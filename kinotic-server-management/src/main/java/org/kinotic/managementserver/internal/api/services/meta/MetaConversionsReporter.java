@@ -18,6 +18,7 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.managementserver.api.config.ManagementServerProperties;
 import org.kinotic.managementserver.api.config.MetaConversionsProperties;
 import org.springframework.stereotype.Component;
@@ -30,8 +31,9 @@ import java.util.Date;
  * Tells Meta's Conversions API how a new organization's founder came to build on Kinotic, while the system's
  * {@link FeatureFlag#KINOTIC_CLOUD} flag is on, {@code kinotic.managementServer.metaConversions.*} names a dataset and
  * its access token, and {@link MetaConversionPolicy} allows it for the visitor who signed up: a {@code Lead} event when
- * the organization is created, and a {@code CompleteRegistration} event at the organization's first push to one of its
- * projects' repositories, the push that starts its first deployment. Both events carry the time, a portal page, the
+ * the organization is created, and a {@code CompleteRegistration} event at the organization's first push of its own code
+ * to one of its projects' repositories, the push that starts its first deployment. The push of the starter template a
+ * new repository is initialized with is not one. Both events carry the time, a portal page, the
  * IP address and user agent of the browser that signed up, and Meta's {@code _fbc} and {@code _fbp} cookies when that
  * browser had them; never a name, email address or phone number.
  * <p>
@@ -54,6 +56,7 @@ public class MetaConversionsReporter {
     private final KinoticDomainProperties domainProperties;
     private final FeatureFlagService featureFlagService;
     private final MetaSignUpAttributionRepository attributionRepository;
+    private final ProjectRepository projectRepository;
     private final Vertx vertx;
     private WebClient webClient;
 
@@ -132,7 +135,10 @@ public class MetaConversionsReporter {
         attributionRepository.findById(organizationId)
                              .compose(signUp -> signUp == null
                                      ? Future.<Void>succeededFuture()
-                                     : reportFirstDeployment(signUp))
+                                     : projectRepository.findById(event.getProjectId(), organizationId)
+                                                        .compose(project -> project == null || event.getCommitSha().equals(project.getStarterCommitSha())
+                                                                ? Future.<Void>succeededFuture()
+                                                                : reportFirstDeployment(signUp)))
                              .onFailure(err -> log.warn("Could not report the first deployment of organization {} to Meta: {}",
                                                         organizationId, err.getMessage()));
     }
@@ -140,7 +146,7 @@ public class MetaConversionsReporter {
     private Future<Void> reportFirstDeployment(MetaSignUpAttribution signUp) {
         long eventTimeSeconds = System.currentTimeMillis() / 1000;
         // exactly one of the nodes that received the push spends the sign-up, while kinotic.cloud is off too, so only
-        // the organization's first push can be reported; the flag is read after the spend, right before the send
+        // the first push of the organization's own code can be reported; the flag is read after the spend, right before the send
         return attributionRepository.consume(signUp.getId())
                                     .compose(spent -> spent ? isKinoticCloud() : Future.succeededFuture(false))
                                     .map(report -> {

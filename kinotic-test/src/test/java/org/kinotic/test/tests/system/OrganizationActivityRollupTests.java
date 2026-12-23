@@ -32,6 +32,8 @@ import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.repositories.TaskRecordRepository;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.management.api.services.ProjectService;
@@ -117,6 +119,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
 
     @Autowired
     private ProjectService projectService;
+
+    @Autowired
+    private ProjectDeploymentRepository projectDeployments;
 
     private final List<String> started = new ArrayList<>();
 
@@ -208,6 +213,28 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(created.getCreated(), activity.getFirstProjectCreated(), "the first project is dated by its creation");
         assertTrue(reached(ActivityFunnelStepType.WITH_PROJECT), "the organization is listed among those with a project");
         assertTrue(await(organizationActivities.findSummary(null, "UTC")).getFunnel().getWithProjectCount() >= 1);
+    }
+
+    @Test
+    public void onlyADeploymentPastTheStarterTemplateIsTheOrganizationsFirst() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        String projectId = application.getId() + "-main";
+        // a deployment of the starter template alone has no firstDeployed
+        await(projectDeployments.saveSync(new ProjectDeployment().setId(projectId)
+                                                                 .setOrganizationId(organization.getId())
+                                                                 .setApplicationId(application.getId()),
+                                          organization.getId()));
+        try {
+            runRollup();
+            assertNull(await(activityRepository.findById(organization.getId())).getFirstDeployed());
+
+            Date firstDeployed = Date.from(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+            await(projectDeployments.recordFirstDeployed(projectId, organization.getId(), firstDeployed));
+            runRollup();
+            assertEquals(firstDeployed, await(activityRepository.findById(organization.getId())).getFirstDeployed());
+        } finally {
+            await(projectDeployments.deleteByIdSync(projectId, organization.getId()));
+        }
     }
 
     @Test
