@@ -32,7 +32,11 @@ const props = defineProps<{
 const option = computed(() => {
   const dark = isDark.value
   const surface = dark ? '#171717' : '#ffffff'
-  const labels = props.points.map(point => DatetimeUtil.formatDayLabel(point.day))
+  // a point's day starts at UTC midnight, so its label is that UTC date read as a local date
+  const labels = props.points.map(point => {
+    const day = new Date(point.day)
+    return DatetimeUtil.formatDayLabel(new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()))
+  })
   const series = (name: string, data: number[], color: string) => ({
     name,
     type: 'bar',
