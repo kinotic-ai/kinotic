@@ -1,4 +1,5 @@
 import {expect} from 'chai'
+import {execFileSync} from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -178,7 +179,7 @@ describe('EntityCodeGenerationService', () => {
     })
 
     // A fresh service per call, matching the one-generation-per-process lifecycle of `kinotic gen`.
-    async function generate(): Promise<void> {
+    async function generate(force: boolean = true, onEntity: (name: string, queries: string[]) => void = () => {}): Promise<void> {
         // Conversion errors are reported through the logger, so the tests read them from there
         const logger = new ConsoleLogger()
         logger.log = (message?: string) => {
@@ -187,7 +188,32 @@ describe('EntityCodeGenerationService', () => {
         const service = new EntityCodeGenerationService(projectConfig.applicationId,
                                                         projectConfig.fileExtensionForImports,
                                                         logger)
-        await service.generateAllEntities(projectConfig, false, undefined, true)
+        await service.generateAllEntities(projectConfig,
+                                          false,
+                                          async (entityInfo, services) => {
+                                              onEntity(entityInfo.entity.name,
+                                                       services.flatMap(s => s.namedQueries.map(q => JSON.stringify(q))))
+                                          },
+                                          force)
+    }
+
+    // Generates the way a deployment's sync does, and returns the named queries of each entity it handed over
+    async function generateIncrementally(): Promise<Record<string, string>> {
+        const ret: Record<string, string> = {}
+        await generate(false, (name, queries) => {
+            ret[name] = queries.join('\n')
+        })
+        return ret
+    }
+
+    function git(...args: string[]): void {
+        execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args],
+                     {cwd: projectDir, stdio: 'pipe'})
+    }
+
+    function commitAll(): void {
+        git('add', '-A')
+        git('commit', '-q', '-m', 'change')
     }
 
     async function generateError(): Promise<string | null> {
@@ -259,6 +285,52 @@ describe('EntityCodeGenerationService', () => {
 
         expect(readIfExists('.config/c3/queries/TodoRepository.json'), 'named queries json').to.be.null
     })
+
+    for (const mirrorFolderStructure of [false, true]) {
+        it(`generates only the entity whose named query changed, with mirrorFolderStructure ${mirrorFolderStructure}`, async () => {
+            const folder = mirrorFolderStructure ? 'tasks/' : ''
+            const model = path.join(projectDir, 'src/model')
+            const repositorySource = mirrorFolderStructure
+                ? REPOSITORY_WITH_QUERY.replace('../model/Todo.js', '../../model/tasks/Todo.js')
+                : REPOSITORY_WITH_QUERY
+            const repositoryFile = path.join(projectDir, `src/repository/${folder}TodoRepository.ts`)
+            const adminRepositoryFile = path.join(projectDir, `src/repository/${folder}TodoAdminRepository.ts`)
+            fs.rmSync(path.join(model, 'Todo.ts'))
+            fs.mkdirSync(path.join(model, folder), {recursive: true})
+            fs.writeFileSync(path.join(model, folder, 'Todo.ts'), TENANT_ENTITY_SOURCE)
+            fs.writeFileSync(path.join(model, 'Invoice.ts'), ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
+            projectConfig.entitiesPaths = [{path: 'src/model', repositoryPath: 'src/repository', mirrorFolderStructure}]
+            fs.writeFileSync(path.join(projectDir, '.gitignore'), 'node_modules\n.kinotic\n')
+            git('init', '-q')
+            await generate()
+            fs.writeFileSync(repositoryFile, repositorySource)
+            fs.writeFileSync(adminRepositoryFile, ADMIN_REPOSITORY_WITH_TENANT_SELECTION)
+            await generate()
+            commitAll()
+
+            // the last generation ran before the first commit existed, so this one records the commit
+            expect(await generateIncrementally()).to.have.all.keys('Todo', 'Invoice')
+            expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
+
+            fs.writeFileSync(repositoryFile, repositorySource.replace('title = :title', 'title = :title LIMIT 5'))
+            commitAll()
+            const afterQuery = await generateIncrementally()
+            expect(afterQuery).to.have.all.keys('Todo')
+            expect(afterQuery.Todo).to.contain('LIMIT 5')
+            expect(fs.readFileSync(repositoryFile, 'utf8')).to.contain(`return this.namedQuery('findByTitle', parameters)`)
+
+            // the body generation wrote is part of the commit, and the next generation settles
+            commitAll()
+            await generateIncrementally()
+            expect(await generateIncrementally(), 'nothing changed since').to.deep.equal({})
+
+            fs.writeFileSync(adminRepositoryFile, ADMIN_REPOSITORY_WITH_TENANT_SELECTION.replace('title = :title', 'title <> :title'))
+            commitAll()
+            const afterAdminQuery = await generateIncrementally()
+            expect(afterAdminQuery).to.have.all.keys('Todo')
+            expect(afterAdminQuery.Todo).to.contain('title <> :title').and.to.contain('LIMIT 5')
+        })
+    }
 
     it('passes an AdminRepository query tenant selection as the namedQuery argument', async () => {
         fs.writeFileSync(path.join(projectDir, 'src/model/Todo.ts'), TENANT_ENTITY_SOURCE)

@@ -6,7 +6,7 @@ import { Logger } from './Logger'
 const LAST_GENERATION_FILE = '.kinotic/last-generation'
 
 /**
- * Detects changed files within entity paths using git.
+ * Detects changed files within the paths generation reads from using git.
  * Stores the commit hash of the last successful generation to determine
  * which files have changed since then.
  */
@@ -21,10 +21,10 @@ export class GitChangeDetector {
     }
 
     /**
-     * Returns the set of absolute file paths that have changed within the given entity paths
-     * since the last generation, or null if a full scan is needed (no git, first run, etc.).
+     * Returns the set of absolute paths of the TypeScript files that have changed within the given
+     * directories since the last generation, or null if a full scan is needed (no git, first run, etc.).
      */
-    async getChangedEntityFiles(entitiesPaths: string[]): Promise<Set<string> | null> {
+    async getChangedFiles(directories: string[]): Promise<Set<string> | null> {
         if (!(await this.isGitRepo())) {
             this.logger.log('Not a git repository, performing full scan')
             return null
@@ -62,16 +62,16 @@ export class GitChangeDetector {
             changedFiles.add(path.resolve(file))
         }
 
-        // Filter to only .ts files within entity paths
-        const absEntitiesPaths = entitiesPaths.map(p => {
+        // Filter to only .ts files within the given directories
+        const absDirectories = directories.map(p => {
             const abs = path.resolve(p)
             return abs.endsWith(path.sep) ? abs : abs + path.sep
         })
 
         const relevantFiles = new Set<string>()
         for (const file of changedFiles) {
-            for (const entitiesPath of absEntitiesPaths) {
-                if (file.startsWith(entitiesPath) && file.endsWith('.ts')) {
+            for (const directory of absDirectories) {
+                if (file.startsWith(directory) && file.endsWith('.ts')) {
                     relevantFiles.add(file)
                     break
                 }

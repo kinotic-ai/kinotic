@@ -62,15 +62,15 @@ export class EntityCodeGenerationService {
 
         const changeDetector = new GitChangeDetector(this.logger)
 
-        // Resolve all entity paths for change detection
+        // Named queries are declared in the repository classes, so change detection covers their paths too
         const resolvedConfigs = projectConfig.entitiesPaths.map(entry => this.resolveEntitiesPathConfig(entry, projectConfig))
-        const allEntitiesPaths = resolvedConfigs.map(c => c.path)
+        const watchedPaths = resolvedConfigs.flatMap(c => [c.path, c.repositoryPath])
 
         // Determine which files have changed (null means full scan)
-        const changedFiles = force ? null : await changeDetector.getChangedEntityFiles(allEntitiesPaths)
+        const changedFiles = force ? null : await changeDetector.getChangedFiles(watchedPaths)
 
         if (changedFiles !== null && changedFiles.size === 0) {
-            this.logger.log('No entity files changed since last generation, skipping')
+            this.logger.log('No entity or repository files changed since last generation, skipping')
             return
         }
 
@@ -123,7 +123,10 @@ export class EntityCodeGenerationService {
             throw new Error(`Entities path does not exist: ${config.entitiesPath}`)
         }
 
-        const convertedEntities: EntityInfo[] = convertAllEntities(config, changedFiles)
+        const convertedEntities: EntityInfo[] = convertAllEntities(
+            config,
+            (sourcePath, entityName) => changedFiles === null
+                || this.hasChanged(sourcePath, entityName, pathConfig, changedFiles))
 
         if (convertedEntities.length > 0) {
 
@@ -131,7 +134,7 @@ export class EntityCodeGenerationService {
 
                 this.logger.logVerbose(`Generated Persistence Mapping for ${entityInfo.entity.namespace}.${entityInfo.entity.name}`, config.verbose)
 
-                const repositoryOutputPath = this.resolveRepositoryOutputPath(entityInfo, pathConfig)
+                const repositoryOutputPath = this.resolveRepositoryOutputPath(entityInfo.exportedFromFile, pathConfig)
 
                 const generatedServices: GeneratedServiceInfo[] = []
 
@@ -164,16 +167,36 @@ export class EntityCodeGenerationService {
     }
 
     /**
+     * Whether an entity's source file, or a repository class its named queries are declared in, is among the changed files.
+     */
+    private hasChanged(sourcePath: string,
+                       entityName: string,
+                       pathConfig: EntitiesPathConfig,
+                       changedFiles: Set<string>): boolean {
+        const repositoryOutputPath = this.resolveRepositoryOutputPath(sourcePath, pathConfig)
+        return changedFiles.has(sourcePath)
+            || changedFiles.has(this.resolveRepositoryFile(repositoryOutputPath, entityName, false))
+            || changedFiles.has(this.resolveRepositoryFile(repositoryOutputPath, entityName, true))
+    }
+
+    /**
+     * Resolves the file of the repository class an entity's named queries are declared in.
+     */
+    private resolveRepositoryFile(repositoryOutputPath: string, entityName: string, adminService: boolean): string {
+        return path.resolve(repositoryOutputPath, `${entityName}${adminService ? 'Admin' : ''}Repository.ts`)
+    }
+
+    /**
      * Resolves the output path for generated repository files based on the entity's source location
      * and the path configuration.
      */
-    private resolveRepositoryOutputPath(entityInfo: EntityInfo, pathConfig: EntitiesPathConfig): string {
+    private resolveRepositoryOutputPath(sourcePath: string, pathConfig: EntitiesPathConfig): string {
         const absEntitiesPath = path.resolve(pathConfig.path)
         const absRepositoryPath = path.resolve(pathConfig.repositoryPath)
 
         if (pathConfig.mirrorFolderStructure) {
             // Compute the entity's relative directory within the entities path
-            const absEntityDir = path.dirname(path.resolve(entityInfo.exportedFromFile))
+            const absEntityDir = path.dirname(path.resolve(sourcePath))
             const relativeDir = path.relative(absEntitiesPath, absEntityDir)
             return path.resolve(absRepositoryPath, relativeDir)
         }
@@ -189,7 +212,7 @@ export class EntityCodeGenerationService {
         const adminPrefix = (adminService ? 'Admin' : '')
         const fileExtensionForImports = this.fileExtensionForImports
         const baseEntityServicePath = path.resolve(repositoryOutputPath, 'generated', `Base${entityInfo.entity.name}${adminPrefix}Repository.ts`)
-        const entityServicePath = path.resolve(repositoryOutputPath, `${entityInfo.entity.name}${adminPrefix}Repository.ts`)
+        const entityServicePath = this.resolveRepositoryFile(repositoryOutputPath, entityInfo.entity.name, adminService)
 
         const entityName = entityInfo.entity.name
         const entityNamespace = entityInfo.entity.namespace

@@ -80,11 +80,12 @@ export function createTsMorphProject(): Project {
 }
 
 /**
- * Converts all entities found in the given path configuration.
+ * Converts the entities found in the given path configuration.
  * @param config the conversion configuration
- * @param changedFiles optional set of absolute file paths to limit processing to. If null, all files are processed.
+ * @param shouldConvert decides whether to convert an entity, given the absolute path of its source file and its class name
  */
-export function convertAllEntities(config: ConversionConfiguration, changedFiles?: Set<string> | null): EntityInfo[]{
+export function convertAllEntities(config: ConversionConfiguration,
+                                   shouldConvert: (sourcePath: string, entityName: string) => boolean): EntityInfo[]{
     const entities: EntityInfo[] = []
 
     const project = createTsMorphProject()
@@ -107,11 +108,6 @@ export function convertAllEntities(config: ConversionConfiguration, changedFiles
         // make sure this file is in our configured paths and not just introduced by the ts-config
         if(absSourcePath.startsWith(absEntitiesPath)) {
 
-            // Skip files that haven't changed if incremental mode is active
-            if(changedFiles && !changedFiles.has(absSourcePath)) {
-                continue
-            }
-
             const conversionContext =
                       createConversionContext(new TypescriptConverterStrategy(new TypescriptConversionState(config.application),
                                                                               config.logger))
@@ -124,7 +120,8 @@ export function convertAllEntities(config: ConversionConfiguration, changedFiles
 
                         // If the Entity is decorated with @Entity or has an EntityConfiguration we convert it
                         const decorator = getEntityDecoratorIfExists(exportedDeclaration)
-                        if (decorator) {
+                        // a default export is listed under the name "default", so the class name comes from the declaration
+                        if (decorator && shouldConvert(absSourcePath, declaration.getName() ?? name)) {
 
                             let c3Type: C3Type | null = null
                             try {
