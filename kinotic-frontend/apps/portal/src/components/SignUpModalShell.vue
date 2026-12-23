@@ -65,7 +65,7 @@ defineProps<{
 const vFocustrap = FocusTrap
 
 // how the onboarding opens, as OnboardingPage.vue shows it on a computer
-const KIN_SAYS = ['Hi, I\'m Kin.', 'Do you use one of these AIs?']
-const ANSWERS = ['Claude', 'ChatGPT', 'Grok', 'Not yet']
+const KIN_SAYS = ['Hi, I\'m Kin.', 'You can build with your own AI. Do you use one of these?']
+const ANSWERS = ['Claude', 'ChatGPT', 'Grok', 'No, I\'ll use Kin']
 </script>
 

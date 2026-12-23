@@ -136,7 +136,7 @@ const ANSWER_CLASS = 'max-w-[85%] whitespace-pre-wrap break-words rounded-[22px]
 // Kin's mark: the Kinotic mark filled with the gradient the chat draws it in
 const KIN_MARK_CLASS = 'kin-mark block h-[18px] w-5 shrink-0'
 
-const ASSISTANT_QUESTION = 'Do you use one of these AIs?'
+const ASSISTANT_QUESTION = 'You can build with your own AI. Do you use one of these?'
 const BUILD_QUESTION = 'What do you want to build?'
 
 const route = useRoute()
@@ -168,7 +168,7 @@ const choices = computed<Choice[]>(() => {
   if (question.value === 'assistant') {
     ret.push(...ASSISTANTS.map(option => ({ label: option.name, choose: () => chooseAssistant(option, option.name) })))
     if (kinOffered.value) {
-      ret.push({ label: 'Not yet', choose: () => useNoAssistant('Not yet') })
+      ret.push({ label: 'No, I\'ll use Kin', choose: () => useNoAssistant('No, I\'ll use Kin') })
     }
   } else if (question.value === 'connect') {
     const connectLabel = `Connect ${assistant.value?.name}`
@@ -259,7 +259,7 @@ function chooseAssistant(chosen: Assistant, text: string): void {
 function useNoAssistant(text: string): void {
   add('person', text, 'assistant')
   question.value = 'build'
-  void say(`No problem. ${BUILD_QUESTION}`)
+  void say(`Great! ${BUILD_QUESTION}`)
 }
 
 function connect(text: string): void {
