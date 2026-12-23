@@ -92,7 +92,7 @@ import OnboardingInput from '@/components/OnboardingInput.vue'
 import OnboardingIntro from '@/components/OnboardingIntro.vue'
 import { PROFILE_STATE } from '@/states/IProfileState'
 import { USER_STATE } from '@/states/IUserState'
-import { applicationName, asksKin, KIN, readAssistant, readConnect } from '@/util/onboardingAnswers'
+import { applicationName, asksKin, describesApplication, KIN, readAssistant, readConnect } from '@/util/onboardingAnswers'
 import { type Assistant, ASSISTANTS } from '@/util/onboardingAssistants'
 
 /**
@@ -311,7 +311,7 @@ function readTyped(text: string): void {
     connect(text)
   } else if (connects === false) {
     buildHere(text)
-  } else if (answering && question.value === 'build') {
+  } else if (answering && question.value === 'build' && describesApplication(text)) {
     void build(text)
   } else {
     void askKin(text)
@@ -327,29 +327,57 @@ function openQuestion(): string {
     assistant: `${ASSISTANT_QUESTION} ${ASSISTANTS.map(option => option.name).join(', ')}, or none of them`,
     connect: connectQuestion(),
     build: BUILD_QUESTION,
-    setup: `to paste a setup message into ${assistant.value?.agent}`
+    setup: `Paste the setup message into ${assistant.value?.agent}, or build here instead`
   }
   return questions[question.value]
 }
 
-/** Has Kin reply to what the person typed, and leaves the question open. */
+/** The answers Kin may recognize in what the person typed, by the word Kin replies with, each with what it means. */
+function recognizedAnswers(text: string): Record<string, { meaning: string, choose: () => void }> {
+  const here = { meaning: 'I want to build here with you', choose: () => buildHere(text) }
+  let ret: Record<string, { meaning: string, choose: () => void }>
+  if (question.value === 'assistant') {
+    ret = { KIN: { meaning: 'I want to build with you, or use none of these', choose: () => useNoAssistant(text) } }
+    for (const option of ASSISTANTS) {
+      ret[option.id.toUpperCase()] = { meaning: `I use ${option.name}`, choose: () => chooseAssistant(option, text) }
+    }
+  } else if (question.value === 'connect') {
+    ret = { CONNECT: { meaning: `I want to connect ${assistant.value?.name}`, choose: () => connect(text) }, HERE: here }
+  } else if (question.value === 'build') {
+    ret = { BUILD: { meaning: 'I described or asked for an app to build', choose: () => void build(text) } }
+  } else {
+    ret = { HERE: here }
+  }
+  return ret
+}
+
+/** Has Kin take what the person typed as an answer where it means one, and otherwise reply and leave the question open. */
 async function askKin(text: string): Promise<void> {
+  const answers = recognizedAnswers(text)
+  const words = Object.entries(answers).map(([word, answer]) => `[${word}] if I mean "${answer.meaning}"`).join(', ')
   const asked = openQuestion()
-  add('person', text)
+  const message = add('person', text)
   typing.value = true
   let reply = ''
   if (kinOffered.value) {
     try {
       conversationId ??= (await Kinotic.organizationUse.createConversation()).id
       reply = await readReply(conversationId!, `I just signed up and am on the onboarding page, where you asked me: "${asked}" `
-          + `I wrote: "${text}"\nReply in at most two short sentences of plain text, in the simplest words, then ask me again. `
+          + `I wrote: "${text}"\nIf that answers you, reply with one of these words in its brackets and nothing else: ${words}. `
+          + 'Otherwise reply in at most two short sentences of plain text, in the simplest words, then ask me again. '
           + 'Do not create or change anything yet.')
     } catch (err) {
       debug('Kin could not reply: %O', err)
     }
   }
-  if (mounted) {
-    add('kin', reply.trim() || 'I didn\'t get that. Please pick one.')
+  if (!mounted) return
+  const recognized = answers[/^\s*\[(\w+)\]/.exec(reply)?.[1]?.toUpperCase() ?? '']
+  if (recognized) {
+    // the answer adds the message again, as one the person can go back to
+    messages.value = messages.value.filter(other => other.id !== message.id)
+    recognized.choose()
+  } else {
+    add('kin', reply.trim() || `I didn't get that. ${asked}`)
     typing.value = false
   }
 }

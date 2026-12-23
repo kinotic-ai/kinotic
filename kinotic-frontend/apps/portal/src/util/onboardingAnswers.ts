@@ -8,6 +8,9 @@ const SKIP = /\b(skip|kin|start)\b/i
 const HERE = /\b(here|kin|later|skip)\b/i
 const CONNECT = /\b(connect|show me|set (it )?up)\b/i
 const UNSURE = /\?\s*$|^(not sure|no idea|idk|help|i('m| am) not sure|i (don'?t|do not) know)\b/i
+const WITH_KIN = /^((build |go )?with )?you\W*$/i
+// A greeting or a bare yes or no, which describes no application
+const SMALL_TALK = /^\s*(hi|hello|hey|yo|yes|yeah|yep|no|nope|ok|okay|sure|cool|great|thanks|thank you|test|testing|nothing|anything|something|idk)\W*$/i
 const ASSISTANT_NAMES: [AssistantId, RegExp][] = [
   ['claude', /\b(claude|anthropic)\b/i],
   ['chatgpt', /\b(chat\s?gpt|gpt|open\s?ai|codex)\b/i],
@@ -15,7 +18,7 @@ const ASSISTANT_NAMES: [AssistantId, RegExp][] = [
 ]
 
 // How a person tends to begin a description of what they want, which says nothing about the application itself
-const LEAD_IN = /^(please\s+)?((i|we)(\s+would|\s+really|'d)?\s+(want|need|like)\s+(to\s+(have|build|make|create)\s+)?|(build|make|create)\s+(me\s+|us\s+)?)?((an?|the)\s+)?((simple|new)\s+)?((app|application|website|site|tool)\s+(that|which|for|to|where)\s+)?/i
+const LEAD_IN = /^((can|could|would|will)\s+you\s+)?(please\s+)?((i|we)(\s+would|\s+really|'d)?\s+(want|need|like)\s+(to\s+(have|build|make|create)\s+)?|(build|make|create)\s+(me\s+|us\s+)?)?((an?|the)\s+)?((simple|new)\s+)?((app|application|website|site|tool)\s+(that|which|for|to|where)\s+)?/i
 // The most characters of what the person described that name the application
 const MAX_NAME_LENGTH = 40
 const MAX_NAME_WORDS = 4
@@ -28,14 +31,15 @@ export function asksKin(text: string): boolean {
 
 /** Which AI the person typed that they use, {@link KIN} for none of them, or null when it does not say. */
 export function readAssistant(text: string): AssistantId | typeof KIN | null {
-  const named = ASSISTANT_NAMES.find(([, name]) => name.test(text))?.[0]
+  const names = ASSISTANT_NAMES.filter(([, name]) => name.test(text))
+  const named = names[0]?.[0]
   let ret: AssistantId | typeof KIN | null = null
-  if (named && NO.test(text)) {
+  if (names.length > 1 || (named && NO.test(text))) {
     // "I use Claude, but not every day" and "not Claude" read alike, so Kin sorts it out with the person
     ret = null
   } else if (named) {
     ret = named
-  } else if (NO.test(text) || SKIP.test(text)) {
+  } else if (NO.test(text) || SKIP.test(text) || WITH_KIN.test(text)) {
     ret = KIN
   }
   return ret
@@ -45,12 +49,17 @@ export function readAssistant(text: string): AssistantId | typeof KIN | null {
 export function readConnect(text: string): boolean | null {
   let ret: boolean | null = null
   // "connect it later" and "don't connect it" both put connecting off
-  if (HERE.test(text) || NO.test(text)) {
+  if (HERE.test(text) || NO.test(text) || WITH_KIN.test(text)) {
     ret = false
   } else if (CONNECT.test(text)) {
     ret = true
   }
   return ret
+}
+
+/** Whether what the person typed describes an application, rather than greeting Kin or saying a bare yes or no. */
+export function describesApplication(text: string): boolean {
+  return !SMALL_TALK.test(text)
 }
 
 /** The application's name: the first words of what the person described. */
