@@ -399,6 +399,9 @@ function readReply(conversation: string, message: string): Promise<string> {
   })
 }
 
+// The application created for what the person described, which a retry reuses when only its project failed
+let application: Application | null = null
+
 /** Creates the application and its project, then opens the builder with what the person described as its first message. */
 async function build(asked: string): Promise<void> {
   add('person', asked, 'build')
@@ -422,7 +425,9 @@ async function build(asked: string): Promise<void> {
       created: null,
       updated: null
     }
-    const application = await Kinotic.applications.createSync(applicationData)
+    if (application?.name !== name) {
+      application = await Kinotic.applications.createSync(applicationData)
+    }
     progress.value.push(`Created ${application.name}`)
 
     const project = new Project(null, application.id, name, asked)

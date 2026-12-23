@@ -5,7 +5,8 @@ export const KIN = 'kin'
 
 const NO = /\b(no|nope|nah|not|never|none|neither|nothing|don'?t|can'?t)\b/i
 const SKIP = /\b(skip|kin|start)\b/i
-const HERE = /\b(here|kin|later|skip)\b/i
+const HERE = /\b(here|kin|skip)\b/i
+const LATER = /\blater\b/i
 const CONNECT = /\b(connect|show me|set (it )?up)\b/i
 const UNSURE = /\?\s*$|^(not sure|no idea|idk|help|i('m| am) not sure|i (don'?t|do not) know)\b/i
 const WITH_KIN = /^((build |go )?with )?you\W*$/i
@@ -48,11 +49,13 @@ export function readAssistant(text: string): AssistantId | typeof KIN | null {
 /** Whether what the person typed says to connect their AI, false to build here, or null when it does not say. */
 export function readConnect(text: string): boolean | null {
   let ret: boolean | null = null
-  // "connect it later" and "don't connect it" both put connecting off
-  if (HERE.test(text) || NO.test(text) || WITH_KIN.test(text)) {
+  const connect = CONNECT.test(text)
+  const here = HERE.test(text) || NO.test(text) || WITH_KIN.test(text)
+  if (LATER.test(text)) {
     ret = false
-  } else if (CONNECT.test(text)) {
-    ret = true
+  } else if (connect !== here) {
+    // "connect Claude to Kin" and "don't connect it" name both, so Kin sorts them out with the person
+    ret = connect
   }
   return ret
 }
