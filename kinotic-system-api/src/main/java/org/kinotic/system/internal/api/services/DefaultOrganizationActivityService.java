@@ -17,12 +17,14 @@ import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.system.api.model.ActivityFunnel;
 import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.CampaignFunnel;
+import org.kinotic.system.api.model.MetaAd;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
 import org.kinotic.system.api.model.DailySignUpCount;
 import org.kinotic.system.api.services.OrganizationActivityService;
+import org.kinotic.system.internal.api.repositories.MetaAdRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.stereotype.Component;
@@ -40,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
@@ -50,6 +53,7 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     private final FeatureFlagService featureFlagService;
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
+    private final MetaAdRepository metaAdRepository;
 
     @Override
     public Future<Page<OrganizationActivity>> findAll(Date signedUpSince, ActivityFunnelStepType reached, Pageable pageable) {
@@ -68,8 +72,10 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         Future<Boolean> enabled = featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
         Future<List<OrganizationActivity>> activities = CursorPaging.readAll(pageable -> activityRepository.search(null, signedUpSince, null, pageable),
                                                                                SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")));
-        return Future.all(enabled, activities)
-                     .map(v -> summarize(activities.result())
+        Future<Map<String, MetaAd>> metaAds = CursorPaging.readAll(metaAdRepository::findAll, SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")))
+                                                          .map(ads -> ads.stream().collect(Collectors.toMap(MetaAd::getId, ad -> ad)));
+        return Future.all(enabled, activities, metaAds)
+                     .map(v -> summarize(activities.result(), metaAds.result())
                              .setEnabled(enabled.result())
                              .setSignUpsByDay(signUpsByDay(activities.result(), signedUpSince, zone)));
     }
@@ -139,7 +145,7 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         return ret;
     }
 
-    private static OrganizationActivitySummary summarize(List<OrganizationActivity> activities) {
+    private static OrganizationActivitySummary summarize(List<OrganizationActivity> activities, Map<String, MetaAd> metaAds) {
         ActivityFunnel funnel = new ActivityFunnel();
         Map<List<String>, CampaignFunnel> byCampaign = new HashMap<>();
         Date rolledUp = null;
@@ -150,7 +156,7 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
             count(funnel, activity);
             entityDefinitionCount += activity.getEntityDefinitionCount();
             if (activity.getUtmTags() != null || activity.getMetaAdClick() != null) {
-                CampaignFunnel ad = adOf(activity);
+                CampaignFunnel ad = adOf(activity, metaAds);
                 // Arrays.asList keeps the null values a List.of would refuse, and a list compares by its elements
                 CampaignFunnel counted = byCampaign.computeIfAbsent(Arrays.asList(ad.getSource(), ad.getCampaign(), ad.getContent(),
                                                                                   ad.getMetaCampaignId(), ad.getMetaAdId()),
@@ -178,15 +184,22 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     }
 
     // an empty funnel of the ad that brought the activity's founder
-    private static CampaignFunnel adOf(OrganizationActivity activity) {
+    private static CampaignFunnel adOf(OrganizationActivity activity, Map<String, MetaAd> metaAds) {
         UtmTags tags = activity.getUtmTags();
         MetaAdClick ids = activity.getMetaAdClick();
-        return new CampaignFunnel().setSource(tags != null ? tags.getSource() : null)
-                                   .setCampaign(tags != null ? tags.getCampaign() : null)
-                                   .setContent(tags != null ? tags.getContent() : null)
-                                   .setMetaCampaignId(ids != null ? ids.getCampaignId() : null)
-                                   .setMetaAdId(ids != null ? ids.getAdId() : null)
-                                   .setFunnel(new ActivityFunnel());
+        CampaignFunnel ret = new CampaignFunnel().setSource(tags != null ? tags.getSource() : null)
+                                                 .setCampaign(tags != null ? tags.getCampaign() : null)
+                                                 .setContent(tags != null ? tags.getContent() : null)
+                                                 .setMetaCampaignId(ids != null ? ids.getCampaignId() : null)
+                                                 .setMetaAdId(ids != null ? ids.getAdId() : null)
+                                                 .setFunnel(new ActivityFunnel());
+        MetaAd metaAd = metaAds.get(ret.getMetaAdId());
+        if (metaAd != null) {
+            ret.setCampaign(metaAd.getCampaignName())
+               .setContent(metaAd.getName())
+               .setMetaCampaignId(metaAd.getCampaignId());
+        }
+        return ret;
     }
 
     private static void count(ActivityFunnel funnel, OrganizationActivity activity) {
@@ -202,6 +215,9 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         }
         if (activity.getProjectCount() > 0) {
             funnel.setWithProjectCount(funnel.getWithProjectCount() + 1);
+        }
+        if (activity.getFirstDeployed() != null) {
+            funnel.setDeployedCount(funnel.getDeployedCount() + 1);
         }
         if (activity.isActive()) {
             funnel.setActiveLast7DaysCount(funnel.getActiveLast7DaysCount() + 1);

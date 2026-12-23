@@ -16,6 +16,9 @@ export interface ActivityFunnel {
     /** The number of organizations with at least one project, which holds the code of an application in its repository. */
     withProjectCount: number
 
+    /** The number of organizations that deployed code of their own, past a project's starter template. */
+    deployedCount: number
+
     /** The number of organizations that were active in the last 7 days. */
     activeLast7DaysCount: number
 

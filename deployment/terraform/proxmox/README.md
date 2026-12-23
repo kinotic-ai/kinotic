@@ -126,6 +126,8 @@ Placed on the host before the first apply, so the servers start with everything 
 #   managementServer.metaConversions.datasetId: the Meta Pixel's id, .accessToken: from Events Manager; sent while the system's kinotic.cloud feature flag is on
 # Optional: HubSpot, which every organization's members are sent to as leads, in kinotic-server-system/secrets.yml:
 #   systemApi.hubSpot.accessToken: a HubSpot service key that may write contacts; sent while the system's kinotic.cloud feature flag is on
+# Optional: the names of the Meta ads that brought founders, shown in the system console's Customer insights, in the same file:
+#   systemApi.metaAds.accessToken: a Meta system user's access token with the ads_read permission on the ad account
 ./sync-secrets.sh production <host>
 ```
 

@@ -38,6 +38,7 @@ import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.system.api.model.CampaignFunnel;
+import org.kinotic.system.api.model.MetaAd;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.system.api.model.ActivityFunnelStepType;
@@ -46,6 +47,7 @@ import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.model.DailySignUpCount;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.api.services.SystemJobService;
+import org.kinotic.system.internal.api.repositories.MetaAdRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -101,6 +103,9 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
 
     @Autowired
     private OrganizationActivityRepository activityRepository;
+
+    @Autowired
+    private MetaAdRepository metaAds;
 
     @Autowired
     private CrudServiceTemplate crudServiceTemplate;
@@ -326,6 +331,30 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         } finally {
             await(signUps.deleteByIdSync(organization.getId()));
             await(identities.deleteById(founder.getId()));
+        }
+    }
+
+    @Test
+    public void anAdMetaNamedIsListedByItsNameWithTheOrganizationsThatDeployed() throws Exception {
+        String adId = String.valueOf(System.nanoTime());
+        await(metaAds.saveSync(new MetaAd().setId(adId).setName("Ad A").setAdSetName("Wide").setCampaignId("77").setCampaignName("Developers")));
+        try {
+            await(activityRepository.saveSync(new OrganizationActivity().setId(organization.getId())
+                                                                        .setUtmTags(new UtmTags().setSource("facebook"))
+                                                                        .setMetaAdClick(new MetaAdClick().setAdId(adId))
+                                                                        .setFirstDeployed(new Date())));
+
+            CampaignFunnel ad = await(organizationActivities.findSummary(null, "UTC")).getFunnelByCampaign().stream()
+                                                                                      .filter(campaign -> adId.equals(campaign.getMetaAdId()))
+                                                                                      .findFirst()
+                                                                                      .orElseThrow();
+            assertEquals("facebook", ad.getSource());
+            assertEquals("Developers", ad.getCampaign());
+            assertEquals("Ad A", ad.getContent());
+            assertEquals("77", ad.getMetaCampaignId());
+            assertEquals(1, ad.getFunnel().getDeployedCount());
+        } finally {
+            await(metaAds.deleteByIdSync(adId));
         }
     }
 
