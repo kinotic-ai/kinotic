@@ -332,33 +332,36 @@ function confirmRestart(microservice: MicroserviceDeployment): void {
 }
 
 function confirmRemove(microservice: MicroserviceDeployment): void {
-  confirmRemoval(microservice.name, microservice.state.observed?.phase === DeploymentStatusType.ORPHANED,
-                 'Remove microservice',
+  confirmRemoval(microservice.name, 'Remove microservice',
                  `Remove ${microservice.name}? Its VM is stopped and its machine identity deleted. The next deployment brings it back while the commit still contains it.`,
                  () => Kinotic.microserviceDeployments.remove(microservice.id!))
 }
 
 function confirmRemoveUi(ui: UiDeployment): void {
-  confirmRemoval(ui.name, ui.state.observed?.phase === DeploymentStatusType.ORPHANED, 'Remove UI',
-                 `Remove ${ui.name}? Its site is taken down and its files deleted. The next deployment publishes it again, at a new site, while the commit still contains it.`,
-                 () => Kinotic.uiDeployments.remove(ui.id!))
+  const remove = () => Kinotic.uiDeployments.remove(ui.id!)
+  // an orphaned UI is one the commit already dropped, so retiring it needs no confirmation
+  if (ui.state.observed?.phase === DeploymentStatusType.ORPHANED) {
+    void runRemoval(ui.name, remove)
+  } else {
+    confirmRemoval(ui.name, 'Remove UI',
+                   `Remove ${ui.name}? Its site is taken down and its files deleted. The next deployment publishes it again, at a new site, while the commit still contains it.`,
+                   remove)
+  }
 }
 
-function confirmRemoval(name: string, orphaned: boolean, header: string, message: string, action: () => Promise<void>): void {
-  const remove = () => run(action, `${name} removed`, `Failed to remove ${name}`)
-  // an orphaned artifact is one the commit already dropped, so retiring it needs no confirmation
-  if (orphaned) {
-    void remove()
-  } else {
-    confirm.require({
-      header,
-      message,
-      icon: 'pi pi-exclamation-triangle',
-      acceptProps: { label: 'Remove', severity: 'danger' },
-      rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
-      accept: remove
-    })
-  }
+function confirmRemoval(name: string, header: string, message: string, action: () => Promise<void>): void {
+  confirm.require({
+    header,
+    message,
+    icon: 'pi pi-exclamation-triangle',
+    acceptProps: { label: 'Remove', severity: 'danger' },
+    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
+    accept: () => runRemoval(name, action)
+  })
+}
+
+function runRemoval(name: string, action: () => Promise<void>): Promise<void> {
+  return run(action, `${name} removed`, `Failed to remove ${name}`)
 }
 
 async function run(action: () => Promise<unknown>, success: string, failure: string): Promise<void> {

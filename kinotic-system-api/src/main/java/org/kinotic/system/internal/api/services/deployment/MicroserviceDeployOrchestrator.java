@@ -88,28 +88,12 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             ret = finalizeRemoval(current);
         } else if (desired == null) {
             ret = Future.succeededFuture(Requeue.NONE);
-        } else if (desired.phase() == DeploymentStatusType.ORPHANED) {
-            ret = stopOrphan(current, desired);
         } else {
             ret = Future.all(workloadOf(current),
                              projectDeploymentRepository.findById(current.getProjectId(), current.getOrganizationId()))
                         .compose(found -> ensureRunning(current, desired, found.resultAt(0), found.resultAt(1)));
         }
         return ret;
-    }
-
-    // The commit dropped the microservice, so its VM is stopped and nothing keeps the network policy
-    // it was started with; the record stays, and a later commit that brings the microservice back
-    // starts a fresh VM. A failed stop fails the pass, which the reconciler retries.
-    private Future<Requeue> stopOrphan(MicroserviceDeployment current, DeploymentState desired) {
-        return workloadOf(current)
-                .compose(workload -> workload != null && workload.getStatus().isOpen()
-                        ? workloadOrchestrationService.stopWorkload(workload.getId())
-                        : Future.<Void>succeededFuture())
-                .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(), desired, current.getState().getGeneration(),
-                                                                              "orphaned by the commit"))
-                .compose(v -> clearFailing(current))
-                .map(Requeue.NONE);
     }
 
     private Future<Workload> workloadOf(MicroserviceDeployment deployment) {
