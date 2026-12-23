@@ -246,7 +246,7 @@ that differ to the project's, and push again.
    `status` and `error`, and `Job Monitoring Service Find Job Run` with
    `{"jobRunId": "<id>"}` reads one.
 
-A build VM is destroyed when its run ends, but its log stays readable for 30 days. After that
+A build VM is destroyed when its run ends, but its log stays readable for 7 days. After that
 the run keeps its message and steps, and `Log Service Find Workload Log` fails for its VM.
 
 The most common cause is the build gate: generation failed, the server rejected an entity

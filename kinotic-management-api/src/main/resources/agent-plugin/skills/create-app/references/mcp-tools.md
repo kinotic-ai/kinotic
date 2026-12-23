@@ -635,7 +635,7 @@ Result (WorkloadLogPage):
 The lines come oldest first, and the first page holds the run's last lines. `stream` is
 `STDOUT`, `STDERR` or null when the node does not record it. `text` has no terminal styling
 and is cut to 2,000 characters. Pass `before` back to read the lines before the page; it is
-null once the page reaches the start of the run. A workload's log is kept for 30 days after
+null once the page reaches the start of the run. A workload's log is kept for 7 days after
 its run ended. Fails with `Access denied` for a workload of another organization, or for one
 that does not exist or is no longer kept.
 
