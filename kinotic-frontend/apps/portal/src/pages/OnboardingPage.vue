@@ -37,8 +37,9 @@
           </div>
         </div>
 
+        <!-- Kept while Kin replies, so a push that arrives meanwhile is still noticed -->
+        <OnboardingAssistantSetup v-if="assistant" v-show="!typing" :key="assistant.id" :assistant="assistant" />
         <template v-if="!typing">
-          <OnboardingAssistantSetup v-if="assistant" :key="assistant.id" :assistant="assistant" />
           <ul v-if="working" class="ml-8 flex flex-col gap-1.5 text-sm text-muted-color" role="status">
             <li v-for="line in progress" :key="line" class="flex items-center gap-2">
               <Check :size="14" :stroke-width="2.5" class="text-green-600 dark:text-green-400" aria-hidden="true" />{{ line }}

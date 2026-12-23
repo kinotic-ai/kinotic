@@ -104,4 +104,14 @@ public class Project implements ApplicationScoped<String> {
      */
     private Date updated;
 
+    /**
+     * Whether a push of the given commit delivered the project's starter template rather than the project's own code.
+     *
+     * @param commitSha the commit pushed
+     */
+    public boolean isStarterCommit(String commitSha) {
+        // the push of a retried initialization can arrive before the project is saved with its commit
+        return repoConnectionStatus == RepositoryConnectionStatus.INITIALIZATION_FAILED || commitSha.equals(starterCommitSha);
+    }
+
 }

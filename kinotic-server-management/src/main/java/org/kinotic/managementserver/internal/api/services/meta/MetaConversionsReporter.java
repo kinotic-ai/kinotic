@@ -136,7 +136,7 @@ public class MetaConversionsReporter {
                              .compose(signUp -> signUp == null
                                      ? Future.<Void>succeededFuture()
                                      : projectRepository.findById(event.getProjectId(), organizationId)
-                                                        .compose(project -> project == null || event.getCommitSha().equals(project.getStarterCommitSha())
+                                                        .compose(project -> project == null || project.isStarterCommit(event.getCommitSha())
                                                                 ? Future.<Void>succeededFuture()
                                                                 : reportFirstDeployment(signUp)))
                              .onFailure(err -> log.warn("Could not report the first deployment of organization {} to Meta: {}",

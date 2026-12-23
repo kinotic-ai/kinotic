@@ -4,6 +4,8 @@ import type { AssistantId } from '@/util/onboardingAssistants'
 export const KIN = 'kin'
 
 const NO = /\b(no|nope|nah|not|never|none|neither|nothing|don'?t|can'?t)\b/i
+// A yes that opens the message stands whatever follows it, as in "yes, but not professionally"
+const OPENING_YES = /^\s*(yes|yeah|yep|yup|sure)\b/i
 const YES = /\b(yes|yeah|yep|yup|sure|programmer|developer|dev|engineer|coder|code|coding)\b/i
 const SKIP = /\b(skip|kin)\b/i
 const UNSURE = /\?\s*$|^(not sure|no idea|idk|help|i('m| am) not sure|i (don'?t|do not) know)\b/i
@@ -28,7 +30,9 @@ export function asksKin(text: string): boolean {
 /** Whether what the person typed says they are a programmer, or null when it does not say. */
 export function readProgrammer(text: string): boolean | null {
   let ret: boolean | null = null
-  if (NO.test(text)) {
+  if (OPENING_YES.test(text)) {
+    ret = true
+  } else if (NO.test(text)) {
     ret = false
   } else if (YES.test(text)) {
     ret = true
@@ -40,10 +44,13 @@ export function readProgrammer(text: string): boolean | null {
 export function readAssistant(text: string): AssistantId | typeof KIN | null {
   const named = ASSISTANT_NAMES.find(([, name]) => name.test(text))?.[0]
   let ret: AssistantId | typeof KIN | null = null
-  if (NO.test(text) || SKIP.test(text)) {
-    ret = KIN
+  if (named && NO.test(text)) {
+    // "I use Claude, but not every day" and "not Claude" read alike, so Kin sorts it out with the person
+    ret = null
   } else if (named) {
     ret = named
+  } else if (NO.test(text) || SKIP.test(text)) {
+    ret = KIN
   }
   return ret
 }

@@ -3,7 +3,7 @@
         @submit.prevent="send">
     <textarea ref="input" v-model="text" rows="1" :placeholder="placeholder" aria-label="Message Kin"
               class="max-h-40 min-h-8 flex-1 resize-none border-0 bg-transparent py-1 text-base leading-6 outline-none [field-sizing:content] placeholder:text-surface-400"
-              @keydown.enter.exact.prevent="send" />
+              @keydown.enter.exact="sendOnEnter" />
     <button v-if="dictation" type="button" :aria-pressed="dictating" aria-label="Dictate" v-tooltip.top="dictating ? 'Stop dictating' : 'Dictate'"
             :class="['flex h-8 w-8 items-center justify-center rounded-lg transition-colors',
                      dictating ? 'bg-red-50 text-red-600 dark:bg-red-500/10' : 'text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-800']"
@@ -53,6 +53,13 @@ function send(): void {
   dictation?.stop()
   text.value = ''
   emit('send', message)
+}
+
+function sendOnEnter(event: KeyboardEvent): void {
+  // the Enter that confirms an input method's composition is part of the typing
+  if (event.isComposing) return
+  event.preventDefault()
+  send()
 }
 
 onMounted(() => {
