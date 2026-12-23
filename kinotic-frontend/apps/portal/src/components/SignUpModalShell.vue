@@ -15,8 +15,9 @@
       </div>
 
       <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pt-8 sm:px-6 sm:pt-12">
-        <p class="ml-8 max-w-[85%] self-start rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 text-surface-950 dark:bg-surface-800 dark:text-surface-0">
-          Hi, I'm Kin. Let's build your app. Do you use one of these AIs?
+        <p v-for="text in KIN_SAYS" :key="text"
+           class="ml-8 max-w-[85%] self-start rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 text-surface-950 dark:bg-surface-800 dark:text-surface-0">
+          {{ text }}
         </p>
         <div class="ml-8 max-w-[560px] rounded-2xl border border-surface-200 p-2 text-base leading-6 text-surface-950 shadow-sm dark:border-surface-700 dark:text-surface-0">
           <div v-for="answer in ANSWERS" :key="answer" class="flex min-h-12 items-center gap-3 px-2 py-1.5">
@@ -64,6 +65,7 @@ defineProps<{
 const vFocustrap = FocusTrap
 
 // how the onboarding opens, as OnboardingPage.vue shows it on a computer
+const KIN_SAYS = ['Hi, I\'m Kin.', 'Do you use one of these AIs?']
 const ANSWERS = ['Claude', 'ChatGPT', 'Grok', 'Not yet']
 </script>
 

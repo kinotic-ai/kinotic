@@ -439,9 +439,9 @@ onMounted(async () => {
     await say(`Welcome back. ${BUILD_QUESTION}`)
   } else if (offered && onPhone) {
     question.value = 'build'
-    await say(`${greeting} ${BUILD_QUESTION}`)
+    await say(greeting, BUILD_QUESTION)
   } else {
-    await say(`${greeting} Let's build your app. ${ASSISTANT_QUESTION}`)
+    await say(greeting, ASSISTANT_QUESTION)
   }
 })
 
