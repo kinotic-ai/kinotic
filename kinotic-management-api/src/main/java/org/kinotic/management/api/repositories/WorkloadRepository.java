@@ -189,6 +189,14 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
+     * The workloads whose run failed, oldest first.
+     */
+    public Future<Page<Workload>> findFailed(Pageable pageable) {
+        return findAll(pageable, b -> b.query(termFilter("status", WorkloadStatus.FAILED.name()))
+                                       .sort(so -> so.field(f -> f.field("updated").order(SortOrder.Asc))));
+    }
+
+    /**
      * The workloads made by the given record whose run has ended.
      */
     public Future<Page<Workload>> findEndedFor(WatchedParent parent, Pageable pageable) {
