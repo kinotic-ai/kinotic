@@ -50,11 +50,13 @@
           </ul>
           <div v-else-if="choices.length > 0" class="ml-8 flex max-w-xs flex-col gap-2">
             <button v-for="(choice, index) in choices" :key="choice.label" type="button"
-                    class="onboarding-rise flex min-h-12 items-center justify-between gap-3 rounded-xl border border-emerald-500 bg-emerald-50 px-4 py-2 text-left text-base font-semibold leading-5 text-[#0B3D2C] shadow-sm transition hover:bg-emerald-100 hover:shadow-md active:translate-y-px active:shadow-none dark:border-emerald-500/60 dark:bg-emerald-500/10 dark:text-emerald-100 dark:hover:bg-emerald-500/20"
+                    class="group onboarding-rise flex min-h-[52px] items-center gap-3 rounded-xl border border-surface-300 bg-surface-0 px-4 py-2 text-left text-base font-medium leading-5 shadow-sm transition-colors hover:border-surface-950 hover:bg-surface-50 dark:border-surface-600 dark:bg-surface-900 dark:hover:border-surface-0 dark:hover:bg-surface-800"
                     :style="{ animationDelay: `${index * 0.06}s` }"
                     @click="choice.choose()">
+              <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-surface-500 group-hover:border-surface-950 dark:border-surface-400 dark:group-hover:border-surface-0" aria-hidden="true">
+                <span class="h-2.5 w-2.5 scale-0 rounded-full bg-surface-950 transition-transform group-hover:scale-100 group-active:scale-100 dark:bg-surface-0" />
+              </span>
               {{ choice.label }}
-              <ChevronRight :size="18" :stroke-width="2.25" class="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             </button>
           </div>
           <p v-if="error" class="ml-8 text-sm text-red-600">{{ error }}</p>
@@ -74,7 +76,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronRight, LoaderCircle } from '@lucide/vue'
+import { Check, LoaderCircle } from '@lucide/vue'
 import { Kinotic } from '@kinotic-ai/core'
 import { UseEventType } from '@kinotic-ai/app-api'
 import { type Application, Project, ProjectType, TenantManagement } from '@kinotic-ai/management-api'

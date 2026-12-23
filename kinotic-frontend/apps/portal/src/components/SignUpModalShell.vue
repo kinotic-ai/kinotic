@@ -21,7 +21,8 @@
         </p>
         <div class="ml-8 flex max-w-xs flex-col gap-2">
           <span v-for="answer in ANSWERS" :key="answer"
-                class="rounded-xl border border-emerald-500 bg-emerald-50 px-4 py-3 text-base font-semibold leading-5 text-[#0B3D2C] shadow-sm dark:border-emerald-500/60 dark:bg-emerald-500/10 dark:text-emerald-100">
+                class="flex min-h-[52px] items-center gap-3 rounded-xl border border-surface-300 px-4 py-2 text-base font-medium leading-5 text-surface-950 shadow-sm dark:border-surface-600 dark:text-surface-0">
+            <span class="h-5 w-5 shrink-0 rounded-full border-2 border-surface-500 dark:border-surface-400" />
             {{ answer }}
           </span>
         </div>
