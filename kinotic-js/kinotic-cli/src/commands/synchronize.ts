@@ -86,20 +86,23 @@ export class Synchronize extends Command {
                                                                           kinoticProjectConfig.fileExtensionForImports,
                                                                           this)
 
-            const synchronizeGenerated: GeneratedEntityProcessor = async (entityInfo, services) => {
-                const projectId = project!.id as string
-                await this.synchronizeNamedQueries(kinoticProjectConfig.organizationId,
-                                                   projectId,
-                                                   entityInfo.entity,
-                                                   services.flatMap(serviceInfo => serviceInfo.namedQueries))
-                await this.synchronizeEntity(kinoticProjectConfig.organizationId, projectId, entityInfo.entity, flags.publish, flags.verbose)
+            const serverSynchronizer: GeneratedEntityProcessor = {
+                destination: serverUrl,
+                process: async (entityInfo, services) => {
+                    const projectId = project!.id as string
+                    await this.synchronizeNamedQueries(kinoticProjectConfig.organizationId,
+                                                       projectId,
+                                                       entityInfo.entity,
+                                                       services.flatMap(serviceInfo => serviceInfo.namedQueries))
+                    await this.synchronizeEntity(kinoticProjectConfig.organizationId, projectId, entityInfo.entity, flags.publish, flags.verbose)
+                }
             }
 
             await codeGenerationService
                 .generateAllEntities(kinoticProjectConfig,
                                      flags.verbose || flags.dryRun,
                                      // a dry run only generates, which leaves its changes to be sent by the next sync
-                                     flags.dryRun ? undefined : synchronizeGenerated,
+                                     flags.dryRun ? undefined : serverSynchronizer,
                                      flags.force)
 
             // the services' definitions reach the directory from the runtime, as each service comes online

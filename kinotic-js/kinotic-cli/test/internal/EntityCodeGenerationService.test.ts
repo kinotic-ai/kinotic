@@ -1,5 +1,4 @@
 import {expect} from 'chai'
-import {execFileSync} from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -179,7 +178,8 @@ describe('EntityCodeGenerationService', () => {
     })
 
     // A fresh service per call, matching the one-generation-per-process lifecycle of `kinotic gen`.
-    async function generate(force: boolean = true, onEntity?: (name: string, queries: string[]) => void): Promise<void> {
+    async function generate(force: boolean = true, onEntity?: (name: string, queries: string[]) => void,
+                            destination: string = 'https://kinotic.example.com'): Promise<void> {
         // Conversion errors are reported through the logger, so the tests read them from there
         const logger = new ConsoleLogger()
         logger.log = (message?: string) => {
@@ -190,35 +190,28 @@ describe('EntityCodeGenerationService', () => {
                                                         logger)
         await service.generateAllEntities(projectConfig,
                                           false,
-                                          onEntity && (async (entityInfo, services) => {
-                                              onEntity(entityInfo.entity.name,
-                                                       services.flatMap(s => s.namedQueries.map(q => JSON.stringify(q))))
-                                          }),
+                                          onEntity && {
+                                              destination,
+                                              process: async (entityInfo, services) => {
+                                                  onEntity(entityInfo.entity.name,
+                                                           services.flatMap(s => s.namedQueries.map(q => JSON.stringify(q))))
+                                              }
+                                          },
                                           force)
     }
 
     // Generates the way a deployment's sync does, and returns the named queries of each entity it handed over
-    async function generateIncrementally(): Promise<Record<string, string>> {
+    async function generateIncrementally(destination?: string): Promise<Record<string, string>> {
         const ret: Record<string, string> = {}
         await generate(false, (name, queries) => {
             ret[name] = queries.join('\n')
-        })
+        }, destination)
         return ret
     }
 
-    function git(...args: string[]): void {
-        execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args],
-                     {cwd: projectDir, stdio: 'pipe'})
-    }
-
-    function initGit(): void {
-        fs.writeFileSync(path.join(projectDir, '.gitignore'), 'node_modules\n.kinotic\n')
-        git('init', '-q')
-    }
-
-    function commitAll(): void {
-        git('add', '-A')
-        git('commit', '-q', '-m', 'change')
+    function write(file: string, source: string): void {
+        fs.mkdirSync(path.dirname(path.join(projectDir, file)), {recursive: true})
+        fs.writeFileSync(path.join(projectDir, file), source)
     }
 
     async function generateError(): Promise<string | null> {
@@ -305,31 +298,26 @@ describe('EntityCodeGenerationService', () => {
             fs.writeFileSync(path.join(model, folder, 'Todo.ts'), TENANT_ENTITY_SOURCE)
             fs.writeFileSync(path.join(model, 'Invoice.ts'), ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
             projectConfig.entitiesPaths = [{path: 'src/model', repositoryPath: 'src/repository', mirrorFolderStructure}]
-            initGit()
             await generate()
             fs.writeFileSync(repositoryFile, repositorySource)
             fs.writeFileSync(adminRepositoryFile, ADMIN_REPOSITORY_WITH_TENANT_SELECTION)
             await generate()
-            commitAll()
 
-            // nothing was handed over yet, so every entity is, and the commit is recorded
+            // nothing was handed over yet, so every entity is
             expect(await generateIncrementally()).to.have.all.keys('Todo', 'Invoice')
             expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
 
             fs.writeFileSync(repositoryFile, repositorySource.replace('title = :title', 'title = :title LIMIT 5'))
-            commitAll()
             const afterQuery = await generateIncrementally()
             expect(afterQuery).to.have.all.keys('Todo')
             expect(afterQuery.Todo).to.contain('LIMIT 5')
             expect(fs.readFileSync(repositoryFile, 'utf8')).to.contain(`return this.namedQuery('findByTitle', parameters)`)
 
-            // the body generation wrote is part of the commit, and the next generation settles
-            commitAll()
+            // the body generation wrote is a change of its own, and the next generation settles
             await generateIncrementally()
             expect(await generateIncrementally(), 'nothing changed since').to.deep.equal({})
 
             fs.writeFileSync(adminRepositoryFile, ADMIN_REPOSITORY_WITH_TENANT_SELECTION.replace('title = :title', 'title <> :title'))
-            commitAll()
             const afterAdminQuery = await generateIncrementally()
             expect(afterAdminQuery).to.have.all.keys('Todo')
             expect(afterAdminQuery.Todo).to.contain('title <> :title').and.to.contain('LIMIT 5')
@@ -337,11 +325,6 @@ describe('EntityCodeGenerationService', () => {
     }
 
     it('generates only the entities that import a changed file, directly or through other files', async () => {
-        function write(file: string, source: string): void {
-            fs.mkdirSync(path.dirname(path.join(projectDir, file)), {recursive: true})
-            fs.writeFileSync(path.join(projectDir, file), source)
-        }
-
         // Todo -> Step -> Actor <-> Team, with Actor and Team outside the entities path; its query returns TodoCount
         write('src/model/Todo.ts', `import {Step} from './Step.js'\n`
             + ENTITY_SOURCE.replace('public title!: string', 'public title!: string\n    public step!: Step'))
@@ -353,73 +336,102 @@ describe('EntityCodeGenerationService', () => {
         write('src/model/Invoice.ts', ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
         write('src/repository/TodoRepository.ts', `import type {TodoCount} from '../shared/TodoCount.js'\n`
             + REPOSITORY_WITH_QUERY.replace('Promise<Todo[]>', 'Promise<TodoCount[]>'))
-        initGit()
         await generate()
-        commitAll()
         await generateIncrementally()
         expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
 
         write('src/shared/Actor.ts', `import {LEAD} from './Team.js'\nexport class Actor { public name: string = LEAD; public email!: string }\n`)
-        commitAll()
         expect(await generateIncrementally(), 'nested type changed').to.have.all.keys('Todo')
         expect(readIfExists('.config/c3/entities/my.app.Todo.json')).to.contain('"email"')
-        commitAll()
         await generateIncrementally()
 
         write('src/shared/TodoCount.ts', 'export interface TodoCount { count: number, title: string }\n')
-        commitAll()
         const afterRowType = await generateIncrementally()
         expect(afterRowType, 'row type of a query changed').to.have.all.keys('Todo')
         expect(afterRowType.Todo).to.match(/"returnType".*"count".*"title"/)
-        commitAll()
         await generateIncrementally()
 
         write('src/shared/Unused.ts', 'export const UNUSED = 2\n')
-        commitAll()
         expect(await generateIncrementally(), 'a file no entity imports changed').to.deep.equal({})
     })
 
-    it('hands over a change that a run without a processor generated first', async () => {
-        initGit()
-        commitAll()
+    it('hands every change to each destination, whatever was generated for another', async () => {
+        await generateIncrementally()
         await generateIncrementally()
 
-        fs.writeFileSync(path.join(projectDir, 'src/model/Todo.ts'), ENTITY_SOURCE.replace('title', 'subject'))
-        commitAll()
+        write('src/model/Todo.ts', ENTITY_SOURCE.replace('title', 'subject'))
         await generate(false)
-        commitAll()
+
+        expect(await generateIncrementally(), 'generated without a processor first').to.have.all.keys('Todo')
+        expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
+        expect(await generateIncrementally('https://other.example.com'), 'another destination').to.have.all.keys('Todo')
+    })
+
+    it('continues with the entities a failed run did not process', async () => {
+        write('src/model/Invoice.ts', ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
+        await generate()
+        let failure: Error | null = null
+        try {
+            await generate(false, name => {
+                if (name === 'Todo') {
+                    throw new Error('refused')
+                }
+            })
+        } catch (e) {
+            failure = e as Error
+        }
+
+        expect(failure?.message).to.equal('refused')
+        expect(await generateIncrementally()).to.have.all.keys('Todo')
+    })
+
+    it('processes an entity once when a file next to it re-exports it', async () => {
+        write('src/model/Invoice.ts', ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
+        write('src/model/index.ts', `export * from './Todo.js'\nexport * from './Invoice.js'\n`)
+        const processed: string[] = []
+        await generate(false, name => processed.push(name))
+        expect(processed).to.have.members(['Todo', 'Invoice']).and.to.have.lengthOf(2)
+        await generateIncrementally()
+
+        write('src/model/Todo.ts', ENTITY_SOURCE.replace('title', 'subject'))
 
         expect(await generateIncrementally()).to.have.all.keys('Todo')
     })
 
     for (const preserveSymlinks of [false, true]) {
-        it(`follows a workspace package of a project below the repository root, with preserveSymlinks ${preserveSymlinks}`, async () => {
-            const appDir = path.join(projectDir, 'packages/app')
-            const sharedDir = path.join(projectDir, 'packages/shared')
-            fs.mkdirSync(path.join(appDir, 'src/model'), {recursive: true})
-            fs.mkdirSync(path.join(appDir, 'node_modules/@acme'), {recursive: true})
-            fs.mkdirSync(sharedDir)
+        it(`follows workspace packages, built ones too, and installed versions, with preserveSymlinks ${preserveSymlinks}`, async () => {
             const tsconfig = JSON.parse(fs.readFileSync(path.join(projectDir, 'tsconfig.json'), 'utf8'))
             tsconfig.compilerOptions.preserveSymlinks = preserveSymlinks
-            fs.writeFileSync(path.join(appDir, 'tsconfig.json'), JSON.stringify(tsconfig))
-            fs.writeFileSync(path.join(sharedDir, 'package.json'), JSON.stringify({name: '@acme/shared', exports: {'.': './index.ts'}}))
-            fs.writeFileSync(path.join(sharedDir, 'index.ts'), `export * from './Step.js'\n`)
-            fs.writeFileSync(path.join(sharedDir, 'Step.ts'), 'export class Step { public at!: string }\n')
-            fs.symlinkSync(sharedDir, path.join(appDir, 'node_modules/@acme/shared'))
-            fs.writeFileSync(path.join(appDir, 'src/model/Todo.ts'), `import {Step} from '@acme/shared'\n`
-                + ENTITY_SOURCE.replace('public title!: string', 'public step!: Step'))
-            fs.writeFileSync(path.join(appDir, 'src/model/Invoice.ts'), ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
-            initGit()
-            process.chdir(appDir)
+            write('packages/app/tsconfig.json', JSON.stringify(tsconfig))
+            write('packages/source/package.json', JSON.stringify({name: '@acme/source', exports: {'.': './index.ts'}}))
+            write('packages/source/index.ts', `export * from './Step.js'\n`)
+            write('packages/source/Step.ts', 'export class Step { public at!: string }\n')
+            write('packages/built/package.json', JSON.stringify({name: '@acme/built', exports: {'.': {types: './dist/index.d.ts'}}}))
+            write('packages/built/dist/index.d.ts', 'export declare class Total { amount: number }\n')
+            write('packages/app/node_modules/tags/package.json', JSON.stringify({name: 'tags', version: '1.0.0', types: 'index.d.ts'}))
+            write('packages/app/node_modules/tags/index.d.ts', 'export declare class Tag { label: string }\n')
+            fs.mkdirSync(path.join(projectDir, 'packages/app/node_modules/@acme'))
+            for (const name of ['source', 'built']) {
+                fs.symlinkSync(path.join(projectDir, 'packages', name), path.join(projectDir, 'packages/app/node_modules/@acme', name))
+            }
+            const entity = (name: string, type: string, from: string) => write(`packages/app/src/model/${name}.ts`,
+                `import {${type}} from '${from}'\n` + ENTITY_SOURCE.replace(/Todo/g, name).replace('public title!: string', `public value!: ${type}`))
+            entity('Todo', 'Step', '@acme/source')
+            entity('Invoice', 'Total', '@acme/built')
+            entity('Note', 'Tag', 'tags')
+            process.chdir(path.join(projectDir, 'packages/app'))
             await generateIncrementally()
-            commitAll()
             await generateIncrementally()
             expect(await generateIncrementally(), 'nothing changed').to.deep.equal({})
 
-            fs.writeFileSync(path.join(sharedDir, 'Step.ts'), 'export class Step { public at!: string; public by!: string }\n')
-            commitAll()
+            write('packages/source/Step.ts', 'export class Step { public at!: string; public by!: string }\n')
+            expect(await generateIncrementally(), 'source of a workspace package').to.have.all.keys('Todo')
 
-            expect(await generateIncrementally()).to.have.all.keys('Todo')
+            write('packages/built/dist/index.d.ts', 'export declare class Total { amount: number; currency: string }\n')
+            expect(await generateIncrementally(), 'built types of a workspace package').to.have.all.keys('Invoice')
+
+            write('packages/app/node_modules/tags/package.json', JSON.stringify({name: 'tags', version: '1.1.0', types: 'index.d.ts'}))
+            expect(await generateIncrementally(), 'version of an installed package').to.have.all.keys('Note')
         })
     }
 

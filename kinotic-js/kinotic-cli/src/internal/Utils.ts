@@ -80,13 +80,15 @@ export function createTsMorphProject(): Project {
 }
 
 /**
- * Converts the entities found in the given path configuration.
+ * Converts the entities the given source files export. An entity a file re-exports from another file of the
+ * configured path belongs to that other file.
  * @param config the conversion configuration
- * @param shouldConvert decides whether to convert an entity, given the absolute path of its source file and its class name
+ * @param sourceFiles absolute paths of the source files, within the configured path
+ * @return the entities of each source file, in an entry of its own even when it exports none
  */
 export function convertAllEntities(config: ConversionConfiguration,
-                                   shouldConvert: (sourcePath: string, entityName: string) => boolean): EntityInfo[]{
-    const entities: EntityInfo[] = []
+                                   sourceFiles: string[]): Map<string, EntityInfo[]>{
+    const ret = new Map<string, EntityInfo[]>(sourceFiles.map(file => [file, []]))
 
     const project = createTsMorphProject()
 
@@ -98,15 +100,15 @@ export function convertAllEntities(config: ConversionConfiguration,
         absEntitiesPath = absEntitiesPath + path.sep
     }
 
-    project.addSourceFilesAtPaths(pathToTsGlobPath(config.entitiesPath))
+    sourceFiles.forEach(file => project.addSourceFileAtPath(file))
 
-    const sourceFiles = project.getSourceFiles()
-    for (const sourceFile of sourceFiles) {
+    for (const sourceFile of project.getSourceFiles()) {
 
         const absSourcePath = path.resolve(sourceFile.getFilePath())
 
-        // make sure this file is in our configured paths and not just introduced by the ts-config
-        if(absSourcePath.startsWith(absEntitiesPath)) {
+        // the project also holds the files the given ones import
+        const entities = ret.get(absSourcePath)
+        if(entities) {
 
             const conversionContext =
                       createConversionContext(new TypescriptConverterStrategy(new TypescriptConversionState(config.application),
@@ -120,8 +122,8 @@ export function convertAllEntities(config: ConversionConfiguration,
 
                         // If the Entity is decorated with @Entity or has an EntityConfiguration we convert it
                         const decorator = getEntityDecoratorIfExists(exportedDeclaration)
-                        // a default export is listed under the name "default", so the class name comes from the declaration
-                        if (decorator && shouldConvert(absSourcePath, declaration.getName() ?? name)) {
+                        const declaredIn = declaration.getSourceFile().getFilePath()
+                        if (decorator && (declaredIn === absSourcePath || !declaredIn.startsWith(absEntitiesPath))) {
 
                             let c3Type: C3Type | null = null
                             try {
@@ -135,7 +137,7 @@ export function convertAllEntities(config: ConversionConfiguration,
                                 if (c3Type instanceof ObjectC3Type) {
 
                                     entities.push({
-                                                      exportedFromFile: declaration.getSourceFile().getFilePath(),
+                                                      exportedFromFile: declaredIn,
                                                       defaultExport: declaration.isDefaultExport(),
                                                       entity: c3Type,
                                                       multiTenantSelectionEnabled: conversionContext.state().multiTenantSelectionEnabled
@@ -152,7 +154,7 @@ export function convertAllEntities(config: ConversionConfiguration,
             })
         }
     }
-    return entities
+    return ret
 }
 
 /**
