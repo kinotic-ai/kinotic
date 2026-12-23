@@ -88,6 +88,7 @@ export class Synchronize extends Command {
 
             const serverSynchronizer: GeneratedEntityProcessor = {
                 destination: serverUrl,
+                options: {publish: flags.publish},
                 process: async (entityInfo, services) => {
                     const projectId = project!.id as string
                     await this.synchronizeNamedQueries(kinoticProjectConfig.organizationId,

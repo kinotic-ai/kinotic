@@ -90,10 +90,21 @@ export class EntityChangeDetector {
     }
 
     /**
-     * Whether the destination already has this output for an entity of a source file.
+     * Drops the record of a source file, so its entities are processed again unless they are recorded anew.
+     * @return the outputs that were recorded
      */
-    public hasOutput(sourceFile: string, output: string): boolean {
-        return this.recorded.get(this.relative(sourceFile))?.outputs.includes(output) ?? false
+    public forget(sourceFile: string): string[] {
+        const key = this.relative(sourceFile)
+        const ret = this.recorded.get(key)?.outputs ?? []
+        this.recorded.delete(key)
+        return ret
+    }
+
+    /**
+     * Drops the record of every source file.
+     */
+    public forgetAll(): void {
+        this.recorded.clear()
     }
 
     /**

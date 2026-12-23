@@ -31,6 +31,10 @@ import chalk from 'chalk'
  */
 export type GeneratedEntityProcessor = {
     destination: string
+    /**
+     * What besides the entity decides what is done with it, so an entity is received again when these change.
+     */
+    options: object
     process: (entityInfo: EntityInfo, serviceInfo: GeneratedServiceInfo[]) => Promise<void>
 }
 
@@ -77,8 +81,12 @@ export class EntityCodeGenerationService {
                                      force: boolean = false){
 
         const changeDetector = new EntityChangeDetector(entityProcessor?.destination ?? 'generate',
-                                                        {cliVersion: readCliVersion(), projectConfig},
+                                                        {cliVersion: readCliVersion(), projectConfig, options: entityProcessor?.options},
                                                         this.tsMorphProject.getCompilerOptions())
+
+        if (force) {
+            changeDetector.forgetAll()
+        }
 
         const resolvedConfigs = projectConfig.entitiesPaths.map(entry => this.resolveEntitiesPathConfig(entry, projectConfig))
 
@@ -90,7 +98,7 @@ export class EntityCodeGenerationService {
                     verbose            : verbose,
                     logger             : this.logger
                 }
-                await this.processEntities(config, projectConfig, resolvedPathConfig, changeDetector, force, entityProcessor)
+                await this.processEntities(config, projectConfig, resolvedPathConfig, changeDetector, entityProcessor)
             }
         } finally {
             // what was processed before a failure is done, so the next run continues from there
@@ -124,7 +132,6 @@ export class EntityCodeGenerationService {
                                   projectConfig: KinoticProjectConfig,
                                   pathConfig: EntitiesPathConfig,
                                   changeDetector: EntityChangeDetector,
-                                  force: boolean,
                                   entityProcessor?: GeneratedEntityProcessor): Promise<void>{
 
         if (!fs.existsSync(config.entitiesPath)) {
@@ -132,7 +139,7 @@ export class EntityCodeGenerationService {
         }
 
         const sourceFiles = this.tsMorphProject.getFileSystem().globSync([pathToTsGlobPath(config.entitiesPath)])
-        const changedFiles = sourceFiles.filter(file => force || changeDetector.hasChanged(file))
+        const changedFiles = sourceFiles.filter(file => changeDetector.hasChanged(file))
         this.logger.log(`Generating the entities of ${changedFiles.length} of ${sourceFiles.length} files in ${config.entitiesPath}`)
 
         // Generation writes to the repository classes, so every fingerprint is taken before the first entity is generated
@@ -142,16 +149,21 @@ export class EntityCodeGenerationService {
             fingerprint: changeDetector.fingerprint(sourceFile, entities.flatMap(entityInfo => {
                 const repositoryOutputPath = this.resolveRepositoryOutputPath(entityInfo.exportedFromFile, pathConfig)
                 return [false, true].map(admin => this.resolveRepositoryFile(repositoryOutputPath, entityInfo.entity.name, admin))
-            }))
+            })),
+            lastOutputs: changeDetector.forget(sourceFile)
         }))
+        // A run that fails or is killed can leave the destination with part of a change. Without a record the
+        // entity is processed again, even when the change was reverted since.
+        changeDetector.save()
 
-        for (const {sourceFile, entities, fingerprint} of converted) {
+        for (const {sourceFile, entities, fingerprint, lastOutputs} of converted) {
             const outputs: string[] = []
             for (const entityInfo of entities) {
                 const generatedServices = await this.generateEntity(entityInfo, config, projectConfig, pathConfig)
                 // Many changes, such as a CLI upgrade or an edited comment, generate the same entity again
-                const output = hashOf(JSON.stringify([projectConfig.organizationId, projectConfig.projectId, entityInfo.entity, generatedServices]))
-                if (entityProcessor && (force || !changeDetector.hasOutput(sourceFile, output))) {
+                const output = hashOf(JSON.stringify([projectConfig.organizationId, projectConfig.projectId, entityProcessor?.options,
+                                                      entityInfo.entity, generatedServices]))
+                if (entityProcessor && !lastOutputs.includes(output)) {
                     await entityProcessor.process(entityInfo, generatedServices)
                 }
                 outputs.push(output)

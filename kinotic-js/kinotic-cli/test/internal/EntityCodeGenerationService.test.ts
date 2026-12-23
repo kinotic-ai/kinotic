@@ -179,7 +179,8 @@ describe('EntityCodeGenerationService', () => {
 
     // A fresh service per call, matching the one-generation-per-process lifecycle of `kinotic gen`.
     async function generate(force: boolean = true, onEntity?: (name: string, queries: string[]) => void,
-                            destination: string = 'https://kinotic.example.com'): Promise<void> {
+                            destination: string = 'https://kinotic.example.com',
+                            options: object = {}): Promise<void> {
         // Conversion errors are reported through the logger, so the tests read them from there
         const logger = new ConsoleLogger()
         logger.log = (message?: string) => {
@@ -192,6 +193,7 @@ describe('EntityCodeGenerationService', () => {
                                           false,
                                           onEntity && {
                                               destination,
+                                              options,
                                               process: async (entityInfo, services) => {
                                                   onEntity(entityInfo.entity.name,
                                                            services.flatMap(s => s.namedQueries.map(q => JSON.stringify(q))))
@@ -407,6 +409,34 @@ describe('EntityCodeGenerationService', () => {
         expect(await generateIncrementally()).to.have.all.keys('Todo')
     })
 
+    it('processes an entity again when a failed change to it is reverted', async () => {
+        await generateIncrementally()
+        await generateIncrementally()
+
+        write('src/model/Todo.ts', ENTITY_SOURCE.replace('title', 'subject'))
+        let failure: Error | null = null
+        try {
+            await generate(false, () => {
+                throw new Error('refused')
+            })
+        } catch (e) {
+            failure = e as Error
+        }
+        expect(failure?.message).to.equal('refused')
+        write('src/model/Todo.ts', ENTITY_SOURCE)
+
+        expect(await generateIncrementally()).to.have.all.keys('Todo')
+    })
+
+    it('processes an unchanged entity again when the options of the processor change', async () => {
+        const processed: string[] = []
+        for (const publish of [false, false, false, true, true]) {
+            await generate(false, () => processed.push(`publish ${publish}`), undefined, {publish})
+        }
+
+        expect(processed).to.deep.equal(['publish false', 'publish true'])
+    })
+
     it('processes an entity once when a file next to it re-exports it', async () => {
         write('src/model/Invoice.ts', ENTITY_SOURCE.replace(/Todo/g, 'Invoice'))
         write('src/model/index.ts', `export * from './Todo.js'\nexport * from './Invoice.js'\n`)
@@ -420,10 +450,10 @@ describe('EntityCodeGenerationService', () => {
         expect(await generateIncrementally()).to.have.all.keys('Todo')
     })
 
-    for (const preserveSymlinks of [false, true]) {
-        it(`follows workspace packages, built ones too, and installed versions, with preserveSymlinks ${preserveSymlinks}`, async () => {
+    for (const options of [{preserveSymlinks: false}, {preserveSymlinks: true}, {module: 'nodenext', moduleResolution: 'nodenext'}]) {
+        it(`follows workspace packages, built ones too, and installed versions, with ${JSON.stringify(options)}`, async () => {
             const tsconfig = JSON.parse(fs.readFileSync(path.join(projectDir, 'tsconfig.json'), 'utf8'))
-            tsconfig.compilerOptions.preserveSymlinks = preserveSymlinks
+            Object.assign(tsconfig.compilerOptions, options)
             write('packages/app/tsconfig.json', JSON.stringify(tsconfig))
             write('packages/source/package.json', JSON.stringify({name: '@acme/source', exports: {'.': './index.ts'}}))
             write('packages/source/index.ts', `export * from './Step.js'\n`)
