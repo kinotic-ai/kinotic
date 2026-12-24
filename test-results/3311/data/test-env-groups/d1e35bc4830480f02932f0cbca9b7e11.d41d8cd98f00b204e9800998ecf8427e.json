@@ -1,1 +1,0 @@
-{"id":"d1e35bc4830480f02932f0cbca9b7e11.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.aMicroserviceWhoseVmCouldNotBeStartedIsStartedOnALaterPass","name":"aMicroserviceWhoseVmCouldNotBeStartedIsStartedOnALaterPass()","status":"passed","testResultsByEnv":{"default":"cdac3c2bdf8ade8a41c965b91f04aae9"}}
