@@ -69,8 +69,8 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, ProjectR
     }
 
     @Override
-    public Future<GitTree> findFiles(Project project) {
-        return giteaClient.findFiles(project.getRepoFullName(), project.getRepoDefaultBranch());
+    public Future<GitTree> findFiles(Project project, String commitSha) {
+        return giteaClient.findFiles(project.getRepoFullName(), commitSha);
     }
 
     @Override

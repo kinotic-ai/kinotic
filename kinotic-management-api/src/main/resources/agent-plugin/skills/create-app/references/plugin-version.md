@@ -76,8 +76,9 @@ bring the project up to it.
    - **No:** carry on with the task, do not ask again in this session, and leave the stamp
      as it is, so the upgrade is offered again next time.
 
-An upgrade is the one case where an `@kinotic-ai/*` pin is changed by hand: an entry that
-needs newer packages names the versions, and the pins move to exactly those.
+An entry relies on the current `@kinotic-ai/*` packages. Bring the project's packages up to date
+first, as `references/package-updates.md` says, and carry out the entry's steps in the same
+change.
 
 ## Stamp the project
 

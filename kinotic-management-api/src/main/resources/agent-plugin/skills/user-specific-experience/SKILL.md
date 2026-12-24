@@ -4,19 +4,19 @@ description: >
   Offering the User Specific Experience (U.S.E.) in a Kinotic application: asking the app
   builder whether they want the Kinotic assistant in their app, turning it on for the
   application with the Application Service MCP tools, and adding the kinotic-use element
-  from @kinotic-ai/app-api/use, the "Ask Kinotic" button and its chat drawer, to the UI
+  from @kinotic-ai/app-api/use, the "Kin" button and its chat drawer, to the UI
   where the builder wants it. Use when a Kinotic app gets its first UI or its app shell
-  changes, or when the user asks for U.S.E., the Kinotic assistant, "Ask Kinotic", an AI
+  changes, or when the user asks for U.S.E., the Kinotic assistant, Kin, "Ask Kinotic", an AI
   assistant or chat inside their Kinotic app, or why the assistant's button is missing or
   its chat reports that the application does not offer it.
 ---
 
 # The User Specific Experience
 
-**Before anything else**, once per session, check for a newer version of this plugin and offer the user the update, as `references/plugin-version.md` in the `create-app` skill says. When the project you are working in was last brought up to an older plugin version, offer the user the upgrades it is missing, as that file says. Whenever you change a Kinotic project's files, stamp the plugin version into its `.config/agent-plugin.json` as that file says.
+**Before anything else**, once per session, check for a newer version of this plugin and offer the user the update, as `references/plugin-version.md` in the `create-app` skill says. When the project you are working in was last brought up to an older plugin version, offer the user the upgrades it is missing, as that file says. Whenever you change a Kinotic project's files, stamp the plugin version into its `.config/agent-plugin.json` as that file says. Before the first change to an existing project, bring its packages up to date when that was not done in the last week, as `references/package-updates.md` in the `create-app` skill says.
 
 The User Specific Experience (U.S.E.) puts the Kinotic assistant inside an application. A
-signed-in application user clicks **Ask Kinotic**, a chat drawer slides out over the page,
+signed-in application user clicks **Kin**, a chat drawer slides out over the page,
 and the assistant works in the application for them, as them: it reads and changes the
 application's entities, calls its services, asks before any change, and builds views for
 that user. Docs: <https://kinotic.ai/apps/user-specific-experience>.
@@ -29,7 +29,7 @@ views all ship inside the element.
 
 U.S.E. is the builder's choice, so ask before changing anything:
 
-> Do you want to offer the Kinotic assistant in this app? Your users get an "Ask Kinotic"
+> Do you want to offer the Kinotic assistant in this app? Your users get a "Kin"
 > button that opens a chat where the assistant works with the app's data and services for
 > them. It is a Kinotic Enterprise feature.
 
@@ -76,15 +76,16 @@ setting is on, the chat tells the user that the application does not offer it.
 
 The assistant answers through a system LLM configuration named
 `user-specific-experience`, which whoever runs the Kinotic adds on the system console. When
-the chat answers every message with "Something went wrong", that configuration is the
-first thing to have them check.
+it is missing or holds no API key, the chat answers every message with "Kin is not set up
+yet: …"; have them add it. "Something went wrong" is any other failure, such as the model
+provider refusing the call, and the server's log has the cause.
 
 ## 3. Add the element to the UI
 
-**Needs** `@kinotic-ai/app-api` `5.0.0-beta.6` or newer. Check the root `package.json`
-`catalog`; when its pin is older, check the registry has the version
-(`bun pm view @kinotic-ai/app-api@5.0.0-beta.6 version`), set the pin to exactly that
-version, and run `bun install`.
+The element and the server change together: with an older `@kinotic-ai/app-api` the chat can
+stop showing the assistant's reply once the user approves an action. Before you add the element,
+or when an existing one misbehaves, bring the project's packages up to date as
+`references/package-updates.md` in the `create-app` skill says, however recently that was done.
 
 Importing the entry point registers the element. Do it once, in the UI's entry file
 (`main.ts`, `main.tsx` or the like):
@@ -99,7 +100,7 @@ Then place the tag:
 <kinotic-use></kinotic-use>
 ```
 
-The tag renders the **Ask Kinotic** button where it is placed, and the button opens the
+The tag renders the **Kin** button where it is placed, and the button opens the
 drawer over the page without moving the page's content. The element keeps its markup and
 styles in a shadow root, so the page's styles do not reach it and it needs no CSS.
 
@@ -151,13 +152,15 @@ the entities' policies decide what each user sees.
 
 It also calls the application's services that are published as MCP tools. A read-only
 function (`find…`, `get…`) is called at once; any other waits for the user to approve it
-in the chat. A service that is not published as tools is not offered to the assistant.
+in the chat. The assistant cannot call a service that is not published as tools, but it can
+build a view that calls one published with `advertise` set. It knows nothing of a service that
+is neither.
 
 ## Verify
 
 1. `bun run type-check` and the UI's build pass.
 2. After the push deploys (`deploying` skill), open the UI's site, sign in, and click
-   **Ask Kinotic**: the drawer opens.
+   **Kin**: the drawer opens.
 3. Ask it a question about the app's data. An answer means the setting, the license and
    the LLM configuration are all in place. "This application does not offer the User
    Specific Experience" means step 2 has not happened; a message about a Kinotic

@@ -89,7 +89,8 @@ public class UseBuilderTools {
                         "Lists the path of every file in a project's repository on its default branch.",
                         "{\"type\": \"object\", \"properties\": {" + PROJECT_ID + "}, \"required\": [\"projectId\"]}",
                         CALL_TIMEOUT,
-                        (input, turn) -> project(input, turn).compose(project -> host(project).findFiles(project))
+                        (input, turn) -> project(input, turn).compose(project -> host(project).findHead(project)
+                                                                                                    .compose(head -> host(project).findFiles(project, head)))
                                                            .map(tree -> String.join("\n", tree.paths())
                                                                         + (tree.truncated() ? "\n(the repository holds more files than are listed)" : ""))),
                 new UseFunctionTool(

@@ -2,6 +2,8 @@ package org.kinotic.management.internal.api.services;
 
 import com.github.slugify.Slugify;
 import io.vertx.core.Future;
+import io.vertx.core.json.DecodeException;
+import io.vertx.core.json.JsonObject;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
@@ -13,6 +15,7 @@ import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.management.api.model.PackageVersion;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.RepositoryHost;
@@ -30,14 +33,21 @@ import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.management.internal.api.services.github.DefaultGitHubProjectRepoService;
+import org.kinotic.management.internal.api.services.template.ProjectTemplateRenderer;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -49,39 +59,55 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
             + " deployment's workloads, and its earlier job runs. A repository on GitHub is kept, and one Kinotic hosts is deleted. Runs as a job listed"
             + " among the organization's job runs and completes when the job does. The data cannot be recovered.";
 
+    // a version, or a range that starts at one, as opposed to workspace:, catalog:, a tag, a file, a repository or a URL
+    private static final Pattern VERSION_RANGE = Pattern.compile("[~^]?\\d[^/:]*");
+    private static final List<String> PACKAGE_SECTIONS = List.of("dependencies", "devDependencies", "catalog");
+    // each file is a call to the repository's host, and each package one to npm
+    private static final int MAX_PACKAGE_JSON_FILES = 50;
+    private static final int MAX_PACKAGES = 300;
+
     final Slugify slg = Slugify.builder().build();
 
     private final ProjectRepository projectRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
     private final Map<RepoHostType, ProjectRepoProvisioner> repoProvisioners = new EnumMap<>(RepoHostType.class);
+    private final Map<RepoHostType, ProjectRepoFiles> repoFiles = new EnumMap<>(RepoHostType.class);
     private final GitHubAppInstallationService installationService;
     private final DefaultGitHubProjectRepoService gitHubProjectRepoService;
     private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
     private final ApplicationRepository applicationRepository;
     private final DeleteJobRunner deleteJobRunner;
+    private final ProjectTemplateRenderer projectTemplateRenderer;
+    private final NpmRegistryClient npmRegistryClient;
 
     public DefaultProjectService(ProjectRepository repository,
                                  SecurityContext securityContext,
                                  ProjectDeploymentRepository projectDeploymentRepository,
                                  ProjectDependenciesRepository projectDependenciesRepository,
                                  List<ProjectRepoProvisioner> repoProvisioners,
+                                 List<ProjectRepoFiles> repoFiles,
                                  GitHubAppInstallationService installationService,
                                  DefaultGitHubProjectRepoService gitHubProjectRepoService,
                                  Optional<GiteaProjectRepoService> giteaProjectRepoService,
                                  ApplicationRepository applicationRepository,
-                                 DeleteJobRunner deleteJobRunner) {
+                                 DeleteJobRunner deleteJobRunner,
+                                 ProjectTemplateRenderer projectTemplateRenderer,
+                                 NpmRegistryClient npmRegistryClient) {
         super(repository, securityContext);
         this.projectRepository = repository;
         this.projectDeploymentRepository = projectDeploymentRepository;
         this.projectDependenciesRepository = projectDependenciesRepository;
         repoProvisioners.forEach(provisioner -> this.repoProvisioners.put(provisioner.repositoryHost().getType(), provisioner));
         Validate.validState(this.repoProvisioners.containsKey(RepoHostType.GITHUB), "No GitHub repository provisioner is registered");
+        repoFiles.forEach(files -> this.repoFiles.put(files.repoHost(), files));
         this.installationService = installationService;
         this.gitHubProjectRepoService = gitHubProjectRepoService;
         this.giteaProjectRepoService = giteaProjectRepoService;
         this.applicationRepository = applicationRepository;
         this.deleteJobRunner = deleteJobRunner;
+        this.projectTemplateRenderer = projectTemplateRenderer;
+        this.npmRegistryClient = npmRegistryClient;
     }
 
     @Override
@@ -177,6 +203,79 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
             ret = installationService.findForCurrentOrg().map(installation -> installation != null ? github : gitea);
         }
         return ret;
+    }
+
+    @Override
+    public Future<List<PackageVersion>> findPackageVersions(String projectId) {
+        return findById(projectId).compose(project -> {
+            Validate.notNull(project, "Project for id %s does not exist", projectId);
+            Validate.validState(project.getRepoFullName() != null, "Project %s has no repository", projectId);
+            ProjectRepoFiles host = repoFiles.get(project.getRepoHost());
+            Validate.validState(host != null, "Project %s is hosted on %s, which this server is not configured for", projectId, project.getRepoHost());
+            return host.findHead(project).compose(head -> host.findFiles(project, head).compose(tree -> {
+                Validate.validState(!tree.truncated(), "The repository of project %s holds more files than its host lists, so its packages cannot be listed", projectId);
+                List<String> paths = tree.paths().stream().filter(DefaultProjectService::isPackageJson).toList();
+                Validate.validState(paths.size() <= MAX_PACKAGE_JSON_FILES, "Project %s has more than %d package.json files", projectId, MAX_PACKAGE_JSON_FILES);
+                Map<String, Future<JsonObject>> read = new LinkedHashMap<>();
+                paths.forEach(path -> read.put(path, host.findFile(project, head, path).map(content -> parsePackageJson(path, content))));
+                return Future.all(List.copyOf(read.values())).map(_ -> {
+                    Map<String, JsonObject> packageJsons = new LinkedHashMap<>();
+                    read.forEach((path, packageJson) -> packageJsons.put(path, packageJson.result()));
+                    return requestedPackages(packageJsons);
+                });
+            }));
+        }).compose(this::withNewestVersions);
+    }
+
+    private static boolean isPackageJson(String path) {
+        return (path.equals("package.json") || path.endsWith("/package.json")) && !path.contains("node_modules/");
+    }
+
+    private static JsonObject parsePackageJson(String path, String content) {
+        try {
+            return new JsonObject(content);
+        } catch (DecodeException e) {
+            throw new IllegalStateException(path + " is not valid JSON", e);
+        }
+    }
+
+    // the packages the files ask for by version, those the project itself holds left out
+    private static List<PackageVersion> requestedPackages(Map<String, JsonObject> packageJsons) {
+        Set<Object> ownNames = packageJsons.values().stream().map(packageJson -> packageJson.getValue("name")).collect(Collectors.toSet());
+        List<PackageVersion> ret = new ArrayList<>();
+        packageJsons.forEach((path, packageJson) -> {
+            for (String section : PACKAGE_SECTIONS) {
+                if (packageJson.getValue(section) instanceof JsonObject packages) {
+                    packages.forEach(entry -> {
+                        if (entry.getValue() instanceof String requested
+                                && VERSION_RANGE.matcher(requested).matches()
+                                && !ownNames.contains(entry.getKey())) {
+                            ret.add(new PackageVersion().setPath(path).setName(entry.getKey()).setRequested(requested));
+                        }
+                    });
+                }
+            }
+        });
+        return ret;
+    }
+
+    private Future<List<PackageVersion>> withNewestVersions(List<PackageVersion> packages) {
+        Set<String> names = packages.stream().map(PackageVersion::getName).collect(Collectors.toSet());
+        Validate.validState(names.size() <= MAX_PACKAGES, "The project asks for more than %d packages", MAX_PACKAGES);
+        Map<String, String> shipped = projectTemplateRenderer.npmPackageVersions();
+        Map<String, Future<String>> newest = new HashMap<>();
+        names.forEach(name -> newest.put(name, shipped.containsKey(name) ? Future.succeededFuture(shipped.get(name))
+                                                                         : npmRegistryClient.findLatestVersion(name)));
+        return Future.all(List.copyOf(newest.values()))
+                     .map(_ -> {
+                         packages.forEach(requested -> requested.setNewest(newest.get(requested.getName()).result()));
+                         List<PackageVersion> ret = new ArrayList<>(packages);
+                         shipped.entrySet().stream()
+                                .filter(entry -> !names.contains(entry.getKey()))
+                                .sorted(Map.Entry.comparingByKey())
+                                .forEach(entry -> ret.add(new PackageVersion().setName(entry.getKey()).setNewest(entry.getValue())));
+                         return ret;
+                     });
     }
 
     @Override

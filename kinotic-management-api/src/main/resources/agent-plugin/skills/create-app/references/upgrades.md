@@ -7,12 +7,14 @@ considered and how the user is asked; this file is only the entries.
 Each entry has the plugin version that introduced it, and:
 
 - **Changes**: what the user is told the upgrade does to their project.
-- **Needs**: the `@kinotic-ai/*` versions the upgraded project is pinned to, when it needs
-  newer ones.
 - **Detect**: how to tell that a project still needs the upgrade. An entry applies when any
   of its checks finds something.
 - **Steps**: what to change, in order.
 - **Verify**: what must hold before the project is stamped.
+
+Every entry is written for the current `@kinotic-ai/*` packages, so its first step is always the
+same: bring the project's packages up to date, as `references/package-updates.md` says. A
+change that needs nothing but newer packages has no entry; the regular update brings it.
 
 Add an entry in the same change as the skill change that makes existing projects differ
 from new ones, under the plugin version that change is released as. Newest first.
@@ -23,8 +25,6 @@ from new ones, under the plugin version that change is released as. Newest first
 offers each time they open, so a provider added in the portal appears in the app with no
 change to the UI, and the sign-up page offers each provider that signs new people up
 alongside the email and password form.
-
-**Needs.** Nothing beyond the 0.7.12 entry.
 
 **Detect.** Any of, in the files of `packages/ui` outside `node_modules`:
 
@@ -70,29 +70,10 @@ Methods` lists, and `/signup` every one whose `signUp` is true. A tenant's site 
 **Changes.** A UI no longer hands `ApplicationLogin` its server: `new ApplicationLogin()`
 reads the application's API host the deployment gave the build, with Vite and Rsbuild
 alike, so a UI may be built with either. The tenant to sign in to, and what
-keeps the session alive, go in one options object, so a UI can choose a keep-alive mode. The
-project moves to the package versions that have this.
-
-**Needs.** These versions or newer. Where the project's pin is older, set it to exactly the
-version here; where it is already newer, leave it.
-
-| Package | Version | Where it is pinned |
-|---|---|---|
-| `@kinotic-ai/app-api` | `5.0.0-beta.4` | root `package.json` `catalog` |
-| `@kinotic-ai/kinotic-cli` | `5.2.0-beta.51` | root `devDependencies` |
-
-Before changing anything, check that the registry has every version in the table, one
-`bun pm view <package>@<version> version` each
-(`bun pm view @kinotic-ai/app-api@5.0.0-beta.4 version`,
-`bun pm view @kinotic-ai/kinotic-cli@5.2.0-beta.51 version`). If any is missing, the upgrade
-cannot be applied yet: tell the user, and carry on as if they had declined it.
+keeps the session alive, go in one options object, so a UI can choose a keep-alive mode.
 
 **Detect.** Any of:
 
-- The root `package.json` `catalog` pins `@kinotic-ai/app-api` below `5.0.0-beta.4`.
-- The root `package.json` `devDependencies` pins `@kinotic-ai/kinotic-cli` below
-  `5.2.0-beta.51`. That CLI is the one built against `app-api` `5.0.0-beta.4`, so an older one
-  puts a second version of `app-api` in the lockfile.
 - A file imports `serverFromEnv` from `@kinotic-ai/app-api`.
 - A file calls `new ApplicationLogin(` with an argument that is not an options object: a
   server, or a server and a tenant id.
@@ -101,7 +82,7 @@ A project that does not name `@kinotic-ai/app-api` at all needs the 0.7.11 entry
 
 **Steps.**
 
-1. **Pins, in the root `package.json`.** Set the versions under "Needs".
+1. **Packages.** Bring them up to date, as `references/package-updates.md` says.
 2. **Each `new ApplicationLogin(…)`.** A server that came from `serverFromEnv(import.meta.env)`
    goes, since the login now reads it itself. A server the UI built by other means stays, as
    an option, and so does a tenant id:
@@ -115,8 +96,8 @@ A project that does not name `@kinotic-ai/app-api` at all needs the 0.7.11 entry
 
 3. **Each import of `serverFromEnv`.** Remove it; the package no longer exports it. A use of
    `serverFromEnv(import.meta.env)` other than as the login's argument becomes the three
-   variables read where it stood. A port left out is the default port of the scheme, as it
-   was with `serverFromEnv`:
+   variables read where it stood. A port left out is 443 over HTTPS; the deployment always
+   sets one:
 
    ```ts
    {
@@ -142,22 +123,6 @@ own sign-in and session code is replaced by `ApplicationLogin` of `@kinotic-ai/a
 one in `@kinotic-ai/persistence/vite`, and the project is built against
 `@kinotic-ai/app-api` instead of `@kinotic-ai/management-api`.
 
-**Needs.** These versions or newer. Where the project's pin is older, set it to exactly the
-version here; where it is already newer, leave it.
-
-| Package | Version | Where it is pinned |
-|---|---|---|
-| `@kinotic-ai/app-api` | `5.0.0-beta.4` | root `package.json` `catalog` (new) |
-| `@kinotic-ai/core` | `5.0.0-beta.31` | root `catalog` |
-| `@kinotic-ai/persistence` | `5.0.0-beta.22` | root `catalog` |
-| `@kinotic-ai/kinotic-cli` | `5.2.0-beta.51` | root `devDependencies` |
-
-Before changing anything, check that the registry has every version in the table, one
-`bun pm view <package>@<version> version` each
-(`bun pm view @kinotic-ai/app-api@5.0.0-beta.4 version`,
-`bun pm view @kinotic-ai/kinotic-cli@5.2.0-beta.51 version`). If any is missing, the upgrade
-cannot be applied yet: tell the user, and carry on as if they had declined it.
-
 **Detect.** Any of:
 
 - The root `package.json` names `@kinotic-ai/management-api`, in `devDependencies` or
@@ -172,13 +137,15 @@ cannot be applied yet: tell the user, and carry on as if they had declined it.
 
 **Steps.**
 
-1. **Pins, in the root `package.json`.** Set the versions under "Needs". Add
-   `"@kinotic-ai/app-api": "catalog:"` to `devDependencies`. Remove
+1. **Packages, in the root `package.json`.** Bring them up to date, as
+   `references/package-updates.md` says. Add `@kinotic-ai/app-api` to `catalog`, at the version
+   that file says to add a package at, and `"@kinotic-ai/app-api": "catalog:"` to
+   `devDependencies`. Remove
    `@kinotic-ai/management-api` from `devDependencies` and from `catalog`, unless a file of
    the project imports something else from it (search for `@kinotic-ai/management-api`
    once steps 2 and 3 are done; participant guards such as `requireParticipant` are the
-   usual reason). If it stays, set it to `5.0.0-beta.85` in `catalog`, so the project
-   resolves one version of every `@kinotic-ai` package.
+   usual reason). If it stays, it is updated with the others, so the project resolves
+   one version of every `@kinotic-ai` package.
 2. **`.config/kinotic.config.ts`.** Import the type from the new package:
    `import type { KinoticProjectConfig } from '@kinotic-ai/app-api'`.
 3. **Each microservice under `packages/microservices`, and the starter microservice at
@@ -217,8 +184,7 @@ cannot be applied yet: tell the user, and carry on as if they had declined it.
 **Verify.** The first four before the project is stamped; the fifth once the upgrade is
 deployed.
 
-1. `bun install` passes, and `bun.lock` holds one version of each package, at or above the
-   versions under "Needs":
+1. `bun install` passes, and `bun.lock` holds one version of each package:
    `grep -oE '"@kinotic-ai/[a-z-]+@[0-9][^"]*"' bun.lock | sort -u` prints each package
    once. The CLI depends on `@kinotic-ai/management-api`, so it stays in the lockfile; a
    second version of it there means a pin of the project's own was left behind.

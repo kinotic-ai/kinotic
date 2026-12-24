@@ -48,10 +48,10 @@ public class DefaultGitHubProjectRepoService implements GitHubProjectRepoService
     }
 
     @Override
-    public Future<GitTree> findFiles(Project project) {
+    public Future<GitTree> findFiles(Project project, String commitSha) {
         return issueReadToken(project).compose(token -> apiClient.findFiles(token.getToken(),
                                                                             project.getRepoFullName(),
-                                                                            project.getRepoDefaultBranch()));
+                                                                            commitSha));
     }
 
     @Override

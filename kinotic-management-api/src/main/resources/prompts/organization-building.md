@@ -59,6 +59,11 @@ watches the application beside the conversation; they do not read or edit its co
 - Where a skill tells its reader to run a command (a generator, a package install, a build, a sync), write by hand
   the files the command would write, add a dependency by editing its package.json, and leave the build to the
   deployment. Where a skill names a Kinotic management tool, call the tool of that name you were given.
+- Keep the project's packages current. Before your first change to a project that already has code, list its latest
+  30 commits. Unless one titled "Update packages" is less than a week old, bring every package up to date first, as
+  the file references/package-updates.md of the skill create-app says, in a commit of its own that you wait for.
+  Then do what the user asked. When the versions cannot be looked up, skip the update without trying again, do what
+  the user asked, and say in your reply that the packages were not updated.
 - Keep secrets out of the repository.
 
 ### What Kinotic cannot do

@@ -139,8 +139,8 @@ class GiteaProjectRepoServiceIntegrationTest {
     void theFilesOfAProjectsRepositoryAreListedReadAndCommitted() throws Exception {
         Project project = projectWithRepository("org-" + suffix());
 
-        assertEquals(List.of("first.txt"), await(repoService.findFiles(project)).paths());
         String first = await(repoService.findHead(project));
+        assertEquals(List.of("first.txt"), await(repoService.findFiles(project, first)).paths());
         assertEquals("first.txt", await(repoService.findFile(project, first, "first.txt")));
         assertNull(await(repoService.findFile(project, first, "absent.txt")));
 
@@ -157,10 +157,11 @@ class GiteaProjectRepoServiceIntegrationTest {
         assertEquals(List.of(changed, first), await(repoService.findCommits(project, 2)).stream().map(GitCommit::sha).toList());
         String diff = await(repoService.findCommitDiff(project, changed));
         assertTrue(diff.contains("+changed") && diff.contains("src/new file.txt"), diff);
-        assertEquals(List.of("first.txt", "src/new file.txt"), await(repoService.findFiles(project)).paths().stream().sorted().toList());
+        assertEquals(List.of("first.txt", "src/new file.txt"), await(repoService.findFiles(project, changed)).paths().stream().sorted().toList());
         assertEquals("changed", await(repoService.findFile(project, changed, "first.txt")));
         assertEquals("new", await(repoService.findFile(project, changed, "src/new file.txt")));
-        // a commit still reads a file as it was
+        // a commit still lists and reads the files as they were
+        assertEquals(List.of("first.txt"), await(repoService.findFiles(project, first)).paths());
         assertEquals("first.txt", await(repoService.findFile(project, first, "first.txt")));
 
         // a change made to a file as it was before someone else changed it is refused
@@ -168,9 +169,9 @@ class GiteaProjectRepoServiceIntegrationTest {
                 new GitFile("first.txt", "stale")))));
         assertEquals("changed", await(repoService.findFile(project, await(repoService.findHead(project)), "first.txt")));
 
-        await(repoService.commitFiles(project, changed, "Delete a file", List.of(new GitFile("first.txt", null))));
+        String deleted = await(repoService.commitFiles(project, changed, "Delete a file", List.of(new GitFile("first.txt", null))));
 
-        assertEquals(List.of("src/new file.txt"), await(repoService.findFiles(project)).paths());
+        assertEquals(List.of("src/new file.txt"), await(repoService.findFiles(project, deleted)).paths());
         // a path that leaves the repository reaches nothing, whichever repository it names
         assertThrows(IllegalArgumentException.class, () -> repoService.findFile(project, changed, "../../other/main/raw/first.txt"));
     }
