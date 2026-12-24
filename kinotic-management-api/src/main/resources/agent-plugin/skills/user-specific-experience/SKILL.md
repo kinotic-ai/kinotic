@@ -62,10 +62,10 @@ The application has a setting, `useEnabled`, that an organization user switches.
 with the `kinotic-os` MCP tools (`references/mcp-tools.md` in the `create-app` skill says
 how the tools are named and found):
 
-1. `Application Service Find By Id` with the application's id. When `useEnabled` is
+1. `Application Service Find By Id` with `{"id": "<application id>"}`. When `useEnabled` is
    already `true`, this step is done.
-2. `Application Service Save` with **the whole application as step 1 returned it** and
-   `useEnabled` set to `true`. Save replaces the document, so a field left out is lost.
+2. `Application Service Save` with `{"entity": {…}}`, `entity` being **the whole application as
+   step 1 returned it** with `useEnabled` set to `true`. Save replaces the document, so a field left out is lost.
    Change nothing else.
 
 The save is refused when the Kinotic it runs on has no Enterprise license that includes

@@ -20,6 +20,14 @@ secured by OAuth 2.1. Behavior common to every tool:
   `text` item whose text is the JSON serialization of the service's return value — parse
   it. An empty list result is the literal text `[]`, and a `null` result is the literal
   text `null`.
+- **Read a tool's arguments before you call it.** Read the description of every argument in
+  the tool's input schema, and of the fields inside it, and send everything they ask for: a
+  description can ask for a value that `required` does not list. **Every tool's arguments**
+  below shows a valid call of each tool. A `pageable` is
+  `{"pageNumber": 0, "pageSize": 20}` for the first page; a `pageSize` on its own is refused
+  (`Pageable must have either a cursor or pageNumber`), and so is a `pageNumber` together
+  with a `cursor`. When a call is refused, read the arguments again and correct the call
+  before reporting that something cannot be done.
 - **Unknown argument keys fail the call** with `isError: true`
   (`Received argument '<key>' which matches no parameter of <function>`). Send exactly
   the argument names documented below.
@@ -27,9 +35,11 @@ secured by OAuth 2.1. Behavior common to every tool:
   content. Match on the message substrings documented below.
 - **Every tool carries an `annotations` block** with all four hints written explicitly
   (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). Treat
-  `destructiveHint: true` (`… Save`, `… Delete By Id`, and their `Sync` twins) as
+  `destructiveHint: true` (`… Save`, `… Delete By Id`, their `Sync` twins,
+  `Application Service Start Delete`, `Project Service Move Repository To Git Hub`) as
   never-call-speculatively. `openWorldHint` is `false` on everything except
-  `Project Service Retry Repo Initialization`, which reaches the repository host.
+  `Project Service Retry Repo Initialization` and `… Move Repository To Git Hub`, which reach
+  the repository host.
 - Authenticated users act as their Kinotic **organization**, so the tools below operate
   on that organization's applications and projects.
 
@@ -44,7 +54,8 @@ These services carry a type-level `@McpTool`, so **every** function on them is a
 | `Project Repo Credential Service` | Tokens for writing a project's repository |
 | `Tenant Service` | The tenants of the organization's applications |
 | `Owned Oidc Configuration Service` | The organization's own OIDC sign-in providers (`… Find All`, `… Find Managed Providers`, `… Find By Id`, `… Find Callback Url`, `… Save`, `… Delete Client Secret`, `… Copy`, `… Delete By Id`) |
-| `Vulnerability Alert Service` | The organization's project vulnerability alerts: project findings, paged inbox, unacknowledged count and acknowledgement |
+| `Alert Service` | What needs attention in the organization's applications and projects: vulnerable dependencies and failing microservices, their unacknowledged count and acknowledgement |
+| `Organization Feature Flag Service` | Switches that turn a feature on or off for the organization, one of its applications or one tenant |
 | `Owned Password Configuration Service` | The organization's email-and-password sign-in configurations (`… Find All`, `… Save`, `… Delete By Id`) |
 
 Four more services expose a subset of their functions:
@@ -68,15 +79,11 @@ Removing a microservice or UI deployment is not a tool: it stays with the consol
 | `ApplicationScopedCrudService` (Project Service) | `… Count For Application`, `… Find All For Application` |
 
 `Tenant Service` inherits nothing: a tenant id is unique within its application, not the
-organization, so every one of its tools names the application — `Create Tenant If Not Exist`
-(`{"applicationId", "name", "description"}`), `Find By Id` and `Delete By Id`
-(`{"applicationId", "tenantId"}`), `Count For Application`, `Find All For Application` and
-`Find For Application By Prefix`.
+organization, so every one of its tools names the application.
 
 `Application Service Count` answers how many applications the organization has, and
-`Application Service Find All` lists them a page at a time (the `pageable` argument's
-shape is in the tool's input schema). `Project Service Find All For Application` with
-`{"applicationId": ..., "pageable": ...}` lists an application's projects. Stick to the
+`Application Service Find All` lists them a page at a time. `Project Service Find All For
+Application` lists an application's projects. Stick to the
 documented tools for the onboarding workflow, and never call a destructive tool unless
 the user explicitly asks for that exact operation:
 
@@ -94,7 +101,73 @@ Neither delete can be undone; the project's repository is kept. Each runs as a j
 under **Jobs** in the portal, and the call answers when the job has finished. While it
 runs, and after one that failed, a call that would add to the application or project or
 change it fails with `is being deleted`. Never retry such a call or work around it: tell
-the user, and that deleting again continues a delete that failed.
+the user, and that deleting again continues a delete that failed. `Application Service Start
+Delete` starts the same job and answers at once with its run (`JobRun`), or `null` when there is no
+such application; follow the run with `Job Monitoring Service Find Job Run`.
+
+## Every tool's arguments
+
+Send exactly these keys, inside one JSON object, and no others. Every argument is required
+unless it is marked *optional*; leave an optional one out, never send it as `null`, for what is
+described beside it. Where a value is `{"pageNumber": 0, "pageSize": 20}` it is the first page:
+raise `pageNumber` for the next, and never send a `pageSize` alone. The sections after this one describe the tools the
+skills use in full.
+
+| Tool | Arguments |
+|---|---|
+| `Application Service Create Application If Not Exist` | `{"name": "Inventory App", "description": "Tracks warehouse inventory", "tenantManagement": "SYSTEM"}`; `tenantManagement` is described below |
+| `Application Service Get Login Methods` | `{"applicationId": "inventory-app"}` |
+| `Application Service Save Password Login` | `{"applicationId": "inventory-app", "signUp": true}` |
+| `Application Service Create Managed Login Provider If Not Exist` | `{"applicationId": "inventory-app", "provider": "google", "signUp": true}` |
+| `Application Service Start Delete` | `{"id": "inventory-app"}` |
+| `Project Service Get Repository Host` / `… Find Repository Hosts` | `{}` |
+| `Project Service Create Project If Not Exist` | `{"project": {…}}`, the project as shown below |
+| `Project Service Find All For Application` | `{"applicationId": "inventory-app", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Project Service Count For Application` | `{"applicationId": "inventory-app"}` |
+| `Project Service Find by GitHub Repo` | `{"repoFullName": "acme-gh-org/inventory-app"}` |
+| `Project Service Find Deployment` / `… Find Dependencies` / `… Retry Repo Initialization` / `… Move Repository To Git Hub` | `{"projectId": "inventory-app-main"}` |
+| `Project Service Find Deployment History` | `{"projectId": "inventory-app-main", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Project Service Find All Deployment History` | `{"kinds": ["STATUS_CHANGED"], "pageable": {"pageNumber": 0, "pageSize": 20}}`; `kinds` names at least one of `CONDITION_SET`, `CONDITION_CLEARED`, `STATUS_CHANGED`, `DESIRED_UPDATED`, `DESIRED_RENEWED`, `OBSERVED_REPORTED`, `DELETION_REQUESTED` |
+| `Application Service` and `Project Service` `… Find By Id` / `… Delete By Id` / `… Delete By Id Sync` | `{"id": "inventory-app"}` |
+| `Application Service` and `Project Service` `… Find All` | `{"pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Application Service` and `Project Service` `… Search` | `{"searchText": "inventory", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Application Service` and `Project Service` `… Save` / `… Save Sync` / `… Create` / `… Create Sync` | `{"entity": {…}}`, the whole application or project; a save replaces what is stored, so a field left out is lost |
+| `Application Service` and `Project Service` `… Count` / `… Sync Index` | `{}` |
+| `Tenant Service Create Tenant If Not Exist` | `{"applicationId": "inventory-app", "name": "Globex", "description": "The Globex warehouse"}` |
+| `Tenant Service Find By Id` / `… Delete By Id` | `{"applicationId": "inventory-app", "tenantId": "globex"}` |
+| `Tenant Service Count For Application` | `{"applicationId": "inventory-app"}` |
+| `Tenant Service Find All For Application` | `{"applicationId": "inventory-app", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Tenant Service Find For Application By Prefix` | `{"applicationId": "inventory-app", "prefix": "glo", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Microservice Deployment Service Find All For Project` | `{"projectId": "inventory-app-main"}` |
+| `Microservice Deployment Service Restart` | `{"deploymentId": "<id of the microservice deployment>"}` |
+| `Microservice Deployment Service Find History` / `Ui Deployment Service Find History` | `{"deploymentId": "<id of the deployment>", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Ui Deployment Service Find All For Project` | `{"projectId": "inventory-app-main"}` |
+| `Ui Deployment Service Find All For Application` | `{"applicationId": "inventory-app"}` |
+| `Job Monitoring Service Find Job Runs` | `{"filter": {"projectId": "inventory-app-main"}, "pageable": {"pageNumber": 0, "pageSize": 20}}`; `filter` takes any of `applicationId`, `projectId`, `status` and `startedSince`, and `{}` matches every run |
+| `Job Monitoring Service Find Job Run` | `{"jobRunId": "<id of the run>"}` |
+| `Job Monitoring Service Find Tasks` | `{"jobRunId": "<id of the run>", "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Log Service Find Workload Log` | `{"workloadId": "wl-…", "limit": 200}`; `limit` is 1 to 500; `before` *optional*, the previous page's `before`, left out for the run's last lines |
+| `Project Repo Credential Service Issue Write Token` | `{"projectId": "inventory-app-main"}` |
+| `Alert Service Find Vulnerabilities Most Severe First` | `{"projectId": "inventory-app-main"}` |
+| `Alert Service Find All` | `{"types": [], "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Alert Service Find All For Application` | `{"applicationId": "inventory-app", "types": [], "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Alert Service Find All For Project` | `{"projectId": "inventory-app-main", "types": [], "pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Alert Service Count Unacknowledged` | `{"types": []}` |
+| `Alert Service Count Unacknowledged For Application` | `{"applicationId": "inventory-app", "types": []}` |
+| `Alert Service Count Unacknowledged For Project` | `{"projectId": "inventory-app-main", "types": []}` |
+| `Alert Service Acknowledge` | `{"alertId": "<id of the alert>"}` |
+| `Owned Oidc Configuration Service Find Managed Providers` | `{}` |
+| `Owned Oidc Configuration Service Find All` / `Owned Password Configuration Service Find All` | `{"pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Owned Oidc Configuration Service Find By Id` / `… Find Callback Url` / `… Delete Client Secret` / `… Delete By Id` | `{"id": "<id of the configuration>"}` |
+| `Owned Oidc Configuration Service Save` | `{"configuration": {…}}`, the configuration as shown below; `clientSecret` *optional* |
+| `Owned Oidc Configuration Service Copy` | `{"sourceId": "<id of the configuration>", "applicationId": "inventory-app"}`; `applicationId` *optional*, left out for the organization's own login |
+| `Owned Password Configuration Service Save` | `{"configuration": {…}}`, the configuration as shown below |
+| `Owned Password Configuration Service Delete By Id` | `{"id": "<id of the configuration>"}` |
+| `Organization Feature Flag Service Find All` | `{"pageable": {"pageNumber": 0, "pageSize": 20}}` |
+| `Organization Feature Flag Service Is Enabled` | `{"name": "checkout.newFlow", "applicationId": "inventory-app", "tenantId": "globex"}`; `applicationId` and `tenantId` *optional*, left out for the organization's or the application's own scope |
+| `Organization Feature Flag Service Find All Enabled` | `{"applicationId": "inventory-app", "tenantId": "globex"}`; both *optional*, as above |
+| `Organization Feature Flag Service Save` | `{"flag": {"name": "checkout.newFlow", "enabled": true, "applicationId": "inventory-app"}}` |
+| `Organization Feature Flag Service Delete By Id` | `{"id": "<id of the flag>"}` |
 
 ## ApplicationService
 
@@ -130,7 +203,7 @@ Calling it again with an existing application's name still returns that applicat
 | Value | Meaning |
 |---|---|
 | `SYSTEM` | Every user gets a tenant of their own when the user is created, and the rows the user writes to a `SHARED` entity are isolated in it. The application's sign-up, when turned on, admits new people at its own login |
-| `TENANT_ADMINISTRATORS` (also what `null` means) | The organization creates each tenant, and every user of the application belongs to the tenant it was added to or signed up into through the tenant's own sign-in provider |
+| `TENANT_ADMINISTRATORS` | The organization creates each tenant, and every user of the application belongs to the tenant it was added to or signed up into through the tenant's own sign-in provider |
 
 The create-app workflow creates every new application with `SYSTEM`; see the entities-and-persistence skill for
 the entity side that must agree.
@@ -255,11 +328,13 @@ For an application's login, `type` is `APPLICATION`:
     "clientRegistrationType": "MANAGED",
     "enabled": true,
     "createUserOnSignIn": true
-  },
-  "clientSecret": null
+  }
 }
 ```
 
+- `type` is always sent. The tool's input schema lists only the fields every provider has;
+  `applicationId` and `clientRegistrationType`, which an application's provider adds, are sent
+  all the same.
 - `name` is what the login's button shows; `provider` the kind's key.
 - `clientRegistrationType` `MANAGED` signs in through Kinotic's registration and needs no
   `clientId`, `providerAccount` or secret; the kind must be one `… Find Managed Providers`
@@ -473,17 +548,31 @@ Errors with `"projectId must not be blank"`.
 
 ### `Project Service Find Deployment History`
 
-Read-only. `{"projectId": …, "pageable": …}` returns a page of ledger entries (`WatchEvent`)
+Read-only. `{"projectId": "inventory-app-main", "pageable": {"pageNumber": 0, "pageSize": 20}}`
+returns a page of ledger entries (`WatchEvent`)
 of what happened to the project's deployment and to the deployment jobs, build VMs,
 microservice deployments and UI deployments it made, newest first, with what caused each;
 empty when the project has never been deployed.
 
 ### `Project Service Find Dependencies`
 
-Read-only. `{"projectId": …}` returns the project's SBOM — every package version its
+Read-only. `{"projectId": "inventory-app-main"}` returns the project's SBOM — every package version its
 `bun.lock` installs and which depends on which — or `null` while the project has no SBOM of
 the dependencies its last sync reported (`sbomGenerated` on the deployment record says
 whether it does).
+
+### `Project Service Move Repository To Git Hub`
+
+`destructiveHint: true`; call it only when the user asks to move the repository. Moves a project's
+repository from the system's Gitea to the GitHub account the organization linked, with every branch
+and tag, and deletes the one on Gitea. The project then deploys from GitHub, so point the clone at
+it: call `Project Repo Credential Service Issue Write Token` again and set the remote to the `cloneUrl`
+it answers (`git remote set-url origin <cloneUrl>`), never putting the token in the URL. Fails when
+the repository is not on Gitea or GitHub is not linked.
+
+```json
+{ "projectId": "inventory-app-main" }
+```
 
 ### `Project Service Find by GitHub Repo`
 
@@ -504,8 +593,8 @@ A deployment is a job run; these tools read it the way the portal's Jobs page do
 
 ### `Job Monitoring Service Find Tasks`
 
-Read-only. `{"jobRunId": "<lastJobRunId>", "pageable": …}` (the `pageable` shape is in the
-tool's input schema) returns a page of the run's steps (`TaskRecord`), each with
+Read-only. `{"jobRunId": "<lastJobRunId>", "pageable": {"pageNumber": 0, "pageSize": 20}}`
+returns a page of the run's steps (`TaskRecord`), each with
 `taskPath`, `description`, `status` (`PENDING`, `RUNNING`, `COMPLETED` or `FAILED`),
 `error` when it failed, `started`, and `view`, what the step showed. A step that ran a VM
 shows it as:
@@ -517,18 +606,20 @@ shows it as:
 The SBOM step's `kind` is `sbomGeneration`, with `workloadId` and `generated`. Fails when
 the run does not exist or belongs to another organization.
 
-`Job Monitoring Service Find Job Runs` with `{"filter": {"projectId": …}, "pageable": …}`
+`Job Monitoring Service Find Job Runs` with
+`{"filter": {"projectId": "inventory-app-main"}, "pageable": {"pageNumber": 0, "pageSize": 20}}`
 lists runs (`JobRun`: `id`, `name`, `status`, `error`, `started`, `finished`), and
-`… Find Job Run` with `{"jobRunId": …}` reads one.
+`… Find Job Run` with `{"jobRunId": "<id of the run>"}` reads one.
 
 ### `Log Service Find Workload Log`
 
 Read-only. Reads one workload's log for the run it made.
 
-Arguments: `limit` is 1 to 500, and `before` is null for the first page.
+Arguments: `limit` is 1 to 500. Leave `before` out for the first page, and send the page's `before`
+to read further back.
 
 ```json
-{ "workloadId": "wl-…", "before": null, "limit": 200 }
+{ "workloadId": "wl-…", "limit": 200 }
 ```
 
 Result (WorkloadLogPage):
@@ -545,7 +636,7 @@ Result (WorkloadLogPage):
 The lines come oldest first, and the first page holds the run's last lines. `stream` is
 `STDOUT`, `STDERR` or null when the node does not record it. `text` has no terminal styling
 and is cut to 2,000 characters. Pass `before` back to read the lines before the page; it is
-null once the page reaches the start of the run. A workload's log is kept for 30 days after
+null once the page reaches the start of the run. A workload's log is kept for 7 days after
 its run ended. Fails with `Access denied` for a workload of another organization, or for one
 that does not exist or is no longer kept.
 
@@ -583,26 +674,34 @@ of the caller's organization's or has no repository, and on GitHub with
 `"GitHub install for organization <organizationId> no longer exists"` when the installation
 was removed — back to GitHub linking.
 
-## VulnerabilityAlertService
+## AlertService
 
-Qualified name: `management-api~org.kinotic.management.api.services.vulnerability.VulnerabilityAlertService`
+Qualified name: `management-api~org.kinotic.management.api.services.AlertService`
 
-All calls are scoped to the authenticated organization. Select tools by their description's
-full title prefix, as for the other services.
+What needs a member's attention in the organization's applications and projects. All calls are
+scoped to the authenticated organization. Select tools by their description's full title prefix,
+as for the other services; their arguments are in **Every tool's arguments** above.
 
-| Title | Arguments | Result |
-|---|---|---|
-| `Vulnerability Alert Service Find All For Project` | `{"projectId": "inventory-app-main"}` | Alert list, most severe first |
-| `Vulnerability Alert Service Find All` | `{"pageable": ...}` (use the tool's input schema) | Page of alerts across the organization |
-| `Vulnerability Alert Service Count Unacknowledged` | `{}` | Number of unacknowledged alerts |
-| `Vulnerability Alert Service Acknowledge` | `{"alertId": "<id from result>"}` | `null`; marks the alert as seen, idempotently |
+| Title | Result |
+|---|---|
+| `Alert Service Find Vulnerabilities Most Severe First` | A project's vulnerability alerts, most severe first; `[]` when it has none |
+| `Alert Service Find All` / `… Find All For Application` / `… Find All For Project` | A page of alerts of the organization, an application or a project |
+| `Alert Service Count Unacknowledged` / `… For Application` / `… For Project` | How many alerts nobody has acknowledged |
+| `Alert Service Acknowledge` | `null`; marks the alert as seen, idempotently |
 
-An alert has `id`, `organizationId`, `applicationId`, `projectId`, `created`,
-`acknowledged`, and `finding`. The finding has `advisoryId`, `aliases` (including CVEs where
-known), `summary`, `type` (`VULNERABILITY` or `MALICIOUS`), `severity`, and `packages`.
-Each affected package has `purl` (with its installed version) and `fixedIn` (null when no
-fix is known). Severity is `CRITICAL`, `HIGH`, `MODERATE`, `LOW` or `UNKNOWN`.
+`types` is always sent, and `[]` means every type: `VULNERABILITY` (an advisory affects a
+package of the project's SBOM) or `MICROSERVICE_FAILING` (a microservice's deployment failed or
+its VM keeps exiting).
 
-Acknowledging an alert does not remove it or fix the dependency. Findings are informational,
-not deployment gates. An empty list does not prove a successful scan: scan errors are logged,
-and alerts can describe an older SBOM while `sbomGenerated` is false. See the deploying skill.
+An alert has `id`, `type`, `organizationId`, `applicationId`, `projectId`, `created` and
+`acknowledged`. A `MICROSERVICE_FAILING` alert has the microservice deployment's id as its
+`subjectId` and what went wrong as its `reason`. A `VULNERABILITY` alert has a `finding` with
+`advisoryId`, `aliases` (including CVEs where known), `summary`, `type` (`VULNERABILITY` or
+`MALICIOUS`), `severity`, and `packages`. Each affected package has `purl` (with its installed
+version) and `fixedIn` (null when no fix is known). Severity is `CRITICAL`, `HIGH`, `MODERATE`,
+`LOW` or `UNKNOWN`.
+
+Acknowledging an alert does not remove it or fix what it reports. Vulnerability findings are
+informational, not deployment gates. An empty list does not prove a successful scan: scan errors
+are logged, and alerts can describe an older SBOM while `sbomGenerated` is false. See the
+deploying skill.

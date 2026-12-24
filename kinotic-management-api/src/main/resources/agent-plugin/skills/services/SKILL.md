@@ -88,8 +88,11 @@ own. Add one when the application needs code of its own running on the server: a
 `@Publish` service, logic across entities, calls to external APIs, or long-running work.
 Before adding one, check whether the application already has a microservice, in this
 project's `packages/microservices/` or in another of the application's projects
-(`Project Service Find All For Application`, then `Microservice Deployment Service Find All
-For Project` for each); if it does, add the new services to that one instead.
+(`Project Service Find All For Application` with
+`{"applicationId": "<application id>", "pageable": {"pageNumber": 0, "pageSize": 20}}`, raising
+`pageNumber` until every project is read, then `Microservice Deployment Service Find All For
+Project` with `{"projectId": "<project id>"}` for each); if it does, add the new services to that
+one instead.
 
 To add a microservice, copy the project's starter, `.config/templates/microservice/`, to
 `packages/microservices/<name>/`, set its `package.json` `name` to `@<project slug>/<name>`,

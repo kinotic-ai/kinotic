@@ -68,6 +68,10 @@ Rules:
   plugin in its `vite.config.ts`. The `frontend` skill has each.
 - Dates are `string` fields holding ISO-8601 values, decorated with `@DateTime`
   (`createdAt: string = new Date().toISOString()`). The generator rejects a `Date` property.
+- A date that may be unset is `string | null = null` (`lastCompletedAt: string | null = null`),
+  and a save sends `null` for it, never `''`: the server refuses a save whose date field holds
+  an empty string. An empty date input in a form yields `''`, so convert it before saving
+  (`entity.lastCompletedAt = input || null`).
 - For time-series data use `@Entity(MultiTenancyType.NONE, EntityType.STREAM)` with one
   `@TimeReference` `@DateTime` timestamp field.
 
@@ -98,8 +102,8 @@ Pushing to the default branch is what reaches the server: the deployment's build
 `kinotic sync` over the checkout, which regenerates, pushes the entity definitions and
 named queries, and applies pending migrations. Generation and UI build failures fail the
 sync step, but it does not type-check microservice code. Run `bun run type-check` locally
-before pushing, and confirm the outcome with `Project Service Find Deployment` (the
-`deploying` skill).
+before pushing, and confirm the outcome with `Project Service Find Deployment`
+(`{"projectId": "<project id>"}`; see the `deploying` skill).
 
 Only the `Base*` classes are regenerated; the `<Entity>Repository` subclass is created
 once and never overwritten, so custom code (like named queries) belongs there.
@@ -266,7 +270,8 @@ their own rows, that takes two settings that must agree, and neither works alone
 | `SYSTEM` | `MultiTenancyType.SHARED` | Each user isolated in their own tenant |
 
 Under `TENANT_ADMINISTRATORS` the organization creates each tenant — in the portal or
-through `Tenant Service Create Tenant If Not Exist` — and every user of the application is
+through `Tenant Service Create Tenant If Not Exist`
+(`{"applicationId": "<application id>", "name": "Globex", "description": "…"}`) — and every user of the application is
 added to one, whose users share its rows.
 
 Get this decided **before** the first users exist, because `SYSTEM` only assigns a
@@ -275,8 +280,9 @@ moved, so they stay in the tenants they were added to beside the new users' own 
 It is set on the Application, not on the project: `Application Service Create Application
 If Not Exist` takes it as an argument at creation, and afterwards it changes in the
 portal (Application → **Settings**, the **Tenants** row of the General tab; `Application
-Service Save` writes it too, replacing the whole document: fetch the current Application
-and preserve its complete settings when saving, or use the portal). The create-app skill creates every new application with
+Service Save` with `{"entity": {…}}` writes it too, replacing the whole document: fetch the current
+Application with `Application Service Find By Id` (`{"id": "<application id>"}`) and preserve its
+complete settings when saving, or use the portal). The create-app skill creates every new application with
 `SYSTEM`, and the application's `tenantManagement` says which it is. Under `SYSTEM` each entity
 chooses `SHARED` for rows private to each user and `NONE` for rows every user sees; under
 `TENANT_ADMINISTRATORS`, `SHARED` for rows each tenant keeps to itself and `NONE` for rows
@@ -325,6 +331,9 @@ User clients continue to use the ordinary generated repository for their own row
 A backend's repository calls authenticate as its organization machine, not as the user
 who invoked the service. For a user-facing `@Context` method, derive the tenant from the
 caller's `ServiceContext.participant` and check access before reading or writing data.
+The participant of an application's user carries `id` (the user's id), `tenantId` (the
+tenant the user belongs to, the one to select and to set on what the user saves),
+`organizationId`, `applicationId`, `roles` and `metadata`.
 Cross-tenant administrative operations must authorize the caller before accepting tenant
 ids or `['*']`; a tenant id supplied as a method argument is not authorization. See the
 services skill for `@Context`.

@@ -39,7 +39,7 @@ public interface JobMonitoringService {
      * Finds the job runs the participant may view that the filter matches. An organization or
      * application participant's runs are always narrowed to its own organization or application.
      *
-     * @param filter   which runs to return; a field left null matches every run
+     * @param filter   which runs to return; a field left out matches every run
      * @param pageable the page of runs to return
      * @return a future that will complete with the page of runs, or fail if the filter names an
      *         organization or application other than the participant's own

@@ -46,7 +46,8 @@ public class PageableToC3Type implements SpecificTypeConverter {
                 .setNamespace(Pageable.class.getPackageName())
                 .setName(Pageable.class.getSimpleName())
                 .addProperty(required("pageSize", new IntC3Type(),
-                                      "Maximum number of elements to return"))
+                                      "Maximum number of elements to return. Always sent with a pageNumber, 0 for the "
+                                              + "first page, or with a cursor; a pageSize on its own is refused"))
                 .addProperty(optional("pageNumber", new IntC3Type(),
                                       "Zero based page index, for offset paging; 0 is the first page. A page request "
                                               + "always carries exactly one of this and cursor"))
