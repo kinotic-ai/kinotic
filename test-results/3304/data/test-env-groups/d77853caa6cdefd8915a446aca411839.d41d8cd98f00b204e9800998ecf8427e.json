@@ -1,1 +1,0 @@
-{"id":"d77853caa6cdefd8915a446aca411839.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.core.security.ConnectedInfoSerializationTest.roundTripsSystemParticipantWithNullReplyToId","name":"roundTripsSystemParticipantWithNullReplyToId()","status":"passed","testResultsByEnv":{"default":"c9dc8c8c14d616719a18cb748685b0e5"}}
