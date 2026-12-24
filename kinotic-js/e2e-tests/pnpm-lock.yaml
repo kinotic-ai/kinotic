@@ -170,6 +170,7 @@ overrides:
   protobufjs@7: ^7.5.5
   archiver-utils>glob: ^14.0.6
   readdir-glob>minimatch: ^11.0.10
+  '@kinotic-ai/app-api': link:../workspace/packages/app-api
   '@kinotic-ai/core': link:../workspace/packages/core
   '@kinotic-ai/idl': link:../workspace/packages/idl
   '@kinotic-ai/kinotic-cli': link:../kinotic-cli
@@ -181,8 +182,8 @@ importers:
   .:
     dependencies:
       '@kinotic-ai/app-api':
-        specifier: ^5.0.0-beta.14
-        version: 5.0.0-beta.14(@kinotic-ai/core@workspace+packages+core)
+        specifier: link:../workspace/packages/app-api
+        version: link:../workspace/packages/app-api
       '@kinotic-ai/core':
         specifier: link:../workspace/packages/core
         version: link:../workspace/packages/core
@@ -504,11 +505,6 @@ packages:
 
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
-
-  '@kinotic-ai/app-api@5.0.0-beta.14':
-    resolution: {integrity: sha512-0/F+IynzxwdfP5agSngYd09eTIPSb7FfXcfKCeJG7ZmTpzhXEAqrwxHE3kwJ2jFap3+X+JWlMrOyMXFsSq6nsw==}
-    peerDependencies:
-      '@kinotic-ai/core': ^5.0.0-beta.32
 
   '@kwsites/file-exists@1.1.1':
     resolution: {integrity: sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw==}
@@ -2138,11 +2134,6 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.5.5
 
   '@js-sdsl/ordered-map@4.4.2': {}
-
-  '@kinotic-ai/app-api@5.0.0-beta.14(@kinotic-ai/core@workspace+packages+core)':
-    dependencies:
-      '@kinotic-ai/core': link:../workspace/packages/core
-      rxjs: 7.8.2
 
   '@kwsites/file-exists@1.1.1(supports-color@7.2.0)':
     dependencies:

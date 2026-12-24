@@ -18,6 +18,7 @@ overrides:
   # Branch-only: resolves the first-party packages to their sources in ../workspace (built with
   # `bunx bunup`) and ../kinotic-cli (built with `pnpm build`), so this branch needs no npm publish.
   # Never merge into develop.
+  '@kinotic-ai/app-api': link:../workspace/packages/app-api
   '@kinotic-ai/core': link:../workspace/packages/core
   '@kinotic-ai/idl': link:../workspace/packages/idl
   '@kinotic-ai/kinotic-cli': link:../kinotic-cli

@@ -6,12 +6,12 @@ packages:
 # workspace packages. management-api augments core's Kinotic singleton, so two versions
 # of it in one graph give the apps different `Kinotic.*` service types.
 catalog:
-  '@kinotic-ai/app-api': ^5.0.0-beta.14
+  '@kinotic-ai/app-api': ^5.0.0-beta.15
   '@kinotic-ai/core': ^5.0.0-beta.33
   '@kinotic-ai/idl': ^5.0.0-beta.7
   '@kinotic-ai/management-api': ^5.0.0-beta.100
   '@kinotic-ai/persistence': ^5.0.0-beta.24
-  '@kinotic-ai/system-api': ^5.0.0-beta.78
+  '@kinotic-ai/system-api': ^5.0.0-beta.79
 
   # The build toolchain the apps and frontend-common's library build share
   '@vitejs/plugin-vue': ^6.0.8
@@ -26,6 +26,7 @@ catalog:
 # Branch-only: resolves the first-party packages to their sources in kinotic-js/workspace, which
 # Gradle builds before the frontend, so this branch needs no npm publish. Never merge into develop.
 overrides:
+  '@kinotic-ai/app-api': link:../kinotic-js/workspace/packages/app-api
   '@kinotic-ai/core': link:../kinotic-js/workspace/packages/core
   '@kinotic-ai/idl': link:../kinotic-js/workspace/packages/idl
   '@kinotic-ai/management-api': link:../kinotic-js/workspace/packages/management-api
