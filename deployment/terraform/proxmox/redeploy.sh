@@ -3,8 +3,10 @@
 # release stage last deployed, so it never gets a build stage did not run first.
 #
 #   redeploy.sh stage [--dry-run]         develop's newest build of Kinotic's images, its
-#                                         sha-<commit> tag, kinotic-frontend as this checkout
-#                                         has it, and the vm-manager vm_manager_version resolves to
+#                                         sha-<commit> tag, or the staging branch's, its
+#                                         staging-<commit> tag, when kinotic_version is staging;
+#                                         kinotic-frontend as this checkout has it, and the
+#                                         vm-manager vm_manager_version resolves to
 #   redeploy.sh production [--dry-run]    stage's release; then the license key server, which
 #                                         production alone runs and which follows its own
 #                                         repository
@@ -90,14 +92,15 @@ wait_for() {   # <hostname>...
 
 # ---- the release -----------------------------------------------------------------------------
 if [[ "$STACK" == stage ]]; then
-  # develop's builds move kinotic_version; each is also tagged sha-<commit>, which stays put
+  # develop's builds move kinotic_version, or staging's the staging tag; each is also tagged sha-<commit>
+  # or staging-<commit>, which stays put
   moving="$(out kinotic_version)"
   digest="$(hub_digest "kinoticai/kinotic-server-management:$moving")"
   kinotic="$(curl -fsS "https://hub.docker.com/v2/repositories/kinoticai/kinotic-server-management/tags?page_size=100&ordering=last_updated" \
     | python3 -c 'import sys, json
 digest = sys.argv[1]
-print(next((t["name"] for t in json.load(sys.stdin)["results"] if t["name"].startswith("sha-") and t.get("digest") == digest), ""))' "$digest")"
-  [[ -n "$kinotic" ]] || { echo "No sha- tag on Docker Hub shares $moving's digest; the build that pushed it predates sha tags" >&2; exit 1; }
+print(next((t["name"] for t in json.load(sys.stdin)["results"] if t["name"].startswith(("sha-", "staging-")) and t.get("digest") == digest), ""))' "$digest")"
+  [[ -n "$kinotic" ]] || { echo "No sha- or staging- tag on Docker Hub shares $moving's digest; the build that pushed it predates sha tags" >&2; exit 1; }
   frontend="$(git -C "$REPO" rev-parse HEAD)"
   [[ -n "$(git -C "$REPO" status --porcelain -- kinotic-frontend)" ]] && frontend="$frontend-dirty"
   vm_manager="$(npm view "@kinotic-ai/vm-manager@$(out vm_manager_version)" version 2>/dev/null | tail -1 | tr -d "'\"")"
@@ -106,6 +109,8 @@ else
   frontend="$(release stage frontend)"
   vm_manager="$(release stage vm_manager)"
   [[ -n "$kinotic" ]] || { echo "Stage has no release to promote: redeploy.sh stage first" >&2; exit 1; }
+  # the staging branch's images give new projects the 0.0.0-stage packages and run a workload runner built on them
+  [[ "$kinotic" != staging-* ]] || { echo "Stage runs $kinotic, a build of the staging branch, which production never runs; merge it, deploy develop's build to stage with redeploy.sh stage, and promote that" >&2; exit 1; }
   [[ "$frontend" != *-dirty ]] || { echo "Stage's UIs were built from uncommitted kinotic-frontend changes, which production cannot be built from; commit them and redeploy stage" >&2; exit 1; }
 fi
 echo "==> Release for $STACK: Kinotic $kinotic, kinotic-frontend at ${frontend:-none}, vm-manager ${vm_manager:-none}"

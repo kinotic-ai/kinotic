@@ -1,0 +1,111 @@
+name: Staging images
+
+# Builds the images the stage stack runs from the staging branch: the migration, the servers and the
+# workload runner, each tagged staging-<commit> on Docker Hub, and moves the staging tag to them.
+# `redeploy.sh stage` deploys the build the staging tag names. The images hold the 0.0.0-stage.N packages
+# the Publish npm packages workflow publishes from the same commit. The test suites are not run.
+on:
+  push:
+    branches:
+      - staging
+
+concurrency:
+  group: staging-images
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '25'
+
+permissions:
+  contents: read
+
+jobs:
+  servers:
+    name: Build and push the server images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # the stage version counts the commits in the history
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Supply the buildpack dependencies
+        uses: ./.github/actions/paketo-dependencies
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+
+      # A project provisioned by these servers pins the versions their build read from the package.json files
+      - name: Stamp the stage version
+        run: kinotic-js/scripts/stamp-stage-version.sh
+
+      - name: Build the images
+        run: ./gradlew :kinotic-migration:bootBuildImage :kinotic-server-management:bootBuildImage :kinotic-server-system:bootBuildImage :kinotic-server-app:bootBuildImage
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_PASSWORD }}
+
+      # redeploy.sh reads the staging tag of kinotic-server-management, so that image is pushed last
+      - name: Push the images
+        run: |
+          version=$(grep -E '^kinoticVersion=' gradle.properties | cut -d= -f2)
+          for image in kinotic-migration kinotic-server-system kinotic-server-app kinotic-server-management; do
+            for tag in "staging-$GITHUB_SHA" staging; do
+              docker tag "kinoticai/${image}:${version}" "kinoticai/${image}:${tag}"
+              docker push "kinoticai/${image}:${tag}"
+            done
+          done
+
+  # Fails until this commit's CLI is on npm: publish kinotic-js and then kinotic-cli from staging, and
+  # re-run it.
+  runner:
+    name: Build and push the workload runner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Stamp the stage version
+        run: |
+          version=$(kinotic-js/scripts/stamp-stage-version.sh)
+          if [ -z "$(npm view "@kinotic-ai/kinotic-cli@$version" version 2>/dev/null)" ]; then
+            echo "::error::@kinotic-ai/kinotic-cli@$version is not on npm. Publish kinotic-js and then kinotic-cli from staging, and re-run this job."
+            exit 1
+          fi
+
+      # The Dockerfile installs from the lockfile
+      - name: Resolve the stage packages
+        working-directory: kinotic-js/workload-runner
+        run: bun install --lockfile-only
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_PASSWORD }}
+
+      # A node pulls an image again only when its tag is latest, so the stage stack names this build's own tag
+      - name: Build and push the image
+        run: |
+          docker build -t "kinoticai/workload-runner:staging-$GITHUB_SHA" kinotic-js/workload-runner
+          docker push "kinoticai/workload-runner:staging-$GITHUB_SHA"

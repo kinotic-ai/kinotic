@@ -436,6 +436,21 @@ build's `sha-` tag. It also takes `kinotic-frontend` as this checkout has it, an
 `releases.auto.tfvars.json` (gitignored), which this root reads, so a new tag replaces exactly
 the containers built from the old one.
 
+The `staging` branch holds what is tried on stage before it is merged into `develop`. A push to it
+builds its images (`.github/workflows/staging-images.yml`), tagged `staging-<commit>`, and its npm
+packages are published from it as `0.0.0-stage.N` under npm's `stage` tag (`kinotic-js/CLAUDE.md`). To
+have stage follow it, from a checkout of `staging`:
+
+```hcl
+# local.auto.tfvars
+kinotic_version    = "staging"
+vm_manager_version = "stage"
+```
+
+Stage's deployments then run the workload runner of the same build. Production refuses a `staging-`
+release: once the branch is merged, take the two lines out, deploy develop's build to stage and
+promote that.
+
 `redeploy.sh production` promotes stage's release: the same image tag, the portal and console
 built from the same commit in a worktree of their own, and the same vm-manager on production's
 nodes. It refuses a release whose UIs were built from uncommitted changes. Then the license key

@@ -71,15 +71,18 @@ if (buildResult.status !== 0) {
 type Pkg = { dir: string, name: string, version: string }
 
 // A stable version publishes under `latest` and a -beta.N prerelease under `beta`, so `latest` always
-// points at a stable version. Any other prerelease has no dist-tag, and the release stops before packing.
+// points at a stable version, and the staging branch's 0.0.0-stage.N under `stage`. Any other version has no
+// dist-tag, and the release stops before packing.
 function distTagOf(pkg: Pkg): string {
     let ret: string
-    if (/^\d+\.\d+\.\d+$/.test(pkg.version)) {
+    if (/^0\.0\.0-stage\.\d+$/.test(pkg.version)) {
+        ret = 'stage'
+    } else if (/^\d+\.\d+\.\d+$/.test(pkg.version)) {
         ret = 'latest'
     } else if (/^\d+\.\d+\.\d+-beta\.\d+$/.test(pkg.version)) {
         ret = 'beta'
     } else {
-        console.error(`${pkg.name}@${pkg.version} is neither a stable version nor a -beta.N prerelease, so it has no dist-tag`)
+        console.error(`${pkg.name}@${pkg.version} is neither a stable version nor a -beta.N or 0.0.0-stage.N prerelease, so it has no dist-tag`)
         process.exit(1)
     }
     return ret

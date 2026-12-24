@@ -100,7 +100,7 @@ public class GiteaProjectRepoProvisioner implements ProjectRepoProvisioner {
     }
 
     private Future<Void> commitTemplate(Project project) {
-        return gitHubApiClient.downloadPublicTarball(properties.getManagementApi().getGithub().getRepoTemplate())
+        return gitHubApiClient.downloadPublicTarball(properties.getManagementApi().getGithub().getRepoTemplate(), "HEAD")
                               // the render is CPU-bound and blocking; ordered=false lets concurrent creations render in parallel
                               .compose(tarball -> vertx.executeBlocking(() -> templateRenderer.render(project, tarball.getBytes()), false))
                               .compose(rendered -> giteaClient.changeFiles(project.getRepoFullName(),

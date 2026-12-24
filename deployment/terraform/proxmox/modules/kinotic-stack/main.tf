@@ -132,6 +132,15 @@ locals {
     KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY = var.azure.turnstile_site_key
   }
 
+  # Kin on stage reads the skills of stage's agent plugin, a branch of its own
+  agent_plugin_env = var.name_prefix == "stage-" ? { KINOTIC_MANAGEMENTAPI_AGENTPLUGINBRANCH = "stage" } : {}
+
+  # A build of the staging branch has a workload runner of its own, under the build's tag; develop's builds
+  # run the server's default
+  runner_env = startswith(var.kinotic_version, "staging-") ? {
+    KINOTIC_SYSTEMAPI_DEPLOYMENT_WORKLOADRUNNERIMAGE = "kinoticai/workload-runner:${var.kinotic_version}"
+  } : {}
+
   # Where the management and system servers reach the stack's Gitea, which hosts the repositories of
   # organizations that have not linked GitHub; its passwords are in each server's gitea.yml. Nothing
   # outside the private network reaches Gitea: a person's Git client and a deployment's sync workload
@@ -153,7 +162,7 @@ locals {
       port        = 58503
       hostnames   = [var.azure.api_hostname]
       description = "the organizations' API: the portal, the CLI, MCP hosts, the GitHub webhook"
-      env         = merge(local.management_env, local.gitea_env)
+      env         = merge(local.management_env, local.agent_plugin_env, local.gitea_env)
       second_copy = { vm_id = 128 + var.vmid_offset, private_ip = cidrhost(var.private_cidr, 28) }
     }
     kinotic-server-system = {
@@ -162,7 +171,7 @@ locals {
       port        = 58504
       hostnames   = [var.azure.system_api_hostname]
       description = "the system's own API: the system console, the nodes' vm-manager"
-      env = merge(local.gitea_env, {
+      env = merge(local.gitea_env, local.runner_env, {
         KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL = "https://${var.azure.system_api_hostname}"
         KINOTIC_SYSTEMSERVER_CONSOLEBASEURL    = "https://${var.azure.console_hostname}"
         # What a workload dials, by the name its certificate carries, and the one destination its

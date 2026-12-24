@@ -359,9 +359,9 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
     }
 
     @Override
-    public Future<Buffer> downloadPublicTarball(String repoFullName) {
+    public Future<Buffer> downloadPublicTarball(String repoFullName, String ref) {
         return downloadBounded("downloadPublicTarball",
-                               webClient.get(API_PORT, ARCHIVE_HOST, "/" + repoFullName + "/tar.gz/HEAD").ssl(true));
+                               webClient.get(API_PORT, ARCHIVE_HOST, "/" + repoFullName + "/tar.gz/" + ref).ssl(true));
     }
 
     @Override
