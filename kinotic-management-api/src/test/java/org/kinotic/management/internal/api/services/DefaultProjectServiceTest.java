@@ -56,8 +56,9 @@ class DefaultProjectServiceTest {
         when(participant.getOrganizationId()).thenReturn(ORGANIZATION_ID);
         SecurityContext securityContext = mock(SecurityContext.class);
         when(securityContext.requireParticipant(OrganizationParticipant.class)).thenReturn(participant);
+        when(repoService.repoHost()).thenReturn(RepoHostType.GITHUB);
         service = new DefaultProjectService(repository, securityContext, null, null, List.of(new MockProjectRepoProvisioner()),
-                                            null, repoService, Optional.empty(), null, null,
+                                            List.of(repoService), null, repoService, Optional.empty(), null, null,
                                             new ProjectTemplateRenderer(new GraalJsSpawnRenderer()), npmRegistryClient);
         when(repoService.findHead(project)).thenReturn(Future.succeededFuture(HEAD));
     }
@@ -111,6 +112,15 @@ class DefaultProjectServiceTest {
         repositoryHolds(Map.of("README.md", "# App"));
 
         assertEquals(Map.of(), requestedPackages());
+    }
+
+    @Test
+    void aProjectOnAHostThisServerIsNotConfiguredForIsRefused() {
+        project.setRepoHost(RepoHostType.GITEA);
+
+        Exception failure = assertThrows(Exception.class, () -> service.findPackageVersions(PROJECT_ID).await());
+
+        assertTrue(failure.getMessage().contains("hosted on GITEA"), failure.getMessage());
     }
 
     @Test

@@ -72,6 +72,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
     private final Map<RepoHostType, ProjectRepoProvisioner> repoProvisioners = new EnumMap<>(RepoHostType.class);
+    private final Map<RepoHostType, ProjectRepoFiles> repoFiles = new EnumMap<>(RepoHostType.class);
     private final GitHubAppInstallationService installationService;
     private final DefaultGitHubProjectRepoService gitHubProjectRepoService;
     private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
@@ -85,6 +86,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                  ProjectDeploymentRepository projectDeploymentRepository,
                                  ProjectDependenciesRepository projectDependenciesRepository,
                                  List<ProjectRepoProvisioner> repoProvisioners,
+                                 List<ProjectRepoFiles> repoFiles,
                                  GitHubAppInstallationService installationService,
                                  DefaultGitHubProjectRepoService gitHubProjectRepoService,
                                  Optional<GiteaProjectRepoService> giteaProjectRepoService,
@@ -98,6 +100,7 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         this.projectDependenciesRepository = projectDependenciesRepository;
         repoProvisioners.forEach(provisioner -> this.repoProvisioners.put(provisioner.repositoryHost().getType(), provisioner));
         Validate.validState(this.repoProvisioners.containsKey(RepoHostType.GITHUB), "No GitHub repository provisioner is registered");
+        repoFiles.forEach(files -> this.repoFiles.put(files.repoHost(), files));
         this.installationService = installationService;
         this.gitHubProjectRepoService = gitHubProjectRepoService;
         this.giteaProjectRepoService = giteaProjectRepoService;
@@ -207,14 +210,14 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return findById(projectId).compose(project -> {
             Validate.notNull(project, "Project for id %s does not exist", projectId);
             Validate.validState(project.getRepoFullName() != null, "Project %s has no repository", projectId);
-            ProjectRepoFiles repoFiles = project.getRepoHost() == RepoHostType.GITEA ? giteaProjectRepoService.orElseThrow()
-                                                                                     : gitHubProjectRepoService;
-            return repoFiles.findHead(project).compose(head -> repoFiles.findFiles(project, head).compose(tree -> {
+            ProjectRepoFiles host = repoFiles.get(project.getRepoHost());
+            Validate.validState(host != null, "Project %s is hosted on %s, which this server is not configured for", projectId, project.getRepoHost());
+            return host.findHead(project).compose(head -> host.findFiles(project, head).compose(tree -> {
                 Validate.validState(!tree.truncated(), "The repository of project %s holds more files than its host lists, so its packages cannot be listed", projectId);
                 List<String> paths = tree.paths().stream().filter(DefaultProjectService::isPackageJson).toList();
                 Validate.validState(paths.size() <= MAX_PACKAGE_JSON_FILES, "Project %s has more than %d package.json files", projectId, MAX_PACKAGE_JSON_FILES);
                 Map<String, Future<JsonObject>> read = new LinkedHashMap<>();
-                paths.forEach(path -> read.put(path, repoFiles.findFile(project, head, path).map(content -> parsePackageJson(path, content))));
+                paths.forEach(path -> read.put(path, host.findFile(project, head, path).map(content -> parsePackageJson(path, content))));
                 return Future.all(List.copyOf(read.values())).map(_ -> {
                     Map<String, JsonObject> packageJsons = new LinkedHashMap<>();
                     read.forEach((path, packageJson) -> packageJsons.put(path, packageJson.result()));

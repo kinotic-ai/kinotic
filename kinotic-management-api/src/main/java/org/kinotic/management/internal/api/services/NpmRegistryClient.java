@@ -2,6 +2,7 @@ package org.kinotic.management.internal.api.services;
 
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.PoolOptions;
 import io.vertx.ext.web.client.WebClient;
 import io.vertx.ext.web.client.WebClientOptions;
 import jakarta.annotation.PostConstruct;
@@ -22,6 +23,9 @@ public class NpmRegistryClient {
 
     private static final String REGISTRY_HOST = "registry.npmjs.org";
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    // a call's timeout runs while it waits for a connection, so a project's hundreds of packages need more than the
+    // default 5 of them
+    private static final int MAX_CONNECTIONS = 20;
 
     private final Vertx vertx;
     private WebClient webClient;
@@ -30,7 +34,8 @@ public class NpmRegistryClient {
     public void start() {
         webClient = WebClient.create(vertx, new WebClientOptions().setDefaultHost(REGISTRY_HOST)
                                                                   .setDefaultPort(443)
-                                                                  .setSsl(true));
+                                                                  .setSsl(true),
+                                     new PoolOptions().setHttp1MaxSize(MAX_CONNECTIONS));
     }
 
     @PreDestroy
