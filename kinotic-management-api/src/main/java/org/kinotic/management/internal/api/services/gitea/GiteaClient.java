@@ -210,11 +210,11 @@ public class GiteaClient {
                         .map(v -> response.bodyAsJsonObject().getBoolean("empty", false)));
     }
 
-    /** The files of the repository as they are on {@code branch}, in every directory. */
-    public Future<GitTree> findFiles(String fullName, String branch) {
+    /** The files of the repository as they are at the commit, in every directory. */
+    public Future<GitTree> findFiles(String fullName, String commitSha) {
         Map<String, JsonObject> blobs = new LinkedHashMap<>();
-        return findHead(fullName, branch).compose(head -> findBlobs(fullName, head, 1, blobs))
-                                         .map(truncated -> new GitTree(List.copyOf(blobs.keySet()), truncated));
+        return findBlobs(fullName, commitSha, 1, blobs)
+                .map(truncated -> new GitTree(List.copyOf(blobs.keySet()), truncated));
     }
 
     /** The SHA of the commit {@code branch} of the repository is at. */

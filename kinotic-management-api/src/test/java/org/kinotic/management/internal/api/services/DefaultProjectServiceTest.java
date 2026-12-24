@@ -21,6 +21,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -67,17 +69,20 @@ class DefaultProjectServiceTest {
                         {"devDependencies": {"@kinotic-ai/app-api": "catalog:", "typescript": "^5.9.3", "local": "file:../local"},
                          "catalog": {"@kinotic-ai/core": "5.0.0-beta.1"}}""",
                 "packages/ui/web/package.json", """
-                        {"dependencies": {"vue": "~3.5.0", "@acme/domain": "workspace:*", "tagged": "latest", "gone": "1.0.0"}}""",
+                        {"dependencies": {"vue": "~3.5.0", "@acme/domain": "workspace:*", "@acme/shared": "1.0.0", "tagged": "latest",
+                                          "gone": "1.0.0", "ranged": "1.0.0 - 2.0.0", "either": "^1.0.0 || ^2.0.0"}}""",
+                "packages/shared/package.json", "{\"name\": \"@acme/shared\"}",
                 "packages/ui/web/src/main.ts", "",
                 "packages/ui/web/node_modules/vue/package.json", "{\"dependencies\": {\"committed\": \"1.0.0\"}}"));
         when(npmRegistryClient.findLatestVersion("typescript")).thenReturn(Future.succeededFuture("7.1.2"));
         when(npmRegistryClient.findLatestVersion("vue")).thenReturn(Future.succeededFuture("3.6.1"));
         when(npmRegistryClient.findLatestVersion("gone")).thenReturn(Future.succeededFuture());
+        when(npmRegistryClient.findLatestVersion("ranged")).thenReturn(Future.succeededFuture("2.1.0"));
+        when(npmRegistryClient.findLatestVersion("either")).thenReturn(Future.succeededFuture("2.0.4"));
 
-        Map<String, PackageVersion> packages = service.findPackageVersions(PROJECT_ID).await().stream()
-                .collect(Collectors.toMap(PackageVersion::getName, listed -> listed));
+        Map<String, PackageVersion> packages = requestedPackages();
 
-        assertEquals(Set.of("typescript", "@kinotic-ai/core", "vue", "gone"), packages.keySet());
+        assertEquals(Set.of("typescript", "@kinotic-ai/core", "vue", "gone", "ranged", "either"), packages.keySet());
         assertEquals("package.json", packages.get("typescript").getPath());
         assertEquals("^5.9.3", packages.get("typescript").getRequested());
         assertEquals("7.1.2", packages.get("typescript").getNewest());
@@ -89,10 +94,32 @@ class DefaultProjectServiceTest {
     }
 
     @Test
-    void aProjectWithoutPackagesListsNone() {
+    void theKinoticPackagesNotAskedForAreListedWithTheVersionToAddThemAt() {
+        repositoryHolds(Map.of("package.json", "{\"catalog\": {\"@kinotic-ai/core\": \"5.0.0-beta.1\"}}"));
+
+        Map<String, PackageVersion> others = service.findPackageVersions(PROJECT_ID).await().stream()
+                .filter(listed -> listed.getRequested() == null)
+                .collect(Collectors.toMap(PackageVersion::getName, listed -> listed));
+
+        assertFalse(others.containsKey("@kinotic-ai/core"));
+        assertNull(others.get("@kinotic-ai/app-api").getPath());
+        assertNotNull(others.get("@kinotic-ai/app-api").getNewest());
+    }
+
+    @Test
+    void aProjectWithoutPackagesAsksForNone() {
         repositoryHolds(Map.of("README.md", "# App"));
 
-        assertEquals(List.of(), service.findPackageVersions(PROJECT_ID).await());
+        assertEquals(Map.of(), requestedPackages());
+    }
+
+    @Test
+    void aRepositoryItsHostDoesNotListWholeIsRefused() {
+        when(repoService.findFiles(project, HEAD)).thenReturn(Future.succeededFuture(new GitTree(List.of("package.json"), true)));
+
+        Exception failure = assertThrows(Exception.class, () -> service.findPackageVersions(PROJECT_ID).await());
+
+        assertTrue(failure.getMessage().contains("more files than its host lists"), failure.getMessage());
     }
 
     @Test
@@ -105,8 +132,14 @@ class DefaultProjectServiceTest {
         assertThrows(Exception.class, () -> service.findPackageVersions("absent").await());
     }
 
+    private Map<String, PackageVersion> requestedPackages() {
+        return service.findPackageVersions(PROJECT_ID).await().stream()
+                .filter(listed -> listed.getRequested() != null)
+                .collect(Collectors.toMap(PackageVersion::getName, listed -> listed));
+    }
+
     private void repositoryHolds(Map<String, String> files) {
-        when(repoService.findFiles(project)).thenReturn(Future.succeededFuture(new GitTree(List.copyOf(files.keySet()), false)));
+        when(repoService.findFiles(project, HEAD)).thenReturn(Future.succeededFuture(new GitTree(List.copyOf(files.keySet()), false)));
         files.forEach((path, content) -> when(repoService.findFile(project, HEAD, path)).thenReturn(Future.succeededFuture(content)));
     }
 }

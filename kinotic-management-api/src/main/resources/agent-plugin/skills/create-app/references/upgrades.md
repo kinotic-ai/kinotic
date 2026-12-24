@@ -138,9 +138,9 @@ one in `@kinotic-ai/persistence/vite`, and the project is built against
 **Steps.**
 
 1. **Packages, in the root `package.json`.** Bring them up to date, as
-   `references/package-updates.md` says. Add `@kinotic-ai/app-api` to `catalog`, with the version
-   `bun pm view @kinotic-ai/app-api@beta version` answers, and
-   `"@kinotic-ai/app-api": "catalog:"` to `devDependencies`. Remove
+   `references/package-updates.md` says. Add `@kinotic-ai/app-api` to `catalog`, at the version
+   that file says to add a package at, and `"@kinotic-ai/app-api": "catalog:"` to
+   `devDependencies`. Remove
    `@kinotic-ai/management-api` from `devDependencies` and from `catalog`, unless a file of
    the project imports something else from it (search for `@kinotic-ai/management-api`
    once steps 2 and 3 are done; participant guards such as `requireParticipant` are the

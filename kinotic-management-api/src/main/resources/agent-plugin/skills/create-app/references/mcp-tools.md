@@ -569,7 +569,9 @@ whether it does).
 
 Read-only. `{"projectId": "inventory-app-main"}` returns every npm package the project's
 `package.json` files ask for, each with the `path` of the file, its `name`, the version
-`requested` and the `newest` one. `references/package-updates.md` says what to do with them.
+`requested` and the `newest` one. After them come the `@kinotic-ai/*` packages the project does
+not ask for, with only `name` and `newest`. `references/package-updates.md` says what to do with
+them.
 
 ### `Project Service Move Repository To Git Hub`
 

@@ -21,9 +21,10 @@ public interface ProjectRepoFiles {
     RepoHostType repoHost();
 
     /**
-     * @return the files of the project's repository
+     * @param commitSha the commit to list the files of
+     * @return the files the project's repository holds at the commit
      */
-    Future<GitTree> findFiles(Project project);
+    Future<GitTree> findFiles(Project project, String commitSha);
 
     /**
      * @return the SHA of the commit the project's default branch is at

@@ -177,6 +177,11 @@ public class McpServiceSchemaTest {
         Assertions.assertFalse(retry.isReadOnlyHint());
         Assertions.assertFalse(retry.isDestructiveHint());
         Assertions.assertFalse(retry.isIdempotentHint());
+
+        // findPackageVersions asks npm for the packages Kinotic does not publish
+        McpToolC3Decorator packageVersions = mcpTool(service, "findPackageVersions");
+        Assertions.assertTrue(packageVersions.isOpenWorldHint());
+        Assertions.assertTrue(packageVersions.isReadOnlyHint());
     }
 
     @Test

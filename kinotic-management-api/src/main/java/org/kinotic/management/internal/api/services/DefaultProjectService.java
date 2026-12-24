@@ -31,7 +31,6 @@ import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.services.ProjectRepoProvisioner;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.github.GitHubAppInstallationService;
-import org.kinotic.management.internal.api.model.GitTree;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.management.internal.api.services.github.DefaultGitHubProjectRepoService;
 import org.kinotic.management.internal.api.services.template.ProjectTemplateRenderer;
@@ -41,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,8 +59,8 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
             + " deployment's workloads, and its earlier job runs. A repository on GitHub is kept, and one Kinotic hosts is deleted. Runs as a job listed"
             + " among the organization's job runs and completes when the job does. The data cannot be recovered.";
 
-    // a version, or a range that starts at one, as opposed to workspace:, catalog:, a tag, a file or a URL
-    private static final Pattern VERSION_RANGE = Pattern.compile("[~^]?\\d\\S*");
+    // a version, or a range that starts at one, as opposed to workspace:, catalog:, a tag, a file, a repository or a URL
+    private static final Pattern VERSION_RANGE = Pattern.compile("[~^]?\\d[^/:]*");
     private static final List<String> PACKAGE_SECTIONS = List.of("dependencies", "devDependencies", "catalog");
     // each file is a call to the repository's host, and each package one to npm
     private static final int MAX_PACKAGE_JSON_FILES = 50;
@@ -209,16 +209,18 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
             Validate.validState(project.getRepoFullName() != null, "Project %s has no repository", projectId);
             ProjectRepoFiles repoFiles = project.getRepoHost() == RepoHostType.GITEA ? giteaProjectRepoService.orElseThrow()
                                                                                      : gitHubProjectRepoService;
-            return Future.all(repoFiles.findFiles(project), repoFiles.findHead(project)).compose(found -> {
-                GitTree tree = found.resultAt(0);
-                String head = found.resultAt(1);
+            return repoFiles.findHead(project).compose(head -> repoFiles.findFiles(project, head).compose(tree -> {
+                Validate.validState(!tree.truncated(), "The repository of project %s holds more files than its host lists, so its packages cannot be listed", projectId);
                 List<String> paths = tree.paths().stream().filter(DefaultProjectService::isPackageJson).toList();
                 Validate.validState(paths.size() <= MAX_PACKAGE_JSON_FILES, "Project %s has more than %d package.json files", projectId, MAX_PACKAGE_JSON_FILES);
-                List<Future<List<PackageVersion>>> read = paths.stream()
-                        .map(path -> repoFiles.findFile(project, head, path).map(content -> requestedPackages(path, content)))
-                        .toList();
-                return Future.all(read).map(_ -> read.stream().flatMap(packages -> packages.result().stream()).toList());
-            });
+                Map<String, Future<JsonObject>> read = new LinkedHashMap<>();
+                paths.forEach(path -> read.put(path, repoFiles.findFile(project, head, path).map(content -> parsePackageJson(path, content))));
+                return Future.all(List.copyOf(read.values())).map(_ -> {
+                    Map<String, JsonObject> packageJsons = new LinkedHashMap<>();
+                    read.forEach((path, packageJson) -> packageJsons.put(path, packageJson.result()));
+                    return requestedPackages(packageJsons);
+                });
+            }));
         }).compose(this::withNewestVersions);
     }
 
@@ -226,23 +228,31 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return (path.equals("package.json") || path.endsWith("/package.json")) && !path.contains("node_modules/");
     }
 
-    private static List<PackageVersion> requestedPackages(String path, String content) {
-        JsonObject packageJson;
+    private static JsonObject parsePackageJson(String path, String content) {
         try {
-            packageJson = new JsonObject(content);
+            return new JsonObject(content);
         } catch (DecodeException e) {
             throw new IllegalStateException(path + " is not valid JSON", e);
         }
+    }
+
+    // the packages the files ask for by version, those the project itself holds left out
+    private static List<PackageVersion> requestedPackages(Map<String, JsonObject> packageJsons) {
+        Set<Object> ownNames = packageJsons.values().stream().map(packageJson -> packageJson.getValue("name")).collect(Collectors.toSet());
         List<PackageVersion> ret = new ArrayList<>();
-        for (String section : PACKAGE_SECTIONS) {
-            if (packageJson.getValue(section) instanceof JsonObject packages) {
-                packages.forEach(entry -> {
-                    if (entry.getValue() instanceof String requested && VERSION_RANGE.matcher(requested).matches()) {
-                        ret.add(new PackageVersion().setPath(path).setName(entry.getKey()).setRequested(requested));
-                    }
-                });
+        packageJsons.forEach((path, packageJson) -> {
+            for (String section : PACKAGE_SECTIONS) {
+                if (packageJson.getValue(section) instanceof JsonObject packages) {
+                    packages.forEach(entry -> {
+                        if (entry.getValue() instanceof String requested
+                                && VERSION_RANGE.matcher(requested).matches()
+                                && !ownNames.contains(entry.getKey())) {
+                            ret.add(new PackageVersion().setPath(path).setName(entry.getKey()).setRequested(requested));
+                        }
+                    });
+                }
             }
-        }
+        });
         return ret;
     }
 
@@ -256,7 +266,12 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         return Future.all(List.copyOf(newest.values()))
                      .map(_ -> {
                          packages.forEach(requested -> requested.setNewest(newest.get(requested.getName()).result()));
-                         return packages;
+                         List<PackageVersion> ret = new ArrayList<>(packages);
+                         shipped.entrySet().stream()
+                                .filter(entry -> !names.contains(entry.getKey()))
+                                .sorted(Map.Entry.comparingByKey())
+                                .forEach(entry -> ret.add(new PackageVersion().setName(entry.getKey()).setNewest(entry.getValue())));
+                         return ret;
                      });
     }
 

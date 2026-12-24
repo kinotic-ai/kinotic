@@ -64,10 +64,12 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
      * {@code package.json} on the default branch of the project's repository. A package of the project's own, or
      * one asked for by anything but a version or a range starting at one, is left out. The newest version of a
      * {@code @kinotic-ai} package is the one this server gives a new project, and that of any other package is the
-     * latest one npm offers.
+     * latest one npm offers. The {@code @kinotic-ai} packages the project does not ask for come last, with neither a
+     * path nor a requested version, for the version to add one at.
      *
      * @param projectId id of the project whose packages to list
      */
+    @McpTool(readOnlyHint = true, openWorldHint = true)
     Future<List<PackageVersion>> findPackageVersions(String projectId);
 
     /**

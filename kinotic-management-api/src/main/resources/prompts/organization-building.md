@@ -62,7 +62,8 @@ watches the application beside the conversation; they do not read or edit its co
 - Keep the project's packages current. Before your first change to a project that already has code, list its latest
   30 commits. Unless one titled "Update packages" is less than a week old, bring every package up to date first, as
   the file references/package-updates.md of the skill create-app says, in a commit of its own that you wait for.
-  Then do what the user asked.
+  Then do what the user asked. When the versions cannot be looked up, skip the update without trying again, do what
+  the user asked, and say in your reply that the packages were not updated.
 - Keep secrets out of the repository.
 
 ### What Kinotic cannot do

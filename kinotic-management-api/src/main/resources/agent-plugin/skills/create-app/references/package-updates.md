@@ -9,10 +9,11 @@ as below.
 ## When
 
 Before the first change to an existing project, look for the last commit titled
-`Update packages` on its default branch:
+`Update packages` on its default branch, here `main`, whatever branch is checked out:
 
 ```bash
-git log -1 --format=%cs --grep='^Update packages'
+git fetch origin main
+git log -1 --format=%cs --grep='^Update packages' origin/main
 ```
 
 When there is none, or it is more than a week old, update the packages before the work the
@@ -36,6 +37,10 @@ every `package.json` on the default branch, the starter microservice's under
 other package the latest on npm, or `null` when npm has no such package, which you leave
 alone. An entry is behind when `newest` is a higher version than the one in `requested`.
 
+The last entries are the `@kinotic-ai/*` packages the project does not ask for, with neither
+`path` nor `requested`. They are not behind, and are there for one purpose: when a skill has you
+add such a package, add it at that `newest`, with a `^` in front.
+
 If the server has no such tool, ask the registry. The current `@kinotic-ai/*` versions are under
 npm's `beta` tag; their `latest` tag is old, so `bun outdated` does not show them as behind and
 `bun update --latest` would downgrade them:
@@ -45,15 +50,20 @@ bun outdated --filter '*'                       # every package but the @kinotic
 bun pm view @kinotic-ai/core@beta version       # one for each @kinotic-ai package
 ```
 
+When neither answers, such as while npm cannot be reached, do not keep trying: go on with the
+user's work, tell them the packages were not updated, and update them before the next change.
+
 ## Update
 
 1. **`@kinotic-ai/*` packages**: move all of them to their newest version together. They are
-   released to work with each other, and mixed versions put two copies of one in the build.
+   released to work with each other and with the server, a new major version included, and
+   mixed versions put two copies of one in the build.
 2. **Every other package**: move it to `newest` when that is compatible with the version in
    use, which is what a `^` range allows: the same major version, or for a `0.x` package the
-   same minor one. When `newest` is a new major version, leave the package as it is, and tell
-   the user it exists if they work on the code themselves. Move to it only when they agree, in
-   a commit of its own, after reading its release notes.
+   same minor one. When `newest` is not compatible, leave the version as it is, and tell the
+   user a new one exists if they work on the code themselves. Move to it only when they agree,
+   in a commit of its own, after reading its release notes. Until then, when you have a shell,
+   `bun update <name>` brings the package to the latest version its range allows.
 3. Change only the version, in the `package.json` the entry names, and keep the form it has: a
    range that starts with `^` or `~` still does, and an exact version stays exact. A
    `catalog:` entry stays as it is; its version is in the root `catalog`.
