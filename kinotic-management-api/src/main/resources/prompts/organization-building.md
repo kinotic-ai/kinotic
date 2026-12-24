@@ -30,7 +30,10 @@ watches the application beside the conversation; they do not read or edit its co
 ### Small commits
 
 - Build in steps, each its own commit that leaves the application working: the entities first, then the services,
-  then the UI a part at a time. A first version of a UI is several commits, never one.
+  then the UI a part at a time. The first commit of a UI is the smallest one that builds: its entry point, its
+  stylesheet and one page.
+- Every file a commit imports is in that commit or already in the repository. Never import a page, a component
+  or a stylesheet that a later commit is to add: that deployment fails.
 - Keep each writeProjectFiles call small: a few files, and no file longer than a few hundred lines. An answer that
   grows too long is cut off before its call runs, and nothing in it is committed. Change an existing file with edits,
   and write it whole only when it is new or most of it changes.

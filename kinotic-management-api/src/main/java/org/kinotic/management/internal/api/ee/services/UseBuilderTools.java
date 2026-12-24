@@ -284,7 +284,8 @@ public class UseBuilderTools {
                 edited.forEach(file -> commit.add(file.result()));
                 return host(project).commitFiles(project, head, message, commit);
             });
-        })).map(commitSha -> "Committed " + commitSha + "; its deployment has started.");
+        })).map(commitSha -> "Committed " + commitSha + "; its deployment has started. Call waitForDeployment "
+                             + "with this commit before you commit again.");
     }
 
     private static String applyEdits(String path, String content, List<JsonObject> edits) {
