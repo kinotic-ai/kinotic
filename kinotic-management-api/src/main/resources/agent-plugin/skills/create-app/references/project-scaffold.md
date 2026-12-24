@@ -67,16 +67,11 @@ report the difference to the user, and do not "fix" the clone to match this docu
 Workspace packages reference the catalog (`"@kinotic-ai/core": "catalog:"`) so the
 Kinotic SDK version is pinned once at the root. The versions are not written by the
 template — Kinotic OS injects the ones the server ships with when it renders the repo, so
-a fresh project always matches its server. Leave them as the template wrote them: never
-bump an `@kinotic-ai/*` version past the one the template wrote, and never edit the
-ranges by hand. The one exception is a project upgrade (`references/upgrades.md`), whose
-entry names the versions to move to.
+a fresh project always matches its server. Leave them as the template wrote them when
+you create a project; from then on `references/package-updates.md` keeps them, and every
+other package, current.
 
-The current SDK line is `@kinotic-ai/core`, `@kinotic-ai/app-api` and
-`@kinotic-ai/persistence` on `5.0.0-beta.x`, and the CLI on `5.2.x`. After `bun install`,
-check what actually resolved (`bun pm ls | grep @kinotic-ai`); anything on the 4.x line, or
-any `@kinotic-ai/os-api`, means the pins are stale — report that to the user rather than
-working around it. `@kinotic-ai/app-api` is what the project is built against:
+`@kinotic-ai/app-api` is what the project is built against:
 `KinoticProjectConfig`, `appZone`, and the sign-in client a UI uses come from it.
 
 The Kinotic CLI ships as a project dependency with a `generate` script wired in
@@ -190,8 +185,8 @@ Its `package.json` declares `"sideEffects": false`, so a UI bundle that uses ent
 as types drops the decorated entity classes. Its `exports` map lists the source conditions (`development`, `bun`) ahead
 of the `dist` fallbacks, so inside the repository the package resolves to its TypeScript
 source and type-checks and runs without a prior build. Consumers installing it from a
-registry get the built `dist/` output instead. `bunup.config.ts` keeps that map in sync
-and must be edited by hand if a new workspace package is added.
+registry get the built `dist/` output instead. `bunup.config.ts` keeps that map in sync;
+it needs an entry only for a new library package beside `domain`, directly under `packages/`.
 
 ## Adding a UI package
 
@@ -243,6 +238,5 @@ and produces a binary that crashes on startup.
 2. `.config/kinotic.config.ts` exists, default-exports a config, and its
    `organizationId`/`applicationId` match the created Application.
 3. The directories named by `entitiesPaths` exist.
-4. `bun install` succeeds and resolves `@kinotic-ai/*` on the current 5.x line, with no
-   `@kinotic-ai/os-api` anywhere.
+4. `bun install` succeeds, with no `@kinotic-ai/os-api` anywhere.
 5. `bun run type-check` succeeds.

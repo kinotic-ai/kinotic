@@ -16,7 +16,7 @@ description: >
 
 # Frontends and Clients
 
-**Before anything else**, once per session, check for a newer version of this plugin and offer the user the update, as `references/plugin-version.md` in the `create-app` skill says. When the project you are working in was last brought up to an older plugin version, offer the user the upgrades it is missing, as that file says. Whenever you change a Kinotic project's files, stamp the plugin version into its `.config/agent-plugin.json` as that file says.
+**Before anything else**, once per session, check for a newer version of this plugin and offer the user the update, as `references/plugin-version.md` in the `create-app` skill says. When the project you are working in was last brought up to an older plugin version, offer the user the upgrades it is missing, as that file says. Whenever you change a Kinotic project's files, stamp the plugin version into its `.config/agent-plugin.json` as that file says. Before the first change to an existing project, bring its packages up to date when that was not done in the last week, as `references/package-updates.md` in the `create-app` skill says.
 
 Every client — browser SPA, Node client, script — speaks the same STOMP-over-WebSocket
 protocol to the Kinotic RPC gateway. There is no REST layer for application services;
@@ -112,8 +112,9 @@ shows the page for the path. A reload of `/login`, a link to `/todos/42` and the
 a provider's sign-in all load `index.html`.
 
 Files under `assets/` are cached for a year, so a file there must carry a content hash in
-its name, as Vite's do; everything else, `index.html` included, is never cached. A file
-outside `assets/` that changes between publishes is therefore safe.
+its name, as Vite's do. Browsers revalidate everything else, `index.html` included, on
+every use, and the edge in front of the site keeps it for at most a minute. A file outside
+`assets/` may therefore change between publishes, and a publish can take a minute to show.
 
 Each site publishes `version.json` (`{ "commitSha": "<commit>" }`) next to `index.html`.
 The platform reads it to decide when a site is ready. A publish deletes the previous
@@ -300,7 +301,7 @@ Give the tool the same five things, in its own configuration:
    export const appLogin = new ApplicationLogin({
        server: {
            host: process.env.PUBLIC_KINOTIC_HOST!,
-           // without a port, the default port of the scheme
+           // the deployment always sets the port; without one, HTTPS connects to 443
            port: Number(process.env.PUBLIC_KINOTIC_PORT) || undefined,
            useSSL: process.env.PUBLIC_KINOTIC_USE_SSL === 'true'
        }
@@ -328,8 +329,7 @@ the published site.
 
 A browser **cannot** set WebSocket upgrade headers. `BasicCredentialsResolver` puts the
 credentials in upgrade headers, which only the Node and Bun sockets accept, so in a browser
-the connection never authenticates (`Credential resolution failed`, or with
-`maxConnectionAttempts` set, `Max number of reconnection attempts reached`). In a browser
+the connection never authenticates (`Credential resolution failed`). In a browser
 the session cookie is the credential, and the gateway's login route establishes it.
 
 - The app server identifies the application from the hostname of the API host the UI connects
@@ -358,8 +358,8 @@ import { ApplicationLogin } from '@kinotic-ai/app-api'
 export const appLogin = new ApplicationLogin()
 ```
 
-That needs `@kinotic-ai/app-api` 5.0.0-beta.4 or newer. A project whose login is still
-`new ApplicationLogin(serverFromEnv(import.meta.env))` is on an older pin; the 0.7.12 entry of
+A project whose login is still `new ApplicationLogin(serverFromEnv(import.meta.env))` was
+written against an older `@kinotic-ai/app-api`; the 0.7.12 entry of
 `references/upgrades.md` in the `create-app` skill moves it.
 
 | The UI | Calls | What it does |
@@ -373,8 +373,8 @@ That needs `@kinotic-ai/app-api` 5.0.0-beta.4 or newer. A project whose login is
 three attempts to connect, so a gateway that cannot be reached fails the sign-in instead of
 leaving the login button waiting. The same bound applies when an open connection drops:
 after three failed reconnects it ends for good and `Kinotic.session.ended` reports
-`CONNECTION_LOST` (below). Calls to `resume()`, `login()` and `logout()` run one at a time,
-in the order made, so a double click never opens two connections.
+`CONNECTION_LOST` (below). Calls to `resume()` and `logout()`, and the connecting step
+of `login()`, run one at a time in the order made, so a double click never opens two connections.
 
 Never write `fetch` calls to `/api/auth/*`, a `serverOptions()` or `apiUrl()` helper, or a
 `resume()` / `logout()` of the UI's own: those are the copies the packages replace. A
@@ -482,8 +482,10 @@ An application's users are its own user base, apart from the organization's memb
 an identity at a provider never grants access by itself. A user comes from one of:
 
 - **An invitation.** An organization admin invites the email from the portal's
-  Application → **Users** page; the invitee accepts the emailed link with a password and
-  from then on signs in through Recipe 1's `appLogin.login()`.
+  Application → **Users** page. Where the application takes passwords, the invitee accepts the
+  emailed link with one and from then on signs in through Recipe 1's `appLogin.login()`. A
+  first sign-in through one of the application's providers with the invited email, verified
+  by that provider, claims the user as well.
 - **Sign-up with an email and a password.** While the application's **Email and
   password** provider has `createUserOnSignIn` on, and only while the application's
   `tenantManagement` is `SYSTEM`, a new person signs up on the UI's `/signup` page
@@ -496,8 +498,9 @@ an identity at a provider never grants access by itself. A user comes from one o
   `createUserOnSignIn` does the same into its tenant, at that tenant's login.
 
 An identity with
-no user and nothing to create one ends at `no_user`; one whose email the application
-already holds under another method ends at `user_exists`; a Microsoft account whose email
+no user, no invited user under its email and nothing to create one ends at `no_user`; one
+whose email the application already holds under another method ends at `user_exists` when the
+provider signs people up, and at `no_user` when it does not; a Microsoft account whose email
 the token does not vouch for ends at `email_not_verified`.
 
 The login page offers every method at once — the password form (Recipe 1's
@@ -549,7 +552,9 @@ for any key the UI has no icon for.
      `exchange_failed`, …; `no_user` and `email_not_verified` add `&provider=<key>` naming
      the provider that verified the identity), so the UI needs a `/login` route that shows
      the error and the methods again. One whose flow session is lost lands on the
-     application's primary UI's `/login` instead.
+     application's primary UI's `/login` instead when the provider uses the application's own
+     credentials; for a provider managed by Kinotic the browser shows a plain
+     `Sign-in failed: <code>`, and the user starts again from the site.
 
    ```ts
    import { LoginMethodType, type LoginMethod } from '@kinotic-ai/app-api'

@@ -13,7 +13,7 @@ description: >
 
 # Running and Deploying a Kinotic Project
 
-**Before anything else**, once per session, check for a newer version of this plugin and offer the user the update, as `references/plugin-version.md` in the `create-app` skill says. When the project you are working in was last brought up to an older plugin version, offer the user the upgrades it is missing, as that file says. Whenever you change a Kinotic project's files, stamp the plugin version into its `.config/agent-plugin.json` as that file says.
+**Before anything else**, once per session, check for a newer version of this plugin and offer the user the update, as `references/plugin-version.md` in the `create-app` skill says. When the project you are working in was last brought up to an older plugin version, offer the user the upgrades it is missing, as that file says. Whenever you change a Kinotic project's files, stamp the plugin version into its `.config/agent-plugin.json` as that file says. Before the first change to an existing project, bring its packages up to date when that was not done in the last week, as `references/package-updates.md` in the `create-app` skill says.
 
 Pushing to the project repository's **default branch** is the deployment. There is no CI
 to configure, no pipeline file, and nothing to run from a developer machine.
@@ -62,8 +62,11 @@ adding one is adding a package — there is no registry to update:
   Each gets its own workload, so a second microservice really does run. The scaffold ships
   none; the `services` skill says when and how to add one. On Kinotic Cloud's beta an
   application can deploy only one microservice across all of its projects: a commit that
-  would give it a second is not deployed: the deployment fails with a `failureMessage`
-  about the beta cloud before anything of the commit is deployed. Explain it as the `create-app` skill's **Beta limits** section says: a limit of the free
+  would give it a second fails its deployment with a `failureMessage` about the beta cloud,
+  before any new VM is started or UI published. The sync has already run by then, so its
+  entity changes and migrations are applied and a running microservice of this project
+  restarts onto the commit; those of the application's other projects keep running as they
+  were. Explain it as the `create-app` skill's **Beta limits** section says: a limit of the free
   beta plan, not a broken build.
 - A UI is a directory directly under `packages/ui` whose `package.json` declares a `build`
   script. It must honor the UI build contract (`frontend` skill) or it publishes assets
@@ -133,9 +136,9 @@ Consequences worth stating to a user:
   wait that doubles with each failure since the last deployment, from thirty seconds to ten
   minutes (`restartAt` on the microservice's deployment says when). A new push or a restart
   starts it again at once.
-- A microservice that disappears from a commit is removed by that commit's deployment: its VM
-  is stopped and its machine identity, deployment and logs are deleted. A commit that brings it
-  back deploys it as a new one. A UI that disappears is marked **orphaned** instead: its site
+- **A microservice that disappears from a commit is removed by that commit's deployment**: its
+  VM is stopped and its machine identity, deployment and logs are deleted. A commit that brings
+  it back deploys it as a new one. A UI that disappears is marked **orphaned** instead: its site
   keeps serving, a commit that brings it back adopts the site, and removing it for real is a
   console action.
 - **The build gate does not type-check microservice code.** The sync step generates from the
@@ -198,7 +201,8 @@ Each microservice and each UI has a deployment record of its own, in the same `s
   `allowedHosts` (the hosts its running VM was started with), `failureMessage` and
   `restartAt`. `state.observed.phase` is `DEPLOYED` (the VM runs the
   microservice at `observed.commitSha`) or `FAILED` (`failureMessage` says why).
-  `state.conditions` carries `NODE_UNREACHABLE` while the platform cannot reach the node.
+  `state.conditions` carries
+  `NODE_UNREACHABLE` while the platform cannot reach the node.
   `Microservice Deployment Service Restart` (`{"deploymentId": "<the record's id>"}`) runs a microservice in a
   fresh VM from the current deployment.
 - `Ui Deployment Service Find All For Project` (`{"projectId": "<id>"}`) lists the project's UIs with the site's

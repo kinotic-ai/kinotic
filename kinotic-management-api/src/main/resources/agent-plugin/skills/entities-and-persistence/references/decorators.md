@@ -9,7 +9,7 @@ decorators with no runtime behavior — the tooling reads them from the TypeScri
 | Decorator | Applies to | Notes |
 |---|---|---|
 | `@Entity(multiTenancyType?, entityType?)` | class | Required for persistence. `MultiTenancyType.NONE` (default) or `SHARED`; `EntityType.TABLE` (default) or `STREAM`. No other enum values exist. |
-| `@EsIndexConfiguration(config)` | class | Overrides default Elasticsearch index settings/mappings. Rarely needed. |
+| `@EsIndexConfiguration(config)` | class | Has no effect: the server does not apply it. Do not use it. |
 
 ## Id decorators (exactly one per entity)
 
@@ -22,7 +22,7 @@ decorators with no runtime behavior — the tooling reads them from the TypeScri
 
 | Decorator | Field shape | Effect |
 |---|---|---|
-| `@NotNull` | any | Server rejects saves where the field is missing or null. |
+| `@NotNull` | any | Marks the property required in the entity's schema. Saves are not checked: a missing or null value is stored. |
 | `@Text` | `string` | Tokenized full-text indexing (searchable via `search()`). Without it strings are keyword/exact-match. |
 | `@Precision(PrecisionType.SHORT\|INT\|LONG\|FLOAT\|DOUBLE)` | `number` | Storage/index precision. Numbers default to INT. |
 | `@NotIndexed` | any | Stored and returned, but not searchable/filterable. For blobs. |
@@ -61,7 +61,8 @@ Method decorator, only on the `<Entity>Repository` subclass (the file generation
 overwrites). One `SELECT` (rows, or an aggregate with functions and `GROUP BY`), `INSERT`,
 `UPDATE` or `DELETE` statement of the migration grammar naming the entity, `:name`
 parameter binding, a `Promise` return, and an empty method body filled by
-`bun run generate`. A `Pageable` parameter pages a `SELECT` (generation warns when it is
+`bun run generate --force` (without `--force`, a change to the queries alone is not picked up).
+A `Pageable` parameter pages a `SELECT` (generation warns when it is
 not first or last).
 
 ## Repository API (`EntityRepository<T>`)
@@ -95,9 +96,12 @@ The generated `<Entity>Repository` constructor is
 `new PersonRepository(entitiesRepository?)` — no arguments needed in normal use; it
 requires a connected `Kinotic` singleton (`Kinotic.use(PersistencePlugin)` is optional:
 it only adds the typed `Kinotic.entities` accessor). The subclass forwards a generated
-`shouldValidate` flag to the base: with `validate: true` in `.config/kinotic.config.ts`,
-the base repository runs decorator-derived validation client-side before saves and
-updates.
+`shouldValidate` flag to the base, set from `validate` in `.config/kinotic.config.ts` when the
+subclass is first generated: with `true`, the base repository copies each entity before a save
+or update, keeping only the properties the class declares. It checks no decorators, and the
+entries of a `Record` property are lost, so leave it `false`. To turn it off for a repository
+generated with `true`, change the config and the subclass's `super(true, …)` to
+`super(false, …)`: the generator writes the subclass only once.
 
 ## Deliberately not covered
 
