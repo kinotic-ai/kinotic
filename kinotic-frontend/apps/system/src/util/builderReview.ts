@@ -115,12 +115,43 @@ export interface ReviewedTurn {
     /** What Kin said last: its whole reply, or its closing words when the turn's transcript places the rest among the steps. */
     reply: string
     events: ReviewedEvent[]
-    commits: number
-    deployments: number
+    /** The commits Kin made, in order. */
+    commits: ReviewedStep[]
+    /** The waits for a deployment that ended with it serving its commit. */
+    deployments: ReviewedStep[]
     problemCalls: number
     findings: ReviewFinding[]
     /** What went wrong in the turn, in a sentence; empty for a turn in which nothing did. */
     problem: string
+}
+
+/** What became of the commits of a conversation, as far as Kin saw their deployments. */
+export interface ReviewedCommits {
+    made: number
+    /** The commits Kin did not see deployed whose project it saw deployed at a later commit, which holds their changes. */
+    superseded: number
+    /** The commits whose changes Kin saw deployed by neither their own deployment nor a later one. */
+    undeployed: number
+}
+
+/** Counts what became of the commits of the given turns, which are in the order they ran. */
+export function countCommits(turns: ReviewedTurn[]): ReviewedCommits {
+    const keyOf = (step: ReviewedStep) => `${step.projectId}@${step.commitSha}`
+    const deployed = new Set(turns.flatMap(turn => turn.deployments).map(keyOf))
+    const commits = turns.flatMap(turn => turn.commits)
+    const ret: ReviewedCommits = { made: commits.length, superseded: 0, undeployed: 0 }
+    // from the last commit to the first, so a project is known to have been deployed later when a commit of it is read
+    const deployedLater = new Set<string | null>()
+    for (const commit of commits.reverse()) {
+        if (deployed.has(keyOf(commit))) {
+            deployedLater.add(commit.projectId)
+        } else if (deployedLater.has(commit.projectId)) {
+            ret.superseded++
+        } else {
+            ret.undeployed++
+        }
+    }
+    return ret
 }
 
 // the characters of a call's arguments a kept step holds before the mark that says they were cut off
@@ -260,8 +291,8 @@ function reviewTurn(number: number, exchange: Exchange, messages: UseMessage[], 
         message: messages[messageIndex]?.text ?? '',
         reply: closing,
         events,
-        commits: steps.filter(step => step.type === ReviewStepType.COMMIT && !step.problem).length,
-        deployments: steps.filter(step => step.type === ReviewStepType.DEPLOYMENT && !step.problem).length,
+        commits: steps.filter(step => step.type === ReviewStepType.COMMIT && !step.problem),
+        deployments: steps.filter(step => step.type === ReviewStepType.DEPLOYMENT && !step.problem),
         problemCalls: problems.length,
         findings,
         // the calls that went wrong say more than the flag that counts them

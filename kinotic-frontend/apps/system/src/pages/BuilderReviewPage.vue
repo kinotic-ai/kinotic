@@ -81,7 +81,7 @@
                :severity="outcomeSeverity(turn.record.outcome)" class="shrink-0" />
           <Tag v-for="flag in turn.flags" :key="flag" :value="FLAGS[flag].label" :severity="FLAGS[flag].severity" class="shrink-0"
                v-tooltip.top="FLAGS[flag].description" />
-          <span v-if="turn.commits" class="shrink-0 text-xs text-muted-color">{{ plural(turn.commits, 'commit') }}</span>
+          <span v-if="turn.commits.length" class="shrink-0 text-xs text-muted-color">{{ plural(turn.commits.length, 'commit') }}</span>
           <span class="w-16 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record ? formatSpan(turn.durationMs) : '' }}</span>
           <span v-if="hasCost" class="w-14 shrink-0 text-right text-xs tabular-nums text-muted-color">{{ turn.record?.costMicroDollars != null ? formatDollars(turn.record.costMicroDollars) : '' }}</span>
         </button>
@@ -111,7 +111,7 @@ import { DatetimeUtil, PageHeader, showErrorToast, TINTS } from '@kinotic-ai/fro
 import BuilderReviewTurn from '@/components/BuilderReviewTurn.vue'
 import { fixBrief } from '@/util/builderFixBrief'
 import {
-  builderReviewPath, builderReviewsPath, FLAGS, outcomeLabel, outcomeSeverity, reviewTurns, totalTokens, type ReviewedTurn
+  builderReviewPath, builderReviewsPath, countCommits, FLAGS, outcomeLabel, outcomeSeverity, reviewTurns, totalTokens, type ReviewedTurn
 } from '@/util/builderReview'
 import type { ReviewedStep } from '@/util/builderSteps'
 import { formatDollars, formatSpan, formatTokens, plural } from '@/util/formats'
@@ -173,8 +173,13 @@ const summary = computed(() => {
   const cached = sum(records.map(record => record.cacheReadTokens))
   const cost = sum(records.map(record => record.costMicroDollars ?? 0))
   const elapsed = records.length ? Date.parse(records[records.length - 1]!.ended) - Date.parse(records[0]!.started) : 0
-  const commits = sum(turns.value.map(turn => turn.commits))
-  const deployments = sum(turns.value.map(turn => turn.deployments))
+  const commits = countCommits(turns.value)
+  let deployed = 'all deployed'
+  if (commits.undeployed) {
+    deployed = `${commits.undeployed} not deployed`
+  } else if (commits.superseded) {
+    deployed = `latest deployed, ${commits.superseded} before it not`
+  }
   const problemCalls = sum(turns.value.map(turn => turn.problemCalls))
   const nudges = records.filter(record => record.flags.some(flag => flag === UseTurnFlagType.CONTINUED || flag === UseTurnFlagType.RETRIED)).length
   return [
@@ -183,7 +188,7 @@ const summary = computed(() => {
     hasCost.value
         ? { label: 'Cost', value: formatDollars(cost), detail: `${formatTokens(tokens)} tokens, ${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false }
         : { label: 'Tokens', value: formatTokens(tokens), detail: `${tokens ? Math.round(cached / tokens * 100) : 0}% from cache`, alert: false },
-    { label: 'Commits', value: String(commits), detail: deployments < commits ? `${commits - deployments} not deployed` : 'all deployed', alert: deployments < commits },
+    { label: 'Commits', value: String(commits.made), detail: deployed, alert: commits.undeployed > 0 },
     { label: 'Tool calls', value: String(sum(records.map(record => record.toolCalls))), detail: `${problemCalls} failed`, alert: problemCalls > 0 },
     { label: 'Nudges', value: String(nudges), detail: 'said continue or sent again', alert: false }
   ]
