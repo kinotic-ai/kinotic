@@ -1,0 +1,1 @@
+{"id":"76f6a2497f79a457c469312840c814f3.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.core.security.OrganizationSignUpServiceTests.anEmailSignUpKeepsItsCampaignUntilTheLinkIsFollowed","name":"anEmailSignUpKeepsItsCampaignUntilTheLinkIsFollowed()","status":"passed","testResultsByEnv":{"default":"f7db88790695af24d1dd58d41d37e7d3"}}

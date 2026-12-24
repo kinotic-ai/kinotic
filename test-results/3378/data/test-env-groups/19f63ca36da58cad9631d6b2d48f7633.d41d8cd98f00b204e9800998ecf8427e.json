@@ -1,0 +1,1 @@
+{"id":"19f63ca36da58cad9631d6b2d48f7633.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.WorkloadOrchestrationTests.workloadThatFailsToStartRecordsWhyAndReleasesItsRoom","name":"workloadThatFailsToStartRecordsWhyAndReleasesItsRoom()","status":"passed","testResultsByEnv":{"default":"d90bfd369fb9293b65b7a59e8ef7fc07"}}
