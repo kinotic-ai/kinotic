@@ -1,6 +1,6 @@
 {
     "name": "@kinotic-ai/kinotic-cli",
-    "version": "5.2.0-beta.65",
+    "version": "5.2.0-beta.66",
     "description": "Kinotic CLI provides the ability to build, deploy, and manage Kinotic applications that run on the Kinotic OS.",
     "author": "Kinotic Developers",
     "bin": {
@@ -35,7 +35,6 @@
         "open": "^11.0.0",
         "p-timeout": "^7.0.1",
         "radash": "^12.1.1",
-        "simple-git": "4.1.0",
         "ts-morph": "^28.0.0"
     },
     "devDependencies": {
