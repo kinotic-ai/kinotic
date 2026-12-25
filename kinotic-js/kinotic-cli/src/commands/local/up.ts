@@ -11,6 +11,11 @@ export class LocalUp extends Command {
 
     async run(): Promise<void> {
         const stack = new LocalStack(this.config.dataDir)
+        // The stack's images are develop's builds, which a node of the staging branch is not built for
+        if (stack.stackVersions.vmManagerVersion.startsWith('0.0.0-stage.')) {
+            this.error('This CLI is built for Kinotic\'s stage environment and has no local stack. '
+                       + 'Run kinotic local with a released CLI: npm install -g @kinotic-ai/kinotic-cli@beta')
+        }
         for (const warning of stack.checkPrerequisites()) {
             this.warn(warning)
         }
