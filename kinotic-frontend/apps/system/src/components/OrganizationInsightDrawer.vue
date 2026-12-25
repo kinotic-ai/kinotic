@@ -42,7 +42,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import VChart from 'vue-echarts'
-import { Activity, BrainCircuit, Building2, CircleDollarSign, Coins, Database, Hammer, Mail, Megaphone, UserCheck, UserRound, Users } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, CircleDollarSign, Coins, Database, Hammer, Mail, Megaphone, Repeat, UserCheck, UserRound, Users } from '@lucide/vue'
 import '@/util/echarts'
 
 import { Kinotic } from '@kinotic-ai/core'
@@ -146,6 +146,7 @@ const usage = computed(() => {
     { label: 'Kin build tokens', icon: Coins,
       value: `${formatTokens(activity.builderTokensLast7Days)} / ${formatTokens(activity.builderTokensLast30Days)}` },
     { label: 'Build spend this week', icon: CircleDollarSign, value: formatDollars(activity.buildSpendThisWeekMicroDollars) },
+    { label: 'Kin builders, all time', icon: Repeat, value: `${activity.builderCount}, ${activity.returningBuilderCount} came back for another session` },
     { label: 'Data model', icon: Database,
       value: `${activity.entityDefinitionCount} entities in ${activity.projectCount} ${activity.projectCount === 1 ? 'project' : 'projects'}` },
     { label: 'Last sign-in', icon: Users, value: activity.lastSignedIn ? DatetimeUtil.formatRelativeDate(activity.lastSignedIn) : 'Never' }

@@ -96,6 +96,15 @@ export interface OrganizationActivity extends Identifiable<string> {
     /** When Kin took its first turn building an application of the organization, or null when it has not. */
     firstBuiltWithKin: string | null
 
+    /** The number of the organization's users who built an application with Kin. */
+    builderCount: number
+
+    /**
+     * The number of those builders who came back to build with Kin in a later session than their first, eight hours
+     * or more after their last turn.
+     */
+    returningBuilderCount: number
+
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     llmConnectionCount: number
 

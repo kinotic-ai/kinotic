@@ -6,6 +6,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.ee.model.use.UseBuilderSummary;
 import org.kinotic.domain.api.ee.model.use.UseProblem;
 import org.kinotic.domain.api.ee.model.use.UseProblemOccurrence;
 import org.kinotic.domain.api.ee.model.use.UseProblemSummary;
@@ -25,6 +26,8 @@ import org.kinotic.domain.api.model.use.UseTurnTranscript;
 import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
@@ -50,6 +53,8 @@ import java.util.stream.Collectors;
 public class UseReviewService {
 
     private static final int REVIEW_PAGE_SIZE = 50;
+    // long enough that a meal or a meeting does not end a session, short enough that a night does
+    private static final Duration SESSION_BREAK = Duration.ofHours(8);
     private static final int MAX_PROBLEM_OCCURRENCES = 20;
     private static final int MAX_SIGNATURE = 160;
     private static final Comparator<UseProblemSummary> MOST_HARMFUL_FIRST =
@@ -151,6 +156,37 @@ public class UseReviewService {
                 }
             }
         }).map(done -> summary.get());
+    }
+
+    /**
+     * Counts the people who built an organization's applications with Kin, and those of them who came back for
+     * another session. A person's session ends once they take no turn for eight hours, whichever of the
+     * organization's applications their turns build.
+     *
+     * @param organizationId the organization whose conversations to count the people of
+     */
+    public Future<UseBuilderSummary> summarizeBuilders(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId is required");
+        Map<String, List<UseTurnRecord>> turnsByOwner = new HashMap<>();
+        return forEachReviewSince(organizationId, new Date(0), 0,
+                                  review -> turnsByOwner.computeIfAbsent(review.getOwnerId(), first -> new ArrayList<>())
+                                                        .addAll(review.getTurns()))
+                .map(done -> new UseBuilderSummary(turnsByOwner.size(),
+                                                   turnsByOwner.values().stream().filter(UseReviewService::spanSessions).count()));
+    }
+
+    // whether a session break separates any two of a person's turns
+    private static boolean spanSessions(List<UseTurnRecord> turns) {
+        List<UseTurnRecord> inOrder = turns.stream().sorted(Comparator.comparing(UseTurnRecord::getStarted)).toList();
+        boolean ret = false;
+        // turns of two conversations can overlap, so a break is measured from the latest end so far
+        Instant latestEnd = inOrder.getFirst().getEnded().toInstant();
+        for (UseTurnRecord turn : inOrder) {
+            ret = ret || !turn.getStarted().toInstant().isBefore(latestEnd.plus(SESSION_BREAK));
+            Instant ended = turn.getEnded().toInstant();
+            latestEnd = ended.isAfter(latestEnd) ? ended : latestEnd;
+        }
+        return ret;
     }
 
     /**

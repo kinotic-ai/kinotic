@@ -19,6 +19,7 @@ import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummar
 import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.ee.model.use.UseBuilderSummary;
 import org.kinotic.domain.api.ee.model.use.UseTurnSummary;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
@@ -61,7 +62,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequiredArgsConstructor
 public class OrganizationActivityRollupJob {
 
-    // each organization of a page is rolled up concurrently, with thirteen queries apiece
+    // each organization of a page is rolled up concurrently, with fourteen queries apiece
     private static final int PAGE_SIZE = 20;
     private static final Duration WEEK = Duration.ofDays(7);
     private static final Duration MONTH = Duration.ofDays(30);
@@ -157,9 +158,10 @@ public class OrganizationActivityRollupJob {
                                                                            .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
         Future<UseTurnSummary> builtInWeek = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(WEEK)));
         Future<UseTurnSummary> builtInMonth = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(MONTH)));
+        Future<UseBuilderSummary> builders = reviewService.summarizeBuilders(organizationId);
         Future<Long> buildSpend = buildBudgetService.findSpendThisWeek(organizationId);
         return Future.all(List.of(previous, signUp, founder, applications, projects, firstApplication, firstProject,
-                                  entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, buildSpend))
+                                  entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, builders, buildSpend))
                      .compose(v -> {
                          OrganizationIdentitySummary identitySummary = identities.result();
                          // an organization rolled up for the first time has recorded none of its firsts
@@ -203,6 +205,9 @@ public class OrganizationActivityRollupJob {
                                                            firstDeploy.result() != null ? firstDeploy.result().getFirstDeployed() : null));
                          // a review is deleted with its conversation, so the earliest turn still kept may be later than one recorded before
                          activity.setFirstBuiltWithKin(firstOf(before.getFirstBuiltWithKin(), builtInMonth.result().firstStarted()));
+                         // the count of the reviews still kept may likewise be lower than one recorded before
+                         activity.setBuilderCount(Math.max(before.getBuilderCount(), builders.result().builders()))
+                                 .setReturningBuilderCount(Math.max(before.getReturningBuilderCount(), builders.result().returningBuilders()));
                          // an organization that signed up before kinotic.cloud was on has no sign-up record
                          if (signUp.result() != null) {
                              activity.setCountry(signUp.result().getCountry())
