@@ -108,6 +108,15 @@ public class OrganizationActivity implements Identifiable<String> {
     /** When Kin took its first turn building an application of the organization, or {@code null} when it has not. */
     private Date firstBuiltWithKin;
 
+    /** The number of the organization's users who built an application with Kin. */
+    private long builderCount;
+
+    /**
+     * The number of the {@link #builderCount} who came back to build with Kin in a later session than their first,
+     * eight hours or more after their last turn.
+     */
+    private long returningBuilderCount;
+
     /** The number of LLM assistants and other MCP hosts the organization's users connected. */
     private long llmConnectionCount;
 

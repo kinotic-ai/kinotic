@@ -23,8 +23,12 @@
                   :class="step.type === stepFilter ? 'ring-2 ring-primary-400' : ''" />
       </div>
 
-      <!-- the same columns as the funnel, so the card lines up under its first step -->
+      <!-- the same columns as the funnel, so the cards line up under its steps -->
       <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard :icon="Repeat" :tint="TINTS.orange" :label="RETURNED_LABEL" :value="summary?.returningBuilderCount ?? null"
+                  :detail="returnedDetail" :loading="!summary && !error"
+                  :to="{ query: { ...route.query, step: ActivityFunnelStepType.RETURNED_TO_BUILD } }"
+                  :class="stepFilter === ActivityFunnelStepType.RETURNED_TO_BUILD ? 'ring-2 ring-primary-400' : ''" />
         <StatCard :icon="Database" :tint="TINTS.primary" label="Entities" :value="summary?.entityDefinitionCount ?? null"
                   :detail="entitiesDetail" :loading="!summary && !error" />
       </div>
@@ -82,7 +86,7 @@
     <div ref="organizations" class="flex scroll-mt-4 flex-col gap-3">
     <div v-if="stepFilter" class="flex items-center gap-2 text-sm">
       <span class="text-muted-color">Only the organizations that reached</span>
-      <Chip :label="funnel.find(step => step.type === stepFilter)?.label" removable @remove="stepFilter = null" />
+      <Chip :label="stepFilterLabel" removable @remove="stepFilter = null" />
     </div>
     <CrudTable
       ref="crudTable"
@@ -134,7 +138,7 @@
         <RouterLink v-if="item.firstBuiltWithKin" class="hover:underline" @click.stop
                     :to="item.flaggedBuilderTurnsLast7Days > 0 ? flaggedBuilderReviewsPath(item.id) : builderReviewsPath(item.id)">
           <TableChip :icon="Hammer"
-                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. Opens its ${item.flaggedBuilderTurnsLast7Days > 0 ? 'flagged ' : ''}builder conversations.`">
+                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. ${item.returningBuilderCount} of ${item.builderCount} builders came back for another session. Opens its ${item.flaggedBuilderTurnsLast7Days > 0 ? 'flagged ' : ''}builder conversations.`">
             {{ item.builderTurnsLast7Days }} {{ item.builderTurnsLast7Days === 1 ? 'turn' : 'turns' }}
             <span v-if="item.flaggedBuilderTurnsLast7Days > 0" class="inline-flex items-center gap-1 font-semibold text-red-600 dark:text-red-400">
               · <Flag :size="12" :stroke-width="2" class="fill-red-500 text-red-500" aria-hidden="true" />{{ item.flaggedBuilderTurnsLast7Days }} flagged
@@ -176,7 +180,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Chip from 'primevue/chip'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { Activity, BrainCircuit, Building2, Database, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone } from '@lucide/vue'
+import { Activity, BrainCircuit, Building2, Database, Flag, FolderGit2, Globe, Hammer, LayoutGrid, Megaphone, Milestone, MonitorSmartphone, Repeat } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
 import { ActivityFunnelStepType, DeviceType, type ActivityFunnel, type CampaignFunnel, type OrganizationActivity, type OrganizationActivitySummary, type OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
@@ -251,6 +255,8 @@ const PERIODS: Period[] = [
 
 const DAY_MS = 86_400_000
 
+const RETURNED_LABEL = 'Came back to build'
+
 const TREND_DAYS = 30
 
 // the organizations signed in to most recently first
@@ -311,6 +317,21 @@ const funnel = computed<FunnelStep[]>(() => {
     { type: ActivityFunnelStepType.LLM_CONNECTED, label: 'Connected own LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
     { type: ActivityFunnelStepType.ACTIVE_LAST_7_DAYS, label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
   ]
+})
+
+const stepFilterLabel = computed<string | undefined>(() => stepFilter.value === ActivityFunnelStepType.RETURNED_TO_BUILD
+    ? RETURNED_LABEL
+    : funnel.value.find(step => step.type === stepFilter.value)?.label)
+
+// counts people, where the funnel counts organizations
+const returnedDetail = computed<string | undefined>(() => {
+  const value = summary.value
+  let ret: string | undefined
+  if (value) {
+    const percent = value.builderCount > 0 ? Math.round(value.returningBuilderCount * 100 / value.builderCount) : 0
+    ret = `${percent}% of ${value.builderCount} Kin ${value.builderCount === 1 ? 'builder' : 'builders'}`
+  }
+  return ret
 })
 
 const entitiesDetail = computed<string | undefined>(() => {

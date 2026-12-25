@@ -1,8 +1,7 @@
 package org.kinotic.system.api.model;
 
 /**
- * A step an organization reaches after it signs up, as {@link ActivityFunnel} counts them from the organization's
- * {@link OrganizationActivity}.
+ * A step an organization reaches after it signs up, told from the organization's {@link OrganizationActivity}.
  */
 public enum ActivityFunnelStepType {
 
@@ -14,6 +13,9 @@ public enum ActivityFunnelStepType {
 
     /** Kin took a turn building one of the organization's applications. */
     BUILT_WITH_KIN,
+
+    /** One of the organization's users came back to build with Kin in a later session than their first. */
+    RETURNED_TO_BUILD,
 
     /** The organization's users connected an LLM assistant. */
     LLM_CONNECTED,

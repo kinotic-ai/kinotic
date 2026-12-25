@@ -48,6 +48,7 @@ public class OrganizationActivityRepository extends AbstractRepository<Organizat
             case WITH_APPLICATION -> atLeastOne("applicationCount");
             case WITH_PROJECT -> atLeastOne("projectCount");
             case BUILT_WITH_KIN -> existsFilter("firstBuiltWithKin");
+            case RETURNED_TO_BUILD -> atLeastOne("returningBuilderCount");
             case LLM_CONNECTED -> atLeastOne("llmConnectionCount");
             case ACTIVE_LAST_7_DAYS -> termFilter("active", true);
         };
