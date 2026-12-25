@@ -360,7 +360,7 @@ public class ServiceInvocationSupervisor {
                 }
 
 
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 log.debug("Exception occurred processing service request\n{}", EventUtil.toString(incomingEvent, true), e);
                 handleException(incomingEvent.metadata(), e);
             }
@@ -423,7 +423,8 @@ public class ServiceInvocationSupervisor {
                     try {
                         // Invoke the method and then handle the result
                         result = handlerMethod.invoke(arguments);
-                    } catch (Exception e) {
+                    } catch (Throwable e) {
+                        // Throwable, so an Error thrown by the service method also reaches the caller as an error reply
                         error = true;
                         failSpan(span, e);
                         handleException(incomingEvent.metadata(), e);
@@ -435,7 +436,7 @@ public class ServiceInvocationSupervisor {
                         processMethodInvocationResult(incomingEvent, handlerMethod, result, span);
                     }
 
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     failSpan(span, e);
                     throw e;
                 }
@@ -463,7 +464,15 @@ public class ServiceInvocationSupervisor {
                 Publisher<?> publisher = reactiveAdapter.toPublisher(result);
                 // the reply is produced after this call returns, so the invocation stays in flight until then
                 enterInFlight();
-                publisher.subscribe(new SingleValueSubscriber(incomingMetadata, handlerMethod, incomingEvent, span));
+                SingleValueSubscriber subscriber = new SingleValueSubscriber(incomingMetadata, handlerMethod, incomingEvent, span);
+                try {
+                    publisher.subscribe(subscriber);
+                } catch (Throwable e) {
+                    // Reactor rethrows a fatal Error from subscribe before any terminal signal, so the invocation
+                    // leaves the in-flight count here, and processEvent sends the error reply
+                    subscriber.finish();
+                    throw e;
+                }
 
             }else{
 
@@ -484,7 +493,14 @@ public class ServiceInvocationSupervisor {
                 }
                 // registered before subscribing, and subscribed outside the map's lock: control events for the
                 // stream arrive on this same context, and a synchronous source ends inside subscribe
-                Flux.from(reactiveAdapter.toPublisher(result)).subscribe(streamSubscriber);
+                try {
+                    Flux.from(reactiveAdapter.toPublisher(result)).subscribe(streamSubscriber);
+                } catch (Throwable e) {
+                    // Reactor rethrows a fatal Error from subscribe before any terminal signal, so hookFinally
+                    // never runs and the stream is released here before the error reply
+                    streamSubscriber.abandon();
+                    throw e;
+                }
             }
         }
     }
@@ -589,7 +605,7 @@ public class ServiceInvocationSupervisor {
         private void reply(Object value) {
             try {
                 convertAndSend(incomingMetadata, handlerMethod, value);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 handleException(incomingMetadata, e);
                 failSpan(span, e);
                 finish();
@@ -752,9 +768,9 @@ public class ServiceInvocationSupervisor {
                     resume();
                     break;
                 default:
-                    // the error reply that answers the control event is terminal for the requester, so the source ends with it
-                    cancelSourceAndHeld();
-                    throw new IllegalArgumentException("Unknown control header value " + control);
+                    // a control event carries no reply-to, so the stream's caller gets the error on the stream itself
+                    fail(new IllegalArgumentException("Unknown control header value " + control));
+                    break;
             }
         }
 
@@ -863,8 +879,13 @@ public class ServiceInvocationSupervisor {
                     heldValues.clear();
                 }
                 sent = heldValues.size();
-                while(!heldValues.isEmpty()){
-                    send(heldValues.poll());
+                try {
+                    while(!heldValues.isEmpty()){
+                        send(heldValues.poll());
+                    }
+                } catch (Throwable e) {
+                    // fails the stream as hookOnNext does: the resume control event has no reply-to for the error
+                    fail(e);
                 }
                 suspended = false;
                 releaseTerminal = terminalHeld;
@@ -916,9 +937,27 @@ public class ServiceInvocationSupervisor {
             if(finished.compareAndSet(false, true)){
                 log.trace("Stream Cleanup Now");
                 span.end();
-                replyListenerStatusSubscriber.cancel();
-                activeStreamingResults.remove(incomingMetadata.get(EventConstants.CORRELATION_ID_HEADER));
+                release();
             }
+        }
+
+        /**
+         * Releases a stream whose subscribe threw, leaving its span to the invocation that fails it.
+         */
+        public void abandon(){
+            if(finished.compareAndSet(false, true)){
+                release();
+                // cancels a subscription the source may already hold; the hookFinally it runs finds the stream finished
+                cancel();
+            }
+        }
+
+        private void release(){
+            // null when the subscribe threw before onSubscribe
+            if(replyListenerStatusSubscriber != null){
+                replyListenerStatusSubscriber.cancel();
+            }
+            activeStreamingResults.remove(incomingMetadata.get(EventConstants.CORRELATION_ID_HEADER));
         }
 
     }

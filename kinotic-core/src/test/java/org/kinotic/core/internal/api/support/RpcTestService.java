@@ -16,6 +16,7 @@ import tools.jackson.databind.util.TokenBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Class to publish various service methods to be used by the {@link RpcTests}
@@ -61,7 +62,22 @@ public interface RpcTestService {
 
     Flux<byte[]> getByteArrayFlux();
 
+    /**
+     * Throws an {@link Error} instead of returning the future.
+     */
+    CompletableFuture<String> getFutureThrowingError();
+
+    /**
+     * Completes with a value whose serialization throws an {@link Error}.
+     */
+    CompletableFuture<UnserializableValue> getFutureWithValueThatErrsWhenSerialized();
+
     Flux<String> getInfiniteFlux();
+
+    /**
+     * Returns a stream that throws an {@link Error} when it is subscribed.
+     */
+    Flux<Integer> getFluxThrowingErrorOnSubscribe();
 
     Flux<Integer> getLimitedFlux();
 

@@ -17,6 +17,11 @@ public interface DrainTestService {
     Mono<String> awaitGate();
 
     /**
+     * Throws an {@link Error} when its result is subscribed.
+     */
+    Mono<String> failOnSubscribe();
+
+    /**
      * Emits one value and then stays open until the service stops.
      */
     Flux<String> streamUntilStopped();
