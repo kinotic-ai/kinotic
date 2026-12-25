@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A resource service declaring a role at the level of a built-in role of its type.
  */
-@AuthzResource(value = "widget", roles = @AuthzRole(id = "widget.viewer", permissions = "can_read"))
+@AuthzResource(resourceType = "widget", roles = @AuthzRole(id = "widget.viewer", permissions = "can_read"))
 public interface TestBuiltInRoleService {
 
     CompletableFuture<Void> find(String id);

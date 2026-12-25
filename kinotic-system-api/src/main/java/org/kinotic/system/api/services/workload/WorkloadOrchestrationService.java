@@ -19,7 +19,7 @@ import java.util.List;
  * For querying workloads (findById, findAll, search) use {@link WorkloadService} directly.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_WORKLOADS)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_WORKLOADS)
 public interface WorkloadOrchestrationService {
 
     /**

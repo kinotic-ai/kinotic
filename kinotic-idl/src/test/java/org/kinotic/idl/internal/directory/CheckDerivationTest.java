@@ -42,7 +42,7 @@ public class CheckDerivationTest {
                 function("findById", null, "reportId"),
                 function("generate", new AuthzCheckC3Decorator().setPermission("can_generate").setConsistent(true), "reportId", "options"),
                 function("ping", new AuthzCheckC3Decorator().setUnchecked(true)),
-                function("archive", new AuthzCheckC3Decorator().setPermission("can_archive").setResource("tenant").setImplies(List.of("can_read")), "arg0", "tags"));
+                function("archive", new AuthzCheckC3Decorator().setPermission("can_archive").setResourceType("tenant").setImplies(List.of("can_read")), "arg0", "tags"));
 
         ServiceDefinition service = schemaService.deriveChecks(declared);
 
@@ -107,7 +107,7 @@ public class CheckDerivationTest {
                  "functions":[{"name":"findReports","returnType":{"type":"any"}},
                               {"name":"generate","returnType":{"type":"any"},
                                "parameters":[{"name":"name","type":{"type":"string"}}],
-                               "decorators":[{"type":"AuthzCheck","permission":"can_generate","resource":"tenant"}]}]}
+                               "decorators":[{"type":"AuthzCheck","permission":"can_generate","resourceType":"tenant"}]}]}
                 """;
         ServiceDefinition definition = JsonMapper.builder().build().readValue(declared, ServiceDefinition.class);
 
@@ -122,7 +122,7 @@ public class CheckDerivationTest {
 
     @Test
     public void aDeclaredResourceOfAnotherTypeIsNamedByItsOwnId() {
-        AuthzCheckC3Decorator check = new AuthzCheckC3Decorator().setPermission("can_audit").setResource("organization");
+        AuthzCheckC3Decorator check = new AuthzCheckC3Decorator().setPermission("can_audit").setResourceType("organization");
         ServiceDefinition service = schemaService.deriveChecks(reports(function("audit", check, "organizationId", "reportId")));
 
         assertEquals("organization:{organizationId}", at(check(service, "audit")));
@@ -131,7 +131,7 @@ public class CheckDerivationTest {
 
     @Test
     public void aDeclaredResourceNoParameterOrScopeNamesIsRefused() {
-        AuthzCheckC3Decorator check = new AuthzCheckC3Decorator().setPermission("can_audit").setResource("project");
+        AuthzCheckC3Decorator check = new AuthzCheckC3Decorator().setPermission("can_audit").setResourceType("project");
         IllegalStateException e = assertThrows(IllegalStateException.class,
                                                () -> schemaService.deriveChecks(reports(function("audit", check, "reportId"))));
 
@@ -248,7 +248,7 @@ public class CheckDerivationTest {
     }
 
     private static String at(AuthzCheckC3Decorator check) {
-        return check.getResource() + ":" + check.getResourceId();
+        return check.getResourceType() + ":" + check.getResourceId();
     }
 
     private static String permission(AuthzCheckC3Decorator check) {

@@ -8,7 +8,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A resource service whose functions all require the one permission it names, but for the one that names its own.
  */
-@AuthzResource(value = "system", resourceId = "kinotic", permission = "can_manage_workloads")
+@AuthzResource(resourceType = "system", resourceId = "kinotic", permission = "can_manage_workloads")
 public interface TestWorkloadService {
 
     CompletableFuture<Void> deployWorkload(String workloadId);

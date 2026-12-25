@@ -25,7 +25,7 @@ import java.util.List;
  * reaches every organization on it.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, parent = AuthzConstants.SYSTEM_TYPE)
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, parent = AuthzConstants.SYSTEM_TYPE)
 public interface SystemOrganizationService {
 
     /**

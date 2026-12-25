@@ -19,7 +19,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  */
 @Publish
 @McpTool
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface OwnedPasswordConfigurationService {
 
     /** The organization's configurations, of every scope and enabled or not, a page at a time. */

@@ -24,7 +24,7 @@ import java.util.Map;
 @Publish
 @Version("1.0.0")
 @Zone(DomainUtil.APP_API_ZONE)
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface ApplicationFeatureFlagService {
 
     /**

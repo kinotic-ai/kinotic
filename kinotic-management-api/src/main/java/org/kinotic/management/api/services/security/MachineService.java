@@ -24,7 +24,7 @@ import java.util.List;
  * organization, and only its machines are visible or mutable.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface MachineService {
 
     /**

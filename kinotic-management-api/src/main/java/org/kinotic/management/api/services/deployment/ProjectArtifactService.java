@@ -19,7 +19,7 @@ import org.kinotic.management.api.services.ProjectService;
  * one of its project is still being recorded after 30 seconds.
  */
 @Publish
-@AuthzResource(value = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
+@AuthzResource(resourceType = ProjectService.RESOURCE_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
 public interface ProjectArtifactService {
 
     /**

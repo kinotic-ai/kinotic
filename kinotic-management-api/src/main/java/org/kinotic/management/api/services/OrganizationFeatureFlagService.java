@@ -22,7 +22,7 @@ import java.util.Map;
  */
 @Publish
 @McpTool
-@AuthzResource(value = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
+@AuthzResource(resourceType = AuthzConstants.ORGANIZATION_TYPE, resourceId = "{@organizationId}")
 public interface OrganizationFeatureFlagService {
 
     /** The organization's flags, of every scope and on or off, a page at a time. */

@@ -78,6 +78,12 @@ public class DefaultWorkloadRemovalService implements WorkloadRemovalService {
         return deleteListed(pageable -> workloadRepository.findEndedBefore(cutoff, pageable), limit);
     }
 
+    @Override
+    public Future<Void> deleteFailed(int limit) {
+        Validate.isTrue(limit > 0, "limit must be positive");
+        return deleteListed(workloadRepository::findFailed, limit);
+    }
+
     // The listing's first page is deleted as one batch and read again once it is gone, until a page comes back
     // short or the limit is spent. A run that has ended stays ended, so what a page lists is deleted as listed.
     private Future<Void> deleteListed(Function<Pageable, Future<Page<Workload>>> ended, int limit) {

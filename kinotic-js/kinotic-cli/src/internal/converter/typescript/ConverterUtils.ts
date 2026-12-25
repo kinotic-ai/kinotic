@@ -190,7 +190,7 @@ export function convertPrecisionToC3Type(decorator: Decorator): C3Type {
     }
 }
 
-// @AuthzResource('report') or @AuthzResource({value, parent, resourceId, permission, roles}), as the runtime's
+// @AuthzResource('report') or @AuthzResource({resourceType, parent, resourceId, permission, roles}), as the runtime's
 // decorator declares it
 function authzResourceDecorator(decorator: Decorator): AuthzResourceDecorator {
     const argument = decorator.getArguments()[0]
@@ -198,27 +198,27 @@ function authzResourceDecorator(decorator: Decorator): AuthzResourceDecorator {
         throw new Error('AuthzResource must name the resource type')
     }
     const declaration = parseExpressionToJs(argument)
-    const declared = typeof declaration === 'string' ? {value: declaration} : declaration
+    const declared = typeof declaration === 'string' ? {resourceType: declaration} : declaration
     if (!isObjectLiteral(declared)) {
         throw new Error(`AuthzResource takes the resource type or an object literal declaring it, not ${argument.getText()}`)
     }
-    if (typeof declared.value !== 'string' || declared.value.length === 0) {
+    if (typeof declared.resourceType !== 'string' || declared.resourceType.length === 0) {
         throw new Error('AuthzResource must name the resource type')
     }
-    const ret = new AuthzResourceDecorator(declared.value)
+    const ret = new AuthzResourceDecorator(declared.resourceType)
     ret.parent = declared.parent ?? null
     ret.resourceId = declared.resourceId ?? null
     ret.permission = declared.permission ?? null
     ret.roles = (declared.roles ?? []).map((role: any) => {
         if (typeof role?.id !== 'string' || role.id.length === 0) {
-            throw new Error(`A role of AuthzResource '${declared.value}' must declare its id`)
+            throw new Error(`A role of AuthzResource '${declared.resourceType}' must declare its id`)
         }
         return new AuthzRoleDeclaration(role.id, role.permissions ?? [])
     })
     return ret
 }
 
-// @AuthzCheck({permission, resource, resourceId, implies, consistent}), as the runtime's decorator declares it
+// @AuthzCheck({permission, resourceType, resourceId, implies, consistent}), as the runtime's decorator declares it
 function authzCheckDecorator(decorator: Decorator): AuthzCheckDecorator {
     const argument = decorator.getArguments()[0]
     if (!argument) {
@@ -230,7 +230,7 @@ function authzCheckDecorator(decorator: Decorator): AuthzCheckDecorator {
     }
     const ret = new AuthzCheckDecorator()
     ret.permission = declared.permission ?? null
-    ret.resource = declared.resource ?? null
+    ret.resourceType = declared.resourceType ?? null
     ret.resourceId = declared.resourceId ?? null
     ret.implies = declared.implies ?? []
     ret.consistent = declared.consistent === true

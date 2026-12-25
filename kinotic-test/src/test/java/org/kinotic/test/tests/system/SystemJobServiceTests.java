@@ -7,6 +7,9 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.repositories.TaskRecordRepository;
+import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.model.SystemJobDescriptor;
 import org.kinotic.system.api.services.SystemJobService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -37,6 +40,7 @@ public class SystemJobServiceTests extends KinoticTestBase {
 
     private static final String RETENTION_SWEEP = "workload-retention-sweep";
     private static final String JOB_RUN_RETENTION_SWEEP = "job-run-retention-sweep";
+    private static final String FAILED_WORKLOAD_SWEEP = "failed-workload-sweep";
 
     @Autowired
     private SystemJobService systemJobs;
@@ -46,6 +50,9 @@ public class SystemJobServiceTests extends KinoticTestBase {
 
     @Autowired
     private TaskRecordRepository taskRecords;
+
+    @Autowired
+    private WorkloadRepository workloads;
 
     private final List<String> started = new ArrayList<>();
 
@@ -120,10 +127,34 @@ public class SystemJobServiceTests extends KinoticTestBase {
     }
 
     @Test
+    public void theFailedWorkloadSweepDeletesFailedWorkloadsHoweverRecent() throws Exception {
+        Workload failed = await(workloads.saveSync(endedWorkload(WorkloadStatus.FAILED)));
+        Workload stopped = await(workloads.saveSync(endedWorkload(WorkloadStatus.STOPPED)));
+        try {
+            JobRun sweep = await(systemJobs.startSystemJob(FAILED_WORKLOAD_SWEEP));
+            started.add(sweep.getId());
+            assertEquals(ExecutionStatus.COMPLETED, awaitFinished(sweep.getId()).getStatus());
+
+            assertNull(await(workloads.findById(failed.getId())), "a workload that failed moments ago is deleted");
+            assertNotNull(await(workloads.findById(stopped.getId())), "a workload that stopped is kept");
+        } finally {
+            await(workloads.deleteById(stopped.getId()));
+        }
+    }
+
+    @Test
     public void anUnknownJobIsRefused() {
         ExecutionException error = assertThrows(ExecutionException.class, () -> await(systemJobs.startSystemJob("no-such-job")));
 
         assertInstanceOf(IllegalArgumentException.class, error.getCause());
+    }
+
+    private static Workload endedWorkload(WorkloadStatus status) {
+        Workload workload = new Workload("sweep-test-" + UUID.randomUUID(), "alpine:latest");
+        workload.setOrganizationId(TEST_ORG_ID);
+        workload.setApplicationId(TEST_APP_ID);
+        workload.setStatus(status);
+        return workload;
     }
 
     /** Saves a run of the retention test, visible to search, and removes it after the test. */

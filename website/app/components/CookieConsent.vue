@@ -18,13 +18,11 @@ const categories = [
   {
     key: 'analytics',
     label: 'Analytics',
-    description: 'Google Analytics cookies that measure visits, plus Microsoft Clarity, which records anonymized sessions, and HubSpot, which records the pages you visit. Clarity and HubSpot load only when this is on.',
     model: analytics,
   },
   {
     key: 'marketing',
     label: 'Marketing',
-    description: 'Advertising cookies, the Meta Pixel without Limited Data Use (in California and Pennsylvania it loads only when this is on), and use of visit data by Google and Microsoft for ad measurement and personalization.',
     model: marketing,
   },
 ]
@@ -40,37 +38,17 @@ const save = (choice: ConsentChoice) => emit('save', choice)
     aria-label="Cookie consent"
   >
     <p class="consent__text font-k-body text-[14px] leading-[150%]">
-      We use Microsoft Clarity, Google Analytics and HubSpot to understand how
-      visitors use our site, and Google and Microsoft may use this data for advertising.
-      We also use the Meta Pixel to see whether our ads lead to visits and
-      sign-ups. In the US outside California and Pennsylvania, it runs in
-      Meta's Limited Data Use mode until you turn on Marketing. In California
-      and Pennsylvania, it loads only if you turn on Marketing. Until you turn
-      on Analytics, Microsoft Clarity and HubSpot do not load, and Google Analytics
-      collects only anonymous, cookieless data. Accept all, reject all, or
-      choose by category.
-      <a href="/privacy-policy" class="consent__link underline">
-        Learn more
-      </a>.
+      We use cookies for analytics and ads.
+      <a href="/privacy-policy" class="consent__link underline">Privacy Policy</a>
     </p>
 
     <ul v-if="customizing" class="consent__list mt-4 divide-y border-y">
       <li class="flex items-center justify-between gap-6 py-3">
-        <div>
-          <div class="consent__title font-k-body font-medium text-[14px]">Necessary</div>
-          <p class="consent__muted mt-0.5 font-k-body text-[13px] leading-[150%]">
-            Keeps the site working and remembers this choice.
-          </p>
-        </div>
+        <div class="consent__title font-k-body font-medium text-[14px]">Necessary</div>
         <span class="consent__muted shrink-0 font-k-body font-medium text-[12px]">Always on</span>
       </li>
       <li v-for="category in categories" :key="category.key" class="flex items-center justify-between gap-6 py-3">
-        <div>
-          <div :id="`consent-${category.key}`" class="consent__title font-k-body font-medium text-[14px]">{{ category.label }}</div>
-          <p class="consent__muted mt-0.5 font-k-body text-[13px] leading-[150%]">
-            {{ category.description }}
-          </p>
-        </div>
+        <div :id="`consent-${category.key}`" class="consent__title font-k-body font-medium text-[14px]">{{ category.label }}</div>
         <button
           type="button"
           role="switch"
@@ -183,7 +161,7 @@ html.k-canvas-dark .consent {
   align-items: center;
   justify-content: center;
   height: 40px;
-  padding: 0 20px;
+  padding: 0 14px;
   border-radius: 9999px;
   font-family: var(--font-k-body);
   font-weight: 500;

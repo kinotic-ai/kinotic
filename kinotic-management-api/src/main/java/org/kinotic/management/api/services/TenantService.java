@@ -20,7 +20,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  */
 @Publish
 @McpTool
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface TenantService {
 
     /**

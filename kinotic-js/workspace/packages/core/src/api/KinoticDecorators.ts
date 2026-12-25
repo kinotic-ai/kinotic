@@ -199,7 +199,7 @@ function resolveEffectiveZone(constructor: Function): string | null {
  * neither is checked on the parent, whose id is found the same way with the parent's name, else on the caller's
  * own scope.
  *
- * Example: with `@AuthzResource({value: 'report', parent: 'tenant'})`, `findById(id: string)` is checked for
+ * Example: with `@AuthzResource({resourceType: 'report', parent: 'tenant'})`, `findById(id: string)` is checked for
  * `report_can_read` on the report `id` names, `save(report: Report)` for `report_can_edit` on the report
  * `report.id` names, and `findReports()` for `report_can_read` on the caller's tenant, with nothing declared on
  * them. A runtime holding no definition for a service declaring a resource refuses to serve it.
@@ -207,7 +207,7 @@ function resolveEffectiveZone(constructor: Function): string | null {
  */
 export function AuthzResource(declaration: AuthzResourceDeclaration | string) {
     return function (value: Function, _context: ClassDecoratorContext<any>): void {
-        authzResourceDeclarations.set(value, typeof declaration === 'string' ? {value: declaration} : declaration)
+        authzResourceDeclarations.set(value, typeof declaration === 'string' ? {resourceType: declaration} : declaration)
     }
 }
 
@@ -275,7 +275,7 @@ export function authzDecoratorsOf(serviceInstance: object, functionNames: string
     const declared = findInConstructorChain(authzResourceDeclarations, serviceInstance.constructor)
     let resource: AuthzResourceDecorator | null = null
     if (declared) {
-        resource = new AuthzResourceDecorator(declared.value)
+        resource = new AuthzResourceDecorator(declared.resourceType)
         resource.parent = declared.parent ?? null
         resource.resourceId = declared.resourceId ?? null
         resource.permission = declared.permission ?? null
@@ -302,7 +302,7 @@ export function authzDecoratorsOf(serviceInstance: object, functionNames: string
         if (check) {
             decorator = new AuthzCheckDecorator()
             decorator.permission = check.permission ?? null
-            decorator.resource = check.resource ?? null
+            decorator.resourceType = check.resourceType ?? null
             decorator.resourceId = check.resourceId ?? null
             decorator.implies = check.implies ?? []
             decorator.consistent = check.consistent === true

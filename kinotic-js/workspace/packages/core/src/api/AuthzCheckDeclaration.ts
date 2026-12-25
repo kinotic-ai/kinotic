@@ -12,7 +12,7 @@ export interface AuthzCheckDeclaration {
      * The type of the resource the check is made on, when it is not the service's own type, such as the parent for a
      * create. A type name, never a template.
      */
-    resource?: string | null
+    resourceType?: string | null
     /**
      * The id of the resource the check is made on, as a template over the function's parameters and the caller's
      * scope: `{reportId}` is a parameter's value, `{registration.id}` a property of an object parameter, and

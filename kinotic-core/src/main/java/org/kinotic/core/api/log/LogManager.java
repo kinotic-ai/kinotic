@@ -17,7 +17,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  */
 @Publish
 @Version("1.0.0")
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_CLUSTER)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_CLUSTER)
 public interface LogManager {
 
     @Scope

@@ -12,7 +12,7 @@ import org.kinotic.idl.api.utils.AuthzConstants;
  * Created by Navíd Mitchell 🤪on 4/23/24.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.ENTITY_DEFINITION_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.ENTITY_DEFINITION_TYPE, parent = AuthzConstants.APPLICATION_TYPE)
 public interface NamedQueriesDefinitionService extends ProjectScopedCrudService<NamedQueriesDefinition, String> {
 
     /**

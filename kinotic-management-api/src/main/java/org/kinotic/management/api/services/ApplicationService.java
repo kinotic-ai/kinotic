@@ -42,7 +42,7 @@ import java.util.List;
  */
 @Publish
 @McpTool
-@AuthzResource(value = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
+@AuthzResource(resourceType = AuthzConstants.APPLICATION_TYPE, parent = AuthzConstants.ORGANIZATION_TYPE)
 public interface ApplicationService extends OrganizationScopedCrudService<Application, String> {
 
     /**

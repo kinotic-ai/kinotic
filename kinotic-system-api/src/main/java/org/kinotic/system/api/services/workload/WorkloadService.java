@@ -18,7 +18,7 @@ import org.kinotic.management.api.model.workload.Workload;
  * writing one {@code can_manage_workloads}.
  */
 @Publish
-@AuthzResource(value = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_WORKLOADS)
+@AuthzResource(resourceType = AuthzConstants.SYSTEM_TYPE, resourceId = AuthzConstants.SYSTEM_OBJECT_ID, permission = AuthzConstants.CAN_MANAGE_WORKLOADS)
 public interface WorkloadService extends IdentifiableCrudService<Workload, String> {
 
     @Override

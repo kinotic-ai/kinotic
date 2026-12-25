@@ -8,13 +8,13 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A service whose own type is a template, which the conversion refuses.
  */
-@AuthzResource(value = "{entityDefinitionId}", parent = "tenant")
+@AuthzResource(resourceType = "{entityDefinitionId}", parent = "tenant")
 public interface TestRowsService {
 
-    @AuthzCheck(resource = "tenant", permission = "can_read")
+    @AuthzCheck(resourceType = "tenant", permission = "can_read")
     CompletableFuture<String> findById(String entityDefinitionId, String id);
 
-    @AuthzCheck(resource = "tenant", permission = "can_read")
+    @AuthzCheck(resourceType = "tenant", permission = "can_read")
     CompletableFuture<Long> count(String entityDefinitionId);
 
 }

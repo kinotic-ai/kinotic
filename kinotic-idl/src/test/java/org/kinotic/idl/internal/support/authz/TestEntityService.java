@@ -8,10 +8,10 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A service whose check names its resource's type by a template, which the conversion refuses.
  */
-@AuthzResource("entity")
+@AuthzResource(resourceType = "entity")
 public interface TestEntityService {
 
-    @AuthzCheck(resource = "{entityDefinitionId}", resourceId = "{id}")
+    @AuthzCheck(resourceType = "{entityDefinitionId}", resourceId = "{id}")
     CompletableFuture<String> findById(String entityDefinitionId, String id);
 
 }

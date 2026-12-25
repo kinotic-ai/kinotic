@@ -38,7 +38,7 @@ declareServiceDefinitions(JSON.parse(`[
         "decorators": [
           {
             "type": "AuthzCheck",
-            "resource": "tenant",
+            "resourceType": "tenant",
             "permission": "can_generate",
             "unchecked": false,
             "consistent": false

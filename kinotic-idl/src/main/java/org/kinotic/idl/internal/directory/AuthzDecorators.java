@@ -104,7 +104,7 @@ final class AuthzDecorators {
      */
     static AuthzCheckC3Decorator uncheckedOf(String where, AuthzCheckC3Decorator declared) {
         List<String> implies = declared.getImplies() == null ? List.of() : declared.getImplies();
-        if (present(declared.getPermission()) != null || present(declared.getResource()) != null
+        if (present(declared.getPermission()) != null || present(declared.getResourceType()) != null
                 || present(declared.getResourceId()) != null || present(declared.getPermissionResolver()) != null
                 || !implies.isEmpty() || declared.isConsistent()) {
             throw new IllegalStateException("The function " + where + " is declared unchecked beside a check;"
@@ -163,7 +163,7 @@ final class AuthzDecorators {
             roles.add(new AuthzRoleDeclaration().setId(role.id()).setPermissions(List.of(role.permissions())));
         }
         return new AuthzResourceC3Decorator()
-                .setResourceType(resource.value())
+                .setResourceType(resource.resourceType())
                 .setParent(resource.parent())
                 .setResourceId(resource.resourceId())
                 .setPermission(resource.permission())
@@ -174,7 +174,7 @@ final class AuthzDecorators {
     private static AuthzCheckC3Decorator declarationOf(AuthzCheck check) {
         return new AuthzCheckC3Decorator()
                 .setPermission(check.permission())
-                .setResource(check.resource())
+                .setResourceType(check.resourceType())
                 .setResourceId(check.resourceId())
                 .setImplies(List.of(check.implies()))
                 .setPermissionResolver(check.permissionResolver())
@@ -298,7 +298,7 @@ final class AuthzDecorators {
                 requireRelationLength(where, checked.permissionResource(), choice.getPermission());
             }
             ret = new AuthzCheckC3Decorator()
-                    .setResource(checked.resource())
+                    .setResourceType(checked.resourceType())
                     .setResourceId(checked.resourceId())
                     .setPermissionResource(checked.permissionResource())
                     .setPermission(permission)
@@ -337,11 +337,11 @@ final class AuthzDecorators {
                                                      ConversionContext conversionContext) {
         String type = resource.getResourceType();
         String parent = resource.getParent();
-        String declaredResource = declared == null ? null : present(declared.getResource());
+        String declaredResourceType = declared == null ? null : present(declared.getResourceType());
         String declaredResourceId = declared == null ? null : present(declared.getResourceId());
         CheckedResource ret;
-        if (declaredResource != null || declaredResourceId != null) {
-            String checked = declaredResource != null ? declaredResource : type;
+        if (declaredResourceType != null || declaredResourceId != null) {
+            String checked = declaredResourceType != null ? declaredResourceType : type;
             String resourceId = declaredResourceId != null ? declaredResourceId
                     : resourceIdOf(checked, type, parameters, conversionContext);
             // a check made on the parent is about this type within it, as a derived create or listing is;
@@ -369,8 +369,8 @@ final class AuthzDecorators {
                                                     + " declare one with @AuthzCheck(resourceId = ...)");
         }
         // a type is a constant: which resource of it a function acts on is named by the id alone
-        if (!AuthzUtil.isIdentifier(ret.resource())) {
-            throw new IllegalStateException("The checked resource's type '" + ret.resource() + "' of " + where
+        if (!AuthzUtil.isIdentifier(ret.resourceType())) {
+            throw new IllegalStateException("The checked resource's type '" + ret.resourceType() + "' of " + where
                                                     + " is not a lowercase identifier");
         }
         return ret;
@@ -431,21 +431,21 @@ final class AuthzDecorators {
     }
 
     /**
-     * The derived id of the checked resource of type {@code resource}: the system's fixed id, a resource of the
+     * The derived id of the checked resource of type {@code resourceType}: the system's fixed id, a resource of the
      * service's own type among the parameters, else the id the parameters or the caller's scope carry for a
      * resource of that type, found as a parent's is.
      */
-    private static String resourceIdOf(String resource,
+    private static String resourceIdOf(String resourceType,
                                      String type,
                                      List<ParameterDefinition> parameters,
                                      ConversionContext conversionContext) {
         String ret;
-        if (AuthzConstants.SYSTEM_TYPE.equals(resource)) {
+        if (AuthzConstants.SYSTEM_TYPE.equals(resourceType)) {
             ret = AuthzConstants.SYSTEM_OBJECT_ID;
-        } else if (resource.equals(type)) {
+        } else if (resourceType.equals(type)) {
             ret = resourceId(type, parameters, conversionContext);
         } else {
-            ret = typedId(resource, parameters, conversionContext);
+            ret = typedId(resourceType, parameters, conversionContext);
         }
         return ret;
     }

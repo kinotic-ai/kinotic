@@ -9,7 +9,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A service acting on a definition's rows across every tenant, as the admin entities repository does.
  */
-@AuthzResource(value = "entity_definition", parent = "application", acrossTenants = true)
+@AuthzResource(resourceType = "entity_definition", parent = "application", acrossTenants = true)
 public interface TestAdminRowsService {
 
     @AuthzCheck(resourceId = "{entityDefinitionId}")

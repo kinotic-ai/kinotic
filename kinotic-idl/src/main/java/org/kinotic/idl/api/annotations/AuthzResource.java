@@ -28,7 +28,7 @@ import java.lang.annotation.Target;
  * {@code Identifiable} parameter. A function with neither is checked on the parent, whose id is found the same
  * way with the parent's name, else on the caller's own scope.
  *
- * <p>Example: with {@code @AuthzResource(value = "project", parent = "application")}, {@code findById(String id)}
+ * <p>Example: with {@code @AuthzResource(resourceType = "project", parent = "application")}, {@code findById(String id)}
  * is checked for {@code project_can_read} on the project {@code id} names, {@code save(Project project)} for
  * {@code project_can_edit} on the project {@code project.getId()} names, and
  * {@code findAll(String applicationId, Pageable pageable)} for {@code project_can_read} on the application
@@ -54,7 +54,7 @@ public @interface AuthzResource {
      * those things share and takes the thing's id from the request, as the entity functions take the
      * definition's. A type must not collide with one the model holds for another reason.
      */
-    String value();
+    String resourceType();
 
     /**
      * The type that contains this one, such as {@code application} for {@code project}. A grant made on an
