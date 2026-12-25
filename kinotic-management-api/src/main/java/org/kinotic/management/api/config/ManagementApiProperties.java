@@ -66,6 +66,14 @@ public class ManagementApiProperties {
     private String mimirUrl = "http://localhost:9009";
 
     /**
+     * The branch of the agent plugin's repository Kin reads its skills from: {@code main}, the plugin released
+     * for Kinotic Cloud, or {@code stage}, the one for the stage environment. Override per environment via
+     * {@code kinotic.managementApi.agentPluginBranch} (env {@code KINOTIC_MANAGEMENTAPI_AGENTPLUGINBRANCH}).
+     */
+    @NotBlank
+    private String agentPluginBranch = "main";
+
+    /**
      * Leaves out the MCP server on {@code POST /mcp}, for a server that runs management-api's services without an
      * API gateway.
      */

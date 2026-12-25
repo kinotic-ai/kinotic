@@ -145,10 +145,12 @@ public interface GitHubApiClient {
                                    String ref);
 
     /**
-     * Downloads the default branch of the public repo {@code repoFullName} as a gzipped tarball, which needs no
-     * token. The archive wraps all paths in a single root directory.
+     * Downloads the public repo {@code repoFullName} at {@code ref} as a gzipped tarball, which needs no token.
+     * The archive wraps all paths in a single root directory.
+     *
+     * @param ref branch, tag, or commit SHA, or {@code HEAD} for the default branch
      */
-    Future<Buffer> downloadPublicTarball(String repoFullName);
+    Future<Buffer> downloadPublicTarball(String repoFullName, String ref);
 
     /**
      * Reads the file at {@code path} of {@code repoFullName} as it is on {@code ref}.

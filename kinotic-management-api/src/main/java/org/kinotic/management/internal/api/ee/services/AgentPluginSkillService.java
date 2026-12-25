@@ -10,6 +10,7 @@ import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.internal.api.ee.model.Skill;
 import org.kinotic.management.internal.api.ee.model.SkillSet;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
@@ -54,6 +55,7 @@ public class AgentPluginSkillService {
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofMinutes(2);
 
     private final GitHubApiClient gitHubApiClient;
+    private final KinoticManagementApiProperties properties;
 
     private volatile SkillSet current;
     private volatile long refreshedAt;
@@ -127,7 +129,7 @@ public class AgentPluginSkillService {
     private void refresh() {
         if (refreshing.compareAndSet(false, true)) {
             // a download that stalls would otherwise hold every later refresh off
-            gitHubApiClient.downloadPublicTarball(PLUGIN_REPOSITORY)
+            gitHubApiClient.downloadPublicTarball(PLUGIN_REPOSITORY, properties.getManagementApi().getAgentPluginBranch())
                            .timeout(DOWNLOAD_TIMEOUT)
                            .map(tarball -> readRepository(tarball.getBytes()))
                            .onComplete(read -> {

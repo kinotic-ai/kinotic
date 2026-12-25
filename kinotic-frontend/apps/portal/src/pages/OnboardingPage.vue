@@ -167,12 +167,31 @@ const debug = createDebug('onboarding')
 
 // This deployment's MCP server
 const MCP_URL = new URL(apiUrl('/mcp'), window.location.origin).toString()
-// The MCP server the Kinotic plugin connects to by itself
-const PLUGIN_MCP_URL = 'https://api.kinotic.ai/mcp'
+// The Kinotic plugin of this deployment: the stage environment has one of its own, on the stage branch of the
+// plugin's repository. server is the MCP server the plugin connects to by itself, by the name it gives it.
+const PLUGIN = MCP_URL === 'https://stage-api.kinotic.ai/mcp'
+    ? {
+        name: 'kinotic-stage',
+        source: 'kinotic-ai/agent-plugin@stage',
+        server: 'kinotic-stage',
+        mcpUrl: MCP_URL,
+        // Grok Build documents no way to name a branch, so the plugin is installed from a clone of it
+        grokInstall: [
+          'git clone --branch stage https://github.com/kinotic-ai/agent-plugin.git ~/.kinotic/agent-plugin-stage',
+          'grok plugin install ~/.kinotic/agent-plugin-stage --trust'
+        ]
+      }
+    : {
+        name: 'kinotic',
+        source: 'kinotic-ai/agent-plugin',
+        server: 'kinotic-os',
+        mcpUrl: 'https://api.kinotic.ai/mcp',
+        grokInstall: ['grok plugin install kinotic-ai/agent-plugin --trust']
+      }
 const MCP_HOST = new URL(MCP_URL).hostname
 const LOCAL_KINOTIC = ['localhost', '127.0.0.1'].includes(MCP_HOST)
 // A Kinotic the plugin does not connect to by itself is added to the agent as an MCP server of its own
-const OWN_SERVER = MCP_URL !== PLUGIN_MCP_URL
+const OWN_SERVER = MCP_URL !== PLUGIN.mcpUrl
 const OWN_SERVER_NAME = LOCAL_KINOTIC ? 'kinotic-local' : `kinotic-${MCP_HOST.replaceAll('.', '-')}`
 // How the page refers to this Kinotic where the plugin's own server is another one
 const OWN_KINOTIC = LOCAL_KINOTIC ? 'local Kinotic' : `Kinotic at ${MCP_HOST}`
@@ -218,31 +237,31 @@ const ASSISTANTS: Assistant[] = [
     id: 'claude',
     name: 'Claude',
     agent: 'Claude Code',
-    installCommands: ['claude plugin marketplace add kinotic-ai/agent-plugin', 'claude plugin install kinotic@kinotic'],
+    installCommands: [`claude plugin marketplace add ${PLUGIN.source}`, `claude plugin install ${PLUGIN.name}@${PLUGIN.name}`],
     ownServer: { how: 'by running', lines: [`claude mcp add -s user --transport http ${OWN_SERVER_NAME} ${MCP_URL}`] },
-    pluginServer: 'plugin:kinotic:kinotic-os',
+    pluginServer: `plugin:${PLUGIN.name}:${PLUGIN.server}`,
     signIn: server => `Run /mcp in Claude Code, select ${server} and authenticate, then approve the consent screen that opens in your browser. If ${server} isn't listed, run /reload-plugins first.`
   },
   {
     id: 'chatgpt',
     name: 'ChatGPT',
     agent: 'Codex',
-    installCommands: ['codex plugin marketplace add kinotic-ai/agent-plugin', 'codex plugin add kinotic@kinotic'],
+    installCommands: [`codex plugin marketplace add ${PLUGIN.source}`, `codex plugin add ${PLUGIN.name}@${PLUGIN.name}`],
     ownServer: { how: 'by running', lines: [`codex mcp add ${OWN_SERVER_NAME} --url ${MCP_URL}`] },
-    pluginServer: 'kinotic-os',
+    pluginServer: PLUGIN.server,
     signIn: server => `Run codex mcp login ${server} in a terminal, then approve the consent screen that opens in your browser.`
   },
   {
     id: 'grok',
     name: 'Grok',
     agent: 'Grok Build',
-    installCommands: ['grok plugin install kinotic-ai/agent-plugin --trust'],
+    installCommands: PLUGIN.grokInstall,
     ownServer: {
       how: 'by adding this to ~/.grok/config.toml',
       // Grok Build has no client metadata document of its own, so it signs in as the one Kinotic publishes
       lines: [`[mcp_servers.${OWN_SERVER_NAME}]`, `url = "${MCP_URL}"`, 'oauth_client_id = "https://kinotic.ai/oauth/grok-build-client.json"']
     },
-    pluginServer: 'kinotic-os',
+    pluginServer: PLUGIN.server,
     signIn: server => `Run /mcps in Grok Build, select ${server} and press i, then approve the consent screen that opens in your browser.`
   }
 ]

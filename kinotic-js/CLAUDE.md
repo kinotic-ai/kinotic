@@ -64,12 +64,20 @@ last day is refused.
 Packages are published only by the **Publish npm packages** workflow
 (`.github/workflows/npm-publish.yml`), run on `develop` with one of `kinotic-js` (every `workspace/`
 package, packed by `bun run pack:release`), `frontend-common` or `kinotic-cli`; its `npm-release`
-environment refuses any other branch. It skips each version already on the registry and summarizes
-what it packed: each tarball's SHA-256, and the files and dependencies added or removed since the
+environment allows only `develop` and `staging`. It skips each version already on the registry and
+summarizes what it packed: each tarball's SHA-256, and the files and dependencies added or removed since the
 version its dist-tag names. Its publish job waits for approval in the environment, checks the
 tarballs are the ones summarized and that none runs an install script, then publishes them through
 npm trusted publishing, which needs no token, and refuses to publish without a provenance
 attestation.
+
+Every push to `staging` runs it too, for the stage stack: it publishes all the packages, the CLI
+included, as `0.0.0-stage.N` under the `stage` tag, N being the number of commits in the history, and
+then builds the images that hold them. `scripts/stamp-stage-version.sh` writes that version in the
+workflow's checkouts, so `staging` holds the same `package.json` versions as the branch it merges into
+and needs no bump. Never publish a `5.0.0-stage.N`: `stage` sorts after `beta`, so the `^5.0.0-beta.N`
+ranges projects hold would take it. Bring `staging` up to date by merging into it, never by resetting or
+rebasing it: a shorter history gives a version npm already holds, whose packages are then skipped.
 
 So a bump lands in steps, each a pull request merged into `develop` before the next:
 
