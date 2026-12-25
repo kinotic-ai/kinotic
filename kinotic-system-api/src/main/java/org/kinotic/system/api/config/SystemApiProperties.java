@@ -44,11 +44,6 @@ public class SystemApiProperties {
     private HubSpotProperties hubSpot = new HubSpotProperties();
 
     /**
-     * The Meta ad account the names of the ads that brought founders are read from.
-     */
-    private MetaAdsProperties metaAds = new MetaAdsProperties();
-
-    /**
      * When true, for an environment without access to OSV, no vulnerability advisories are read, and
      * a project's SBOM is checked against the advisories already stored when it is recorded.
      */

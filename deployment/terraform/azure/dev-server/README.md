@@ -66,7 +66,7 @@ plans and outputs take `TF_WORKSPACE=stage`. Two outputs feed the servers:
 
 ```bash
 terraform output dev_server_env         # merged into every server's environment by the proxmox root
-terraform output -raw secrets_env       # → the keychain's kinotic-servers.env (dev-server-secret-file.sh), placed by sync-secrets.sh
+terraform output -raw secrets_env       # → the keychain's kinotic-servers.env (dev-server-secret-file.sh; setenv keeps its other settings), placed by sync-secrets.sh
 ```
 
 The license key server takes two of its own: `license_server_env`, its environment in the proxmox root, and
