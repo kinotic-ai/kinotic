@@ -135,7 +135,7 @@
       </template>
 
       <template #item.builderTurnsLast7Days="{ item }">
-        <RouterLink v-if="item.firstBuiltWithKin" class="hover:underline" @click.stop
+        <RouterLink v-if="item.firstBuiltWithKin || item.builderCount > 0" class="hover:underline" @click.stop
                     :to="item.flaggedBuilderTurnsLast7Days > 0 ? flaggedBuilderReviewsPath(item.id) : builderReviewsPath(item.id)">
           <TableChip :icon="Hammer"
                      v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. ${item.returningBuilderCount} of ${item.builderCount} builders came back for another session. Opens its ${item.flaggedBuilderTurnsLast7Days > 0 ? 'flagged ' : ''}builder conversations.`">
