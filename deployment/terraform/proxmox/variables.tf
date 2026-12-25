@@ -127,7 +127,7 @@ variable "secrets_dir" {
 # ── Images ────────────────────────────────────────────────────────────────────
 
 variable "kinotic_version" {
-  description = "The tag develop's builds of the three servers' images and kinotic-migration's move to; a stack with no release in releases runs it, and redeploy.sh resolves it to the build's own sha-<commit> tag. Set to staging, stage follows the staging branch's builds instead, each its own staging-<commit>"
+  description = "The tag develop's builds of the three servers' images and kinotic-migration's move to; a stack with no release in releases runs it, and redeploy.sh resolves it to the build's own sha-<commit> tag"
   type        = string
   default     = "5.0.0-SNAPSHOT"
 }
@@ -226,7 +226,7 @@ variable "vm_nodes" {
 }
 
 variable "vm_manager_version" {
-  description = "The @kinotic-ai/vm-manager npm dist-tag stage follows, which production then gets by promotion; a SNAPSHOT server pairs with the beta tag, and a build of the staging branch with the stage tag"
+  description = "The @kinotic-ai/vm-manager npm dist-tag stage follows, which production then gets by promotion; a SNAPSHOT server pairs with the beta tag"
   type        = string
   default     = "beta"
 }

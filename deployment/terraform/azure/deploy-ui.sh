@@ -29,6 +29,9 @@ endpoint=$(terraform -chdir="$ROOT" output -raw sites_storage_blob_endpoint)
 account=$(sed -E 's#https://([^.]+)\..*#\1#' <<<"$endpoint")
 
 if [[ "$DEPLOY_ONLY" == "false" ]]; then
+  # Branch-only: kinotic-frontend links the first-party packages from their sources, so those are built first.
+  # Never merge into develop.
+  (cd "$FRONTEND/../kinotic-js/workspace" && bun install --frozen-lockfile && bunx bunup)
   (cd "$FRONTEND" && pnpm install --frozen-lockfile)
 fi
 

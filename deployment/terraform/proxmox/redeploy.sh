@@ -3,10 +3,12 @@
 # release stage last deployed, so it never gets a build stage did not run first.
 #
 #   redeploy.sh stage [--dry-run]         develop's newest build of Kinotic's images, its
-#                                         sha-<commit> tag, or the staging branch's, its
-#                                         staging-<commit> tag, when kinotic_version is staging;
-#                                         kinotic-frontend as this checkout has it, and the
-#                                         vm-manager vm_manager_version resolves to
+#                                         sha-<commit> tag, kinotic-frontend as this checkout
+#                                         has it, and the vm-manager vm_manager_version resolves to
+#   redeploy.sh stage --staging [--dry-run]
+#                                         the checked-out commit of the staging branch, once its
+#                                         release has finished: its staging-<commit> images, its
+#                                         kinotic-frontend and its 0.0.0-stage.N vm-manager
 #   redeploy.sh production [--dry-run]    stage's release; then the license key server, which
 #                                         production alone runs and which follows its own
 #                                         repository
@@ -30,9 +32,20 @@ AZURE="$HERE/../azure/dev-server"
 REPO="$(cd "$HERE/../../.." && pwd)"
 RELEASES="$HERE/releases.auto.tfvars.json"
 STACK="${1:-}"
-[[ "$STACK" == stage || "$STACK" == production ]] || { echo "usage: $0 <stage|production> [--dry-run]" >&2; exit 2; }
+[[ "$STACK" == stage || "$STACK" == production ]] || { echo "usage: $0 <stage|production> [--staging] [--dry-run]" >&2; exit 2; }
 DRY_RUN=false
-[[ "${2:-}" == "--dry-run" ]] && DRY_RUN=true
+STAGING=false
+for option in "${@:2}"; do
+  case "$option" in
+    --dry-run) DRY_RUN=true ;;
+    --staging) STAGING=true ;;
+    *) echo "Unknown option: $option" >&2; exit 2 ;;
+  esac
+done
+if $STAGING && [[ "$STACK" != stage ]]; then
+  echo "--staging deploys the staging branch, which only stage runs" >&2
+  exit 2
+fi
 # The dev-server Azure root's workspace for the stack
 [[ "$STACK" == stage ]] && WORKSPACE=stage || WORKSPACE=default
 
@@ -91,16 +104,27 @@ wait_for() {   # <hostname>...
 }
 
 # ---- the release -----------------------------------------------------------------------------
-if [[ "$STACK" == stage ]]; then
-  # develop's builds move kinotic_version, or staging's the staging tag; each is also tagged sha-<commit>
-  # or staging-<commit>, which stays put
+if $STAGING; then
+  # Everything comes from the checked-out commit, so its images, UIs and vm-manager match
+  frontend="$(git -C "$REPO" rev-parse HEAD)"
+  kinotic="staging-$frontend"
+  for image in kinotic-migration kinotic-server-management kinotic-server-system kinotic-server-app workload-runner; do
+    hub_digest "kinoticai/$image:$kinotic" >/dev/null 2>&1 \
+      || { echo "kinoticai/$image:$kinotic is not on Docker Hub: check out a commit of staging whose Publish npm packages run has finished" >&2; exit 1; }
+  done
+  vm_manager="$("$REPO/kinotic-js/scripts/stage-version.sh")"
+  [[ -n "$(npm view "@kinotic-ai/vm-manager@$vm_manager" version 2>/dev/null)" ]] \
+    || { echo "@kinotic-ai/vm-manager@$vm_manager is not on npm" >&2; exit 1; }
+  [[ -n "$(git -C "$REPO" status --porcelain -- kinotic-frontend kinotic-js)" ]] && frontend="$frontend-dirty"
+elif [[ "$STACK" == stage ]]; then
+  # develop's builds move kinotic_version; each is also tagged sha-<commit>, which stays put
   moving="$(out kinotic_version)"
   digest="$(hub_digest "kinoticai/kinotic-server-management:$moving")"
   kinotic="$(curl -fsS "https://hub.docker.com/v2/repositories/kinoticai/kinotic-server-management/tags?page_size=100&ordering=last_updated" \
     | python3 -c 'import sys, json
 digest = sys.argv[1]
-print(next((t["name"] for t in json.load(sys.stdin)["results"] if t["name"].startswith(("sha-", "staging-")) and t.get("digest") == digest), ""))' "$digest")"
-  [[ -n "$kinotic" ]] || { echo "No sha- or staging- tag on Docker Hub shares $moving's digest; the build that pushed it predates sha tags" >&2; exit 1; }
+print(next((t["name"] for t in json.load(sys.stdin)["results"] if t["name"].startswith("sha-") and t.get("digest") == digest), ""))' "$digest")"
+  [[ -n "$kinotic" ]] || { echo "No sha- tag on Docker Hub shares $moving's digest; the build that pushed it predates sha tags" >&2; exit 1; }
   frontend="$(git -C "$REPO" rev-parse HEAD)"
   [[ -n "$(git -C "$REPO" status --porcelain -- kinotic-frontend)" ]] && frontend="$frontend-dirty"
   vm_manager="$(npm view "@kinotic-ai/vm-manager@$(out vm_manager_version)" version 2>/dev/null | tail -1 | tr -d "'\"")"
@@ -109,8 +133,7 @@ else
   frontend="$(release stage frontend)"
   vm_manager="$(release stage vm_manager)"
   [[ -n "$kinotic" ]] || { echo "Stage has no release to promote: redeploy.sh stage first" >&2; exit 1; }
-  # the staging branch's images give new projects the 0.0.0-stage packages and run a workload runner built on them
-  [[ "$kinotic" != staging-* ]] || { echo "Stage runs $kinotic, a build of the staging branch, which production never runs; merge it, deploy develop's build to stage with redeploy.sh stage, and promote that" >&2; exit 1; }
+  [[ "$kinotic" != staging-* ]] || { echo "Stage runs a build of the staging branch, which production never runs: deploy develop's build to stage with redeploy.sh stage, and promote that" >&2; exit 1; }
   [[ "$frontend" != *-dirty ]] || { echo "Stage's UIs were built from uncommitted kinotic-frontend changes, which production cannot be built from; commit them and redeploy stage" >&2; exit 1; }
 fi
 echo "==> Release for $STACK: Kinotic $kinotic, kinotic-frontend at ${frontend:-none}, vm-manager ${vm_manager:-none}"
@@ -155,7 +178,9 @@ if [[ "$STACK" == stage ]]; then
 else
   wanted_tree="$(git -C "$REPO" rev-parse "$frontend:kinotic-frontend")"
 fi
-if [[ "$wanted_tree" == "$deployed_tree" && "$wanted_tree" != *-dirty ]]; then
+# Branch-only: --staging always builds the UIs, which link the first-party packages from kinotic-js, whose
+# changes the tree of kinotic-frontend does not show. Never merge into develop.
+if [[ "$wanted_tree" == "$deployed_tree" && "$wanted_tree" != *-dirty ]] && ! $STAGING; then
   echo "==> UIs: $portal_hostname serves kinotic-frontend $wanted_tree"
 elif $DRY_RUN; then
   echo "==> UIs: kinotic-frontend is $wanted_tree, $portal_hostname serves ${deployed_tree:-nothing}; would build and deploy"

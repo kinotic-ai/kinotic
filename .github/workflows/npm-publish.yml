@@ -11,16 +11,21 @@ name: Publish npm packages
 # version is published only with a provenance attestation.
 #
 # It runs from develop and from staging, the only branches the npm-release environment allows, so another
-# branch carrying its own copy of this file cannot reach the publish identity. develop publishes the
-# versions its package.json files hold, a stable version under latest and a -beta.N prerelease under beta.
-# staging publishes the packages the stage stack runs, every one as the commit's 0.0.0-stage.N under
-# stage, without running their tests.
+# branch carrying its own copy of this file cannot reach the publish identity.
+#
+# On develop a run publishes the chosen packages at the versions their package.json files hold. Every push to
+# staging is a release of its own for the stage stack: all the packages, as the commit's 0.0.0-stage.N under
+# the stage tag and without running their tests, then the images built on them. It is this workflow that
+# starts the images, because npm accepts a publish from no other.
 
 on:
+  push:
+    branches:
+      - staging
   workflow_dispatch:
     inputs:
       packages:
-        description: The packages to release; versions already on npm are skipped
+        description: The packages to release from develop, staging always releasing all; versions already on npm are skipped
         required: true
         default: kinotic-js
         type: choice
@@ -31,15 +36,18 @@ on:
 
 permissions: {}
 
+# A push to staging replaces a release of an earlier commit, which may be waiting for its approval
 concurrency:
-  group: npm-publish
-  cancel-in-progress: false
+  group: npm-publish-${{ github.ref_name }}
+  cancel-in-progress: ${{ github.ref_name == 'staging' }}
 
 jobs:
   pack:
     # The npm-release environment enforces the branches; this stops a run elsewhere before it builds
-    if: github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/staging' && inputs.packages != 'frontend-common')
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
+    env:
+      PACKAGES: ${{ github.ref_name == 'staging' && 'stage' || inputs.packages }}
     permissions:
       contents: read
       packages: read
@@ -50,10 +58,9 @@ jobs:
     steps:
       - name: Choose the release
         id: release
-        env:
-          PACKAGES: ${{ inputs.packages }}
         run: |
           case "$PACKAGES" in
+            stage)           dir=kinotic-js/workspace ;;
             kinotic-js)      dir=kinotic-js/workspace ;;
             frontend-common) dir=kinotic-frontend ;;
             kinotic-cli)     dir=kinotic-js/kinotic-cli ;;
@@ -75,23 +82,23 @@ jobs:
           node-version: 26.15.0
 
       - name: Set up Bun
-        if: inputs.packages == 'kinotic-js' || github.ref_name == 'staging'
+        if: env.PACKAGES == 'kinotic-js' || env.PACKAGES == 'stage'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
 
       # The pnpm version the project's packageManager field pins
       - name: Set up pnpm
-        if: inputs.packages != 'kinotic-js'
+        if: env.PACKAGES != 'kinotic-js'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          package_json_file: ${{ steps.release.outputs.dir }}/package.json
+          package_json_file: ${{ env.PACKAGES == 'stage' && 'kinotic-js/kinotic-cli' || steps.release.outputs.dir }}/package.json
 
       # core's tests start kinoticai/kinotic-server-test through testcontainers. The Gradle Build workflow
       # stages that image on ghcr.io for each commit, and the release pulls the one built from the commit
       # it packs. The registry login is removed before any dependency code runs.
       - name: Load the staged test server image
-        if: inputs.packages == 'kinotic-js' && github.ref_name == 'develop'
+        if: env.PACKAGES == 'kinotic-js'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -107,41 +114,41 @@ jobs:
           docker logout ghcr.io
           docker tag "$STAGED" "kinoticai/kinotic-server-test:${version}"
 
-      - name: Pack kinotic-js
-        if: inputs.packages == 'kinotic-js'
-        working-directory: kinotic-js/workspace
+      # The CLI's dependencies are installed before the stamp, whose pins its lockfile does not hold, and it is
+      # packed after the workspace's packages are built. pnpm pack runs its prepack, which builds it.
+      - name: Pack the stage packages
+        if: env.PACKAGES == 'stage'
+        working-directory: kinotic-js
         run: |
-          if [ "$GITHUB_REF_NAME" = staging ]; then
-            ../scripts/stamp-stage-version.sh
-            bun run pack:release --skip-tests
-          else
-            bun run pack:release
+          (cd kinotic-cli && pnpm install --frozen-lockfile)
+          scripts/stamp-stage-version.sh
+          (cd workspace && bun run pack:release --skip-tests)
+          version=$(scripts/stage-version.sh)
+          if [ -z "$(npm view "@kinotic-ai/kinotic-cli@$version" version 2>/dev/null)" ]; then
+            release="$PWD/workspace/.npm-release"
+            (cd kinotic-cli && pnpm pack --pack-destination "$release")
+            releases=$(jq --arg version "$version" \
+              '. + [{ name: "@kinotic-ai/kinotic-cli", version: $version, tag: "stage", file: "kinotic-ai-kinotic-cli-\($version).tgz" }]' \
+              "$release/release.json")
+            printf '%s\n' "$releases" > "$release/release.json"
           fi
 
+      - name: Pack kinotic-js
+        if: env.PACKAGES == 'kinotic-js'
+        working-directory: kinotic-js/workspace
+        run: bun run pack:release
+
       - name: Pack frontend-common
-        if: inputs.packages == 'frontend-common'
+        if: env.PACKAGES == 'frontend-common'
         working-directory: kinotic-frontend
         run: pnpm run pack:release
 
-      # Branch-only: the CLI links the first-party packages from their sources, so those are built first.
-      # Never merge into develop.
-      - name: Build first-party packages
-        if: inputs.packages == 'kinotic-cli'
-        working-directory: kinotic-js/workspace
-        run: |
-          bun install --frozen-lockfile
-          bunx bunup
-
-      # pnpm pack runs the CLI's prepack, which builds it. Its dependencies are installed before the stage
-      # version is stamped, which its lockfile does not hold.
+      # pnpm pack runs the CLI's prepack, which builds it
       - name: Pack kinotic-cli
-        if: inputs.packages == 'kinotic-cli'
+        if: env.PACKAGES == 'kinotic-cli'
         working-directory: kinotic-js/kinotic-cli
         run: |
           pnpm install --frozen-lockfile
-          if [ "$GITHUB_REF_NAME" = staging ]; then
-            ../scripts/stamp-stage-version.sh
-          fi
           name=$(jq -r .name package.json)
           version=$(jq -r .version package.json)
           rm -rf .npm-release
@@ -151,16 +158,13 @@ jobs:
             echo '[]' > .npm-release/release.json
           else
             # a stable version publishes under `latest` and a -beta.N prerelease under `beta`, so `latest`
-            # always points at a stable version, and staging's 0.0.0-stage.N under `stage`; any other
-            # version has no dist-tag and is refused
-            if [[ "$version" =~ ^0\.0\.0-stage\.[0-9]+$ ]]; then
-              tag=stage
-            elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # always points at a stable version; any other prerelease has no dist-tag and is refused
+            if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               tag=latest
             elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
               tag=beta
             else
-              echo "::error::$name@$version is neither a stable version nor a -beta.N or 0.0.0-stage.N prerelease, so it has no dist-tag"
+              echo "::error::$name@$version is neither a stable version nor a -beta.N prerelease, so it has no dist-tag"
               exit 1
             fi
             pnpm pack --pack-destination .npm-release
@@ -174,8 +178,6 @@ jobs:
       - name: Summarize the release
         id: summary
         working-directory: ${{ steps.release.outputs.dir }}/.npm-release
-        env:
-          PACKAGES: ${{ inputs.packages }}
         run: |
           count=$(jq length release.json)
           echo "count=$count" >> "$GITHUB_OUTPUT"
@@ -343,3 +345,16 @@ jobs:
               npm publish "./$file" --access public --tag "$tag" --provenance
               echo "::endgroup::"
             done
+
+  images:
+    needs: [pack, publish]
+    # publish is skipped when npm holds every version already, as in a second run of a commit
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/staging' && needs.pack.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/staging-images.yml
+    secrets:
+      DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+      DOCKER_HUB_PASSWORD: ${{ secrets.DOCKER_HUB_PASSWORD }}
