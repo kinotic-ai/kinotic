@@ -375,13 +375,21 @@ export class StompConnectionManager {
         } else if (headerAuth) {
             // resolved on every attempt so short-lived credentials refresh each connect
             try {
+                // loaded first, so the credentials go into the socket in the turn they are resolved in
+                const HeaderWebSocket = await headerWebSocket()
                 const resolved = await credentialsResolver!.resolve(server)
+                // a deactivate() landed while either was awaited
+                if (activation.ended) {
+                    return
+                }
                 if (resolved?.authHeaders == null) {
                     this.failConnection(activation, new Error(
                         'Credentials resolver no longer supplies auth headers: ' + credentialsResolver!.name))
                 } else {
-                    const HeaderWebSocket = await headerWebSocket()
                     const socket = new HeaderWebSocket(url, {headers: resolved.authHeaders})
+                    // a deactivate() may close the socket before stompjs takes it and sets its own handler; ws reports
+                    // that close as an error, which with no handler would end a Node process
+                    socket.onerror = (): void => {}
                     this.endOnRejectedUpgrade(activation, socket)
                     activation.preparedSocket = socket
                 }
