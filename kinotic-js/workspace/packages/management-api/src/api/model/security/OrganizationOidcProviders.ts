@@ -1,4 +1,4 @@
-import { OidcProviderType } from '@/api/model/security/OidcProviderType'
+import { OidcProviderType } from '@kinotic-ai/app-api'
 import type { OrganizationOidcProvider } from '@/api/model/security/OrganizationOidcProvider'
 
 /**

@@ -2,7 +2,7 @@ import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import type { IKinotic, IServiceProxy } from '@kinotic-ai/core'
 import type { LoginProviderSummary } from '@/api/model/security/LoginProviderSummary'
 import type { SignInMethod } from '@/api/model/security/SignInMethod'
-import type { UserParticipantIdentity } from '@/api/model/security/UserParticipantIdentity'
+import type { UserParticipantIdentity } from '@kinotic-ai/app-api'
 
 /**
  * The signed-in user's own details, read and edited from the web app's profile settings: the profile and the

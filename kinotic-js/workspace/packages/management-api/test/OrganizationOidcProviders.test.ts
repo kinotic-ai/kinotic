@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { OidcProviderType } from '../src/api/model/security/OidcProviderType'
+import { OidcProviderType } from '@kinotic-ai/app-api'
 import { ORGANIZATION_OIDC_PROVIDERS, admitsEveryDirectory, isProviderAccountValid } from '../src/api/model/security/OrganizationOidcProviders'
 
 describe('isProviderAccountValid', () => {

@@ -1,5 +1,5 @@
-import { ParticipantIdentity } from '@/api/model/security/ParticipantIdentity'
-import { ParticipantIdentityType } from '@/api/model/security/ParticipantIdentityType'
+import { ParticipantIdentity } from '@kinotic-ai/app-api'
+import { ParticipantIdentityType } from '@kinotic-ai/app-api'
 import { DelegateType } from '@/api/model/security/DelegateType'
 
 /**
