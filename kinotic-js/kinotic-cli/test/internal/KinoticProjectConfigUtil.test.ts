@@ -39,4 +39,32 @@ describe('loadKinoticProjectConfig', () => {
 
         expect((await loadKinoticProjectConfig()).name).to.equal('Orders')
     })
+
+    it('loads a config that sets a name in a project with no package.json', async () => {
+        writeProject({name: 'Orders', applicationId: 'orders'}, {})
+        fs.rmSync(path.join(projectDir, 'package.json'))
+
+        expect((await loadKinoticProjectConfig()).name).to.equal('Orders')
+    })
+
+    it('takes the name of package.json for a config that sets a description alone', async () => {
+        writeProject({description: 'Takes orders', applicationId: 'orders'}, {name: 'orders-package', description: 'Unused'})
+
+        const config = await loadKinoticProjectConfig()
+
+        expect(config.name).to.equal('orders-package')
+        expect(config.description).to.equal('Takes orders')
+    })
+
+    it('refuses a project that is given no name anywhere', async () => {
+        writeProject({applicationId: 'orders'}, {description: 'Takes orders'})
+
+        let message = ''
+        try {
+            await loadKinoticProjectConfig()
+        } catch (e) {
+            message = (e as Error).message
+        }
+        expect(message).to.contain('Could not determine project name')
+    })
 })
