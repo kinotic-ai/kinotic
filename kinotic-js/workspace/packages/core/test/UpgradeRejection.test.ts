@@ -7,10 +7,6 @@ import { WebSocketServer } from 'ws'
 import { describe, expect, it } from 'vitest'
 import { EventConstants, type ConnectOptions } from '../src'
 import { EventBus } from '../src/api/event/EventBus'
-import { ensureNodeWebSocket } from '../src/node'
-
-// a header-auth client dials with the ws WebSocket, which reports the gateway's answer to the upgrade
-ensureNodeWebSocket()
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -98,11 +94,10 @@ describe('upgrade rejection', () => {
         }
     }, 20_000)
 
-    it('reports a 401 to the upgrade, or the missing setup, in a Node process that never called ensureNodeWebSocket()', async () => {
+    it('ends the connect on a 401 to the upgrade in a plain Node process running the built package', async () => {
         const gateway = await headerAuthGateway()
         try {
             gateway.reject(401)
-            // a process of its own, since this one has the ws WebSocket installed; it runs the built package
             const script = `
                 const { EventBus } = await import(${JSON.stringify(path.resolve('dist/index.js'))})
                 try {
@@ -116,7 +111,8 @@ describe('upgrade rejection', () => {
                 }
                 process.exit()`
             const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { timeout: 45_000 })
-            expect(stdout).toMatch(/Connection rejected with status 401|ensureNodeWebSocket/)
+            expect(stdout.trim()).toBe('Connection rejected with status 401')
+            expect(gateway.upgrades()).toBe(1)
         } finally {
             closeServer(gateway.http)
         }

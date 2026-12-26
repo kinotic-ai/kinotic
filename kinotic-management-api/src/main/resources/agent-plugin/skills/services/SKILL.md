@@ -119,11 +119,6 @@ then the browser session. An explicit override nests the server fields:
 `Kinotic.connect({ server: { host: 'localhost', port: 58503 } })`. When no credentials
 resolve, connect fails with `No Kinotic credentials found; consulted: <resolver names>`.
 
-Kinotic projects run on Bun, whose built-in WebSocket accepts the upgrade headers
-credentials travel on — nothing extra is needed. Only a **Node** process sending
-credentials must first call `ensureNodeWebSocket()` from `@kinotic-ai/core/node`, which
-swaps in `ws` because Node's own WebSocket ignores a headers option.
-
 A class-level `@Zone('billing')` nests a sub-zone (`app.<org>.<app>.billing`); a
 project-wide default comes from `Kinotic.defaultZone`, which the entry point assigns
 itself (conventionally from the `kinotic.zone` field in `package.json`:

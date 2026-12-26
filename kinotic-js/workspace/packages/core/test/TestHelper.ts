@@ -1,5 +1,4 @@
 import {ConnectedInfo, type ConnectOptions, type CredentialsResolver, SessionKeepAliveMode} from '../src'
-import {ensureNodeWebSocket} from '../src/node'
 import { expect, inject } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -84,7 +83,6 @@ export function createConnectOptions(options: {
     sessionKeepAlive?: SessionKeepAliveMode
     authHeaders?: Partial<AuthHeaders> | (() => Promise<Partial<AuthHeaders>>)
 } = {}): ConnectOptions {
-    ensureNodeWebSocket()
     const { sessionKeepAlive = SessionKeepAliveMode.ACTIVITY, authHeaders } = options
     return {
         server: {

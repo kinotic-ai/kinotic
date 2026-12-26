@@ -4,7 +4,6 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { execSync } from 'node:child_process'
 import { BasicCredentialsResolver, Kinotic, KinoticSingleton } from '@kinotic-ai/core'
-import { ensureNodeWebSocket } from '@kinotic-ai/core/node'
 import { WorkloadOrchestrationService } from '@kinotic-ai/system-api'
 import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 
@@ -85,7 +84,6 @@ describe.skipIf(!canRun)('a project deployed to a node answers calls to its serv
         cpSync(join(import.meta.dir, 'fixtures', 'echo-project'), CHECKOUT, { recursive: true })
         execSync('bun install', { cwd: CHECKOUT, stdio: 'ignore' })
 
-        ensureNodeWebSocket()
         orchestrator = Kinotic
         await orchestrator.connect()
 
