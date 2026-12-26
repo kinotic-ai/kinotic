@@ -2,12 +2,15 @@ package org.kinotic.system.api.services.workload;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.model.workload.VmNodeStatusType;
 import org.kinotic.system.api.model.workload.VmNodeRegistration;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Service responsible for tracking and managing VmManager nodes in the cluster.
@@ -51,14 +54,35 @@ public interface VmNodeOrchestrationService {
     Future<VmNode> heartbeat(List<String> problems);
 
     /**
+     * The workloads assigned to the calling machine's node that have not ended. The node runs every one
+     * of them, stops each one {@link WorkloadStatus#STOPPING}, and stops and removes any VM of a
+     * workload not listed.
+     *
+     * @return a future that will complete with the assigned workloads, or fail with an
+     *         {@code AuthorizationException} when the caller is not a system machine
+     */
+    Future<List<Workload>> findAssignedWorkloads();
+
+    /**
+     * Issues the secret environment variables of one start of a workload assigned to the calling
+     * machine's node, as the workload's {@link Workload#getType() type} decides them; a workload
+     * without a type is issued none. The values are disclosed only here and only to that node, and an
+     * issue rotates the credentials an earlier start of the workload was given.
+     *
+     * @param workloadId the id of the workload the node is about to start
+     * @return a future that will complete with the variables by name, or fail when the workload is not
+     *         assigned to the caller's node or is not to run
+     */
+    Future<Map<String, String>> issueWorkloadSecrets(String workloadId);
+
+    /**
      * Applies the calling machine's node's report of its workloads' actual statuses. The vm-manager sends a
-     * report whenever a workload changes state on the node — including transitions the
-     * orchestrator did not initiate, such as recovery after a vm-manager restart — and a
-     * periodic full snapshot for reconciliation. A run only moves forward, so a report of a state
-     * earlier than the record's, or for a workload that no longer exists, is ignored — except for a
-     * workload marked {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE}:
-     * the report ends the silence the condition was inferred from, so it is applied whatever it says
-     * and clears the condition.
+     * report whenever a workload changes state on the node and a periodic full snapshot. A workload
+     * only moves forward: a report of a run the record has passed, or of an earlier status of the
+     * record's run, is ignored, as is a report for a workload that no longer exists or has ended. A
+     * workload asked to stop takes nothing but its end. A workload marked
+     * {@link org.kinotic.domain.api.model.StatusConditionType#NODE_UNREACHABLE} has the condition
+     * cleared by the report, which ends the silence it was inferred from.
      *
      * @param reports one report per workload
      * @return a future that will complete when the reports have been applied

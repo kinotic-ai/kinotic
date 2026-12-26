@@ -132,10 +132,10 @@ Consequences worth stating to a user:
 - Redelivering the same push is harmless — syncing a commit twice converges.
 - The runtime restarts your services as whole processes. There is no hot reload of a
   single class. A process that exits is started again: inside the VM with a backoff from one
-  second to thirty, and when the VM's run itself ends, the platform replaces the VM after a
-  wait that doubles with each failure since the last deployment, from thirty seconds to ten
-  minutes (`restartAt` on the microservice's deployment says when). A new push or a restart
-  starts it again at once.
+  second to thirty, and when the VM's run itself ends, its node starts the VM again after a
+  wait that doubles with each failure in a row, from ten seconds to five minutes (`restartAt`
+  on the microservice's deployment says when, and `failureMessage` why it ended). A run that
+  stays up ten minutes starts the count again, and a new push or a restart starts it at once.
 - **A microservice that disappears from a commit is removed by that commit's deployment**: its
   VM is stopped and its machine identity, deployment and logs are deleted. A commit that brings
   it back deploys it as a new one. A UI that disappears is marked **orphaned** instead: its site

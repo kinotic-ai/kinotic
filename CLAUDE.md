@@ -50,6 +50,15 @@ Kinotic RPC — `kinotic-core`, `kinotic-api-gateway`, `kinotic-client`, `kinoti
 
 `kinotic-common` is Apache-licensed too and holds the server code Kinotic OS shares with a server built on Kinotic RPC alone (provider sign-in, in `org.kinotic.common.api.oidc`). It depends on no Kinotic OS module, which the same build check enforces, and not on `kinotic-core`. Shared code of that sort goes there as a package, never into core and never into a new module of its own.
 
+## Read the code before proposing a plan
+
+Before proposing a design, a fix or a plan, read every piece of code it depends on: the code it
+changes, the code that calls it, and the code whose behaviour it assumes, across module and
+language boundaries (the server, the vm-manager, Kinotic RPC). A plan rests on what that code
+does, so a behaviour the plan relies on is confirmed in the source first, never assumed and
+checked afterwards. When the reading leaves a question open, say what is unknown and read further,
+or ask, before proposing anything that depends on the answer.
+
 ## Don't guess from names
 
 Names suggest meaning but don't define it. Before using an annotation, framework hook, base class, or library helper you haven't used in this codebase before, read its source or docs and confirm what it actually does. Don't infer behaviour from a plausible-sounding name and ship it. If you can't verify the behaviour, ask — don't write a comment justifying the guess.

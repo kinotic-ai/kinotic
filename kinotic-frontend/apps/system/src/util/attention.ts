@@ -5,7 +5,7 @@ import { DatetimeUtil, shortSha, withoutExceptionPrefix } from '@kinotic-ai/fron
 import { AttentionType } from './AttentionType'
 import { NodeHealth, nodeHealth, nodeUnreachable as nodeMark } from './nodes'
 import { scopePath, type Scope } from './scope'
-import { nodeUnreachable } from './workloads'
+import { nodeUnreachable, workloadFailure } from './workloads'
 
 /** What a system user can do about an item from the list itself. */
 export interface AttentionAction {
@@ -102,7 +102,7 @@ function failedWorkloads(workloads: Workload[], scope: Scope): AttentionItem[] {
                         title: workload.name,
                         badge: null,
                         owner: ownerOf(workload, scope),
-                        reason: workload.exitCode !== null ? `Exited with code ${workload.exitCode}` : null,
+                        reason: workloadFailure(workload),
                         when: relative(workload.created),
                         to: `${scopePath(scope)}/workloads/${encodeURIComponent(workload.id ?? '')}`,
                         action: null

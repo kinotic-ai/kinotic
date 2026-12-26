@@ -6,6 +6,8 @@ import type Docker from 'dockerode'
 import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
+const NO_SECRETS = async () => ({})
+
 // Mount validation runs before the provider touches Docker, so a stub whose first call
 // throws this sentinel both proves validation passed and stops the start there
 const DOCKER_SENTINEL = new Error('reached docker')
@@ -35,12 +37,12 @@ describe('CloudHypervisorProvider volume mount preparation', () => {
     it('rejects a mount outside the workload data directory', async () => {
         const w = workload('/etc')
 
-        await expect(provider.start(w)).rejects.toThrow(/inside the workload data directory/)
+        await expect(provider.start(w, NO_SECRETS)).rejects.toThrow(/inside the workload data directory/)
         expect(w.status).toBe(WorkloadStatus.FAILED)
     })
 
     it('rejects a mount escaping the data directory through traversal', async () => {
-        await expect(provider.start(workload(join(baseDir, 'data', '..', 'escaped'))))
+        await expect(provider.start(workload(join(baseDir, 'data', '..', 'escaped')), NO_SECRETS))
             .rejects.toThrow(/inside the workload data directory/)
     })
 
@@ -51,7 +53,7 @@ describe('CloudHypervisorProvider volume mount preparation', () => {
         mkdirSync(join(baseDir, 'data', 'projects'), { recursive: true })
         symlinkSync(outside, join(baseDir, 'data', 'projects', 'p1'))
 
-        await expect(provider.start(workload(join(baseDir, 'data', 'projects', 'p1', 'nested'))))
+        await expect(provider.start(workload(join(baseDir, 'data', 'projects', 'p1', 'nested')), NO_SECRETS))
             .rejects.toThrow(/outside the workload data directory/)
         expect(existsSync(join(outside, 'nested'))).toBe(false)
     })
@@ -60,29 +62,29 @@ describe('CloudHypervisorProvider volume mount preparation', () => {
         mkdirSync(join(baseDir, 'data', 'projects'), { recursive: true })
         symlinkSync('/etc', join(baseDir, 'data', 'projects', 'p1'))
 
-        await expect(provider.start(workload(join(baseDir, 'data', 'projects', 'p1'), true)))
+        await expect(provider.start(workload(join(baseDir, 'data', 'projects', 'p1'), true), NO_SECRETS))
             .rejects.toThrow(/outside the workload data directory/)
     })
 
     it('rejects a relative mount path', async () => {
-        await expect(provider.start(workload('projects/p1')))
+        await expect(provider.start(workload('projects/p1'), NO_SECRETS))
             .rejects.toThrow(/inside the workload data directory/)
     })
 
     it('rejects a mount of the data directory itself', async () => {
-        await expect(provider.start(workload(join(baseDir, 'data'))))
+        await expect(provider.start(workload(join(baseDir, 'data')), NO_SECRETS))
             .rejects.toThrow(/inside the workload data directory/)
     })
 
     it('rejects a read-only mount of a directory that does not exist', async () => {
-        await expect(provider.start(workload(join(baseDir, 'data', 'projects', 'p1'), true)))
+        await expect(provider.start(workload(join(baseDir, 'data', 'projects', 'p1'), true), NO_SECRETS))
             .rejects.toThrow(/does not exist on this node/)
     })
 
     it('creates a missing writable mount directory before starting', async () => {
         const hostPath = join(baseDir, 'data', 'projects', 'p1')
 
-        await expect(provider.start(workload(hostPath))).rejects.toThrow(DOCKER_SENTINEL.message)
+        await expect(provider.start(workload(hostPath), NO_SECRETS)).rejects.toThrow(DOCKER_SENTINEL.message)
         expect(existsSync(hostPath)).toBe(true)
     })
 
@@ -92,7 +94,7 @@ describe('CloudHypervisorProvider volume mount preparation', () => {
         const w = workload(join(baseDir, 'data', 'projects', 'p1'))
         w.volumeMounts[0]!.sizeLimitMb = 4096
 
-        await expect(provider.start(w)).rejects.toThrow(/not on an XFS filesystem mounted with prjquota/)
+        await expect(provider.start(w, NO_SECRETS)).rejects.toThrow(/not on an XFS filesystem mounted with prjquota/)
         expect(w.status).toBe(WorkloadStatus.FAILED)
     })
 
@@ -100,6 +102,6 @@ describe('CloudHypervisorProvider volume mount preparation', () => {
         const hostPath = join(baseDir, 'data', 'projects', 'p1')
         mkdirSync(hostPath, { recursive: true })
 
-        await expect(provider.start(workload(hostPath, true))).rejects.toThrow(DOCKER_SENTINEL.message)
+        await expect(provider.start(workload(hostPath, true), NO_SECRETS)).rejects.toThrow(DOCKER_SENTINEL.message)
     })
 })

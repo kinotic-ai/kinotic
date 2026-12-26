@@ -34,6 +34,7 @@ import { WORKLOAD_STATES, countByStatus, workloadStateLabel } from '@/util/workl
 const ACCENT_BY_STATE: Record<WorkloadStatus, ChartAccent | 'primary' | 'waiting' | 'stopped'> = {
   [WorkloadStatus.RUNNING]: 'green',
   [WorkloadStatus.STARTING]: 'primary',
+  [WorkloadStatus.RESTARTING]: 'primary',
   [WorkloadStatus.PENDING]: 'waiting',
   [WorkloadStatus.STOPPING]: 'primary',
   [WorkloadStatus.STOPPED]: 'stopped',
