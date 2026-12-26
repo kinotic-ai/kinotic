@@ -97,6 +97,8 @@ public class EndpointConnectionHandlerTests {
     private static final String SESSION_COOKIE = "test-session";
     private static final String APP_ZONE = "app.acme-org";
     private static final String SERVICE_DESTINATION = "srv://app.acme-org.orders-app~OrderService/create#1.0.0";
+    private static final String REFUSED_ZONE_DESTINATION =
+            "srv://management-api~org.kinotic.management.api.services.security.PermissionService/listAccessible#1.0.0";
     private static final int MIB = 1024 * 1024;
 
     private static Ignite ignite;
@@ -223,9 +225,8 @@ public class EndpointConnectionHandlerTests {
         String replyTo = subscribeReplies(handler);
         Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
                                                    EventConstants.CORRELATION_ID_HEADER, "corr-0"));
-        CRI managementService = CRI.create("srv://management-api~org.kinotic.management.api.services.security.PermissionService/listAccessible#1.0.0");
 
-        Future<Void> sent = handler.send(Event.create(managementService, metadata, new byte[0]));
+        Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), metadata, new byte[0]));
 
         // a send that fails ends the whole connection, with every other request on it
         Assertions.assertTrue(sent.succeeded(), () -> "the request failed the connection: " + sent.cause());
@@ -235,6 +236,40 @@ public class EndpointConnectionHandlerTests {
         Assertions.assertEquals(replyTo, reply.getValue().cri().raw());
         Assertions.assertEquals("corr-0", reply.getValue().metadata().get(EventConstants.CORRELATION_ID_HEADER));
         Assertions.assertTrue(new String(reply.getValue().data(), StandardCharsets.UTF_8).contains("AuthorizationException"));
+        verify(services.requestAuthorizer, never()).authorize(any(), any(), any(), any());
+        verify(requestLivenessWatcher, never()).watch(any(), any(), any());
+    }
+
+    @Test
+    public void testRequestToAZoneNotAllowedWithAnInvalidReplyToFailsTheConnection() throws Exception {
+        EndpointConnectionHandler handler = connect(Map.of());
+        String otherConnection = EventConstants.REPLY_DESTINATION_SCHEME + "://other:replies@kinotic.js.EventBus/replyHandler";
+
+        for (Map<String, String> headers : List.of(Map.<String, String>of(),
+                                                   Map.of(EventConstants.REPLY_TO_HEADER, otherConnection))) {
+            Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), Metadata.create(headers), new byte[0]));
+
+            Assertions.assertTrue(sent.failed());
+        }
+        verify(eventBusService, never()).send(any());
+        verify(eventBusService, never()).sendWithAck(any());
+    }
+
+    @Test
+    public void testControlEventToAZoneNotAllowedIsDropped() throws Exception {
+        EndpointConnectionHandler handler = connect(Map.of());
+        String replyTo = subscribeReplies(handler);
+
+        // a caller that leaves a stream before the refusal of its request arrives sends a cancel to the same zone
+        for (String control : List.of(EventConstants.CONTROL_VALUE_CANCEL, EventConstants.CONTROL_VALUE_SUSPEND)) {
+            Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
+                                                       EventConstants.CORRELATION_ID_HEADER, "corr-0",
+                                                       EventConstants.CONTROL_HEADER, control));
+            Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), metadata, null));
+
+            Assertions.assertTrue(sent.succeeded(), () -> "the " + control + " failed the connection: " + sent.cause());
+        }
+        verify(eventBusService, never()).publish(any());
     }
 
     @Test

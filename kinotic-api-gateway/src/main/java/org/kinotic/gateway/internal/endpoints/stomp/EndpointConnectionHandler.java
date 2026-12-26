@@ -198,11 +198,15 @@ public class EndpointConnectionHandler {
             return Future.succeededFuture();
         }
 
-        if (!stompAuthorizer.sendAllowed(incomingEvent.cri())) {
-            return Future.failedFuture(new AuthorizationException("Not Authorized to send to " + incomingEvent.cri()));
+        boolean serviceDestination = incomingEvent.cri().scheme().equals(EventConstants.SERVICE_DESTINATION_SCHEME);
+        boolean zoneAllowed = stompAuthorizer.sendAllowed(incomingEvent.cri());
+        // a service request carries a reply destination its refusal is answered on; any other send has none, so its
+        // refusal ends the connection
+        if (!zoneAllowed && !serviceDestination) {
+            return Future.failedFuture(zoneRefusal(incomingEvent.cri()));
         }
 
-        if (incomingEvent.cri().scheme().equals(EventConstants.SERVICE_DESTINATION_SCHEME)) {
+        if (serviceDestination) {
 
             try {
 
@@ -227,19 +231,23 @@ public class EndpointConnectionHandler {
                         } else {
                             log.debug("Dropping a cancel of {}, which this connection does not hold", correlationId);
                         }
-                    } else {
+                    } else if (zoneAllowed) {
                         services.eventBusService.publish(incomingEvent);
+                    } else {
+                        log.debug("Dropping a control event to {}, a zone this connection may not address", incomingEvent.cri());
                     }
                     return Future.succeededFuture();
                 }
 
                 incomingInvocationTracker.requestSent(incomingEvent);
-                // the zone admitted the destination; the function's own check decides the caller may invoke it
-                return services.requestAuthorizer
-                        .authorize(incomingEvent.cri(),
-                                   connectedInfo.getParticipant(),
-                                   incomingEvent.metadata().get(EventConstants.CONTENT_TYPE_HEADER),
-                                   incomingEvent.data())
+                // once the zone admits the destination, the function's own check decides the caller may invoke it
+                Future<Void> authorized = zoneAllowed
+                        ? services.requestAuthorizer.authorize(incomingEvent.cri(),
+                                                               connectedInfo.getParticipant(),
+                                                               incomingEvent.metadata().get(EventConstants.CONTENT_TYPE_HEADER),
+                                                               incomingEvent.data())
+                        : Future.failedFuture(zoneRefusal(incomingEvent.cri()));
+                return authorized
                         .compose(v -> {
                             Future<String> accepted;
                             // the connection closed while the request waited for its check
@@ -417,6 +425,10 @@ public class EndpointConnectionHandler {
             ret.put(entry.getKey(), entry.getValue());
         }
         return ret;
+    }
+
+    private static AuthorizationException zoneRefusal(CRI destination) {
+        return new AuthorizationException("Not Authorized to send to " + destination);
     }
 
     private void validateReplyToForServiceRequest(Event<byte[]> event) {
