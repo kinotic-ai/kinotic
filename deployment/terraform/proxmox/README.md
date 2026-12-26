@@ -123,7 +123,11 @@ Placed on the host before the first apply, so the servers start with everything 
 ../dev-server-secret-file.sh edit kinotic-server-system/secrets.yml
 (cd ../azure/dev-server && terraform output -raw turnstile_secret_key)   # → managementServer.turnstile.secretKey in kinotic-server-management/secrets.yml
 # Optional: Meta's Conversions API, which reports each new organization as a Lead event and its first deployment as a CompleteRegistration, in the same file:
-#   managementServer.metaConversions.enabled: true, .datasetId: the Meta Pixel's id, .accessToken: from Events Manager
+#   managementServer.metaConversions.datasetId: the Meta Pixel's id, .accessToken: from Events Manager; sent while the system's kinotic.cloud feature flag is on
+# Optional: HubSpot, which every organization's members are sent to as leads, in kinotic-server-system/secrets.yml:
+#   systemApi.hubSpot.accessToken: a HubSpot service key that may write contacts; sent while the system's kinotic.cloud feature flag is on
+# Optional: the names of the Meta ads that brought founders, shown in the system console's Customer insights, in the same file:
+#   systemApi.metaAds.accessToken: a Meta system user's access token with the ads_read permission on the ad account
 ./sync-secrets.sh production <host>
 ```
 
@@ -143,39 +147,31 @@ the DNS token the `dev-server` root takes, which holds DNS edit on both zones: t
 carries the management and system servers' names, the customers' zone the app server's,
 `apps-api.kinotic.io` and every application's host under it. Each certificate is installed
 into the directory that server's container mounts — `cnb`, uid 1002 and gid 1001 in the
-container, is 101002:101001 on the host:
+container, is 101002:101001 on the host — and each container that runs the server is restarted
+in turn, two minutes apart, so a server with a second copy stays up while both take the new
+certificate:
 
 ```bash
 ssh root@<host>
 # pyOpenSSL 26 drops X509Req, which the josepy 1.x certbot pins still imports
 python3 -m venv /opt/certbot && /opt/certbot/bin/pip install certbot certbot-dns-cloudflare "pyOpenSSL>=25,<26"
 # /etc/kinotic/certbot-cloudflare.ini holds the DNS token; sync-secrets.sh wrote it from kinotic-servers.env
-issue() {   # <server> <vmid> <name>...
-  local server=$1 vmid=$2 name domains=(); shift 2
+issue() {   # <server> <vmids> <name>...
+  local server=$1 vmids=$2 name domains=(); shift 2
   for name in "$@"; do domains+=(-d "$name"); done
   /opt/certbot/bin/certbot certonly --non-interactive --agree-tos --email <you> --cert-name "$server" \
     --authenticator dns-cloudflare --dns-cloudflare-credentials /etc/kinotic/certbot-cloudflare.ini \
-    --deploy-hook "install -m 0640 -o 101002 -g 101001 \"\$RENEWED_LINEAGE\"/fullchain.pem \"\$RENEWED_LINEAGE\"/privkey.pem /etc/kinotic/secrets/$server/certs/ && pct reboot $vmid 2>/dev/null || true" \
+    --deploy-hook "install -m 0640 -o 101002 -g 101001 \"\$RENEWED_LINEAGE\"/fullchain.pem \"\$RENEWED_LINEAGE\"/privkey.pem /etc/kinotic/secrets/$server/certs/ && for vmid in $vmids; do pct reboot \$vmid; sleep 120; done 2>/dev/null || true" \
     "${domains[@]}"
 }
-issue kinotic-server-management 121 api.kinotic.ai
+issue kinotic-server-management "121 128" api.kinotic.ai
 issue kinotic-server-system 122 system-api.kinotic.ai
-issue kinotic-server-app 123 apps-api.kinotic.io '*.apps-api.kinotic.io'
+issue kinotic-server-app "123 129" apps-api.kinotic.io '*.apps-api.kinotic.io'
 echo '0 3 * * * root /opt/certbot/bin/certbot renew -q' > /etc/cron.d/certbot
 ```
 
-In production, the Summit 42 server runs as a fourth
-container, vmid 125, at `dev-summit42-api.kinotic.ai`, which mounts the management server's
-secrets directory and a certificate of its own:
-
-```bash
-mkdir -p /etc/kinotic/secrets/summit-42/certs
-issue summit-42 125 dev-summit42-api.kinotic.ai
-```
-
-Its UI is on the sites Worker at `dev-summit42.kinotic.ai`, which `redeploy.sh` builds from the
-summit-42 repository's `main` and uploads. It reads the system LLM configuration named
-`summit-42`, which the system console's **System → LLM configurations** page adds.
+A certificate issued before its server had a second copy takes the new hook with
+`/opt/certbot/bin/certbot reconfigure --cert-name <server> --deploy-hook "<the hook above>"`.
 
 ### The license key server
 
@@ -234,7 +230,8 @@ deployment's sync workload clone and push through the management server's
 that repository alone. Gitea's own accounts and tokens never leave the servers. Gitea Actions and its package registry are switched off, one push carries at most
 500 MiB, and the management server refuses the pushes of an organization whose repositories hold
 `kinotic.managementApi.gitea.organizationStorageLimit` (1 GB) together. Gitea delivers each repository's
-push webhook to the management server's private address. Its repositories and SQLite database are in
+push webhook to the private address of the management server's first container, so a delivery
+made while that container is being replaced fails. Its repositories and SQLite database are in
 `/var/lib/kinotic/data/<prefix>gitea`, its `app.ini` in `/var/lib/kinotic/data/<prefix>gitea-config`.
 
 Its administrator password is generated once per stack, after the Azure root's `gitea_backup_env` output exists
@@ -318,7 +315,8 @@ uploaded them.
 
 ## After the first apply
 
-1. **The GitHub App's webhook** → `https://api.kinotic.ai/api/github/webhook`.
+1. **The GitHub App's webhook** → `https://api.kinotic.ai/api/github/webhook?key=<webhook key>`, the key
+   derived from the App's webhook secret ([GitHub App](https://kinotic.ai/platform/configuration#github-app)).
 
 2. **The nodes.** Each is Ubuntu 22.04 on its own machine with the kit from
    `deployment/vm-node` (its README: the two XFS `prjquota` partitions, then `setup-node.sh`,
@@ -402,11 +400,11 @@ its own node, and it is sized small: about 6 GB in use for its containers, plus 
 
 | | Production | Stage |
 |---|---|---|
-| Containers | as above, vmids 101 to 127 | `stage-` and the same names, vmids 201 to 223 |
+| Containers | as above, vmids 101 to 129 | `stage-` and the same names, vmids 201 to 223 |
 | Hostnames | `api`, `system-api`, `portal`, `console` `.kinotic.ai`; `apps-api.kinotic.io` | `stage-api`, `stage-system-api`, `stage-portal`, `stage-console` `.kinotic.ai`; `apps-api.stage.kinotic.io` |
 | Sites domain | `kinotic.io` | `stage.kinotic.io`, which serves no organization landing host |
 | Secrets | `kinotic-servers.env`, `kinotic-server-*/` | `stage-kinotic-servers.env`, `stage-kinotic-server-*/` |
-| License key server, Summit 42 | yes | no |
+| License key server | yes | no |
 
 ### A release, and promoting it
 
@@ -419,8 +417,8 @@ the containers built from the old one.
 
 `redeploy.sh production` promotes stage's release: the same image tag, the portal and console
 built from the same commit in a worktree of their own, and the same vm-manager on production's
-nodes. It refuses a release whose UIs were built from uncommitted changes. Then Summit 42 and the
-license key server, which follow their own repositories.
+nodes. It refuses a release whose UIs were built from uncommitted changes. Then the license key
+server, which follows its own repository.
 
 Each refuses a plan that would change the other stack; a change to `main.tf` is still a
 `terraform apply` of its own.
@@ -453,7 +451,7 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
    dev-node-3 = { vm_id = 141, ip = "192.168.1.35/24", cores = 2, memory_mb = 4096 }
    ```
 
-3. **A GitHub App of its own**, whose webhook is `https://stage-api.kinotic.ai/api/github/webhook`,
+3. **A GitHub App of its own**, whose webhook is `https://stage-api.kinotic.ai/api/github/webhook?key=<webhook key>`,
    installed on a test organization; a GitHub App has one webhook, so stage cannot share
    production's.
 
@@ -494,7 +492,20 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
 
 - **A new build** goes to stage first, `../with-dev-server-secrets.sh ./redeploy.sh stage`, and
   to production once it has been tried there, `../with-dev-server-secrets.sh ./redeploy.sh production`
-  (Stage, below). Each deploys only what changed, and `--dry-run` prints the decisions. It needs
+  (Stage, below). Each deploys only what changed, and `--dry-run` prints the decisions. A new
+  Kinotic release replaces the stack's containers one at a time, in the order of the `rollout` in
+  `terraform output stacks`: the migration, then each server followed by its second copy, each
+  answering its health check before the next is replaced. The previous release's servers serve
+  while the migration runs and until each is replaced, so a migration must work with them (the
+  repository's `CLAUDE.md`, under migrations); one that cannot is deployed in a planned downtime
+  window.
+- **Second copies.** In production the management and app servers each run a second container,
+  `kinotic-server-management-2` (vmid 128, `.28`) and `kinotic-server-app-2` (vmid 129, `.29`),
+  from the same image, with the same secrets directory, certificate and environment; the system
+  server runs one. The edge sends each connection to the copy holding the fewest and takes a copy
+  out while it does not answer, so while one copy is replaced the other serves. Sessions are kept
+  in the servers' Ignite cluster with a backup on another member, so they survive one container
+  restarting at a time. It needs
   `az` signed in for the sites accounts and ssh to the host and the nodes; `vm_nodes` is a list of
   `user@host` in `local.auto.tfvars`, and stage's is in `stage`.
 - **Logs.** Each container's stdout and stderr go to `/var/log/kinotic/<name>.log` on the
@@ -504,8 +515,7 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
   in `main.tf` — is a `terraform apply`, under `../with-dev-server-secrets.sh` like every apply
   here: the applier restarts only the containers whose manifest or files changed.
 - **A newer image under the same tag** (a republished SNAPSHOT) is a replacement of the image
-  and the containers built from it, which `redeploy.sh` does for Summit 42 and the license key
-  server; Kinotic's images move by tag instead. Every container's state is in host directories,
+  and the containers built from it, which `redeploy.sh` does for the license key server; Kinotic's images move by tag instead. Every container's state is in host directories,
   so it comes back with its data. By hand:
 
   ```bash

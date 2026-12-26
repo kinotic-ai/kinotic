@@ -7,6 +7,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.services.ApplicationScopedCrudService;
+import org.kinotic.management.api.model.PackageVersion;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.deployment.ProjectDependencies;
@@ -58,9 +59,25 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
     Future<List<RepositoryHost>> findRepositoryHosts();
 
     /**
+     * Lists the npm packages the project asks for, each with the newest version there is, to tell which are
+     * behind. Reads the {@code dependencies}, {@code devDependencies} and {@code catalog} of every
+     * {@code package.json} on the default branch of the project's repository. A package of the project's own, or
+     * one asked for by anything but a version or a range starting at one, is left out. The newest version of a
+     * {@code @kinotic-ai} package is the one this server gives a new project, and that of any other package is the
+     * latest one npm offers. The {@code @kinotic-ai} packages the project does not ask for come last, with neither a
+     * path nor a requested version, for the version to add one at.
+     *
+     * @param projectId id of the project whose packages to list
+     */
+    @McpTool(readOnlyHint = true, openWorldHint = true)
+    Future<List<PackageVersion>> findPackageVersions(String projectId);
+
+    /**
      * Looks up projects in the current participant's organization whose backing GitHub repo
      * has the given {@code owner/repo} full name. Returns the empty list when no project in
      * that organization is backed by the repo.
+     *
+     * @param repoFullName the repository's full name, {@code owner/repo}
      */
     @McpTool(title = "Find by GitHub Repo")
     Future<List<Project>> findByRepoFullName(String repoFullName);

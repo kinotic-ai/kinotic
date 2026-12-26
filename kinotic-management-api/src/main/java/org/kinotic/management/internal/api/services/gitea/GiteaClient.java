@@ -15,13 +15,24 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.management.api.config.GiteaProperties;
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
+import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -50,6 +61,8 @@ public class GiteaClient {
     private static final String ALL_BRANCHES = "**";
     private static final String ALL_TAGS = "*";
     private static final int REPOSITORY_PAGE_SIZE = 50;
+    // the most pages of a tree that are read, each of as many entries as Gitea is set to answer with
+    private static final int MAX_TREE_PAGES = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Vertx vertx;
@@ -197,34 +210,165 @@ public class GiteaClient {
                         .map(v -> response.bodyAsJsonObject().getBoolean("empty", false)));
     }
 
-    /** Commits {@code files}, Gitea's file operations, to {@code branch} of the repository in one commit. */
-    public Future<Void> changeFiles(String fullName, String branch, String message, JsonArray files) {
-        JsonObject body = new JsonObject().put("branch", branch).put("message", message).put("files", files);
-        return send(HttpMethod.POST, "/repos/" + fullName + "/contents", body)
-                .compose(response -> expect(response, "commit to " + fullName, 201));
+    /** The files of the repository as they are at the commit, in every directory. */
+    public Future<GitTree> findFiles(String fullName, String commitSha) {
+        Map<String, JsonObject> blobs = new LinkedHashMap<>();
+        return findBlobs(fullName, commitSha, 1, blobs)
+                .map(truncated -> new GitTree(List.copyOf(blobs.keySet()), truncated));
     }
 
-    /** Gives the repository a push webhook delivering to {@code url}, signed with {@code secret}, when it has none. */
-    public Future<Void> ensurePushWebhook(String fullName, String url, String secret) {
-        return send(HttpMethod.GET, "/repos/" + fullName + "/hooks", null).compose(found -> {
-            Future<Void> ret;
-            boolean exists = found.statusCode() == 200
-                    && found.bodyAsJsonArray().stream()
-                            .map(JsonObject.class::cast)
-                            .anyMatch(hook -> url.equals(hook.getJsonObject("config", new JsonObject()).getString("url")));
-            if (exists) {
-                ret = Future.succeededFuture();
+    /** The SHA of the commit {@code branch} of the repository is at. */
+    public Future<String> findHead(String fullName, String branch) {
+        return send(HttpMethod.GET, "/repos/" + fullName + "/branches/" + RepoTreePath.toUrlPath(branch), null)
+                .compose(response -> expect(response, "find the branch " + branch + " of " + fullName, 200)
+                        .map(v -> response.bodyAsJsonObject().getJsonObject("commit").getString("id")));
+    }
+
+    // puts the tree entry of every file of the commit into blobs by the file's path, and answers whether Gitea holds
+    // more files than it listed; it pages a tree, and says on each page whether more follow
+    private Future<Boolean> findBlobs(String fullName, String commitId, int page, Map<String, JsonObject> blobs) {
+        return send(HttpMethod.GET, "/repos/" + fullName + "/git/trees/" + commitId + "?recursive=true&page=" + page, null)
+                .compose(response -> expect(response, "list the files of " + fullName, 200).compose(v -> {
+                    JsonObject tree = response.bodyAsJsonObject();
+                    JsonArray entries = tree.getJsonArray("tree", new JsonArray());
+                    entries.stream()
+                           .map(JsonObject.class::cast)
+                           .filter(entry -> "blob".equals(entry.getString("type")))
+                           .forEach(entry -> blobs.put(entry.getString("path"), entry));
+                    boolean more = tree.getBoolean("truncated", false);
+                    return more && !entries.isEmpty() && page < MAX_TREE_PAGES
+                            ? findBlobs(fullName, commitId, page + 1, blobs)
+                            : Future.succeededFuture(more);
+                }));
+    }
+
+    /**
+     * The content, as text, of the file at {@code path} of the repository as it is at {@code ref}, a branch or a
+     * commit's SHA; null when it has no file there.
+     *
+     * @throws IllegalArgumentException when the path resolves outside the repository's root
+     */
+    public Future<String> findFile(String fullName, String ref, String path) {
+        String uri = "/repos/" + fullName + "/raw/" + RepoTreePath.toUrlPath(path) + "?ref=" + URLEncoder.encode(ref, StandardCharsets.UTF_8);
+        return send(HttpMethod.GET, uri, null).compose(response -> {
+            Future<String> ret;
+            if (response.statusCode() == 404) {
+                ret = Future.succeededFuture(null);
             } else {
-                JsonObject body = new JsonObject()
-                        .put("type", "gitea")
-                        .put("active", true)
-                        .put("events", new JsonArray().add("push"))
-                        .put("config", new JsonObject().put("url", url).put("content_type", "json").put("secret", secret));
-                ret = send(HttpMethod.POST, "/repos/" + fullName + "/hooks", body)
-                        .compose(response -> expect(response, "add the webhook of " + fullName, 201));
+                ret = expect(response, "read " + path + " of " + fullName, 200).map(v -> response.bodyAsString());
             }
             return ret;
         });
+    }
+
+    /** The latest commits of {@code branch} of the repository, the newest first and at most {@code limit} of them. */
+    public Future<List<GitCommit>> findCommits(String fullName, String branch, int limit) {
+        String uri = "/repos/" + fullName + "/commits?sha=" + URLEncoder.encode(branch, StandardCharsets.UTF_8)
+                     + "&limit=" + limit + "&stat=false&verification=false";
+        return send(HttpMethod.GET, uri, null)
+                .compose(response -> expect(response, "list the commits of " + fullName, 200)
+                        .map(v -> response.bodyAsJsonArray().stream().map(JsonObject.class::cast).map(GitCommit::of).toList()));
+    }
+
+    /** What the commit {@code commitSha} of the repository changed in its parent, as a unified diff. */
+    public Future<String> findCommitDiff(String fullName, String commitSha) {
+        String uri = "/repos/" + fullName + "/git/commits/" + URLEncoder.encode(commitSha, StandardCharsets.UTF_8) + ".diff";
+        return send(HttpMethod.GET, uri, null)
+                .compose(response -> expect(response, "read the commit " + commitSha + " of " + fullName, 200)
+                        .map(v -> response.bodyAsString()));
+    }
+
+    /**
+     * Commits {@code files}, Gitea's file operations, to {@code branch} of the repository in one commit.
+     *
+     * @return the new commit's SHA
+     */
+    public Future<String> changeFiles(String fullName, String branch, String message, JsonArray files) {
+        JsonObject body = new JsonObject().put("branch", branch).put("message", message).put("files", files);
+        return send(HttpMethod.POST, "/repos/" + fullName + "/contents", body)
+                .compose(response -> expect(response, "commit to " + fullName, 201)
+                        .map(v -> response.bodyAsJsonObject().getJsonObject("commit").getString("sha")));
+    }
+
+    /**
+     * Commits {@code files} to {@code branch} of the repository in one commit, as changes to the repository as it
+     * was at the commit {@code parentSha}. Fails when the branch has since changed a file the commit writes or
+     * deletes. Deleting a file the commit does not hold changes nothing.
+     *
+     * @return the new commit's SHA
+     * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     * @throws IllegalStateException    when a file to write is a symbolic link
+     */
+    public Future<String> commitFiles(String fullName, String branch, String parentSha, String message, List<GitFile> files) {
+        Map<String, JsonObject> blobs = new HashMap<>();
+        return findBlobs(fullName, parentSha, 1, blobs).compose(truncated -> {
+            // Gitea changes or deletes a file only when told the blob it replaces, and refuses when the branch holds
+            // another blob there, so naming the parent's blobs fails a commit whose files the branch has changed
+            Validate.validState(!truncated, "%s holds more files than Gitea lists, so a commit cannot name the files it replaces", fullName);
+            JsonArray operations = new JsonArray();
+            for (GitFile file : files) {
+                String path = RepoTreePath.toRepoPath(file.path());
+                JsonObject entry = blobs.get(path);
+                String blob = entry != null ? entry.getString("sha") : null;
+                JsonObject operation = new JsonObject().put("path", path);
+                if (file.content() != null) {
+                    RepoTreePath.requireWritable(path, entry != null ? entry.getString("mode") : null);
+                    operation.put("content", Base64.getEncoder().encodeToString(file.content().getBytes(StandardCharsets.UTF_8)));
+                    operations.add(blob != null ? operation.put("operation", "update").put("sha", blob)
+                                                : operation.put("operation", "create"));
+                } else if (blob != null) {
+                    operations.add(operation.put("operation", "delete").put("sha", blob));
+                }
+            }
+            return changeFiles(fullName, branch, message, operations);
+        });
+    }
+
+    /**
+     * Gives the repository a push webhook delivering to {@code url}, signed with {@code secret}. A webhook delivering
+     * to the same address under another query is replaced by it.
+     */
+    public Future<Void> ensurePushWebhook(String fullName, String url, String secret) {
+        return send(HttpMethod.GET, "/repos/" + fullName + "/hooks", null).compose(found -> {
+            JsonObject hook = found.statusCode() == 200
+                    ? found.bodyAsJsonArray().stream()
+                           .map(JsonObject.class::cast)
+                           .filter(candidate -> withoutQuery(url).equals(withoutQuery(hookUrl(candidate))))
+                           .findFirst()
+                           .orElse(null)
+                    : null;
+            Future<Void> ret;
+            if (hook == null) {
+                ret = addPushWebhook(fullName, url, secret);
+            } else if (url.equals(hookUrl(hook))) {
+                ret = Future.succeededFuture();
+            } else {
+                // Replaced, not edited: Gitea's hook edit keeps the old secret
+                ret = send(HttpMethod.DELETE, "/repos/" + fullName + "/hooks/" + hook.getLong("id"), null)
+                        .compose(response -> expect(response, "remove the old webhook of " + fullName, 204, 404))
+                        .compose(v -> addPushWebhook(fullName, url, secret));
+            }
+            return ret;
+        });
+    }
+
+    private Future<Void> addPushWebhook(String fullName, String url, String secret) {
+        JsonObject body = new JsonObject()
+                .put("type", "gitea")
+                .put("active", true)
+                .put("events", new JsonArray().add("push"))
+                .put("config", new JsonObject().put("url", url).put("content_type", "json").put("secret", secret));
+        return send(HttpMethod.POST, "/repos/" + fullName + "/hooks", body)
+                .compose(response -> expect(response, "add the webhook of " + fullName, 201));
+    }
+
+    private static String hookUrl(JsonObject hook) {
+        return hook.getJsonObject("config", new JsonObject()).getString("url", "");
+    }
+
+    private static String withoutQuery(String url) {
+        int query = url.indexOf('?');
+        return query >= 0 ? url.substring(0, query) : url;
     }
 
     /**

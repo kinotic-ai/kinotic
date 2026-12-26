@@ -18,7 +18,11 @@ import org.kinotic.idl.api.annotations.McpTool;
 @McpTool
 public interface OwnedPasswordConfigurationService {
 
-    /** The organization's configurations, of every scope and enabled or not, a page at a time. */
+    /**
+     * The organization's configurations, of every scope and enabled or not, a page at a time.
+     *
+     * @param pageable the page to return
+     */
     Future<Page<PasswordConfiguration>> findAll(Pageable pageable);
 
     /**
@@ -31,6 +35,8 @@ public interface OwnedPasswordConfigurationService {
      * Disabling the organization's own configuration fails, naming the members it would lock out, while an enabled
      * member holds a password and no identity of a provider the organization's login offers.
      *
+     * @param configuration the configuration, with whether it is {@code enabled}, {@code createUserOnSignIn}, and the
+     *                      {@code applicationId} and {@code tenantId} of its scope
      * @return the configuration as saved, with its id
      */
     Future<PasswordConfiguration> save(PasswordConfiguration configuration);
@@ -38,6 +44,8 @@ public interface OwnedPasswordConfigurationService {
     /**
      * Deletes the organization's configuration {@code id}, so its scope's login takes no password, refused as disabling
      * it is by {@link #save}; nothing happens for an id the organization has no configuration by.
+     *
+     * @param id the configuration's id
      */
     Future<Void> deleteById(String id);
 

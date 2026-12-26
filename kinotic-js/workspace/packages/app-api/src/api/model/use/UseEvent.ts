@@ -10,7 +10,7 @@ export interface UseEvent {
     type: UseEventType
 
     /**
-     * The reply chunk, status line or error message, or null for APPROVAL_REQUIRED and VIEW.
+     * The reply chunk, status line, error message or the address of a PREVIEW, or null for APPROVAL_REQUIRED and VIEW.
      */
     text: string | null
 

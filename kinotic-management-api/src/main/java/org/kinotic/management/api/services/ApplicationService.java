@@ -9,6 +9,7 @@ import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
 import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.services.OrganizationScopedCrudService;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.idl.api.annotations.McpTool;
 
 import java.util.List;
@@ -30,7 +31,8 @@ import java.util.List;
  * that have ended, which leaves the run of the delete as its record. The delete completes when
  * the job does and fails with the job's failure. A job that fails after it marked the application leaves it
  * marked, with whatever the job had not yet deleted; deleting it again continues. A delete made while the
- * job runs for the application is refused.
+ * job runs for the application is refused. {@link #startDelete} starts the same job and answers with its run
+ * while it executes.
  */
 @Publish
 @McpTool
@@ -41,11 +43,12 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      * The organization id is derived from the authenticated participant.
      * @param name the name of the application to create
      * @param description the description of the application to create
-     * @param tenantManagement who creates and administers the application's tenants, or null for
-     *                         {@link TenantManagement#TENANT_ADMINISTRATORS}. {@code SYSTEM} applies
-     *                         to users created while it is in force, so it is chosen before the
-     *                         application has users; it is the one under which new people may sign up
-     *                         at the application's own login
+     * @param tenantManagement who creates and administers the application's tenants. {@code SYSTEM}
+     *                         gives every user a tenant of their own, and is the one under which new
+     *                         people may sign up at the application's own login;
+     *                         {@code TENANT_ADMINISTRATORS} leaves tenants to the organization and to
+     *                         customers signing up. {@code SYSTEM} applies to users created while it is
+     *                         in force, so it is chosen before the application has users
      * @return {@link Future} emitting the created application, or the existing
      *         application whose id matches the slugified name
      */
@@ -101,5 +104,16 @@ public interface ApplicationService extends OrganizationScopedCrudService<Applic
      *         application in the caller's organization, or Kinotic holds no registration with {@code provider}
      */
     Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp);
+
+    /**
+     * Starts the job that deletes the application, as {@link #deleteById} does, and answers once the run and its
+     * tasks are recorded, while the job executes. The run is followed through {@link JobMonitoringService}, and its
+     * outcome is the delete's.
+     *
+     * @param id the id of the application to delete
+     * @return the run deleting the application, or null when the caller's organization has no application with the
+     *         id; fails while a run is deleting the application
+     */
+    Future<JobRun> startDelete(String id);
 
 }

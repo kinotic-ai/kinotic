@@ -17,6 +17,7 @@ import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
@@ -151,7 +152,7 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (observed != null && observed.phase() == DeploymentStatusType.DEPLOYING) {
             ret = followRun(current).map(Requeue.NONE);
-        } else if (state.getObservedGeneration() >= state.getGeneration()) {
+        } else if (state.isIntentAnswered()) {
             // deployed, or failed and waiting for the next push: a build that failed is not retried
             ret = Future.succeededFuture(Requeue.NONE);
         } else {
@@ -234,9 +235,22 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
         // The job starts when its events are subscribed, so the DEPLOYING record is in place before
         // any task runs. The run is recorded before its first event, so the worker's next call for
         // this record, which waits for this one to return, finds the run.
+        // A failure to record leaves the run unstarted, and the worker's next call deploys again.
         return recordDeploying(existing, jobRunId, generation)
                 .compose(v -> Future.fromCompletionStage(handle.getEvents().next().toFuture(), vertx.getOrCreateContext()))
-                .mapEmpty();
+                .compose(v -> recordFirstDeployed(project, existing, commitSha));
+    }
+
+    // The starter template is deployed like any commit, but is not yet something the organization built
+    private Future<Void> recordFirstDeployed(Project project, ProjectDeployment existing, String commitSha) {
+        return existing.getFirstDeployed() != null || project.isStarterCommit(commitSha)
+                ? Future.succeededFuture()
+                : projectDeploymentRepository.recordFirstDeployed(project.getId(), project.getOrganizationId(), new Date())
+                                             // the date is only reported on, and the project's next deployment records it instead
+                                             .recover(err -> {
+                                                 log.warn("Could not record the first deployment of project {}", project.getId(), err);
+                                                 return Future.succeededFuture();
+                                             });
     }
 
     /**
@@ -268,14 +282,9 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                                         : deleteRemains(current));
                     } else {
                         // asked once each; a child whose removal was already asked for keeps its request
-                        Future<Void> asked = Future.succeededFuture();
-                        for (MicroserviceDeployment microservice : microservices) {
-                            asked = asked.compose(v -> microserviceDeploymentRepository.requestDeletion(microservice.getId(), source));
-                        }
-                        for (UiDeployment ui : uis) {
-                            asked = asked.compose(v -> uiDeploymentRepository.requestDeletion(ui.getId(), source));
-                        }
-                        ret = asked.map(Requeue.after(CHILDREN_WAIT));
+                        ret = FutureUtil.forEachSequentially(microservices, microservice -> microserviceDeploymentRepository.requestDeletion(microservice.getId(), source))
+                                .compose(v -> FutureUtil.forEachSequentially(uis, ui -> uiDeploymentRepository.requestDeletion(ui.getId(), source)))
+                                .map(Requeue.after(CHILDREN_WAIT));
                     }
                     return ret;
                 });

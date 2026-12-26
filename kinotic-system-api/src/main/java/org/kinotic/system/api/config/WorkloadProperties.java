@@ -19,6 +19,6 @@ public class WorkloadProperties {
      * How long (in days) the record of a run that has ended is kept, with its logs, before the
      * cleanup deletes it.
      */
-    private int retentionDays = 30;
+    private int retentionDays = 7;
 
 }

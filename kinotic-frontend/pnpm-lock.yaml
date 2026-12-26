@@ -165,8 +165,8 @@ settings:
 catalogs:
   default:
     '@kinotic-ai/app-api':
-      specifier: ^5.0.0-beta.11
-      version: 5.0.0-beta.11
+      specifier: ^5.0.0-beta.14
+      version: 5.0.0-beta.14
     '@kinotic-ai/core':
       specifier: ^5.0.0-beta.32
       version: 5.0.0-beta.32
@@ -174,14 +174,14 @@ catalogs:
       specifier: ^5.0.0-beta.6
       version: 5.0.0-beta.6
     '@kinotic-ai/management-api':
-      specifier: ^5.0.0-beta.94
-      version: 5.0.0-beta.94
+      specifier: ^5.0.0-beta.99
+      version: 5.0.0-beta.99
     '@kinotic-ai/persistence':
       specifier: ^5.0.0-beta.23
       version: 5.0.0-beta.23
     '@kinotic-ai/system-api':
-      specifier: ^5.0.0-beta.66
-      version: 5.0.0-beta.66
+      specifier: ^5.0.0-beta.77
+      version: 5.0.0-beta.77
     '@vitejs/plugin-vue':
       specifier: ^6.0.8
       version: 6.0.8
@@ -218,7 +218,7 @@ importers:
         version: 2.2.0(vue@3.5.47(typescript@5.8.3))
       '@kinotic-ai/app-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.11(@kinotic-ai/core@5.0.0-beta.32)
+        version: 5.0.0-beta.14(@kinotic-ai/core@5.0.0-beta.32)
       '@kinotic-ai/core':
         specifier: 'catalog:'
         version: 5.0.0-beta.32
@@ -230,7 +230,7 @@ importers:
         version: 5.0.0-beta.6
       '@kinotic-ai/management-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/persistence':
         specifier: 'catalog:'
         version: 5.0.0-beta.23(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -343,6 +343,9 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.0
         version: 5.3.0
+      '@kinotic-ai/app-api':
+        specifier: 'catalog:'
+        version: 5.0.0-beta.14(@kinotic-ai/core@5.0.0-beta.32)
       '@kinotic-ai/core':
         specifier: 'catalog:'
         version: 5.0.0-beta.32
@@ -351,10 +354,10 @@ importers:
         version: link:../../packages/common
       '@kinotic-ai/management-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@kinotic-ai/system-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.66(@kinotic-ai/core@5.0.0-beta.32)(@kinotic-ai/management-api@5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))
+        version: 5.0.0-beta.77(@kinotic-ai/core@5.0.0-beta.32)(@kinotic-ai/management-api@5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))
       '@lucide/vue':
         specifier: ^1.48.0
         version: 1.48.0(vue@3.5.47(typescript@5.8.3))
@@ -446,7 +449,7 @@ importers:
         version: 5.0.0-beta.32
       '@kinotic-ai/management-api':
         specifier: 'catalog:'
-        version: 5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
+        version: 5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
       '@vitejs/plugin-vue':
         specifier: 'catalog:'
         version: 6.0.8(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))(vue@3.5.47(typescript@5.8.3))
@@ -569,8 +572,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kinotic-ai/app-api@5.0.0-beta.11':
-    resolution: {integrity: sha512-8hQyk80lHbp3lNEVv2QXb+8uIR21B+UPitOU88bZh0FUm4zWu9QYB0WA7+bgg1UySXD7AttWmfMuA61Xnrz+ww==}
+  '@kinotic-ai/app-api@5.0.0-beta.14':
+    resolution: {integrity: sha512-0/F+IynzxwdfP5agSngYd09eTIPSb7FfXcfKCeJG7ZmTpzhXEAqrwxHE3kwJ2jFap3+X+JWlMrOyMXFsSq6nsw==}
     peerDependencies:
       '@kinotic-ai/core': ^5.0.0-beta.32
 
@@ -580,8 +583,8 @@ packages:
   '@kinotic-ai/idl@5.0.0-beta.6':
     resolution: {integrity: sha512-GemJ94ptLbrZ642NEqqd7sWVkSyH1ybTGU2WKeiVhvHYDwARt3DKLA/MOcxls6QsafFRisJUl0irGgHC9huQpA==}
 
-  '@kinotic-ai/management-api@5.0.0-beta.94':
-    resolution: {integrity: sha512-1JWS/HsjrZUUQmyC8q2sZm84Ca5Ktmk1P8iHWmoHsX/D5KlIymOhwxhYSooiVcQ9Zz2EN++iUoXWE6Aroz7Pag==}
+  '@kinotic-ai/management-api@5.0.0-beta.99':
+    resolution: {integrity: sha512-8MwIgj6J+IEBwtFFjJNUvGt/BTCmxn4/5gfeSOG+M97mKS7VvU3rGufLsdkaTuZuRd4FT86N1vGDNCYLYRqJUg==}
     peerDependencies:
       '@kinotic-ai/core': ^5.0.0-beta.32
 
@@ -597,11 +600,11 @@ packages:
       vite:
         optional: true
 
-  '@kinotic-ai/system-api@5.0.0-beta.66':
-    resolution: {integrity: sha512-1VPPIKYn3aYjHW9DN8wo/5+hba1zuVWP+7PXSBKYcKeeyn7YmEq4d9HwT8eY+qpc8LFVPsi9dR6cUEDhbdBclA==}
+  '@kinotic-ai/system-api@5.0.0-beta.77':
+    resolution: {integrity: sha512-3vLTDChjF9pdSW+1ZRgS4DH6XS3jdfHSGbKfyLshm9juczwk6WXsAW8H8QFjXCD7Pwyzm9DjofKsbxiujfKk/Q==}
     peerDependencies:
       '@kinotic-ai/core': ^5.0.0-beta.32
-      '@kinotic-ai/management-api': ^5.0.0-beta.94
+      '@kinotic-ai/management-api': ^5.0.0-beta.99
 
   '@lucide/vue@1.48.0':
     resolution: {integrity: sha512-3/Nwx/RsqQ4ZrrSML1GNsSWCSDyLnBgoF/eEr1q9G6iZymn3+WKtzIj7Dbc/Nxrt9WOPuGrJ58S+CBiamK+36w==}
@@ -1937,7 +1940,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@kinotic-ai/app-api@5.0.0-beta.11(@kinotic-ai/core@5.0.0-beta.32)':
+  '@kinotic-ai/app-api@5.0.0-beta.14(@kinotic-ai/core@5.0.0-beta.32)':
     dependencies:
       '@kinotic-ai/core': 5.0.0-beta.32
       rxjs: 7.8.2
@@ -1962,9 +1965,9 @@ snapshots:
 
   '@kinotic-ai/idl@5.0.0-beta.6': {}
 
-  '@kinotic-ai/management-api@5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
+  '@kinotic-ai/management-api@5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))':
     dependencies:
-      '@kinotic-ai/app-api': 5.0.0-beta.11(@kinotic-ai/core@5.0.0-beta.32)
+      '@kinotic-ai/app-api': 5.0.0-beta.14(@kinotic-ai/core@5.0.0-beta.32)
       '@kinotic-ai/core': 5.0.0-beta.32
       '@kinotic-ai/idl': 5.0.0-beta.6
       '@kinotic-ai/persistence': 5.0.0-beta.23(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
@@ -1982,10 +1985,11 @@ snapshots:
       typescript: 5.8.3
       vite: 8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)
 
-  '@kinotic-ai/system-api@5.0.0-beta.66(@kinotic-ai/core@5.0.0-beta.32)(@kinotic-ai/management-api@5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))':
+  '@kinotic-ai/system-api@5.0.0-beta.77(@kinotic-ai/core@5.0.0-beta.32)(@kinotic-ai/management-api@5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0)))':
     dependencies:
+      '@kinotic-ai/app-api': 5.0.0-beta.14(@kinotic-ai/core@5.0.0-beta.32)
       '@kinotic-ai/core': 5.0.0-beta.32
-      '@kinotic-ai/management-api': 5.0.0-beta.94(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
+      '@kinotic-ai/management-api': 5.0.0-beta.99(@kinotic-ai/core@5.0.0-beta.32)(typescript@5.8.3)(vite@8.3.8(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.0))
 
   '@lucide/vue@1.48.0(vue@3.5.47(typescript@5.8.3))':
     dependencies:

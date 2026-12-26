@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -54,6 +55,12 @@ public class StubVmManager implements VmManager {
 
     /** When set, every start fails the way the node reports it, with this failure, instead of starting. */
     public volatile WorkloadFailure failStartWith;
+
+    /** Runs once the node has reported a start RUNNING; the pass that made the start waits for it. */
+    public volatile Function<Workload, Future<Void>> onStart;
+
+    /** While set, the node leaves the workloads it is asked to stop running. */
+    public volatile boolean holdStops;
 
     /** How many times the server asked the node to reconcile. */
     public final AtomicInteger nudges = new AtomicInteger();
@@ -128,7 +135,9 @@ public class StubVmManager implements VmManager {
     private Future<Void> stop(Workload assigned) {
         Workload run = held.get(assigned.getId());
         Future<Void> ret;
-        if (run != null && run.getStatus().isOpen()) {
+        if (holdStops) {
+            ret = Future.succeededFuture();
+        } else if (run != null && run.getStatus().isOpen()) {
             stopped.add(assigned.getId());
             reached.countDown();
             run.setStatus(WorkloadStatus.STOPPED).setExitCode(0);
@@ -162,7 +171,8 @@ public class StubVmManager implements VmManager {
                             if (issued.succeeded()) {
                                 issuedSecrets.put(assigned.getId(), issued.result());
                                 assigned.setStatus(WorkloadStatus.RUNNING);
-                                reported = report(assigned.getId(), WorkloadStatus.RUNNING, null, null, assigned.getRestartCount());
+                                reported = report(assigned.getId(), WorkloadStatus.RUNNING, null, null, assigned.getRestartCount())
+                                        .compose(v -> onStart == null ? Future.succeededFuture() : onStart.apply(assigned));
                             } else {
                                 // the node records a start whose secrets were refused as a refused start
                                 WorkloadFailure refused = new WorkloadFailure(WorkloadFailureType.START_REFUSED, issued.cause().getMessage());

@@ -80,9 +80,11 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             """;
 
     // A workload ends once: one that has ended keeps its outcome and the script declines, so the caller
-    // that returns the workload's room to its node does so exactly once
+    // that returns the workload's room to its node does so exactly once. The end of a run its node has
+    // started again since is declined too, for the workload runs on
     private static final String END_RUN = WatchedStateRepository.STATE_FUNCTIONS + """
-            if (params.terminal.contains(ctx._source.status)) {
+            int recorded = ctx._source.restartCount == null ? 0 : ctx._source.restartCount;
+            if (params.terminal.contains(ctx._source.status) || (params.restartCount != null && params.restartCount < recorded)) {
                 ctx.op = 'noop';
             } else {
             """ + RECORD_RUN + """
@@ -209,6 +211,14 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
+     * The workloads whose run failed, oldest first.
+     */
+    public Future<Page<Workload>> findFailed(Pageable pageable) {
+        return findAll(pageable, b -> b.query(termFilter("status", WorkloadStatus.FAILED.name()))
+                                       .sort(so -> so.field(f -> f.field("updated").order(SortOrder.Asc))));
+    }
+
+    /**
      * The workloads made by the given record whose run has ended.
      */
     public Future<Page<Workload>> findEndedFor(WatchedParent parent, Pageable pageable) {
@@ -253,13 +263,13 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
 
     /**
      * Records the end of the workload, its terminal status, exit code and failure, and enters the
-     * change in the ledger; a workload that has already ended keeps its outcome. Visible to search on
-     * completion.
+     * change in the ledger; a workload that has already ended keeps its outcome, and one whose recorded
+     * run is later than the given one runs on. Visible to search on completion.
      *
      * @param workloadId the workload that ended
      * @param run        what to record of its last run, with a terminal status
      * @param source     what caused it, for the ledger
-     * @return true when this write ended the workload, false when it had ended already
+     * @return true when this write ended the workload, false when it had ended already or runs a later run
      */
     public Future<Boolean> endRunSync(String workloadId, WorkloadRun run, String source) {
         return runScript(workloadId, END_RUN, run, source);
@@ -269,7 +279,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      * Records why the workload's run failed, replacing an earlier report, leaving every other field as
      * it is.
      * @param workloadId the workload that failed
-     * @param reason     why, as the workload reported it
+     * @param reason     why it failed
      */
     public Future<Void> recordFailureReason(String workloadId, String reason) {
         Validate.notBlank(workloadId, "workloadId cannot be blank");
@@ -318,10 +328,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             ret.append(" with exit code ").append(run.exitCode());
         }
         if (run.failure() != null) {
-            ret.append(": ").append(run.failure().type().getDescription());
-            if (run.failure().message() != null) {
-                ret.append(": ").append(run.failure().message());
-            }
+            ret.append(": ").append(run.failure().describe());
         }
         if (run.restartAt() != null) {
             ret.append("; started again at ").append(run.restartAt().toInstant());

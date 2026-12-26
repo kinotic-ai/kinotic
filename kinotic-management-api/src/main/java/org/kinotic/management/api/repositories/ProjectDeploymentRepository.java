@@ -190,6 +190,16 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
     }
 
     /**
+     * Records when the project's first deployment of its own code began, leaving every other field as it is.
+     */
+    public Future<Void> recordFirstDeployed(String projectId, String orgId, Date firstDeployed) {
+        Validate.notNull(firstDeployed, "firstDeployed cannot be null");
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("firstDeployed", firstDeployed);
+        return partial(projectId, orgId, fields);
+    }
+
+    /**
      * Records where a deployment run put the project and the workloads it ran, leaving every other
      * field as it is.
      */

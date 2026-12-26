@@ -358,6 +358,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
         // a stop the node has not carried out yet leaves the record STOPPING
         Workload deployed = deployAndPass(newWorkload());
+        vmManager.holdStops = true;
         call(() -> orchestration.stopWorkload(deployed.getId()));
         silentFor(Duration.ofSeconds(10));
 
@@ -398,11 +399,13 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void aStopIsIntentTheNodeCarriesOut() throws Exception {
         Workload deployed = deployAndPass(newWorkload());
 
+        vmManager.holdStops = true;
         call(() -> orchestration.stopWorkload(deployed.getId()));
 
         assertEquals(WorkloadStatus.STOPPING, workload(deployed.getId()).getStatus());
         assertEquals(3, node().getFreeCpus(), "the VM holds its room until the node has stopped it");
 
+        vmManager.holdStops = false;
         await(vmManager.pass());
 
         assertEquals(List.of(deployed.getId()), vmManager.stopped);
@@ -413,6 +416,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void aReportOfAnyStatusButAnEndLeavesAStopInPlace() throws Exception {
         Workload deployed = deployAndPass(newWorkload());
+        vmManager.holdStops = true;
         call(() -> orchestration.stopWorkload(deployed.getId()));
 
         // the node took a snapshot, or scheduled a restart, before it read the stop
@@ -616,8 +620,8 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void workloadThatFailsToStartReleasesItsRoom() throws Exception {
-        vmManager.failStartWith = new WorkloadFailure(WorkloadFailureType.START_REFUSED, "image not found");
+    public void workloadThatFailsToStartRecordsWhyAndReleasesItsRoom() throws Exception {
+        vmManager.failStartWith = new WorkloadFailure(WorkloadFailureType.IMAGE_PULL, "image not found");
 
         Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
         awaitStarted(vmManager);
@@ -626,26 +630,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.FAILED, stored.getStatus());
         assertEquals(4, node().getFreeCpus());
         assertEquals(10240, node().getFreeDiskMb());
-        // the server records the node's refusal in the node's own words
-        assertEquals(WorkloadFailureType.START_REFUSED, stored.getFailure().type());
-        assertTrue(stored.getFailure().message().contains("image not found"), stored.getFailure().message());
-    }
-
-    @Test
-    public void theNodesReportSaysMorePreciselyWhyAStartFailed() throws Exception {
-        vmManager.failStartWith = new WorkloadFailure(WorkloadFailureType.START_REFUSED, "pull access denied for acme/api");
-        Workload refused = deployAndPass(newWorkload());
-        assertEquals(WorkloadFailureType.START_REFUSED, workload(refused.getId()).getFailure().type());
-
-        // the node knows which step of the start failed, and reports the run with it
-        WorkloadFailure pull = new WorkloadFailure(WorkloadFailureType.IMAGE_PULL, "pull access denied for acme/api");
-        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
-                statusReport(refused.getId(), WorkloadStatus.FAILED, null, System.currentTimeMillis()).setFailure(pull)))));
-
-        Workload reported = workload(refused.getId());
-        assertEquals(WorkloadStatus.FAILED, reported.getStatus());
-        assertEquals(pull, reported.getFailure());
-        assertEquals(4, node().getFreeCpus(), "the report of a run already ended returns no room again");
+        assertEquals(vmManager.failStartWith, stored.getFailure(), "the record keeps the node's account of the failure");
     }
 
     @Test

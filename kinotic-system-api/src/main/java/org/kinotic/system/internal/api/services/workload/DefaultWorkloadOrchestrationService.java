@@ -2,11 +2,10 @@ package org.kinotic.system.internal.api.services.workload;
 
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import org.kinotic.core.api.utils.KinoticUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
-import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.management.api.model.alert.AlertType;
@@ -167,7 +166,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
         vmManagerProxy.reconcile(nodeId)
                       .onFailure(error -> {
                           log.debug("Node {} was not asked to reconcile, its next heartbeat does: {}", nodeId, error.getMessage());
-                          if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
+                          if (KinoticUtil.isServiceUnreachable(error)) {
                               nodeOrchestrationService.verifyNode(nodeId)
                                                       .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager",
                                                                                          nodeId, verifyError));

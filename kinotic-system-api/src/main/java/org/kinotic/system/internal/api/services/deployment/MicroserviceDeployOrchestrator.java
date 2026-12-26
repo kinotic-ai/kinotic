@@ -57,11 +57,11 @@ import java.util.stream.Stream;
  * of its node does, is replaced at once. The deployment answers its intent with what the workload
  * reports: deployed once it runs, failed with the reason and the time of the next start while its node
  * waits to start it again. A workload is assigned only once the project's node takes workloads, and
- * within five seconds of it doing so again. A workload on a node the platform cannot reach is left as it
- * is, since it may well be running, and the deployment says so. A deployment for which the commit
- * dropped the microservice has its workload stopped, and one whose removal was asked for is finalized:
- * its workload stopped and ended, the records and logs of its workloads deleted, its machine identity
- * removed, its record deleted.
+ * within five seconds of it doing so again. A workload on a node the system cannot reach is left as it
+ * is, since it may well be running, and the deployment says so. A deployment whose removal was asked
+ * for, or whose recorded intent says the commit dropped the microservice, is finalized: its workload
+ * stopped and ended, the records and logs of its workloads deleted, its machine identity removed, its
+ * record deleted.
  * <p>
  * It also issues the secrets of each start of a microservice's VM: the credentials of the microservice's
  * machine, rotated by every start.
@@ -113,7 +113,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         } else if (desired == null) {
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (desired.phase() == DeploymentStatusType.ORPHANED) {
-            ret = stopOrphan(current, desired);
+            // a release that kept the microservices a commit dropped wrote this intent
+            ret = microserviceDeploymentRepository.requestDeletion(current.getId(), "dropped by commit " + desired.commitSha())
+                                                  .map(Requeue.NONE);
         } else {
             ret = Future.all(workloadOf(current),
                              projectDeploymentRepository.findById(current.getProjectId(), current.getOrganizationId()))
@@ -144,20 +146,6 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                     }
                     return ret;
                 });
-    }
-
-    // The commit dropped the microservice, so its VM is stopped and nothing keeps the network policy
-    // it was started with; the record stays, and a later commit that brings the microservice back
-    // starts a fresh workload
-    private Future<Requeue> stopOrphan(MicroserviceDeployment current, DeploymentState desired) {
-        return workloadOf(current)
-                .compose(workload -> workload != null && workload.getStatus().isOpen()
-                        ? workloadOrchestrationService.stopWorkload(workload.getId())
-                        : Future.<Void>succeededFuture())
-                .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(), desired, current.getState().getGeneration(),
-                                                                              "orphaned by the commit"))
-                .compose(v -> clearFailing(current))
-                .map(Requeue.NONE);
     }
 
     private Future<Workload> workloadOf(MicroserviceDeployment deployment) {
@@ -246,7 +234,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
      */
     private Future<Requeue> answerFrom(MicroserviceDeployment current, DeploymentState desired, Workload workload) {
         ReconcileState<DeploymentState> state = current.getState();
-        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
+        boolean intentSeen = state.isIntentAnswered();
         Future<Requeue> ret;
         if (workload.getStatus() == WorkloadStatus.RUNNING) {
             DeploymentState deployed = new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha());
@@ -284,7 +272,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                     ? "The VM exited with code " + workload.getExitCode()
                     : "The VM is no longer running";
         } else {
-            ret = failure.type().getDescription() + (failure.message() != null ? ": " + failure.message() : "");
+            ret = failure.describe();
         }
         return ret;
     }
@@ -328,7 +316,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         String message = "Node " + nodeId + " is not taking workloads; the microservice starts once it is";
         ReconcileState<DeploymentState> state = current.getState();
         Future<Requeue> ret;
-        if (message.equals(current.getFailureMessage()) && state.getObservedGeneration() >= state.getGeneration()) {
+        if (message.equals(current.getFailureMessage()) && state.isIntentAnswered()) {
             ret = Future.succeededFuture(Requeue.after(NODE_WAIT));
         } else {
             ret = failIntent(current, desired, message).map(Requeue.after(NODE_WAIT));
@@ -339,7 +327,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     // The record answers the intent with what the microservice is, and why when it is not running as it should
     private Future<Requeue> answered(MicroserviceDeployment current, DeploymentState desired, DeploymentState observed, String failure) {
         ReconcileState<DeploymentState> state = current.getState();
-        boolean firstAnswer = state.getObservedGeneration() < state.getGeneration();
+        boolean firstAnswer = !state.isIntentAnswered();
         Future<Void> alerted;
         if (observed.phase() == DeploymentStatusType.FAILED) {
             alerted = raiseFailing(current, failure);
@@ -380,7 +368,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     /**
      * Stops the microservice's workload and waits for its node to stop it, unless the node is not
      * answering, then deletes the records and logs of its workloads, removes its machine identity, and
-     * deletes the record. A VM on a node the platform cannot reach is stopped by that node once it
+     * deletes the record. A VM on a node the system cannot reach is stopped by that node once it
      * answers again, and is cut off by the removal of its machine at its next reconnect.
      */
     private Future<Requeue> finalizeRemoval(MicroserviceDeployment current) {

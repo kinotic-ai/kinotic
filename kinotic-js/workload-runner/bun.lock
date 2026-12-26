@@ -6,8 +6,8 @@
       "name": "@kinotic-ai/workload-runner",
       "dependencies": {
         "@kinotic-ai/core": "^5.0.0-beta.32",
-        "@kinotic-ai/kinotic-cli": "5.2.0-beta.60",
-        "@kinotic-ai/management-api": "5.0.0-beta.94",
+        "@kinotic-ai/kinotic-cli": "5.2.0-beta.65",
+        "@kinotic-ai/management-api": "5.0.0-beta.99",
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/sdk-node": "^0.301.2",
       },
@@ -58,15 +58,15 @@
 
     "@js-sdsl/ordered-map": ["@js-sdsl/ordered-map@4.4.2", "", {}, "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="],
 
-    "@kinotic-ai/app-api": ["@kinotic-ai/app-api@5.0.0-beta.11", "", { "dependencies": { "rxjs": "^7.8.2" }, "peerDependencies": { "@kinotic-ai/core": "^5.0.0-beta.32" } }, "sha512-8hQyk80lHbp3lNEVv2QXb+8uIR21B+UPitOU88bZh0FUm4zWu9QYB0WA7+bgg1UySXD7AttWmfMuA61Xnrz+ww=="],
+    "@kinotic-ai/app-api": ["@kinotic-ai/app-api@5.0.0-beta.14", "", { "dependencies": { "rxjs": "^7.8.2" }, "peerDependencies": { "@kinotic-ai/core": "^5.0.0-beta.32" } }, "sha512-0/F+IynzxwdfP5agSngYd09eTIPSb7FfXcfKCeJG7ZmTpzhXEAqrwxHE3kwJ2jFap3+X+JWlMrOyMXFsSq6nsw=="],
 
     "@kinotic-ai/core": ["@kinotic-ai/core@5.0.0-beta.32", "", { "dependencies": { "@kinotic-ai/idl": "^5.0.0-beta.6", "@opentelemetry/api": "^1.9.1", "@opentelemetry/semantic-conventions": "^1.40.0", "@stomp/rx-stomp": "^2.4.0", "@stomp/stompjs": "^7.3.0", "debug": "^4.4.3", "p-tap": "^4.0.0", "rxjs": "^7.8.2", "typescript-optional": "3.0.0-alpha.3", "uuid": "^13.0.0", "ws": "^8.21.0" } }, "sha512-1cIbjRmuZgr4YVbxh9xuxbYJpxd/hhP+cUI/NtJeNVIcpZ5IMA66azOzVigft9GrhYVVl+5nnuGTvhjmcv2c5g=="],
 
     "@kinotic-ai/idl": ["@kinotic-ai/idl@5.0.0-beta.6", "", {}, "sha512-GemJ94ptLbrZ642NEqqd7sWVkSyH1ybTGU2WKeiVhvHYDwARt3DKLA/MOcxls6QsafFRisJUl0irGgHC9huQpA=="],
 
-    "@kinotic-ai/kinotic-cli": ["@kinotic-ai/kinotic-cli@5.2.0-beta.60", "", { "dependencies": { "@inquirer/prompts": "^8.5.2", "@kinotic-ai/app-api": "5.0.0-beta.11", "@kinotic-ai/core": "5.0.0-beta.32", "@kinotic-ai/idl": "5.0.0-beta.6", "@kinotic-ai/management-api": "5.0.0-beta.94", "@kinotic-ai/persistence": "5.0.0-beta.23", "@kinotic-ai/spawn": "5.0.0-beta.2", "@oclif/core": "^5.1.12", "c12": "^3.3.4", "chalk": "^5.6.2", "liquidjs": "10.28.0", "open": "^11.0.0", "p-timeout": "^7.0.1", "radash": "^12.1.1", "simple-git": "4.1.0", "ts-morph": "^28.0.0" }, "bin": { "kinotic": "bin/run.js" } }, "sha512-qY8q40ivuFU0O+/t7TTEieuN6nPkqQuQPxoGnNiKTueAEgR7ef8MdBLv16MLURiAP/UqrOUabDwNR60+ajZyJg=="],
+    "@kinotic-ai/kinotic-cli": ["@kinotic-ai/kinotic-cli@5.2.0-beta.65", "", { "dependencies": { "@inquirer/prompts": "^8.5.2", "@kinotic-ai/app-api": "5.0.0-beta.14", "@kinotic-ai/core": "5.0.0-beta.32", "@kinotic-ai/idl": "5.0.0-beta.6", "@kinotic-ai/management-api": "5.0.0-beta.99", "@kinotic-ai/persistence": "5.0.0-beta.23", "@kinotic-ai/spawn": "5.0.0-beta.2", "@oclif/core": "^5.1.12", "c12": "^3.3.4", "chalk": "^5.6.2", "liquidjs": "10.28.0", "open": "^11.0.0", "p-timeout": "^7.0.1", "radash": "^12.1.1", "simple-git": "4.1.0", "ts-morph": "^28.0.0" }, "bin": { "kinotic": "bin/run.js" } }, "sha512-RQs5cwgcaUGYeyeHelSEU0sCV7rz9mGSCCpMpNOTLW8wPa41PwszWvoyjxo/HJbQJRtyo5yD5dqO+pSjhCwO8g=="],
 
-    "@kinotic-ai/management-api": ["@kinotic-ai/management-api@5.0.0-beta.94", "", { "dependencies": { "@kinotic-ai/app-api": "5.0.0-beta.11", "@kinotic-ai/idl": "5.0.0-beta.6", "@kinotic-ai/persistence": "5.0.0-beta.23", "rxjs": "^7.8.2" }, "peerDependencies": { "@kinotic-ai/core": "^5.0.0-beta.32" } }, "sha512-1JWS/HsjrZUUQmyC8q2sZm84Ca5Ktmk1P8iHWmoHsX/D5KlIymOhwxhYSooiVcQ9Zz2EN++iUoXWE6Aroz7Pag=="],
+    "@kinotic-ai/management-api": ["@kinotic-ai/management-api@5.0.0-beta.99", "", { "dependencies": { "@kinotic-ai/app-api": "5.0.0-beta.14", "@kinotic-ai/idl": "5.0.0-beta.6", "@kinotic-ai/persistence": "5.0.0-beta.23", "rxjs": "^7.8.2" }, "peerDependencies": { "@kinotic-ai/core": "^5.0.0-beta.32" } }, "sha512-8MwIgj6J+IEBwtFFjJNUvGt/BTCmxn4/5gfeSOG+M97mKS7VvU3rGufLsdkaTuZuRd4FT86N1vGDNCYLYRqJUg=="],
 
     "@kinotic-ai/persistence": ["@kinotic-ai/persistence@5.0.0-beta.23", "", { "dependencies": { "@kinotic-ai/idl": "5.0.0-beta.6", "rxjs": "^7.8.2" }, "peerDependencies": { "@kinotic-ai/core": "^5.0.0-beta.32", "typescript": ">=5.0.0", "vite": ">=6.0.0" }, "optionalPeers": ["typescript", "vite"] }, "sha512-U45vkJZN+AFy3rg02T/WtXky2PB0aL3M3SXiJ9VdTu+ZIceYPA8VSFwelnKl43Z8I4gGohbLZmR8dZFfgA+uLQ=="],
 

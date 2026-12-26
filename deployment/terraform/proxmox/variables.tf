@@ -60,7 +60,7 @@ variable "private_network" {
 }
 
 variable "private_cidr" {
-  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, Summit 42 .24, the license key server .25 and its database .26"
+  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, the second copies .28 and .29, the license key server .25 and its database .26"
   type        = string
   default     = "10.10.0.0/24"
 }
@@ -130,12 +130,6 @@ variable "kinotic_version" {
   description = "The tag develop's builds of the three servers' images and kinotic-migration's move to; a stack with no release in releases runs it, and redeploy.sh resolves it to the build's own sha-<commit> tag"
   type        = string
   default     = "5.0.0-SNAPSHOT"
-}
-
-variable "summit42_version" {
-  description = "Tag of Summit 42's image, which production runs (the dev-server Azure root's settings)"
-  type        = string
-  default     = "0.1.0-SNAPSHOT"
 }
 
 variable "elasticsearch_version" {

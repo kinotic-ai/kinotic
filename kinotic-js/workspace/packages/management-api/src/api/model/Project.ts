@@ -82,6 +82,12 @@ export class Project implements Identifiable<string> {
     public deleting: boolean = false
 
     /**
+     * When the project was created, or null for one created before its creation time was kept. Set when the project
+     * is created; a value a caller saves is replaced.
+     */
+    public created: string | null = null
+
+    /**
      * The date and time the project was updated.
      */
     public updated: string | null = null

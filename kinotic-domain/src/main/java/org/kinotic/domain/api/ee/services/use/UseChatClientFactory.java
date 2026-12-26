@@ -3,6 +3,7 @@ package org.kinotic.domain.api.ee.services.use;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import okhttp3.Interceptor;
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.llm.LlmConfiguration;
 import org.kinotic.domain.internal.api.repositories.LlmApiKeyRepository;
 import org.kinotic.domain.internal.api.repositories.LlmConfigurationRepository;
@@ -18,19 +19,25 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Date;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Builds the {@link ChatClient} Kin answers through, from the system's LLM configuration named
- * {@value #LLM_CONFIGURATION_NAME}, which a system user adds on the system console's LLM configurations page.
+ * Builds the {@link ChatClient}s Kin answers through, from the system's LLM configurations, which a system user
+ * adds on the system console's LLM configurations page. Kin answers through the one named
+ * {@value #LLM_CONFIGURATION_NAME}.
  */
 @Component
 @RequiredArgsConstructor
 public class UseChatClientFactory {
 
-    static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
+    public static final String LLM_CONFIGURATION_NAME = "user-specific-experience";
 
-    private static final int DEFAULT_MAX_TOKENS = 16_000;
+    private static final int ANTHROPIC_DEFAULT_MAX_TOKENS = 32_000;
+    // OpenAI rejects a call that asks for more output than its model gives, and several give 16,384 tokens
+    private static final int OPENAI_DEFAULT_MAX_TOKENS = 16_000;
     // the providers' clients end a call at 60 seconds by default, yet a long response streams for minutes; a zero
     // timeout lets the call run until the provider ends it
     private static final Duration NO_TIMEOUT = Duration.ZERO;
@@ -50,31 +57,46 @@ public class UseChatClientFactory {
     private final LlmConfigurationRepository configurationRepository;
     private final LlmApiKeyRepository apiKeyRepository;
 
-    private volatile CachedClient cached;
+    // the client last built for each configuration, by the configuration's name
+    private final ConcurrentMap<String, CachedClient> cached = new ConcurrentHashMap<>();
 
     /**
-     * @return a client for the configuration as it is now; one built earlier is reused while the configuration is
-     * unchanged. Fails with {@link UseUnavailableException} when there is no such configuration or it holds
-     * no API key
+     * @return a client for the configuration named {@value #LLM_CONFIGURATION_NAME} as it is now; one built earlier
+     * is reused while the configuration is unchanged. Fails with {@link UseUnavailableException} when there is no
+     * such configuration or it holds no API key
      */
     public Future<ChatClient> chatClient() {
-        return configurationRepository.findByName(LLM_CONFIGURATION_NAME).compose(configuration -> {
-            if (configuration == null) {
+        return findChatClient(LLM_CONFIGURATION_NAME).map(client -> {
+            if (client == null) {
                 throw new UseUnavailableException("Kin is not set up yet: no LLM configuration is named '"
                                                          + LLM_CONFIGURATION_NAME + "'");
             }
+            return client;
+        });
+    }
+
+    /**
+     * @param configurationName the name of an LLM configuration of the system
+     * @return a client for the configuration as it is now, or null when the system has no configuration of that
+     * name; one built earlier is reused while the configuration is unchanged. Fails with
+     * {@link UseUnavailableException} when the configuration holds no API key
+     */
+    public Future<ChatClient> findChatClient(String configurationName) {
+        return configurationRepository.findByName(configurationName).compose(configuration -> {
             Future<ChatClient> ret;
-            CachedClient current = cached;
-            if (current != null && current.matches(configuration)) {
+            CachedClient current = cached.get(configurationName);
+            if (configuration == null) {
+                ret = Future.succeededFuture(null);
+            } else if (current != null && current.matches(configuration)) {
                 ret = Future.succeededFuture(current.client());
             } else {
                 ret = apiKeyRepository.findById(configuration.getId()).map(apiKey -> {
                     if (apiKey == null) {
                         throw new UseUnavailableException("Kin is not set up yet: the LLM configuration '"
-                                                                 + LLM_CONFIGURATION_NAME + "' holds no API key");
+                                                                 + configurationName + "' holds no API key");
                     }
                     ChatClient client = ChatClient.builder(chatModel(configuration, apiKey)).build();
-                    cached = new CachedClient(configuration.getId(), configuration.getUpdated(), client);
+                    cached.put(configurationName, new CachedClient(configuration.getId(), configuration.getUpdated(), client));
                     return client;
                 });
             }
@@ -83,7 +105,6 @@ public class UseChatClientFactory {
     }
 
     private static ChatModel chatModel(LlmConfiguration configuration, String apiKey) {
-        int maxTokens = configuration.getMaxTokens() != null ? configuration.getMaxTokens() : DEFAULT_MAX_TOKENS;
         return switch (configuration.getProvider()) {
             case ANTHROPIC -> AnthropicChatModel.builder()
                     .httpClientBuilderCustomizer(http -> http.interceptor(IDLE_TIMEOUT_INTERCEPTOR))
@@ -91,7 +112,7 @@ public class UseChatClientFactory {
                                      .apiKey(apiKey)
                                      .baseUrl(configuration.getEndpoint())
                                      .model(configuration.getModel())
-                                     .maxTokens(maxTokens)
+                                     .maxTokens(Objects.requireNonNullElse(configuration.getMaxTokens(), ANTHROPIC_DEFAULT_MAX_TOKENS))
                                      .temperature(configuration.getTemperature())
                                      .timeout(NO_TIMEOUT)
                                      .cacheOptions(PROMPT_CACHING)
@@ -103,7 +124,7 @@ public class UseChatClientFactory {
                                      .apiKey(apiKey)
                                      .baseUrl(configuration.getEndpoint())
                                      .model(configuration.getModel())
-                                     .maxCompletionTokens(maxTokens)
+                                     .maxCompletionTokens(Objects.requireNonNullElse(configuration.getMaxTokens(), OPENAI_DEFAULT_MAX_TOKENS))
                                      .temperature(configuration.getTemperature())
                                      .timeout(NO_TIMEOUT)
                                      .build())

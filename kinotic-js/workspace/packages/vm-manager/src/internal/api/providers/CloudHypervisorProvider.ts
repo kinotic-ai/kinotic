@@ -177,6 +177,10 @@ export class CloudHypervisorProvider implements IVmProvider {
             problems.push(`${this.workloadDataDir} is not on a filesystem with project quotas, `
                           + 'so a workload can write past the size limit of a writable mount')
         }
+        if (!this.egress.restoreResolver()) {
+            problems.push(`dnsmasq is not listening on ${this.resolver} and could not be started again, `
+                          + 'so no workload allowed a hostname can start')
+        }
         return problems
     }
 

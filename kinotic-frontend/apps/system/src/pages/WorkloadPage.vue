@@ -18,6 +18,8 @@
     </PageHeader>
 
     <Message v-if="error" severity="error" :closable="false" class="mb-4">{{ error }}</Message>
+    <Message v-if="failure" severity="error" :closable="false" class="mb-4 break-words">{{ failure }}. Its last log lines are on the Logs tab.</Message>
+    <Message v-if="restart" severity="warn" :closable="false" class="mb-4 break-words">{{ restart }}. Its last log lines are on the Logs tab.</Message>
 
     <Tabs v-model:value="tab">
       <TabList>
@@ -43,12 +45,6 @@
             <Message v-if="unreachable" severity="warn" :closable="false">
               {{ unreachable.message }}, {{ DatetimeUtil.formatRelativeDate(unreachable.since) }}. The status is the last the node
               reported; the VM may still be running, so its room stays held. The node's next report of the workload settles it.
-            </Message>
-            <Message v-if="workload.status === WorkloadStatus.FAILED" severity="error" :closable="false">
-              {{ workloadFailure(workload) }}. Its last log lines are on the Logs tab.
-            </Message>
-            <Message v-else-if="workload.status === WorkloadStatus.RESTARTING" severity="warn" :closable="false">
-              {{ workloadRestart(workload) }}. Its last log lines are on the Logs tab.
             </Message>
 
             <div class="grid gap-4 lg:grid-cols-2">
@@ -197,6 +193,10 @@ const canStop = computed(() => workload.value !== null && canStopRun(workload.va
 // A run holding a VM is destroyed; an ended one is deleted with its logs
 const canDelete = computed(() => workload.value === null || !runOpen(workload.value.status))
 const unreachable = computed(() => workload.value ? nodeUnreachable(workload.value) : undefined)
+
+// Shown above every tab
+const failure = computed(() => workload.value ? workloadFailure(workload.value) : null)
+const restart = computed(() => workload.value ? workloadRestart(workload.value) : null)
 
 const command = computed(() => [...(workload.value?.entrypoint ?? []), ...(workload.value?.cmd ?? [])].join(' '))
 const allowedHosts = computed(() => workload.value?.network?.allowedHosts ?? [])

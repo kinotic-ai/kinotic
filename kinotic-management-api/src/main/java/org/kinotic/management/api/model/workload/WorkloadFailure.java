@@ -7,4 +7,11 @@ package org.kinotic.management.api.model.workload;
  * @param message the error the node or the server met, in its own words, or null when the type says all there is
  */
 public record WorkloadFailure(WorkloadFailureType type, String message) {
+
+    /**
+     * What a person reads about the failure: what sort it was, and the error when there is one.
+     */
+    public String describe() {
+        return message == null ? type.getDescription() : type.getDescription() + ": " + message;
+    }
 }

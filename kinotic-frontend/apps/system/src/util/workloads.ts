@@ -91,8 +91,8 @@ export function workloadRestart(workload: Workload): string | null {
 }
 
 /**
- * Why a failed run failed, as a sentence with the node's detail and the exit code where the run has
- * them, e.g. "The image could not be pulled: pull access denied for acme/api"; null for a run that
+ * Why a failed run failed, as a sentence with the exit code and the workload's own reason or the
+ * node's detail where the run has them, e.g. "The image could not be pulled: pull access denied for acme/api"; null for a run that
  * has not failed.
  */
 export function workloadFailure(workload: Workload): string | null {
@@ -109,8 +109,10 @@ function describeFailure(workload: Workload): string {
     if (workload.exitCode !== null) {
         ret += ` with code ${workload.exitCode}`
     }
-    if (failure?.message) {
-        ret += `: ${failure.message}`
+    // what the workload said of itself before it exited tells more than what its node saw
+    const detail = workload.failureReason ?? failure?.message
+    if (detail) {
+        ret += `: ${detail}`
     }
     return ret
 }

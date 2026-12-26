@@ -1,6 +1,7 @@
 package org.kinotic.system.internal.api.services.workload;
 
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.security.Participant;
@@ -326,7 +327,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                         ret = workloadRepository.countRunningForNode(nodeId)
                                 .compose(count -> count > 0
                                         ? Future.failedFuture(new IllegalStateException("Cannot deregister node with running workloads. "
-                                                + "Stop or destroy the workloads running on node " + nodeId + " first."))
+                                                + "Stop the workloads running on node " + nodeId + " first."))
                                         : vmNodeRepository.requestDeletion(nodeId, "deregisterNode"));
                     }
                     return ret;
@@ -451,12 +452,6 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     // Applies the change to every open workload on the node, one at a time
     private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<Void>> change) {
         return workloadRepository.findOpenForNode(nodeId)
-                .compose(open -> {
-                    Future<Void> chain = Future.succeededFuture();
-                    for (Workload workload : open) {
-                        chain = chain.compose(v -> change.apply(workload));
-                    }
-                    return chain;
-                });
+                .compose(open -> FutureUtil.forEachSequentially(open, change));
     }
 }

@@ -35,6 +35,8 @@ dependencies {
     implementation 'com.github.ben-manes.caffeine:caffeine'
 
     implementation 'org.apache.commons:commons-compress'
+    // reads the frontmatter of the agent plugin's skills
+    implementation 'org.yaml:snakeyaml'
     implementation 'commons-io:commons-io'
 
     // Maven's version order, which Maven advisories' ranges are written in
@@ -94,9 +96,8 @@ sourceSets.main.resources.srcDir(extractSpawnRenderer)
 // which keeps `kinotic spawn lint` clean and gives the CLI a value; the server's
 // context wins over that default at render time.
 //
-// The global name drops the @kinotic-ai scope and a kinotic- prefix on the package
-// name, so @kinotic-ai/app-api becomes kinoticAppApiVersion and @kinotic-ai/kinotic-cli
-// becomes kinoticCliVersion rather than kinoticKinoticCliVersion.
+// The resource maps each package's name to its version; ProjectTemplateRenderer derives the
+// global's name from the package's.
 def npmPackageVersions = tasks.register('npmPackageVersions') {
     def packageJsonFiles = files(rootProject.file('kinotic-js/kinotic-cli/package.json')) +
                            fileTree(rootProject.file('kinotic-js/workspace/packages')) { include '*/package.json' }
@@ -109,13 +110,11 @@ def npmPackageVersions = tasks.register('npmPackageVersions') {
         def versions = new TreeMap<String, String>()
         packageJsonFiles.each { File packageJson ->
             def pkg = new groovy.json.JsonSlurper().parse(packageJson)
-            def unscoped = ((String) pkg.name) - ~'^@[^/]+/' - ~'^kinotic-'
-            def camelCased = unscoped.replaceAll(/-(.)/) { it[1].toUpperCase() }
-            versions.put("kinotic${camelCased.capitalize()}Version".toString(), "^${pkg.version}".toString())
+            versions.put((String) pkg.name, (String) pkg.version)
         }
         def target = outputDir.get().file('spawn/npm-package-versions.properties').asFile
         target.parentFile.mkdirs()
-        target.text = versions.collect { name, range -> "$name=$range" }.join('\n') + '\n'
+        target.text = versions.collect { name, version -> "$name=$version" }.join('\n') + '\n'
     }
 }
 

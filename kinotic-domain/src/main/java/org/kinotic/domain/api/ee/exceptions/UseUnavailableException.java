@@ -1,4 +1,4 @@
-package org.kinotic.domain.api.ee.services.use;
+package org.kinotic.domain.api.ee.exceptions;
 
 /**
  * The User Specific Experience cannot serve the call, for a reason the user is told: the message is shown in the

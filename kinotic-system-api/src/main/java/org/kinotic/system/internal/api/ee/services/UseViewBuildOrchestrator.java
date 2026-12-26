@@ -110,7 +110,7 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView>, WorkloadSe
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (observed != null && observed.phase() == UseViewStatusType.BUILDING) {
             ret = followRun(current).map(Requeue.NONE);
-        } else if (state.getObservedGeneration() >= state.getGeneration()) {
+        } else if (state.isIntentAnswered()) {
             // built, or failed and waiting for the next version: a build that failed is not retried
             ret = Future.succeededFuture(Requeue.NONE);
         } else {

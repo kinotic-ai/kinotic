@@ -14,4 +14,7 @@ package org.kinotic.domain.api.model.security.participant;
  *                       when not applicable
  */
 public record ParticipantScope(String organizationId, String applicationId, String tenantId) {
+
+    /** The SYSTEM scope, which carries no coordinates. */
+    public static final ParticipantScope SYSTEM = new ParticipantScope(null, null, null);
 }

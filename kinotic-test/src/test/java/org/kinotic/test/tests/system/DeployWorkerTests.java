@@ -20,6 +20,8 @@ import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.ProjectRepoToken;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
@@ -45,6 +47,7 @@ import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
+import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
 import org.kinotic.system.api.services.deployment.DeploymentOperationsService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
@@ -55,8 +58,12 @@ import org.kinotic.test.support.system.StubVmManager;
 import org.kinotic.test.support.system.VmManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -82,12 +89,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * test waits for the record to go, the VM to be replaced, or the outcome to be reported.
  */
 @SpringBootTest
+@Import(DeployWorkerTests.RepoTokenConfiguration.class)
 public class DeployWorkerTests extends KinoticTestBase {
 
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
     private static final String NEXT_COMMIT = "89abcdef0123456789abcdef0123456789abcdef";
     private static final String NODE_ID = "worker-node";
     private static final String RUN_NODE_ID = "run-node";
+
+    /** Stands in for the system's Gitea, whose tokens the stub node never uses. */
+    @TestConfiguration
+    static class RepoTokenConfiguration {
+
+        @Bean
+        ProjectRepoTokenIssuer repoTokenIssuer() {
+            return new ProjectRepoTokenIssuer() {
+
+                @Override
+                public RepoHostType repoHost() {
+                    return RepoHostType.GITEA;
+                }
+
+                @Override
+                public Future<ProjectRepoToken> issueReadToken(Project project) {
+                    return Future.succeededFuture(new ProjectRepoToken("token", Instant.now().plus(Duration.ofHours(1)),
+                                                                       "https://git.invalid/" + project.getRepoFullName() + ".git", "main"));
+                }
+
+                @Override
+                public Future<ProjectRepoToken> issueWriteToken(Project project) {
+                    return Future.failedFuture(new UnsupportedOperationException());
+                }
+            };
+        }
+    }
 
     @Autowired
     private Reconciler<MicroserviceDeployment> microserviceWorker;
@@ -221,35 +256,84 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void anOrphanedMicroserviceWithoutAVmAnswersTheIntent() throws Exception {
-        DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT);
-        MicroserviceDeployment deployment = microservice("worker-orphaned", "api", orphaned);
+    public void aRemovedMicroserviceWaitsForItsNodeToStopItsVm() throws Exception {
+        String projectId = "worker-removed-held";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        vmManager.holdStops = true;
 
-        Requeue requeue = await(microserviceWorker.reconcile(deployment));
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
-        assertEquals(Requeue.NONE, requeue);
-        MicroserviceDeployment answered = await(microservices.findById(deployment.getId()));
-        assertEquals(orphaned, answered.getState().getObserved());
-        assertTrue(answered.getState().isReconciled());
+        awaitUntil(() -> workloads.findById(running), workload -> workload.getStatus() == WorkloadStatus.STOPPING);
+        assertEquals(WorkloadStatus.STOPPING, await(workloads.findById(running)).getStatus());
+        assertNotNull(await(microservices.findById(deployment.getId())), "the record stays while its VM runs");
+
+        vmManager.holdStops = false;
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        assertEquals(List.of(running), vmManager.stopped);
+        assertNull(await(workloads.findById(running)), "the stopped run goes with the deployment");
     }
 
     @Test
-    public void aCommitThatDropsAMicroserviceStopsItsVm() throws Exception {
-        String projectId = "worker-orphan-stop";
+    public void aMicroserviceOnANodeThatIsUnreachableIsRemoved() throws Exception {
+        String projectId = "worker-removed-node-gone";
         deployable(projectId);
-        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
-        String run = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        vmManager.holdStops = true;
+        // what the node's worker records of its open workloads once the node misses its heartbeat
+        await(workloads.setCondition(running, new StatusCondition(StatusConditionType.NODE_UNREACHABLE, "missed its heartbeat", new Date()), "test"));
 
-        DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, NEXT_COMMIT);
-        microservice(projectId, "api", orphaned);
-        MicroserviceDeployment answered = awaitUntil(() -> microservices.findById(deployment.getId()),
-                                                     found -> orphaned.equals(found.getState().getObserved()));
-        assertEquals(orphaned, answered.getState().getObserved(), "the worker never answered the orphan intent");
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
-        // the VM started with the dropped commit's hosts holds none of them once orphaned
-        assertEquals(WorkloadStatus.STOPPED, awaitUntil(() -> workloads.findById(run), workload -> workload.getStatus() == WorkloadStatus.STOPPED).getStatus());
-        assertEquals(run, answered.getWorkloadId(), "the record keeps the run it stopped");
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        assertEquals(WorkloadStatus.STOPPING, await(workloads.findById(running)).getStatus(), "the node stops the VM once it answers again");
+    }
+
+    @Test
+    public void aMicroserviceRecordedOrphanedIsRemoved() throws Exception {
+        MicroserviceDeployment deployment = microservice("worker-recorded-orphan", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+    }
+
+    @Test
+    public void aCommitThatDropsAMicroserviceRemovesIt() throws Exception {
+        String projectId = "worker-commit-drops";
+        deployable(projectId);
+        MicroserviceDeployment dropped = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String droppedRun = awaitDeployed(dropped.getId(), null).getWorkloadId();
+        // the project has no repository yet, so the run its record started has failed
+        assertEquals(DeploymentStatusType.FAILED, awaitRunEnded(projectId).getState().getObserved().phase());
+        Project project = await(projects.findById(projectId, TEST_ORG_ID));
+        project.setRepoHost(RepoHostType.GITEA);
+        project.setRepoFullName("kinotic-test/" + projectId);
+        await(projects.saveSync(project, TEST_ORG_ID));
+        // the sync workload reports a commit that replaced api with billing, and the SBOM workload its SBOM
+        vmManager.onStart = workload -> workload.isDetached()
+                ? Future.succeededFuture()
+                : projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
+                                                     new ProjectArtifacts(NEXT_COMMIT, List.of(new MicroserviceArtifact("billing", "services/billing", "index.ts", List.of())),
+                                                                          List.of(), "dependencies"),
+                                                     true)
+                                    .onSuccess(v -> vmManager.completeRun(WorkloadStatus.STOPPED, 0));
+        String added = TEST_ORG_ID + "--" + projectId + ":billing";
+        microserviceIds.add(added);
+        vmManager.holdStops = true;
+
+        projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+
+        awaitDeployed(added, null);
+        assertNotNull(await(microservices.findById(dropped.getId())), "a removal its node has not carried out holds up no other microservice");
+        vmManager.holdStops = false;
+
+        ProjectDeployment deployed = awaitRunEnded(projectId);
+        assertEquals(new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT), deployed.getState().getObserved(), deployed.getFailureMessage());
+        assertEquals(List.of("billing"), await(microservices.findAllForProject(projectId, TEST_ORG_ID)).stream().map(MicroserviceDeployment::getName).toList());
+        assertNull(await(workloads.findById(droppedRun)), "the dropped microservice's run is ended and goes with it");
+        String syncMachineId = deployed.getSyncMachineIdentityId();
+        await(runAsOrganization(() -> identities.deleteById(syncMachineId)));
     }
 
     @Test
@@ -273,7 +357,7 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Test
     public void aMicroserviceWhoseRemovalWasAskedForIsFinalizedByItsWorker() throws Exception {
-        MicroserviceDeployment deployment = microservice("worker-removed", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+        MicroserviceDeployment deployment = microservice("worker-removed", "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
         await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
@@ -566,7 +650,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     public void aProjectDeploymentTakesItsChildrenWithIt() throws Exception {
         String projectId = "worker-project-children";
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
-        MicroserviceDeployment child = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+        MicroserviceDeployment child = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         UiDeployment site = ui(projectId, "site", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
 
         await(projectDeployments.requestDeletion(projectId, TEST_ORG_ID, "deletion of project " + projectId));
@@ -752,13 +836,20 @@ public class DeployWorkerTests extends KinoticTestBase {
         return ret;
     }
 
+    /** Waits for the project's worker to report how the run of its latest intent ended. */
+    private ProjectDeployment awaitRunEnded(String projectId) throws Exception {
+        return awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                          deployment -> deployment.getState().getObservedGeneration() >= deployment.getState().getGeneration()
+                                  && deployment.getState().getObserved().phase() != DeploymentStatusType.DEPLOYING,
+                          60_000);
+    }
+
     private static String describe(MicroserviceDeployment deployment) {
         return "generation " + deployment.getState().getGeneration() + " observed " + deployment.getState().getObservedGeneration()
                 + " as " + deployment.getState().getObserved() + ", workload " + deployment.getWorkloadId()
                 + ", failure " + deployment.getFailureMessage();
     }
 
-    // The master ticks every two seconds; a deploy is a start on the stub node and a few writes
     /** The node reports the workload's run ended and when it starts the VM again. */
     private void reportRestarting(String workloadId, Integer exitCode, WorkloadFailure failure, long restartAt) throws Exception {
         await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(new WorkloadStatusReport()
@@ -770,8 +861,13 @@ public class DeployWorkerTests extends KinoticTestBase {
                 .setUpdated(System.currentTimeMillis())))));
     }
 
+    // The master ticks every two seconds; a deploy is a start on the stub node and a few writes
     private static <T> T awaitUntil(Supplier<Future<T>> read, Predicate<T> condition) throws Exception {
-        long deadline = System.currentTimeMillis() + 30_000;
+        return awaitUntil(read, condition, 30_000);
+    }
+
+    private static <T> T awaitUntil(Supplier<Future<T>> read, Predicate<T> condition, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
         T ret = await(read.get());
         while ((ret == null || !condition.test(ret)) && System.currentTimeMillis() < deadline) {
             Thread.sleep(250);

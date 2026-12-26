@@ -67,6 +67,12 @@ public class Project implements ApplicationScoped<String> {
     private String repoDefaultBranch;
 
     /**
+     * The commit the backing repository was initialized with, the rendered project template, or {@code null} when
+     * the host delivers no push for it. Stamped by the repo provisioner.
+     */
+    private String starterCommitSha;
+
+    /**
      * Visibility chosen for the backing repository at create time. The SPA sets
      * this before save; the platform passes it through to GitHub.
      */
@@ -88,8 +94,24 @@ public class Project implements ApplicationScoped<String> {
     private boolean deleting;
 
     /**
+     * When the project was created, or {@code null} for one created before its creation time was kept. Set when the
+     * project is created; a value a caller saves is replaced.
+     */
+    private Date created;
+
+    /**
      * The date and time the project was updated.
      */
     private Date updated;
+
+    /**
+     * Whether a push of the given commit delivered the project's starter template rather than the project's own code.
+     *
+     * @param commitSha the commit pushed
+     */
+    public boolean isStarterCommit(String commitSha) {
+        // the push of a retried initialization can arrive before the project is saved with its commit
+        return repoConnectionStatus == RepositoryConnectionStatus.INITIALIZATION_FAILED || commitSha.equals(starterCommitSha);
+    }
 
 }

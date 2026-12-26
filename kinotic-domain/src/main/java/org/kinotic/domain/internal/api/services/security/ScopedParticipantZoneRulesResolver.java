@@ -11,6 +11,7 @@ import org.kinotic.domain.api.model.security.participant.OrganizationParticipant
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.springframework.stereotype.Component;
 
 import java.util.Set;
 
@@ -23,6 +24,7 @@ import java.util.Set;
  * everywhere and subscribe in the {@code system-api} zone, a system machine only under its own id as the scope: a
  * worker node's vm-manager hosts its service at the address of the machine it authenticates as.
  */
+@Component
 public class ScopedParticipantZoneRulesResolver implements ZoneRulesResolver {
 
     @Override
