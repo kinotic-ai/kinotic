@@ -1,6 +1,8 @@
 import {
     AnyC3Type,
     AsyncC3Type,
+    AuthzCheckDecorator,
+    AuthzResourceDecorator,
     C3Decorator,
     C3Type,
     FunctionDefinition,
@@ -29,6 +31,10 @@ export const SERVICE_DEFINITIONS_MODULE = 'ServiceDefinitions.ts'
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
+// The leading words of a function's name the server derives its permission from; AuthzDecorators.derivedPermission of
+// kinotic-idl holds the same list
+const PERMISSION_VERBS = new Set(['find', 'get', 'count', 'search', 'list', 'save', 'update', 'set', 'create', 'delete', 'remove'])
+
 // The metadata key of the warnings a parameter's or a function's return type raised, for the directory's readers to show
 const WARNINGS_METADATA_KEY = 'warnings'
 
@@ -38,7 +44,8 @@ const WARNINGS_METADATA_KEY = 'warnings'
  * the parameters a request carries, typed as an entity's properties are, and the AuthzResource, AuthzCheck and
  * AuthzUnchecked declarations of the class and its methods. A class declaring neither AuthzResource nor
  * AuthzUnchecked is generated with no authorization declaration, as a CLI older than the declarations generated
- * it, with a warning, unless the generation requires every service to declare its authorization. The definitions
+ * it, with a warning, unless the generation requires every service to declare its authorization. A function of an
+ * AuthzResource class that declares no permission and whose name derives none is treated the same. The definitions
  * are written to the ServiceDefinitions module, which declares them to the runtime so each service registers in
  * the system's service directory as it comes online.
  */
@@ -51,7 +58,8 @@ export class ServiceDefinitionGenerationService {
     /**
      * @param application the application the services belong to
      * @param logger where progress and warnings are logged
-     * @param requireAuthz whether a service declaring neither @AuthzResource nor @AuthzUnchecked fails the generation
+     * @param requireAuthz whether a service declaring neither @AuthzResource nor @AuthzUnchecked, or a function
+     * with no permission declared or derived from its name, fails the generation
      */
     constructor(application: string, logger: Logger, requireAuthz: boolean) {
         this.application = application
@@ -131,6 +139,7 @@ export class ServiceDefinitionGenerationService {
         // a class declaring neither is generated with no declaration, as a CLI older than the declarations generated
         // it: a server that checks no request reads it as it always did, and one that checks them refuses to register it
         const undeclared = !uncheckedClass && !resource
+        let resourceDeclaration: AuthzResourceDecorator | undefined
         if (undeclared && this.requireAuthz) {
             throw new Error(`${service} declares no @AuthzResource and is not marked @AuthzUnchecked; declare the resource its functions act on, or mark the class @AuthzUnchecked`)
         }
@@ -139,7 +148,8 @@ export class ServiceDefinitionGenerationService {
                              + 'Declare the resource its functions act on, or mark the class @AuthzUnchecked.')
         }
         if (resource) {
-            ret.addDecorator(authzDecorator(resource, service))
+            resourceDeclaration = authzDecorator(resource, service) as AuthzResourceDecorator
+            ret.addDecorator(resourceDeclaration)
         }
 
         const state = new TypescriptConversionState(this.application)
@@ -155,7 +165,7 @@ export class ServiceDefinitionGenerationService {
                 // the runtime serves the methods on the prototype chain, which holds no ES private (#) method
                 if (!method.isOverload() && !method.getName().startsWith('#') && !converted.has(method.getName())) {
                     converted.add(method.getName())
-                    ret.addFunction(this.convertMethod(method, service, uncheckedClass, undeclared, conversion))
+                    ret.addFunction(this.convertMethod(method, service, uncheckedClass, resourceDeclaration, conversion))
                 }
             }
             current = current.getBaseClass()
@@ -166,7 +176,7 @@ export class ServiceDefinitionGenerationService {
     private convertMethod(method: MethodDeclaration,
                           service: string,
                           uncheckedClass: Decorator | undefined,
-                          undeclared: boolean,
+                          resource: AuthzResourceDecorator | undefined,
                           conversion: IConversionContext<Type, C3Type, TypescriptConversionState>): FunctionDefinition {
         const ret = new FunctionDefinition(method.getName())
         const where = `${method.getName()} on ${service}`
@@ -178,12 +188,21 @@ export class ServiceDefinitionGenerationService {
         if (check && unchecked) {
             throw new Error(`${where} is marked @AuthzUnchecked beside the @AuthzCheck it declares; an unchecked function has no check`)
         }
-        if (undeclared && check) {
+        if (check && !resource) {
             throw new Error(`${where} declares a check, but the service declares no @AuthzResource for it to be made on`)
         }
         const authz = check ?? unchecked ?? uncheckedClass
-        if (authz) {
-            ret.addDecorator(authzDecorator(authz, where))
+        const declaration = authz ? authzDecorator(authz, where) as AuthzCheckDecorator : undefined
+        if (declaration) {
+            ret.addDecorator(declaration)
+        }
+        if (resource && !unchecked && !declaration?.permission && !resource.permission && !derivesPermission(method.getName())) {
+            const problem = `${where} derives no permission from its name and declares none; `
+                            + 'declare one with @AuthzCheck({permission: ...}), or mark the function @AuthzUnchecked'
+            if (this.requireAuthz) {
+                throw new Error(problem)
+            }
+            this.logger.warn(`${problem}. A server that checks requests refuses to register the service without it.`)
         }
         const parameters = method.getParameters()
         // the context a @Context method takes last is the platform's, not the caller's
@@ -255,6 +274,10 @@ export class ServiceDefinitionGenerationService {
 function takeWarnings(state: TypescriptConversionState): MetadataType | null {
     const warnings = state.warnings.splice(0)
     return warnings.length > 0 ? {[WARNINGS_METADATA_KEY]: warnings} : null
+}
+
+function derivesPermission(functionName: string): boolean {
+    return PERMISSION_VERBS.has(/^[a-z]+/.exec(functionName)?.[0] ?? '')
 }
 
 // The C3 decorator an authorization decorator declares, a declaration that cannot be read failing with the service

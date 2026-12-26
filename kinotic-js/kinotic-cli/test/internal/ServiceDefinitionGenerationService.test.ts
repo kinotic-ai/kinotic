@@ -66,14 +66,17 @@ export class ReportService extends BaseReportService {
     }
 
     @Context
+    @AuthzCheck({permission: 'can_read'})
     async describe(reportId: string, context: ServiceContext): Promise<string> {
         return reportId + String(context)
     }
 
+    @AuthzCheck({permission: 'can_edit'})
     archive({reason}: {reason: string}, ...tags: string[]): Promise<void> {
         return Promise.resolve(void [reason, tags])
     }
 
+    @AuthzCheck({permission: 'can_read'})
     watch(): Observable<Report> {
         return {subscribe: () => undefined}
     }
@@ -245,6 +248,21 @@ describe('ServiceDefinitionGenerationService', () => {
 
     function writeService(source: string, file = 'ShapesService.ts'): void {
         fs.writeFileSync(path.join(projectDir, 'src/services', file), source)
+    }
+
+    // A resource service with one function, whose name derives no permission
+    function archiveSource(resource: string, methodDecorator = ''): string {
+        return `import {AuthzCheck, AuthzResource, AuthzUnchecked, Publish} from '@kinotic-ai/core'
+
+@Publish('com.acme.greetings')
+@AuthzResource(${resource})
+export class GreetingService {
+    ${methodDecorator}
+    archive(id: string): Promise<string> {
+        return Promise.resolve(id)
+    }
+}
+`
     }
 
     function valueOf(definition: ServiceDefinition, name: string): C3Type {
@@ -459,19 +477,41 @@ export class GreetingService extends BaseGreetingService {
     })
 
     it('refuses a function whose name derives no permission and that declares none when authorization is required', async () => {
-        writeService(`import {AuthzResource, Publish} from '@kinotic-ai/core'
-
-@Publish('com.acme.greetings')
-@AuthzResource('greeting')
-export class GreetingService {
-    archive(id: string): Promise<string> {
-        return Promise.resolve(id)
-    }
-}
-`)
+        writeService(archiveSource("'greeting'"))
 
         expect(await generateError(true)).to.contain('archive on com.acme.greetings.GreetingService')
     })
+
+    it('refuses a function whose check names no permission and whose name derives none when authorization is required', async () => {
+        writeService(archiveSource("'greeting'", '@AuthzCheck({consistent: true})'))
+
+        expect(await generateError(true)).to.contain('archive on com.acme.greetings.GreetingService')
+    })
+
+    it('warns of a function whose name derives no permission and that declares none', async () => {
+        writeService(archiveSource("'greeting'"))
+        const warned: string[] = []
+
+        await generate(warned)
+
+        expect(warned).to.have.length(1)
+        expect(warned[0]).to.contain('archive on com.acme.greetings.GreetingService').and.to.contain('refuses to register')
+    })
+
+    for (const [declared, resource, method] of [
+        ['its service', "{resourceType: 'greeting', permission: 'can_manage'}", ''],
+        ['its check', "'greeting'", "@AuthzCheck({permission: 'can_archive'})"],
+        ['an unchecked mark', "'greeting'", '@AuthzUnchecked']
+    ]) {
+        it(`accepts a function whose name derives no permission with one from ${declared} when authorization is required`, async () => {
+            writeService(archiveSource(resource, method))
+            const warned: string[] = []
+
+            await generate(warned, true)
+
+            expect(warned).to.deep.equal([])
+        })
+    }
 
     it('marks every function of a service marked @AuthzUnchecked as a whole, inherited ones included', async () => {
         writeService(`import {AuthzUnchecked, Publish} from '@kinotic-ai/core'
