@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.kinotic.core.api.config.KinoticProperties;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.Event;
@@ -49,6 +50,8 @@ import org.kinotic.gateway.api.config.ApiGatewayProperties;
 import org.kinotic.gateway.internal.endpoints.Services;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 import tools.jackson.databind.json.JsonMapper;
@@ -220,7 +223,8 @@ public class EndpointConnectionHandlerTests {
     }
 
     @Test
-    public void testRequestToAZoneNotAllowedIsAnsweredOnTheReplyDestination() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    public void testRequestToAZoneNotAllowedIsAnsweredOnTheReplyDestination(CapturedOutput output) throws Exception {
         EndpointConnectionHandler handler = connect(Map.of());
         String replyTo = subscribeReplies(handler);
         Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
@@ -238,6 +242,9 @@ public class EndpointConnectionHandlerTests {
         Assertions.assertTrue(new String(reply.getValue().data(), StandardCharsets.UTF_8).contains("AuthorizationException"));
         verify(services.requestAuthorizer, never()).authorize(any(), any(), any(), any());
         verify(requestLivenessWatcher, never()).watch(any(), any(), any());
+        // the connection stays open, so the log is where an operator sees who was refused what
+        Assertions.assertTrue(output.getAll().contains("Refusing a request of TestParticipant org-user to " + REFUSED_ZONE_DESTINATION),
+                              output.getAll());
     }
 
     @Test

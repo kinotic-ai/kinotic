@@ -239,6 +239,13 @@ public class EndpointConnectionHandler {
                     return Future.succeededFuture();
                 }
 
+                if (!zoneAllowed) {
+                    // the client chose the destination, so it is logged on one line and cannot forge a log entry
+                    log.warn("Refusing a request of {} {} to {}, a zone it may not address",
+                             connectedInfo.getParticipant().getClass().getSimpleName(),
+                             connectedInfo.getParticipant().getId(),
+                             KinoticUtil.singleLine(incomingEvent.cri().raw()));
+                }
                 incomingInvocationTracker.requestSent(incomingEvent);
                 // once the zone admits the destination, the function's own check decides the caller may invoke it
                 Future<Void> authorized = zoneAllowed
