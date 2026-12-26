@@ -218,6 +218,26 @@ public class EndpointConnectionHandlerTests {
     }
 
     @Test
+    public void testRequestToAZoneNotAllowedIsAnsweredOnTheReplyDestination() throws Exception {
+        EndpointConnectionHandler handler = connect(Map.of());
+        String replyTo = subscribeReplies(handler);
+        Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
+                                                   EventConstants.CORRELATION_ID_HEADER, "corr-0"));
+        CRI managementService = CRI.create("srv://management-api~org.kinotic.management.api.services.security.PermissionService/listAccessible#1.0.0");
+
+        Future<Void> sent = handler.send(Event.create(managementService, metadata, new byte[0]));
+
+        // a send that fails ends the whole connection, with every other request on it
+        Assertions.assertTrue(sent.succeeded(), () -> "the request failed the connection: " + sent.cause());
+        verify(eventBusService, never()).sendWithAck(any());
+        ArgumentCaptor<Event<byte[]>> reply = ArgumentCaptor.forClass(Event.class);
+        verify(eventBusService).send(reply.capture());
+        Assertions.assertEquals(replyTo, reply.getValue().cri().raw());
+        Assertions.assertEquals("corr-0", reply.getValue().metadata().get(EventConstants.CORRELATION_ID_HEADER));
+        Assertions.assertTrue(new String(reply.getValue().data(), StandardCharsets.UTF_8).contains("AuthorizationException"));
+    }
+
+    @Test
     public void testTerminalReplySettlesTheRequest() throws Exception {
         EndpointConnectionHandler handler = connect(Map.of());
         String replyTo = subscribeReplies(handler);

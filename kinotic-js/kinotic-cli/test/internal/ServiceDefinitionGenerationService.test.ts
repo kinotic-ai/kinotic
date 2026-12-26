@@ -458,6 +458,21 @@ export class GreetingService extends BaseGreetingService {
                                          .and.to.contain('declares no @AuthzResource and is not marked @AuthzUnchecked')
     })
 
+    it('refuses a function whose name derives no permission and that declares none when authorization is required', async () => {
+        writeService(`import {AuthzResource, Publish} from '@kinotic-ai/core'
+
+@Publish('com.acme.greetings')
+@AuthzResource('greeting')
+export class GreetingService {
+    archive(id: string): Promise<string> {
+        return Promise.resolve(id)
+    }
+}
+`)
+
+        expect(await generateError(true)).to.contain('archive on com.acme.greetings.GreetingService')
+    })
+
     it('marks every function of a service marked @AuthzUnchecked as a whole, inherited ones included', async () => {
         writeService(`import {AuthzUnchecked, Publish} from '@kinotic-ai/core'
 

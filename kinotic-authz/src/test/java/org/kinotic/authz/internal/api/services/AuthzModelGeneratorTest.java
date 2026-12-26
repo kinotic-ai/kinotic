@@ -338,6 +338,20 @@ public class AuthzModelGeneratorTest {
     }
 
     @Test
+    public void organizationViewerReadsTheApplicationsAndProjectsOfTheOrganization() {
+        AuthzModel model = generator.systemModel(List.of(
+                service("MemberService", "organization", null,
+                        function("findMembers", "organization", "organization", "can_read_members")),
+                service("ApplicationService", "application", "organization",
+                        function("findById", "application", "application", "can_read")),
+                service("ProjectService", "project", "application",
+                        function("findById", "project", "project", "can_read"))));
+
+        assertEquals(Set.of("organization_can_read_members", "application_can_read", "project_can_read"),
+                     model.roles().get("organization.viewer"));
+    }
+
+    @Test
     public void builtInRolesFollowTheTypesAndTheTree() {
         AuthzModel model = generator.systemModel(systemServices());
 
