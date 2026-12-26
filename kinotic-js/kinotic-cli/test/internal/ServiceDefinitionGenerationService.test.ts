@@ -251,14 +251,13 @@ describe('ServiceDefinitionGenerationService', () => {
     }
 
     // A resource service with one function, whose name derives no permission
-    function archiveSource(resource: string, methodDecorator = ''): string {
+    function archiveSource(resource: string, methodPrefix = ''): string {
         return `import {AuthzCheck, AuthzResource, AuthzUnchecked, Publish} from '@kinotic-ai/core'
 
 @Publish('com.acme.greetings')
 @AuthzResource(${resource})
 export class GreetingService {
-    ${methodDecorator}
-    archive(id: string): Promise<string> {
+    ${methodPrefix} archive(id: string): Promise<string> {
         return Promise.resolve(id)
     }
 }
@@ -487,6 +486,16 @@ export class GreetingService extends BaseGreetingService {
 
         expect(await generateError(true)).to.contain('archive on com.acme.greetings.GreetingService')
     })
+
+    for (const modifier of ['private', 'protected']) {
+        it(`tells a ${modifier} helper to become an ES private method, never to go unchecked`, async () => {
+            writeService(archiveSource("'greeting'", modifier))
+
+            expect(await generateError(true)).to.contain('archive on com.acme.greetings.GreetingService')
+                                             .and.to.contain('#archive')
+                                             .and.to.not.contain('@AuthzUnchecked')
+        })
+    }
 
     it('warns of a function whose name derives no permission and that declares none', async () => {
         writeService(archiveSource("'greeting'"))

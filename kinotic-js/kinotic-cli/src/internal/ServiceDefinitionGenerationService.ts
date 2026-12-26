@@ -15,7 +15,7 @@ import {
 import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import fsPromises from 'fs/promises'
 import path from 'path'
-import {ClassDeclaration, Decorator, MethodDeclaration, Project, Type} from 'ts-morph'
+import {ClassDeclaration, Decorator, MethodDeclaration, Project, Scope, Type} from 'ts-morph'
 import {createConversionContext, IConversionContext} from './converter/IConversionContext'
 import {tsDecoratorToC3Decorator} from './converter/typescript/ConverterUtils'
 import {TypescriptConversionState} from './converter/typescript/TypescriptConversionState'
@@ -197,12 +197,15 @@ export class ServiceDefinitionGenerationService {
             ret.addDecorator(declaration)
         }
         if (resource && !unchecked && !declaration?.permission && !resource.permission && !derivesPermission(method.getName())) {
-            const problem = `${where} derives no permission from its name and declares none; `
-                            + 'declare one with @AuthzCheck({permission: ...}), or mark the function @AuthzUnchecked'
+            // TypeScript's private and protected are gone at runtime, which serves such a helper like any other method
+            const remedy = method.getScope() === Scope.Public
+                ? 'declare one with @AuthzCheck({permission: ...}), or mark the function @AuthzUnchecked'
+                : `it is ${method.getScope()} in TypeScript alone and callers can reach it, so make it an ES private method, #${method.getName()}, or move it out of the class`
+            const problem = `${where} derives no permission from its name and declares none; ${remedy}`
             if (this.requireAuthz) {
                 throw new Error(problem)
             }
-            this.logger.warn(`${problem}. A server that checks requests refuses to register the service without it.`)
+            this.logger.warn(`${problem}. A server that checks requests refuses to register the service as it is.`)
         }
         const parameters = method.getParameters()
         // the context a @Context method takes last is the platform's, not the caller's
