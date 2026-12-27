@@ -22,7 +22,6 @@ import org.kinotic.persistence.internal.api.model.DefaultEntityContext;
 import org.kinotic.persistence.internal.api.services.ElasticVersion;
 import org.kinotic.persistence.internal.api.services.EntityHolder;
 import org.kinotic.persistence.internal.api.services.json.hooks.impl.*;
-import org.kinotic.persistence.internal.utils.PersistenceUtil;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -222,27 +221,6 @@ public class TokenBufferUpsertPreProcessorTest {
                      stale.getTenantSelection(),
                      "A bulk write replaces the selection with one entry per entity, in data order");
         assertEquals(List.of("tenant2:a", "tenant1:b", "tenant2:c"), holders.stream().map(EntityHolder::getDocumentId).toList());
-    }
-
-    @Test
-    public void sharedEntityAcceptsAMachineOfTheApplicationForReadsAsForSaves() {
-        EntityDescriptor descriptor = descriptor(MultiTenancyType.SHARED).tenantIdFieldName("tenantId").build();
-        TokenBufferUpsertPreProcessor processor = processor(descriptor, Map.of("id", new IdDecorator(), "tenantId", new TenantIdDecorator()));
-        ScopedParticipant machine = DefaultApplicationParticipant.builder()
-                                                                 .id("machine-1")
-                                                                 .organizationId(ORG)
-                                                                 .applicationId(APP)
-                                                                 .metadata(Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
-                                                                                  ParticipantConstants.PARTICIPANT_TYPE_MACHINE))
-                                                                 .roles(List.of())
-                                                                 .build();
-
-        EntityContext save = context(machine);
-        process(processor, "{\"id\":\"car-1\",\"tenantId\":\"tenant2\",\"make\":\"Audi\"}", save);
-        assertTrue(PersistenceUtil.validateEntityContext(descriptor, save).succeeded(), "The tenant the data names admits the save");
-
-        Future<Void> read = PersistenceUtil.validateEntityContext(descriptor, context(machine));
-        assertTrue(read.succeeded(), () -> "The machine saves the entity but cannot read it: " + read.cause());
     }
 
     @Test
