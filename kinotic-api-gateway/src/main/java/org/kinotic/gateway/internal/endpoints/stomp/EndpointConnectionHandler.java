@@ -198,25 +198,33 @@ public class EndpointConnectionHandler {
             return Future.succeededFuture();
         }
 
-        if (!stompAuthorizer.sendAllowed(incomingEvent.cri())) {
-            return Future.failedFuture(new AuthorizationException("Not Authorized to send to " + incomingEvent.cri()));
+        boolean serviceDestination = incomingEvent.cri().scheme().equals(EventConstants.SERVICE_DESTINATION_SCHEME);
+        boolean zoneAllowed = stompAuthorizer.sendAllowed(incomingEvent.cri());
+        // a service request carries a reply destination its refusal is answered on; any other send has none, so its
+        // refusal ends the connection
+        if (!zoneAllowed && !serviceDestination) {
+            return Future.failedFuture(zoneRefusal(incomingEvent.cri()));
         }
 
-        if (incomingEvent.cri().scheme().equals(EventConstants.SERVICE_DESTINATION_SCHEME)) {
+        if (serviceDestination) {
 
             try {
 
                 incomingEvent.setSender(connectedInfo.getParticipant());
 
-                // make sure reply-to if present is scoped to sender
-                validateReplyToForServiceRequest(incomingEvent);
+                boolean cancel = EventConstants.CONTROL_VALUE_CANCEL.equals(incomingEvent.metadata().get(EventConstants.CONTROL_HEADER));
+                // a reply-to must be scoped to the sender; only a cancel may leave it out, since a service answers a
+                // request, and any other control event it cannot process
+                if (!cancel || incomingEvent.metadata().contains(EventConstants.REPLY_TO_HEADER)) {
+                    validateReplyToForServiceRequest(incomingEvent);
+                }
 
                 String correlationId = incomingEvent.metadata().get(EventConstants.CORRELATION_ID_HEADER);
 
                 // A control event names a stream by correlation id and is published: the instance producing
                 // the stream is whichever one took the request, and the others ignore an id they do not hold
                 if (incomingEvent.metadata().contains(EventConstants.CONTROL_HEADER)) {
-                    if (EventConstants.CONTROL_VALUE_CANCEL.equals(incomingEvent.metadata().get(EventConstants.CONTROL_HEADER))) {
+                    if (cancel) {
                         // the cancel goes to the destination the request was sent to, not one the client names, so
                         // the stream it ends is the one it forgets; a cancel for a request this connection does not
                         // hold is dropped
@@ -227,19 +235,30 @@ public class EndpointConnectionHandler {
                         } else {
                             log.debug("Dropping a cancel of {}, which this connection does not hold", correlationId);
                         }
-                    } else {
+                    } else if (zoneAllowed) {
                         services.eventBusService.publish(incomingEvent);
+                    } else {
+                        log.debug("Dropping a control event to {}, a zone this connection may not address", incomingEvent.cri());
                     }
                     return Future.succeededFuture();
                 }
 
+                if (!zoneAllowed) {
+                    // the client chose the destination, so it is logged on one line and cannot forge a log entry
+                    log.warn("Refusing a request of {} {} to {}, a zone it may not address",
+                             connectedInfo.getParticipant().getClass().getSimpleName(),
+                             connectedInfo.getParticipant().getId(),
+                             KinoticUtil.singleLine(incomingEvent.cri().raw()));
+                }
                 incomingInvocationTracker.requestSent(incomingEvent);
-                // the zone admitted the destination; the function's own check decides the caller may invoke it
-                return services.requestAuthorizer
-                        .authorize(incomingEvent.cri(),
-                                   connectedInfo.getParticipant(),
-                                   incomingEvent.metadata().get(EventConstants.CONTENT_TYPE_HEADER),
-                                   incomingEvent.data())
+                // once the zone admits the destination, the function's own check decides the caller may invoke it
+                Future<Void> authorized = zoneAllowed
+                        ? services.requestAuthorizer.authorize(incomingEvent.cri(),
+                                                               connectedInfo.getParticipant(),
+                                                               incomingEvent.metadata().get(EventConstants.CONTENT_TYPE_HEADER),
+                                                               incomingEvent.data())
+                        : Future.failedFuture(zoneRefusal(incomingEvent.cri()));
+                return authorized
                         .compose(v -> {
                             Future<String> accepted;
                             // the connection closed while the request waited for its check
@@ -417,6 +436,10 @@ public class EndpointConnectionHandler {
             ret.put(entry.getKey(), entry.getValue());
         }
         return ret;
+    }
+
+    private static AuthorizationException zoneRefusal(CRI destination) {
+        return new AuthorizationException("Not Authorized to send to " + destination);
     }
 
     private void validateReplyToForServiceRequest(Event<byte[]> event) {
