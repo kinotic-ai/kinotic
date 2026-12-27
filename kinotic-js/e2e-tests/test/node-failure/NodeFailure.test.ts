@@ -1,5 +1,4 @@
 import {BasicCredentialsResolver, type ConnectOptions, Kinotic, KinoticSingleton, RpcError, type ServerInfo} from '@kinotic-ai/core'
-import {ensureNodeWebSocket} from '@kinotic-ai/core/node'
 import {ManagementApiPlugin} from '@kinotic-ai/management-api'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -16,8 +15,6 @@ import {
 import {ProbeService, type ProbeEvent} from './ProbeService.js'
 // the probe's definition, which carries the unchecked mark the system serves it by
 import '../generated/ServiceDefinitions.js'
-
-ensureNodeWebSocket()
 
 const execFileAsync = promisify(execFile)
 

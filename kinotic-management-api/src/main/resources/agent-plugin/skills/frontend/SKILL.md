@@ -473,8 +473,7 @@ await Kinotic.connect({
 })
 ```
 
-Under Node, call `ensureNodeWebSocket()` from `@kinotic-ai/core/node` first; under Bun,
-don't. Docs: <https://kinotic.ai/apps/security/authentication>.
+This works the same under Node and Bun. Docs: <https://kinotic.ai/apps/security/authentication>.
 
 ## Application users, sign-up and OIDC login
 

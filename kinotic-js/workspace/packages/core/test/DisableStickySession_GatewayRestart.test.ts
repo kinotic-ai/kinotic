@@ -1,13 +1,9 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest'
 import {ConnectedInfo, type ConnectOptions, KinoticSingleton, SessionKeepAliveMode} from '../src'
-import {ensureNodeWebSocket} from '../src/node'
 import {GenericContainer, type StartedTestContainer, Wait} from 'testcontainers'
 import { logFailure, testCredentials, validateConnectedInfo } from './TestHelper'
 import { TestService } from './ITestService'
 import {KINOTIC_DOCKER_IMAGE} from './TestHelper.js'
-
-// credential headers ride the WebSocket upgrade, which needs the header-capable ws WebSocket
-ensureNodeWebSocket()
 
 describe('Kinotic JS', () => {
   describe('packages/core', () => {

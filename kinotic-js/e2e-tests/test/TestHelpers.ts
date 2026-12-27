@@ -3,7 +3,6 @@ import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import { EntityCodeGenerationService } from '@kinotic-ai/kinotic-cli/dist/internal/EntityCodeGenerationService.js'
 import {ConsoleLogger} from '@kinotic-ai/kinotic-cli/dist/internal/Logger.js'
 import {BasicCredentialsResolver, buildBrokerUrl, buildServerUrl, type ConnectOptions, type CredentialsResolver, Kinotic, KinoticSingleton, Direction, Order, Pageable, IterablePage, type ServerInfo, SessionKeepAliveMode} from '@kinotic-ai/core'
-import {ensureNodeWebSocket} from '@kinotic-ai/core/node'
 import {
     ObjectC3Type,
     FunctionDefinition
@@ -32,9 +31,6 @@ import path from 'path'
 import {PersonWithTenant} from './domain/PersonWithTenant.js'
 import {Cat, Dog} from './domain/Pet.js'
 import {Vehicle, Wheel} from './domain/Vehicle.js'
-
-// header-credential connects need a WebSocket constructor that accepts upgrade headers
-ensureNodeWebSocket()
 
 Kinotic.use(ManagementApiPlugin)
 

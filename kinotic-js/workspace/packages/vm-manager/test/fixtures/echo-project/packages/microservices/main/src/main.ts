@@ -1,5 +1,4 @@
 import { Kinotic, Publish } from '@kinotic-ai/core'
-import { ensureNodeWebSocket } from '@kinotic-ai/core/node'
 import { appZone } from '@kinotic-ai/app-api'
 
 /**
@@ -14,7 +13,6 @@ class EchoService {
     }
 }
 
-ensureNodeWebSocket()
 // A project's services live in its application's zone, which the deployment names in the environment
 Kinotic.zonePrefix = appZone(process.env.KINOTIC_ORGANIZATION_ID!,
                              process.env.KINOTIC_APPLICATION_ID!)

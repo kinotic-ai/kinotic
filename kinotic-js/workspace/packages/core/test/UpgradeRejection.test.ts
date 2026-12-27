@@ -7,10 +7,6 @@ import { WebSocketServer } from 'ws'
 import { describe, expect, it } from 'vitest'
 import { EventConstants, type ConnectOptions } from '../src'
 import { EventBus } from '../src/api/event/EventBus'
-import { ensureNodeWebSocket } from '../src/node'
-
-// a header-auth client dials with the ws WebSocket, which reports the gateway's answer to the upgrade
-ensureNodeWebSocket()
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -98,11 +94,10 @@ describe('upgrade rejection', () => {
         }
     }, 20_000)
 
-    it('reports a 401 to the upgrade, or the missing setup, in a Node process that never called ensureNodeWebSocket()', async () => {
+    it('ends the connect on a 401 to the upgrade in a plain Node process running the built package', async () => {
         const gateway = await headerAuthGateway()
         try {
             gateway.reject(401)
-            // a process of its own, since this one has the ws WebSocket installed; it runs the built package
             const script = `
                 const { EventBus } = await import(${JSON.stringify(path.resolve('dist/index.js'))})
                 try {
@@ -116,11 +111,109 @@ describe('upgrade rejection', () => {
                 }
                 process.exit()`
             const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { timeout: 45_000 })
-            expect(stdout).toMatch(/Connection rejected with status 401|ensureNodeWebSocket/)
+            expect(stdout.trim()).toBe('Connection rejected with status 401')
+            expect(gateway.upgrades()).toBe(1)
         } finally {
             closeServer(gateway.http)
         }
     }, 50_000)
+
+    it('opens no socket for a disconnect that lands while the credentials are resolved', async () => {
+        const gateway = await headerAuthGateway()
+        try {
+            const bus = new EventBus()
+            let resolutions = 0
+            const connecting = bus.connect({
+                ...gateway.options,
+                credentials: {
+                    name: 'machine',
+                    resolve: async () => {
+                        // the first resolution decides how to authenticate, the second is the attempt's
+                        if (++resolutions === 2) {
+                            void bus.disconnect()
+                        }
+                        return { authHeaders: { clientId: 'machine-1', clientSecret: 'secret' } }
+                    }
+                }
+            })
+            await expect(connecting).rejects.toThrow('Deactivated before the connection was established')
+            // a socket closed while connecting reports its error on a later turn
+            await sleep(100)
+            expect(resolutions).toBe(2)
+            expect(gateway.upgrades()).toBe(0)
+        } finally {
+            closeServer(gateway.http)
+        }
+    }, 20_000)
+
+    it('resolves no credentials for a connection that has ended', async () => {
+        const gateway = await headerAuthGateway()
+        try {
+            // each run disconnects one microtask later, from the first resolution to past the attempt's own
+            for (let turns = 0; turns < 40; turns++) {
+                const bus = new EventBus()
+                let resolutions = 0
+                let ended = false
+                let resolvedAfterEnd = false
+                const connecting = bus.connect({
+                    ...gateway.options,
+                    credentials: {
+                        name: 'machine',
+                        resolve: async () => {
+                            resolvedAfterEnd ||= ended
+                            if (++resolutions === 1) {
+                                void (async () => {
+                                    for (let turn = 0; turn < turns; turn++) {
+                                        await null
+                                    }
+                                    ended = true
+                                    await bus.disconnect()
+                                })()
+                            }
+                            return { authHeaders: { clientId: 'machine-1', clientSecret: 'secret' } }
+                        }
+                    }
+                })
+                await expect(connecting).rejects.toThrow('Deactivated before the connection was established')
+                expect(resolvedAfterEnd, `disconnected after ${turns} microtasks`).toBe(false)
+            }
+        } finally {
+            closeServer(gateway.http)
+        }
+    }, 20_000)
+
+    it('survives a disconnect that lands before the client takes the socket', async () => {
+        const gateway = await headerAuthGateway()
+        try {
+            // each run disconnects one microtask later, from the credentials' resolution to past the socket's handover
+            for (let turns = 0; turns < 12; turns++) {
+                const bus = new EventBus()
+                let resolutions = 0
+                const connecting = bus.connect({
+                    ...gateway.options,
+                    credentials: {
+                        name: 'machine',
+                        resolve: async () => {
+                            if (++resolutions === 2) {
+                                void (async () => {
+                                    for (let turn = 0; turn < turns; turn++) {
+                                        await null
+                                    }
+                                    await bus.disconnect()
+                                })()
+                            }
+                            return { authHeaders: { clientId: 'machine-1', clientSecret: 'secret' } }
+                        }
+                    }
+                })
+                await expect(connecting).rejects.toThrow('Deactivated before the connection was established')
+                expect(bus.isConnectionActive()).toBe(false)
+            }
+            await sleep(100)
+        } finally {
+            closeServer(gateway.http)
+        }
+    }, 20_000)
 
     it('retries a 503 to the upgrade within the attempt budget', async () => {
         const gateway = await headerAuthGateway()

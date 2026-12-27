@@ -1,6 +1,5 @@
 import { getJsBoxlite } from '@boxlite-ai/boxlite'
 import { Kinotic } from '@kinotic-ai/core'
-import { ensureNodeWebSocket } from '@kinotic-ai/core/node'
 import { VmNodeRegistration } from '@kinotic-ai/system-api'
 import { VmNodeOrchestrationServiceProxy } from '@kinotic-ai/system-api'
 import { DefaultVmManager } from '@/internal/api/DefaultVmManager'
@@ -192,7 +191,6 @@ async function start() {
 
     // Server and credentials resolve from the environment: KINOTIC_SERVER_HOST/PORT/USE_SSL
     // and KINOTIC_CLIENT_ID/KINOTIC_CLIENT_SECRET (or KINOTIC_TOKEN), the node's machine.
-    ensureNodeWebSocket()
     const connected = await Kinotic.connect()
     // The node is the system machine the server authenticated: its id is the node's id, the scope the
     // VmManager service is hosted under, and the label on what the node ships
