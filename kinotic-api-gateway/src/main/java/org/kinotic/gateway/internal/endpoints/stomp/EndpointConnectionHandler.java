@@ -212,15 +212,19 @@ public class EndpointConnectionHandler {
 
                 incomingEvent.setSender(connectedInfo.getParticipant());
 
-                // make sure reply-to if present is scoped to sender
-                validateReplyToForServiceRequest(incomingEvent);
+                boolean cancel = EventConstants.CONTROL_VALUE_CANCEL.equals(incomingEvent.metadata().get(EventConstants.CONTROL_HEADER));
+                // a reply-to must be scoped to the sender; only a cancel may leave it out, since a service answers a
+                // request, and any other control event it cannot process
+                if (!cancel || incomingEvent.metadata().contains(EventConstants.REPLY_TO_HEADER)) {
+                    validateReplyToForServiceRequest(incomingEvent);
+                }
 
                 String correlationId = incomingEvent.metadata().get(EventConstants.CORRELATION_ID_HEADER);
 
                 // A control event names a stream by correlation id and is published: the instance producing
                 // the stream is whichever one took the request, and the others ignore an id they do not hold
                 if (incomingEvent.metadata().contains(EventConstants.CONTROL_HEADER)) {
-                    if (EventConstants.CONTROL_VALUE_CANCEL.equals(incomingEvent.metadata().get(EventConstants.CONTROL_HEADER))) {
+                    if (cancel) {
                         // the cancel goes to the destination the request was sent to, not one the client names, so
                         // the stream it ends is the one it forgets; a cancel for a request this connection does not
                         // hold is dropped

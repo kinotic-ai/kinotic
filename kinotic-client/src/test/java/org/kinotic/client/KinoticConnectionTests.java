@@ -195,12 +195,16 @@ public class KinoticConnectionTests {
         KinoticConnection connection = connect(options(TestGatewayApplication.CLIENT_SECRET));
         ClientTestService service = connection.serviceProxy(ClientTestService.class).getService();
         DefaultClientTestService serving = gateway.getBean(DefaultClientTestService.class);
+        String replyToId = connection.connectedInfo().getReplyToId();
 
         List<Long> ticks = service.ticks().take(3).collectList().block(Duration.ofSeconds(TIMEOUT_SECONDS));
 
         Assertions.assertEquals(List.of(0L, 1L, 2L), ticks);
         // the cancel reaches the service through the gateway and ends the stream it was producing
         Awaitility.await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS).until(() -> serving.activeTicks() == 0);
+        // losing the connection ends the stream too, so the cancel has to have left the connection open
+        Assertions.assertEquals("Hello again", service.greet("again").get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        Assertions.assertEquals(replyToId, connection.connectedInfo().getReplyToId());
     }
 
     @Test

@@ -248,12 +248,14 @@ public class EndpointConnectionHandlerTests {
     }
 
     @Test
-    public void testRequestToAZoneNotAllowedWithAnInvalidReplyToFailsTheConnection() throws Exception {
+    public void testSendToAZoneNotAllowedWithAnInvalidReplyToFailsTheConnection() throws Exception {
         EndpointConnectionHandler handler = connect(Map.of());
         String otherConnection = EventConstants.REPLY_DESTINATION_SCHEME + "://other:replies@kinotic.js.EventBus/replyHandler";
 
         for (Map<String, String> headers : List.of(Map.<String, String>of(),
-                                                   Map.of(EventConstants.REPLY_TO_HEADER, otherConnection))) {
+                                                   Map.of(EventConstants.REPLY_TO_HEADER, otherConnection),
+                                                   Map.of(EventConstants.REPLY_TO_HEADER, otherConnection,
+                                                          EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL))) {
             Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), Metadata.create(headers), new byte[0]));
 
             Assertions.assertTrue(sent.failed());
@@ -267,14 +269,18 @@ public class EndpointConnectionHandlerTests {
         EndpointConnectionHandler handler = connect(Map.of());
         String replyTo = subscribeReplies(handler);
 
-        // a caller that leaves a stream before the refusal of its request arrives sends a cancel to the same zone
-        for (String control : List.of(EventConstants.CONTROL_VALUE_CANCEL, EventConstants.CONTROL_VALUE_SUSPEND)) {
-            Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
-                                                       EventConstants.CORRELATION_ID_HEADER, "corr-0",
-                                                       EventConstants.CONTROL_HEADER, control));
+        // a caller that leaves a stream before the refusal of its request arrives sends a cancel to the same zone;
+        // the JavaScript client's cancel carries a reply-to and the Java client's does not
+        for (Map<String, String> headers : List.of(
+                Map.of(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL, EventConstants.REPLY_TO_HEADER, replyTo),
+                Map.of(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL),
+                Map.of(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_SUSPEND, EventConstants.REPLY_TO_HEADER, replyTo))) {
+            Metadata metadata = Metadata.create(headers);
+            metadata.put(EventConstants.CORRELATION_ID_HEADER, "corr-0");
+
             Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), metadata, null));
 
-            Assertions.assertTrue(sent.succeeded(), () -> "the " + control + " failed the connection: " + sent.cause());
+            Assertions.assertTrue(sent.succeeded(), () -> headers + " failed the connection: " + sent.cause());
         }
         verify(eventBusService, never()).publish(any());
     }
