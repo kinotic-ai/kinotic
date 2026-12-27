@@ -164,7 +164,7 @@ function onApplicationDeleted(deleted: Application): void {
       :headers="headers"
       :singleExpand="false"
       :enableViewSwitcher="true"
-      emptyStateText="No applications yet"
+      emptyStateText="No applications to show"
       :isShowDelete="true"
       :search="searchText"
       @update:search="updateRouteQuery"
