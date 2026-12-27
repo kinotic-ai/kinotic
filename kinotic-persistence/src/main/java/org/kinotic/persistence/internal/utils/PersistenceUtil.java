@@ -57,7 +57,10 @@ public class PersistenceUtil {
                 || context.hasTenantSelection()){
             ret = Future.succeededFuture();
         }else{
-            ret = Future.failedFuture(new IllegalArgumentException("Participant with a TenantId is required when MultiTenancyType is SHARED"));
+            ret = Future.failedFuture(new IllegalArgumentException(
+                    ("%s is a SHARED entity and the caller belongs to no tenant. An organization's member or a deployed "
+                            + "microservice reads and deletes its rows through the admin repository, naming the tenants, "
+                            + "and names the tenant in the data it saves").formatted(entityDescriptor.name())));
         }
         return ret;
     }
