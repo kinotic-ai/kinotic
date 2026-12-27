@@ -1,11 +1,11 @@
 import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import { FunctionalIterablePage, type IKinotic, type IServiceProxy, type IterablePage, type Page, type Pageable } from '@kinotic-ai/core'
 import type { AccessExplanation } from '@/api/model/security/AccessExplanation'
-import type { Grant } from '@/api/model/security/Grant'
+import type { Grant } from '@kinotic-ai/app-api'
 import type { Group } from '@/api/model/security/Group'
-import type { Resource } from '@/api/model/security/Resource'
-import type { RoleDefinition } from '@/api/model/security/RoleDefinition'
-import type { Subject } from '@/api/model/security/Subject'
+import type { Resource } from '@kinotic-ai/app-api'
+import type { RoleDefinition } from '@kinotic-ai/app-api'
+import type { Subject } from '@kinotic-ai/app-api'
 import type { OrganizationParticipantIdentity } from '@/api/model/security/OrganizationParticipantIdentity'
 
 /**

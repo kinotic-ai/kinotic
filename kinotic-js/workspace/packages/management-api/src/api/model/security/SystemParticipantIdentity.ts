@@ -1,5 +1,5 @@
-import { ParticipantIdentityType } from '@/api/model/security/ParticipantIdentityType'
-import { UserParticipantIdentity } from '@/api/model/security/UserParticipantIdentity'
+import { ParticipantIdentityType } from '@kinotic-ai/app-api'
+import { UserParticipantIdentity } from '@kinotic-ai/app-api'
 
 /**
  * A Kinotic OS user who signs in to the system console with a password; unique by email among system users.

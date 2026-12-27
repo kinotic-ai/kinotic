@@ -146,18 +146,30 @@ export * from '@/api/model/workload/Workload'
 export * from '@/api/model/workload/WorkloadLog'
 export * from '@/api/model/workload/WorkloadStatus'
 
-export * from '@/api/model/security/OidcProviderType'
-export * from '@/api/model/security/ParticipantIdentity'
-export * from '@/api/model/security/UserParticipantIdentity'
+// The models an application's own users share with its organization's members live in @kinotic-ai/app-api, whose
+// services take them too, and are re-exported here so this package's services can be used from one import
+export {
+    ApplicationParticipantIdentity,
+    ClientRegistrationType,
+    OidcConfigurationType,
+    OidcProviderType,
+    ParticipantIdentity,
+    ParticipantIdentityType,
+    SubjectType,
+    UserParticipantIdentity
+} from '@kinotic-ai/app-api'
+export type {
+    Grant,
+    OwnedOidcConfiguration,
+    Resource,
+    RoleDefinition,
+    Subject
+} from '@kinotic-ai/app-api'
 export * from '@/api/model/security/SystemParticipantIdentity'
 export * from '@/api/model/security/OrganizationParticipantIdentity'
-export * from '@/api/model/security/ApplicationParticipantIdentity'
 export * from '@/api/model/security/SignInMethod'
 export * from '@/api/model/security/AuthType'
-export * from '@/api/model/security/OidcConfigurationType'
-export * from '@/api/model/security/ClientRegistrationType'
 export * from '@/api/model/security/LoginProviderSummary'
-export * from '@/api/model/security/OwnedOidcConfiguration'
 export * from '@/api/model/security/PasswordConfiguration'
 export * from '@/api/model/security/OrganizationOidcProvider'
 export * from '@/api/model/security/OrganizationOidcProviders'
@@ -165,18 +177,12 @@ export * from '@/api/model/security/DelegatingParticipantIdentity'
 export * from '@/api/model/security/MachineType'
 export * from '@/api/model/security/MachineParticipantIdentity'
 export * from '@/api/model/security/MachineProvisionResult'
-export * from '@/api/model/security/ParticipantIdentityType'
 export * from '@/api/model/security/DelegateType'
 export * from '@/api/model/security/DelegateSession'
 export * from '@/api/model/security/SignUpRequest'
 export * from '@/api/model/security/SignUpCompleteRequest'
 export * from '@/api/model/security/CompleteOrgRequest'
 export * from '@/api/model/security/PendingInviteSummary'
-export * from '@/api/model/security/SubjectType'
-export * from '@/api/model/security/Subject'
-export * from '@/api/model/security/Resource'
-export * from '@/api/model/security/Grant'
-export * from '@/api/model/security/RoleDefinition'
 export * from '@/api/model/security/AccessExplanation'
 export * from '@/api/model/security/Group'
 export * from '@/api/model/InviteEmailTemplate'

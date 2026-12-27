@@ -8,7 +8,7 @@ import {
     type Page,
     type Pageable
 } from '@kinotic-ai/core'
-import type { ApplicationParticipantIdentity } from '@/api/model/security/ApplicationParticipantIdentity'
+import type { ApplicationParticipantIdentity } from '@kinotic-ai/app-api'
 import type { OrganizationParticipantIdentity } from '@/api/model/security/OrganizationParticipantIdentity'
 import { PendingInviteSummary } from '@/api/model/security/PendingInviteSummary'
 import type { AddApplicationUserRequest } from '@/api/model/AddApplicationUserRequest'

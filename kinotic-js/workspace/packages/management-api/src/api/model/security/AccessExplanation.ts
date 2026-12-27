@@ -1,4 +1,4 @@
-import type { Grant } from '@/api/model/security/Grant'
+import type { Grant } from '@kinotic-ai/app-api'
 
 /**
  * Whether a subject holds a permission on a resource, and which grants give it. A grant gives the permission
