@@ -377,8 +377,12 @@ export class StompConnectionManager {
             try {
                 // loaded first, so the credentials go into the socket in the turn they are resolved in
                 const HeaderWebSocket = await headerWebSocket()
+                // a deactivate() waits for this attempt, so a resolution that may be slow is not started after one
+                if (activation.ended) {
+                    return
+                }
                 const resolved = await credentialsResolver!.resolve(server)
-                // a deactivate() landed while either was awaited
+                // a deactivate() landed while the credentials were resolved
                 if (activation.ended) {
                     return
                 }

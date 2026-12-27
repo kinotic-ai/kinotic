@@ -146,6 +146,42 @@ describe('upgrade rejection', () => {
         }
     }, 20_000)
 
+    it('resolves no credentials for a connection that has ended', async () => {
+        const gateway = await headerAuthGateway()
+        try {
+            // each run disconnects one microtask later, from the first resolution to past the attempt's own
+            for (let turns = 0; turns < 40; turns++) {
+                const bus = new EventBus()
+                let resolutions = 0
+                let ended = false
+                let resolvedAfterEnd = false
+                const connecting = bus.connect({
+                    ...gateway.options,
+                    credentials: {
+                        name: 'machine',
+                        resolve: async () => {
+                            resolvedAfterEnd ||= ended
+                            if (++resolutions === 1) {
+                                void (async () => {
+                                    for (let turn = 0; turn < turns; turn++) {
+                                        await null
+                                    }
+                                    ended = true
+                                    await bus.disconnect()
+                                })()
+                            }
+                            return { authHeaders: { clientId: 'machine-1', clientSecret: 'secret' } }
+                        }
+                    }
+                })
+                await expect(connecting).rejects.toThrow('Deactivated before the connection was established')
+                expect(resolvedAfterEnd, `disconnected after ${turns} microtasks`).toBe(false)
+            }
+        } finally {
+            closeServer(gateway.http)
+        }
+    }, 20_000)
+
     it('survives a disconnect that lands before the client takes the socket', async () => {
         const gateway = await headerAuthGateway()
         try {
