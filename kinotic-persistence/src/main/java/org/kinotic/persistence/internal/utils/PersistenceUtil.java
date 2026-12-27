@@ -19,8 +19,9 @@ public class PersistenceUtil {
     /**
      * Validates the application and the tenants an {@link EntityContext} acts on against an {@link EntityDescriptor}.
      * An application's participant reaches only the entities of its own application; an organization's reaches every
-     * entity of the organization. The tenant selection must already be applied to the context. A participant without a
-     * tenant must select the tenants of a {@link MultiTenancyType#SHARED} entity; which tenants a participant may select
+     * entity of the organization. The tenant selection must already be applied to the context. An application's
+     * participant without a tenant, such as its machine, neither reads nor writes a {@link MultiTenancyType#SHARED}
+     * entity; an organization's must select the tenants of one. Which tenants a participant may select
      * is decided by the gateway's check of the function called, before the operation reaches here. Selecting tenants
      * requires an entity with multi-tenant selection enabled, except that an organization's participant may select
      * every tenant ({@link EntityContext#ALL_TENANTS}) of any entity.
@@ -28,7 +29,8 @@ public class PersistenceUtil {
      * @param entityDescriptor the entity the operation acts on
      * @param context          the context of the operation
      * @return a {@link Future} that succeeds when the context is valid, and fails with an
-     *         {@link AuthorizationException} when the participant reaches another application's entity, or an
+     *         {@link AuthorizationException} when the participant reaches another application's entity, or a
+     *         {@link MultiTenancyType#SHARED} entity as an application's participant without a tenant, or an
      *         {@link IllegalArgumentException} when the entity does not accept the context
      */
     public static Future<Void> validateEntityContext(EntityDescriptor entityDescriptor, EntityContext context){
@@ -37,6 +39,13 @@ public class PersistenceUtil {
                 && !application.getApplicationId().equals(entityDescriptor.applicationId())) {
             return Future.failedFuture(new AuthorizationException("Entity " + entityDescriptor.name()
                                                                   + " does not belong to application " + application.getApplicationId()));
+        }
+        // a save selects the tenants its data names, which would let an application's machine write into any tenant
+        if (context.getParticipant() instanceof ApplicationParticipant
+                && context.getTenantId() == null
+                && entityDescriptor.multiTenancyType() == MultiTenancyType.SHARED) {
+            return Future.failedFuture(new AuthorizationException(("%s is a SHARED entity, which a machine of the application may neither read nor write, "
+                    + "since it belongs to no tenant. Call a deployed microservice that does, or connect as a user of the tenant").formatted(entityDescriptor.name())));
         }
         Future<Void> ret;
         // Kinotic allows any published service to be called, so the admin service can reach an

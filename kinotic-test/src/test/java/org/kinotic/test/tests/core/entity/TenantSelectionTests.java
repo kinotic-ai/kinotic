@@ -12,6 +12,7 @@ import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.persistence.api.model.EntityContext;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.persistence.EntityOperation;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.persistence.api.model.QueryParameter;
 import org.kinotic.domain.api.model.persistence.idl.TenantSelectionC3Type;
@@ -170,6 +171,50 @@ public class TenantSelectionTests extends KinoticTestBase {
         StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.findAll(definition.getId(), Pageable.ofSize(10), RawJson.class, selecting(organization, EntityContext.ALL_TENANTS))).toCompletionStage()))
                     .expectNextMatches(page -> page.getTotalElements() == 5 && page.getContent().size() == 5)
                     .as("The wildcard returns every tenant's rows")
+                    .verifyComplete();
+    }
+
+    @Test
+    public void aMachineOfTheApplicationNeitherReadsNorWritesASharedEntity() {
+        EntityDefinition definition = createTenantPersonDefinition("_machine");
+        EntityContext organization = new DefaultEntityContext(TEST_ORGANIZATION_PARTICIPANT);
+        ScopedParticipant machine = applicationParticipant(null, "machine1");
+        String id = savePerson(definition, organization, "tenant1", "One").await().get("id").asString();
+        Map<String, Object> replacement = person("tenant1", "Replaced");
+        replacement.put("id", id);
+
+        for (EntityOperation operation : List.of(EntityOperation.SAVE, EntityOperation.UPDATE, EntityOperation.BULK_SAVE, EntityOperation.BULK_UPDATE)) {
+            StepVerifier.create(Mono.fromCompletionStage(write(definition, operation, replacement, new DefaultEntityContext(machine)).toCompletionStage()))
+                        .as("The tenant the data names does not admit a " + operation)
+                        .expectError(AuthorizationException.class)
+                        .verify();
+        }
+        StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.count(definition.getId(), new DefaultEntityContext(machine))).toCompletionStage()))
+                    .as("A read is refused as a write is")
+                    .expectError(AuthorizationException.class)
+                    .verify();
+
+        runAsOrganization(() -> entitiesService.syncIndex(definition.getId(), organization)).await();
+        StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.countByQuery(definition.getId(), "lastName: One", selecting(organization, "tenant1"))).toCompletionStage()))
+                    .expectNext(1L)
+                    .as("The tenant's row is as the organization saved it")
+                    .verifyComplete();
+    }
+
+    @Test
+    public void aMachineOfTheApplicationReadsAndWritesAnEntityThatIsNotShared() {
+        EntityDefinition definition = runAsOrganization(() -> testDataService.createEntityDefinition("UntenantedPerson_machine",
+                                                                                                    testDataService.createPersonSchema(MultiTenancyType.NONE))).await();
+        EntityContext machine = new DefaultEntityContext(applicationParticipant(null, "machine1"));
+
+        Map<String, Object> person = person(null, "One");
+        person.remove(TENANT_ID_FIELD);
+
+        write(definition, EntityOperation.SAVE, person, machine).await();
+        runAsOrganization(() -> entitiesService.syncIndex(definition.getId(), machine)).await();
+
+        StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.count(definition.getId(), machine)).toCompletionStage()))
+                    .expectNext(1L)
                     .verifyComplete();
     }
 
@@ -333,6 +378,21 @@ public class TenantSelectionTests extends KinoticTestBase {
             tokenBuffer.writePOJO(person(tenantId, lastName));
             return runAsOrganization(() -> entitiesService.save(definition.getId(), tokenBuffer, context))
                     .map(saved -> objectMapper.readTree(saved.data()));
+        }
+    }
+
+    private Future<?> write(EntityDefinition definition, EntityOperation operation, Map<String, Object> person, EntityContext context) {
+        String definitionId = definition.getId();
+        try (TokenBuffer tokenBuffer = new TokenBuffer(objectMapper._serializationContext(), false)) {
+            boolean bulk = operation == EntityOperation.BULK_SAVE || operation == EntityOperation.BULK_UPDATE;
+            tokenBuffer.writePOJO(bulk ? List.of(person) : person);
+            return runAsOrganization(() -> switch (operation) {
+                case SAVE -> entitiesService.save(definitionId, tokenBuffer, context).mapEmpty();
+                case UPDATE -> entitiesService.update(definitionId, tokenBuffer, context).mapEmpty();
+                case BULK_SAVE -> entitiesService.bulkSave(definitionId, tokenBuffer, context);
+                case BULK_UPDATE -> entitiesService.bulkUpdate(definitionId, tokenBuffer, context);
+                default -> throw new IllegalArgumentException(operation + " writes no entity");
+            });
         }
     }
 
