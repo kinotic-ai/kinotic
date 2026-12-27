@@ -38,6 +38,12 @@ const PERMISSION_VERBS = new Set(['find', 'get', 'count', 'search', 'list', 'sav
 // The metadata key of the warnings a parameter's or a function's return type raised, for the directory's readers to show
 const WARNINGS_METADATA_KEY = 'warnings'
 
+/** The namespace and name a class is published under. */
+type ServiceName = {namespace: string | null, name: string}
+
+/** What a service declares of its authorization: the resource its functions act on, or that none is checked. */
+type ServiceAuthz = {resource?: AuthzResourceDecorator, unchecked?: Decorator}
+
 /**
  * Generates the definition of every service the project publishes, the classes decorated with @Publish under
  * the project's servicesPaths: one function per instance method of the class and the classes it extends, with
@@ -65,6 +71,27 @@ export class ServiceDefinitionGenerationService {
         this.application = application
         this.logger = logger
         this.requireAuthz = requireAuthz
+    }
+
+    /**
+     * Fails when the authorization of a service under the project's servicesPaths is not declared as
+     * {@link generateAll} requires it, from the decorators and the names of the functions alone, so it can run
+     * before the project's other code is generated. Checks nothing unless authorization is required.
+     * @param projectConfig the project
+     */
+    public checkAuthz(projectConfig: KinoticProjectConfig): void {
+        if (this.requireAuthz) {
+            const project = createTsMorphProject()
+            for (const servicesPath of projectConfig.servicesPaths ?? []) {
+                for (const {declaration, publish} of this.findServices(project, servicesPath)) {
+                    const service = qualifiedName(serviceNameOf(declaration, publish))
+                    const authz = this.serviceAuthzOf(declaration, service)
+                    for (const method of servedMethods(declaration)) {
+                        this.functionAuthzOf(method, `${method.getName()} on ${service}`, authz)
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -118,28 +145,37 @@ export class ServiceDefinitionGenerationService {
     }
 
     private convertService(declaration: ClassDeclaration, publish: Decorator): ServiceDefinition {
-        const className = declaration.getName()
-        if (!className) {
-            throw new Error(`A class decorated with @Publish in ${declaration.getSourceFile().getFilePath()} has no name`)
+        const serviceName = serviceNameOf(declaration, publish)
+        const service = qualifiedName(serviceName)
+        const ret = new ServiceDefinition(serviceName.name, serviceName.namespace as string)
+        const authz = this.serviceAuthzOf(declaration, service)
+        if (authz.resource) {
+            ret.addDecorator(authz.resource)
         }
-        // @Publish(namespace?, name?, advertise?): the name defaults to the class name, as the runtime defaults it
-        const args = publish.getArguments()
-        const namespace = args.length > 0 ? literalString(args[0], `the namespace of @Publish on ${className}`) : null
-        const name = (args.length > 1 ? literalString(args[1], `the name of @Publish on ${className}`) : null) || className
-        const ret = new ServiceDefinition(name, namespace as string)
-        const service = `${namespace ? namespace + '.' : ''}${name}`
 
-        // the runtime reads both through the classes the service extends, the nearest first
+        const state = new TypescriptConversionState(this.application)
+        state.shouldAddSourcePathToMetadata = false
+        // a union with no name of its own is named for the service and the function or parameter carrying it
+        state.objectNameStack.push(serviceName.name)
+        const conversion = createConversionContext(new TypescriptConverterStrategy(state, this.logger, [new ServiceValueToC3Type(this.logger)]))
+        for (const method of servedMethods(declaration)) {
+            ret.addFunction(this.convertMethod(method, service, authz, conversion))
+        }
+        return ret
+    }
+
+    // What the class declares of its authorization, which the runtime reads through the classes the service extends, the
+    // nearest first
+    private serviceAuthzOf(declaration: ClassDeclaration, service: string): ServiceAuthz {
         const resource = nearestClassDecorator(declaration, 'AuthzResource')
         // the mark on the class is carried by each function, so the definition reads as one marked per function
-        const uncheckedClass = nearestClassDecorator(declaration, 'AuthzUnchecked')
-        if (uncheckedClass && resource) {
+        const unchecked = nearestClassDecorator(declaration, 'AuthzUnchecked')
+        if (unchecked && resource) {
             throw new Error(`${service} is marked @AuthzUnchecked beside the @AuthzResource its functions are checked on; mark the functions instead`)
         }
         // a class declaring neither is generated with no declaration, as a CLI older than the declarations generated
         // it: a server that checks no request reads it as it always did, and one that checks them refuses to register it
-        const undeclared = !uncheckedClass && !resource
-        let resourceDeclaration: AuthzResourceDecorator | undefined
+        const undeclared = !unchecked && !resource
         if (undeclared && this.requireAuthz) {
             throw new Error(`${service} declares no @AuthzResource and is not marked @AuthzUnchecked; declare the resource its functions act on, or mark the class @AuthzUnchecked`)
         }
@@ -147,65 +183,21 @@ export class ServiceDefinitionGenerationService {
             this.logger.warn(`${service} declares no @AuthzResource and is not marked @AuthzUnchecked, so a server that checks requests refuses to register it. `
                              + 'Declare the resource its functions act on, or mark the class @AuthzUnchecked.')
         }
-        if (resource) {
-            resourceDeclaration = authzDecorator(resource, service) as AuthzResourceDecorator
-            ret.addDecorator(resourceDeclaration)
+        return {
+            resource: resource ? authzDecorator(resource, service) as AuthzResourceDecorator : undefined,
+            unchecked
         }
-
-        const state = new TypescriptConversionState(this.application)
-        state.shouldAddSourcePathToMetadata = false
-        // a union with no name of its own is named for the service and the function or parameter carrying it
-        state.objectNameStack.push(name)
-        const conversion = createConversionContext(new TypescriptConverterStrategy(state, this.logger, [new ServiceValueToC3Type(this.logger)]))
-        // the most specific declaration of a method wins, as the instance's prototype chain resolves it
-        const converted = new Set<string>()
-        let current: ClassDeclaration | undefined = declaration
-        while (current) {
-            for (const method of current.getInstanceMethods()) {
-                // the runtime serves the methods on the prototype chain, which holds no ES private (#) method
-                if (!method.isOverload() && !method.getName().startsWith('#') && !converted.has(method.getName())) {
-                    converted.add(method.getName())
-                    ret.addFunction(this.convertMethod(method, service, uncheckedClass, resourceDeclaration, conversion))
-                }
-            }
-            current = current.getBaseClass()
-        }
-        return ret
     }
 
     private convertMethod(method: MethodDeclaration,
                           service: string,
-                          uncheckedClass: Decorator | undefined,
-                          resource: AuthzResourceDecorator | undefined,
+                          serviceAuthz: ServiceAuthz,
                           conversion: IConversionContext<Type, C3Type, TypescriptConversionState>): FunctionDefinition {
         const ret = new FunctionDefinition(method.getName())
         const where = `${method.getName()} on ${service}`
-        const check = method.getDecorator('AuthzCheck')
-        const unchecked = method.getDecorator('AuthzUnchecked')
-        if (uncheckedClass && (check || unchecked)) {
-            throw new Error(`${where} declares a check, but the service is marked @AuthzUnchecked as a whole`)
-        }
-        if (check && unchecked) {
-            throw new Error(`${where} is marked @AuthzUnchecked beside the @AuthzCheck it declares; an unchecked function has no check`)
-        }
-        if (check && !resource) {
-            throw new Error(`${where} declares a check, but the service declares no @AuthzResource for it to be made on`)
-        }
-        const authz = check ?? unchecked ?? uncheckedClass
-        const declaration = authz ? authzDecorator(authz, where) as AuthzCheckDecorator : undefined
-        if (declaration) {
-            ret.addDecorator(declaration)
-        }
-        if (resource && !unchecked && !declaration?.permission && !resource.permission && !derivesPermission(method.getName())) {
-            // TypeScript's private and protected are gone at runtime, which serves such a helper like any other method
-            const remedy = method.getScope() === Scope.Public
-                ? 'declare one with @AuthzCheck({permission: ...}), or mark the function @AuthzUnchecked'
-                : `it is ${method.getScope()} in TypeScript alone and callers can reach it, so make it an ES private method, #${method.getName()}, or move it out of the class`
-            const problem = `${where} derives no permission from its name and declares none; ${remedy}`
-            if (this.requireAuthz) {
-                throw new Error(problem)
-            }
-            this.logger.warn(`${problem}. A server that checks requests refuses to register the service as it is.`)
+        const authz = this.functionAuthzOf(method, where, serviceAuthz)
+        if (authz) {
+            ret.addDecorator(authz)
         }
         const parameters = method.getParameters()
         // the context a @Context method takes last is the platform's, not the caller's
@@ -221,6 +213,35 @@ export class ServiceDefinitionGenerationService {
         })
         ret.returnType = this.convertReturnType(method.getReturnType(), conversion, method.getName(), where)
         ret.metadata = takeWarnings(conversion.state())
+        return ret
+    }
+
+    // The check or the unchecked mark the function carries, its own or its class's
+    private functionAuthzOf(method: MethodDeclaration, where: string, serviceAuthz: ServiceAuthz): C3Decorator | undefined {
+        const check = method.getDecorator('AuthzCheck')
+        const unchecked = method.getDecorator('AuthzUnchecked')
+        if (serviceAuthz.unchecked && (check || unchecked)) {
+            throw new Error(`${where} declares a check, but the service is marked @AuthzUnchecked as a whole`)
+        }
+        if (check && unchecked) {
+            throw new Error(`${where} is marked @AuthzUnchecked beside the @AuthzCheck it declares; an unchecked function has no check`)
+        }
+        if (check && !serviceAuthz.resource) {
+            throw new Error(`${where} declares a check, but the service declares no @AuthzResource for it to be made on`)
+        }
+        const authz = check ?? unchecked ?? serviceAuthz.unchecked
+        const ret = authz ? authzDecorator(authz, where) as AuthzCheckDecorator : undefined
+        if (serviceAuthz.resource && !unchecked && !ret?.permission && !serviceAuthz.resource.permission && !derivesPermission(method.getName())) {
+            // TypeScript's private and protected are gone at runtime, which serves such a helper like any other method
+            const remedy = method.getScope() === Scope.Public
+                ? 'declare one with @AuthzCheck({permission: ...}), or mark the function @AuthzUnchecked'
+                : `it is ${method.getScope()} in TypeScript alone and callers can reach it, so make it an ES private method, #${method.getName()}, or move it out of the class`
+            const problem = `${where} derives no permission from its name and declares none; ${remedy}`
+            if (this.requireAuthz) {
+                throw new Error(problem)
+            }
+            this.logger.warn(`${problem}. A server that checks requests refuses to register the service as it is.`)
+        }
         return ret
     }
 
@@ -293,6 +314,39 @@ function authzDecorator(decorator: Decorator, where: string): C3Decorator {
         throw new Error(`Could not read the @${decorator.getName()} of ${where}: ${e?.message ?? e}`)
     }
     return ret
+}
+
+function serviceNameOf(declaration: ClassDeclaration, publish: Decorator): ServiceName {
+    const className = declaration.getName()
+    if (!className) {
+        throw new Error(`A class decorated with @Publish in ${declaration.getSourceFile().getFilePath()} has no name`)
+    }
+    // @Publish(namespace?, name?, advertise?): the name defaults to the class name, as the runtime defaults it
+    const args = publish.getArguments()
+    return {
+        namespace: args.length > 0 ? literalString(args[0], `the namespace of @Publish on ${className}`) : null,
+        name: (args.length > 1 ? literalString(args[1], `the name of @Publish on ${className}`) : null) || className
+    }
+}
+
+function qualifiedName(service: ServiceName): string {
+    return `${service.namespace ? service.namespace + '.' : ''}${service.name}`
+}
+
+// The methods the runtime serves, those on the prototype chain, which holds no ES private (#) method. The most
+// specific declaration of a method wins, as the instance's prototype chain resolves it
+function servedMethods(declaration: ClassDeclaration): MethodDeclaration[] {
+    const ret = new Map<string, MethodDeclaration>()
+    let current: ClassDeclaration | undefined = declaration
+    while (current) {
+        for (const method of current.getInstanceMethods()) {
+            if (!method.isOverload() && !method.getName().startsWith('#') && !ret.has(method.getName())) {
+                ret.set(method.getName(), method)
+            }
+        }
+        current = current.getBaseClass()
+    }
+    return [...ret.values()]
 }
 
 // The decorator of the given name on the class, else on the nearest class it extends that carries one

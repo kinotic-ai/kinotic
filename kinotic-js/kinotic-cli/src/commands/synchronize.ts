@@ -51,6 +51,11 @@ export class Synchronize extends Command {
 
             const kinoticProjectConfig = await loadKinoticProjectConfig()
 
+            const serviceGenerationService = new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
+            // the entities are written to the server before the services are generated, since a service's types can
+            // come from the generated repositories, so what would refuse a service is found before the first write
+            serviceGenerationService.checkAuthz(kinoticProjectConfig)
+
             let serverUrl = ''
             if(!flags.dryRun) {
                 const serverConfig = await resolveServer(this.config.configDir, flags.server)
@@ -114,8 +119,7 @@ export class Synchronize extends Command {
                                      flags.force)
 
             // the services' definitions reach the directory from the runtime, as each service comes online
-            await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
-                .generateAll(kinoticProjectConfig, flags.verbose || flags.dryRun)
+            await serviceGenerationService.generateAll(kinoticProjectConfig, flags.verbose || flags.dryRun)
 
             // Apply migrations after entity synchronization
             if (!flags.dryRun) {
