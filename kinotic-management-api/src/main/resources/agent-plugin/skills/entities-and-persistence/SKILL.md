@@ -319,7 +319,8 @@ const page = await people.findAll(['tenant-123'], Pageable.create(0, 25))
 ```
 
 A read through the ordinary tenant-scoped repository from a backend without a tenant
-selection fails with `Participant with a TenantId is required when MultiTenancyType is SHARED`.
+selection fails with an error saying that the entity is `SHARED` and the caller belongs to no
+tenant; use the admin repository.
 User clients continue to use the ordinary generated repository for their own rows.
 
 A backend's repository calls authenticate as its organization machine, not as the user
