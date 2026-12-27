@@ -41,6 +41,8 @@ import java.util.regex.Pattern;
 final class AuthzDecorators {
 
     private static final Pattern LEADING_WORD = Pattern.compile("^[a-z]+");
+    // the CLI warns of the functions these derive no permission for, from the same list, PERMISSION_VERBS of
+    // kinotic-cli's ServiceDefinitionGenerationService
     private static final Set<String> READ_VERBS = Set.of("find", "get", "count", "search", "list");
     private static final Set<String> EDIT_VERBS = Set.of("save", "update", "set");
     private static final Set<String> DELETE_VERBS = Set.of("delete", "remove");
