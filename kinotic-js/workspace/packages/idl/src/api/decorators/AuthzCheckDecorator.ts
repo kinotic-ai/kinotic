@@ -36,7 +36,7 @@ export class AuthzCheckDecorator extends C3Decorator {
     public implies: string[] = []
 
     /**
-     * True for a function declared served with no check, which any caller the zone admits may call.
+     * True for a function declared served with no check.
      */
     public unchecked: boolean = false
 

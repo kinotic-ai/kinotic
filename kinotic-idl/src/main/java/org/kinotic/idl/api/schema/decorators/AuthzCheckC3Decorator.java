@@ -63,8 +63,8 @@ public final class AuthzCheckC3Decorator extends C3Decorator {
     private List<AuthzPermissionChoice> possiblePermissions = List.of();
 
     /**
-     * True for a function declared served with no check, which any caller the zone admits may call: the
-     * derivation drops the check of such a function, so a stored definition carries none.
+     * True for a function declared served with no check: the derivation drops the check of such a
+     * function, so a stored definition carries none.
      */
     private boolean unchecked;
 
