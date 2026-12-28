@@ -69,8 +69,9 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  * contract declares, on the object the contract names in the request, for the caller or the owner a delegate acts for.
  * <ul>
  *   <li>A function its contract marks unchecked is served; a function no contract covers is refused.</li>
- *   <li>A runtime of an application is served every other function of the application's own services, without
- *       holding the permission its contract declares.</li>
+ *   <li>An organization's machine calling an application's own service is served every function a contract covers when
+ *       it is a runtime of the application, without holding the permission the contract declares, and refused every
+ *       function, the unchecked too, when it is not.</li>
  *   <li>A check naming a permission resolver is made for the permission the resolver decides from the request; a
  *       request it decides nothing for is refused.</li>
  *   <li>An organization's members and the system's staff are checked in the system's store, an application's users
@@ -180,37 +181,38 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         Validate.notNull(cri, "cri cannot be null");
         return withStore(participant, (scoped, store) -> spec(cri).compose(spec -> {
             Future<Void> ret;
-            if (spec.check() == null) {
+            String application = applicationOf(cri);
+            if (application != null && scoped instanceof OrganizationParticipant && DomainUtil.isMachineParticipant(scoped)) {
+                ret = authorizeRuntime(scoped, application, spec, cri);
+            } else if (spec.check() == null) {
                 ret = Future.succeededFuture();
             } else {
                 CheckedCall call = new CheckedCall(spec, scoped, store, arguments);
-                ret = isRuntimeOf(scoped, cri).compose(runtime -> runtime
-                        ? Future.succeededFuture()
-                        : permissionOf(call).compose(permission -> check(call, permission)));
+                ret = permissionOf(call).compose(permission -> check(call, permission));
             }
             return ret;
         }));
     }
 
-    // Whether the caller is a runtime of the application the destination is a service of: a machine that may
-    // register the application's services, which is what lets it host them too
-    private Future<Boolean> isRuntimeOf(ScopedParticipant participant, CRI cri) {
+    // The application the destination is a service of, as the engine names it, or null for a service of no application
+    private static String applicationOf(CRI cri) {
         // app.<organizationId>.<applicationId>, or a zone within it
         String[] labels = cri.hasZone() ? cri.zone().split("\\.") : new String[0];
-        Future<Boolean> ret;
-        if (participant instanceof OrganizationParticipant organization
-                && DomainUtil.isMachineParticipant(organization)
-                && labels.length >= 3
-                && DomainUtil.APP_ZONE_PREFIX.equals(labels[0])
-                && organization.getOrganizationId().equals(labels[1])) {
-            RelationshipTuple registers = new RelationshipTuple(AuthzGraphUtil.authzUser(organization),
-                                                                CAN_REGISTER_SERVICES,
-                                                                AuthzGraphUtil.authzApplication(labels[1], labels[2]));
-            ret = accessChecks.check(SYSTEM, registers, Consistency.MINIMIZE_LATENCY);
-        } else {
-            ret = Future.succeededFuture(false);
-        }
-        return ret;
+        return labels.length >= 3 && DomainUtil.APP_ZONE_PREFIX.equals(labels[0])
+                ? AuthzGraphUtil.authzApplication(labels[1], labels[2])
+                : null;
+    }
+
+    // Serves an organization's machine every function of the services of an application it runs, and refuses it every
+    // function of any other application's, the unchecked too. A machine runs an application when it may register the
+    // application's services, which is what lets it host them
+    private Future<Void> authorizeRuntime(ScopedParticipant machine, String application, FunctionSpec spec, CRI cri) {
+        Consistency consistency = spec.check() != null && spec.check().isConsistent() ? Consistency.HIGHER_CONSISTENCY : Consistency.MINIMIZE_LATENCY;
+        return accessChecks.check(SYSTEM, new RelationshipTuple(AuthzGraphUtil.authzUser(machine), CAN_REGISTER_SERVICES, application), consistency)
+                           .compose(runs -> runs
+                                   ? Future.succeededFuture()
+                                   : Future.failedFuture(securityExceptions.notAuthorized("Machine {} does not run the application {} is a service of",
+                                                                                          machine.getId(), cri.resourceName())));
     }
 
     // Runs the authorization with the store answering for the caller: an application's own user's is the
