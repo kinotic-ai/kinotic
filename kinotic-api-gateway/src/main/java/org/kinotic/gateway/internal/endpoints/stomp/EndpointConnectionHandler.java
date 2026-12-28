@@ -198,15 +198,13 @@ public class EndpointConnectionHandler {
             return Future.succeededFuture();
         }
 
-        boolean serviceDestination = incomingEvent.cri().scheme().equals(EventConstants.SERVICE_DESTINATION_SCHEME);
-        boolean zoneAllowed = stompAuthorizer.sendAllowed(incomingEvent.cri());
-        // a service request carries a reply destination its refusal is answered on; any other send has none, so its
-        // refusal ends the connection
-        if (!zoneAllowed && !serviceDestination) {
-            return Future.failedFuture(zoneRefusal(incomingEvent.cri()));
+        // no client addresses a zone outside its participant's in normal use, so such a send is treated as abuse of
+        // the connection: it ends the connection, where a request the function's own check refuses is only answered
+        if (!stompAuthorizer.sendAllowed(incomingEvent.cri())) {
+            return Future.failedFuture(new AuthorizationException("Not Authorized to send to " + incomingEvent.cri()));
         }
 
-        if (serviceDestination) {
+        if (incomingEvent.cri().scheme().equals(EventConstants.SERVICE_DESTINATION_SCHEME)) {
 
             try {
 
@@ -235,30 +233,19 @@ public class EndpointConnectionHandler {
                         } else {
                             log.debug("Dropping a cancel of {}, which this connection does not hold", correlationId);
                         }
-                    } else if (zoneAllowed) {
-                        services.eventBusService.publish(incomingEvent);
                     } else {
-                        log.debug("Dropping a control event to {}, a zone this connection may not address", incomingEvent.cri());
+                        services.eventBusService.publish(incomingEvent);
                     }
                     return Future.succeededFuture();
                 }
 
-                if (!zoneAllowed) {
-                    // the client chose the destination, so it is logged on one line and cannot forge a log entry
-                    log.warn("Refusing a request of {} {} to {}, a zone it may not address",
-                             connectedInfo.getParticipant().getClass().getSimpleName(),
-                             connectedInfo.getParticipant().getId(),
-                             KinoticUtil.singleLine(incomingEvent.cri().raw()));
-                }
                 incomingInvocationTracker.requestSent(incomingEvent);
-                // once the zone admits the destination, the function's own check decides the caller may invoke it
-                Future<Void> authorized = zoneAllowed
-                        ? services.requestAuthorizer.authorize(incomingEvent.cri(),
-                                                               connectedInfo.getParticipant(),
-                                                               incomingEvent.metadata().get(EventConstants.CONTENT_TYPE_HEADER),
-                                                               incomingEvent.data())
-                        : Future.failedFuture(zoneRefusal(incomingEvent.cri()));
-                return authorized
+                // the zone admitted the destination; the function's own check decides the caller may invoke it
+                return services.requestAuthorizer
+                        .authorize(incomingEvent.cri(),
+                                   connectedInfo.getParticipant(),
+                                   incomingEvent.metadata().get(EventConstants.CONTENT_TYPE_HEADER),
+                                   incomingEvent.data())
                         .compose(v -> {
                             Future<String> accepted;
                             // the connection closed while the request waited for its check
@@ -436,10 +423,6 @@ public class EndpointConnectionHandler {
             ret.put(entry.getKey(), entry.getValue());
         }
         return ret;
-    }
-
-    private static AuthorizationException zoneRefusal(CRI destination) {
-        return new AuthorizationException("Not Authorized to send to " + destination);
     }
 
     private void validateReplyToForServiceRequest(Event<byte[]> event) {

@@ -25,7 +25,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.kinotic.core.api.config.KinoticProperties;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.Event;
@@ -50,8 +49,6 @@ import org.kinotic.gateway.api.config.ApiGatewayProperties;
 import org.kinotic.gateway.internal.endpoints.Services;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 import tools.jackson.databind.json.JsonMapper;
@@ -100,8 +97,6 @@ public class EndpointConnectionHandlerTests {
     private static final String SESSION_COOKIE = "test-session";
     private static final String APP_ZONE = "app.acme-org";
     private static final String SERVICE_DESTINATION = "srv://app.acme-org.orders-app~OrderService/create#1.0.0";
-    private static final String REFUSED_ZONE_DESTINATION =
-            "srv://management-api~org.kinotic.management.api.services.security.PermissionService/listAccessible#1.0.0";
     private static final int MIB = 1024 * 1024;
 
     private static Ignite ignite;
@@ -223,66 +218,19 @@ public class EndpointConnectionHandlerTests {
     }
 
     @Test
-    @ExtendWith(OutputCaptureExtension.class)
-    public void testRequestToAZoneNotAllowedIsAnsweredOnTheReplyDestination(CapturedOutput output) throws Exception {
+    public void testRequestToAZoneNotAllowedFailsTheConnection() throws Exception {
         EndpointConnectionHandler handler = connect(Map.of());
         String replyTo = subscribeReplies(handler);
         Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
                                                    EventConstants.CORRELATION_ID_HEADER, "corr-0"));
+        CRI managementService = CRI.create("srv://management-api~org.kinotic.management.api.services.security.PermissionService/listAccessible#1.0.0");
 
-        Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), metadata, new byte[0]));
+        Future<Void> sent = handler.send(Event.create(managementService, metadata, new byte[0]));
 
-        // a send that fails ends the whole connection, with every other request on it
-        Assertions.assertTrue(sent.succeeded(), () -> "the request failed the connection: " + sent.cause());
+        // a send that fails ends the connection, which is deliberate: no client addresses such a zone in normal use
+        Assertions.assertInstanceOf(AuthorizationException.class, sent.cause());
         verify(eventBusService, never()).sendWithAck(any());
-        ArgumentCaptor<Event<byte[]>> reply = ArgumentCaptor.forClass(Event.class);
-        verify(eventBusService).send(reply.capture());
-        Assertions.assertEquals(replyTo, reply.getValue().cri().raw());
-        Assertions.assertEquals("corr-0", reply.getValue().metadata().get(EventConstants.CORRELATION_ID_HEADER));
-        Assertions.assertTrue(new String(reply.getValue().data(), StandardCharsets.UTF_8).contains("AuthorizationException"));
-        verify(services.requestAuthorizer, never()).authorize(any(), any(), any(), any());
-        verify(requestLivenessWatcher, never()).watch(any(), any(), any());
-        // the connection stays open, so the log is where an operator sees who was refused what
-        Assertions.assertTrue(output.getAll().contains("Refusing a request of TestParticipant org-user to " + REFUSED_ZONE_DESTINATION),
-                              output.getAll());
-    }
-
-    @Test
-    public void testSendToAZoneNotAllowedWithAnInvalidReplyToFailsTheConnection() throws Exception {
-        EndpointConnectionHandler handler = connect(Map.of());
-        String otherConnection = EventConstants.REPLY_DESTINATION_SCHEME + "://other:replies@kinotic.js.EventBus/replyHandler";
-
-        for (Map<String, String> headers : List.of(Map.<String, String>of(),
-                                                   Map.of(EventConstants.REPLY_TO_HEADER, otherConnection),
-                                                   Map.of(EventConstants.REPLY_TO_HEADER, otherConnection,
-                                                          EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL))) {
-            Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), Metadata.create(headers), new byte[0]));
-
-            Assertions.assertTrue(sent.failed());
-        }
         verify(eventBusService, never()).send(any());
-        verify(eventBusService, never()).sendWithAck(any());
-    }
-
-    @Test
-    public void testControlEventToAZoneNotAllowedIsDropped() throws Exception {
-        EndpointConnectionHandler handler = connect(Map.of());
-        String replyTo = subscribeReplies(handler);
-
-        // a caller that leaves a stream before the refusal of its request arrives sends a cancel to the same zone;
-        // the JavaScript client's cancel carries a reply-to and the Java client's does not
-        for (Map<String, String> headers : List.of(
-                Map.of(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL, EventConstants.REPLY_TO_HEADER, replyTo),
-                Map.of(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL),
-                Map.of(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_SUSPEND, EventConstants.REPLY_TO_HEADER, replyTo))) {
-            Metadata metadata = Metadata.create(headers);
-            metadata.put(EventConstants.CORRELATION_ID_HEADER, "corr-0");
-
-            Future<Void> sent = handler.send(Event.create(CRI.create(REFUSED_ZONE_DESTINATION), metadata, null));
-
-            Assertions.assertTrue(sent.succeeded(), () -> headers + " failed the connection: " + sent.cause());
-        }
-        verify(eventBusService, never()).publish(any());
     }
 
     @Test

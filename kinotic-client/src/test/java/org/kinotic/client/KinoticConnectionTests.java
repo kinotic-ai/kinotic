@@ -29,7 +29,7 @@ import org.kinotic.client_test.gateway.TestSecurityServiceMode;
 import org.kinotic.core.api.RpcServiceProxyHandle;
 import org.kinotic.core.api.event.EventConstants;
 import org.kinotic.core.api.exceptions.AuthenticationException;
-import org.kinotic.core.api.exceptions.AuthorizationException;
+import org.kinotic.core.api.exceptions.RpcInvocationException;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
 import org.kinotic.core.api.security.ConnectedInfo;
 import org.kinotic.core.api.service.RequestLivenessWatcher;
@@ -220,32 +220,33 @@ public class KinoticConnectionTests {
     }
 
     @Test
-    public void testRefusedDestinationFailsTheCallAlone() throws Exception {
+    public void testRefusedDestinationFailsTheCallAndTheConnectionRecovers() throws Exception {
         KinoticConnection connection = connect(options(TestGatewayApplication.CLIENT_SECRET));
         RestrictedService restricted = connection.serviceProxy(RestrictedService.class).getService();
         ClientTestService service = connection.serviceProxy(ClientTestService.class).getService();
-        String replyToId = connection.connectedInfo().getReplyToId();
 
         ExecutionException failure = Assertions.assertThrows(ExecutionException.class,
                                                              () -> restricted.secret().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
 
-        Assertions.assertInstanceOf(AuthorizationException.class, failure.getCause());
+        Assertions.assertInstanceOf(RpcInvocationException.class, failure.getCause());
         Assertions.assertTrue(failure.getCause().getMessage().contains("Not Authorized"), failure.getCause().getMessage());
-        Assertions.assertEquals("Hello again", service.greet("again").get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        // a reconnect is issued a reply destination of its own, so the same one means the connection stayed open
-        Assertions.assertEquals(replyToId, connection.connectedInfo().getReplyToId());
+        // the gateway ends the connection over the refusal; the client reconnects and the next call goes through
+        Awaitility.await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                  .ignoreExceptions()
+                  .until(() -> "Hello again".equals(service.greet("again").get(5, TimeUnit.SECONDS)));
+        Assertions.assertEquals(ConnectionState.CONNECTED, connection.state());
     }
 
     @Test
     public void testReconnectTheGatewayRejectsEndsTheConnection() throws Exception {
         KinoticConnection connection = connect(options(TestGatewayApplication.CLIENT_SECRET));
-        // the credentials stop being accepted while the connection is up, as a revoked secret's do; the gateway
-        // restarts and answers the reconnect with a 401
+        RestrictedService restricted = connection.serviceProxy(RestrictedService.class).getService();
+        // the credentials stop being accepted while the connection is up, as a revoked secret's do; the gateway ends
+        // the connection over the refused call, and answers the reconnect with a 401
         TestGatewaySecurityService.mode = TestSecurityServiceMode.REJECT;
         TestGatewaySecurityService.refusals.set(0);
         try {
-            gateway.close();
-            gateway = TestGatewayApplication.start(port);
+            Assertions.assertThrows(ExecutionException.class, () -> restricted.secret().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
 
             Awaitility.await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS).until(() -> connection.state() == ConnectionState.CLOSED);
             // the one attempt the 401 answered, and no retry of it
