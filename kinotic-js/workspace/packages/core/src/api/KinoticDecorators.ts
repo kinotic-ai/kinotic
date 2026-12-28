@@ -229,12 +229,14 @@ export function AuthzCheck(declaration: AuthzCheckDeclaration) {
 
 /**
  * Marks a function of an {@link AuthzResource} service, or a whole class declaring no resource, as served with
- * no authorization check, which `kinotic sync` reads into the service's definition: any caller the service's
- * zone admits may call it, except a microservice of another application, and the service itself is responsible
- * for answering only what the caller may see or do. It is for a function that has no resource to check, such as a listing of the caller's own grants, and for a
- * service whose every function answers for the caller alone. The mark is the only way a function is served
- * unchecked: a function the definition neither checks nor marks is refused. A function carrying this and
- * {@link AuthzCheck} fails the service's registration, as does a class carrying this and {@link AuthzResource}.
+ * no authorization check, which `kinotic sync` reads into the service's definition: the application's users,
+ * machines and microservices and the organization's members may call it, and the service itself is responsible
+ * for answering only what the caller may see or do. Every other machine of the organization is refused, another
+ * application's microservices among them. It is for a function that has no resource to check, such as a listing
+ * of the caller's own grants, and for a service whose every function answers for the caller alone. The mark is
+ * the only way a function is served unchecked: a function the definition neither checks nor marks is refused. A
+ * function carrying this and {@link AuthzCheck} fails the service's registration, as does a class carrying this
+ * and {@link AuthzResource}.
  */
 export function AuthzUnchecked(value: Function, context: ClassDecoratorContext<any> | ClassMethodDecoratorContext): void {
     if (context.kind === 'class') {
