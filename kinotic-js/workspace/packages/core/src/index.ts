@@ -48,6 +48,7 @@ export * from './api/security/SessionCredentialsResolver'
 export * from './api/security/IParticipant'
 export * from './api/security/Participant'
 export * from './api/security/ParticipantConstants'
+export * from './api/security/ParticipantGuardsUtil'
 
 
 
