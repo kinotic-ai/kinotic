@@ -20,6 +20,7 @@ import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.ZoneRules;
 import org.kinotic.core.api.event.ZoneRulesResolver;
 import org.kinotic.core.api.exceptions.AuthenticationException;
+import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.AuthenticationContext;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
@@ -71,7 +72,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * permission until it is granted a role, built in, of a service's own type or of the application's own, and then
  * holds what that role gives and no more, until the role is revoked; a role granted on a tenant, or to everyone in
  * one, gives it nothing; the application's administrator role gives it neither the rows of every tenant nor a tenant's
- * administration; it can never be made a microservice, which registers and hosts the application's services; and disabling or removing it ends its connections and refuses its secret.
+ * administration; it can never be made a microservice, which registers and hosts the application's services; and
+ * disabling or removing it ends its connections and refuses its secret.
  */
 @SpringBootTest
 public class ApplicationMachineTests extends KinoticTestBase {
@@ -173,8 +175,9 @@ public class ApplicationMachineTests extends KinoticTestBase {
                                                                  .setZone(DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID))
                                                                  .setVersion("1.0.0")
                                                                  .setServiceDefinition(new ServiceDefinition().setNamespace("com.acme.machines").setName("Impostor"));
-        assertFalse(admitted(DIRECTORY_SERVICE, "register", machine, List.of(entry)));
-        assertThrows(ExecutionException.class, () -> await(runAs(machine, () -> applicationServiceDirectory.register(entry))));
+        assertRefused(DIRECTORY_SERVICE, "register", machine, List.of(entry), registers);
+        ExecutionException refused = assertThrows(ExecutionException.class, () -> await(runAs(machine, () -> applicationServiceDirectory.register(entry))));
+        assertInstanceOf(AuthorizationException.class, refused.getCause(), String.valueOf(refused.getCause()));
         assertFalse(await(zoneRulesResolver.resolve(machine).subscribeAllowed(report(TEST_APP_ID))));
     }
 
@@ -234,6 +237,7 @@ public class ApplicationMachineTests extends KinoticTestBase {
         assertTrue(awaitUntil(() -> reads(applicationWide, person)), "the viewer of the application was never admitted");
         assertRefusedRows(machine, person);
         await(runAsOrganization(() -> access.revoke(TEST_APP_ID, onTenant, toEveryone.id())));
+        await(runAsOrganization(() -> tenantService.deleteById(TEST_APP_ID, tenant.getId())));
     }
 
     @Test
