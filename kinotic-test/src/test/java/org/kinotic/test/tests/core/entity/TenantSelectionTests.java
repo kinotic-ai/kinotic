@@ -148,8 +148,10 @@ public class TenantSelectionTests extends KinoticTestBase {
 
         // a save records the tenants it named on its context, so the unselected read gets a fresh one
         StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.count(definition.getId(), new DefaultEntityContext(TEST_ORGANIZATION_PARTICIPANT))).toCompletionStage()))
-                    .as("A read without a tenant or a selection is refused")
-                    .expectError(IllegalArgumentException.class)
+                    .as("A read without a tenant or a selection is refused with the repository that takes one")
+                    .expectErrorMatches(error -> error instanceof IllegalArgumentException
+                            && error.getMessage().contains(definition.getName())
+                            && error.getMessage().contains("admin repository"))
                     .verify();
 
         StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.count(definition.getId(), selecting(organization, "tenant2"))).toCompletionStage()))
@@ -198,6 +200,14 @@ public class TenantSelectionTests extends KinoticTestBase {
                                                                                                                TEST_ORGANIZATION_PARTICIPANT)).toCompletionStage()))
                     .as("Naming a tenant needs the entity's own tenant id field")
                     .expectError(IllegalArgumentException.class)
+                    .verify();
+
+        StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.count(definition.getId(), new DefaultEntityContext(TEST_ORGANIZATION_PARTICIPANT))).toCompletionStage()))
+                    .as("A read naming no tenant is refused with the field the entity lacks, since it has no admin repository")
+                    .expectErrorMatches(error -> error instanceof IllegalArgumentException
+                            && error.getMessage().contains(definition.getName())
+                            && error.getMessage().contains("@TenantId")
+                            && !error.getMessage().contains("admin repository"))
                     .verify();
 
         StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> adminJsonEntitiesRepository.count(definition.getId(),
