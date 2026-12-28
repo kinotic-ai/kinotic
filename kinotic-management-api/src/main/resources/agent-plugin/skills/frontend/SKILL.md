@@ -457,8 +457,12 @@ the management server. It authenticates as one of:
   and secret from the `KINOTIC_CLIENT_ID` and `KINOTIC_CLIENT_SECRET` variables of the
   process, which the user sets where the script runs, so the script passes no credentials.
   The secret is shown once, when the machine is created. Such a machine is application
-  scope: it calls services and uses repositories, and cannot publish a service. Never use a
-  project deployment's machine secret for this: rotating it cuts the running deployment off.
+  scope: it calls services and uses repositories, and cannot publish a service. It belongs to
+  no tenant. With a role that allows editing it saves a `SHARED` entity by naming the tenant
+  in its `@TenantId` field, for any tenant it names, but cannot read or delete that data; for
+  that it calls a service of a deployed microservice, or connects as a user of the tenant.
+  Never use a project deployment's machine secret for this: rotating it cuts the running
+  deployment off.
 - **An application user**, with `BasicCredentialsResolver(email, password, organizationId, applicationId)`.
 - **A bearer token**, with `BearerCredentialsResolver(async () => token)`, whose supplier runs
   before every connect and reconnect.
