@@ -1,5 +1,6 @@
 package org.kinotic.test.tests.core.authz;
 
+import io.vertx.core.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,7 @@ import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.TenantService;
 import org.kinotic.management.api.services.security.ApplicationAccessService;
 import org.kinotic.management.api.services.security.MachineService;
+import org.kinotic.management.api.services.security.PermissionService;
 import org.kinotic.test.support.kinotic.ConnectionRevocationRecorder;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
@@ -54,6 +56,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -68,13 +71,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * permission until it is granted a role, built in, of a service's own type or of the application's own, and then
  * holds what that role gives and no more, until the role is revoked; a role granted on a tenant, or to everyone in
  * one, gives it nothing; the application's administrator role gives it neither the rows of every tenant nor a tenant's
- * administration; and disabling or removing it ends its connections and refuses its secret.
+ * administration; it can never be made a microservice, which registers and hosts the application's services; and disabling or removing it ends its connections and refuses its secret.
  */
 @SpringBootTest
 public class ApplicationMachineTests extends KinoticTestBase {
 
     private static final String ENTITIES_SERVICE = DomainUtil.APP_API_ZONE + "~org.kinotic.persistence.api.services.JsonEntitiesRepository";
     private static final String ADMIN_ENTITIES_SERVICE = DomainUtil.APP_API_ZONE + "~org.kinotic.persistence.api.services.AdminJsonEntitiesRepository";
+    private static final String DIRECTORY_SERVICE = DomainUtil.APP_API_ZONE + "~" + ApplicationServiceDirectory.class.getName();
     private static final Resource APPLICATION = new Resource(AuthzConstants.APPLICATION_TYPE, TEST_APP_ID);
     private static final String VIEWER = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.VIEWER);
     private static final String EDITOR = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.EDITOR);
@@ -91,6 +95,9 @@ public class ApplicationMachineTests extends KinoticTestBase {
 
     @Autowired
     private ApplicationAccessService access;
+
+    @Autowired
+    private PermissionService permissions;
 
     @Autowired
     private ApplicationService applicationService;
@@ -142,6 +149,33 @@ public class ApplicationMachineTests extends KinoticTestBase {
         assertTrue(rules.sendAllowed(report(TEST_APP_ID)));
         assertFalse(rules.sendAllowed(report("another-app")));
         assertFalse(await(rules.subscribeAllowed(report(TEST_APP_ID))), "a machine hosts no service of its application");
+    }
+
+    @Test
+    public void aMachineCanNeverBeMadeAMicroserviceOfItsApplication() throws Exception {
+        ApplicationParticipant machine = signIn(create(TEST_APP_ID));
+        Subject subject = new Subject(SubjectType.USER, machine.getId());
+        String registers = AuthzUtil.permissionName(AuthzConstants.APPLICATION_TYPE, AuthzConstants.CAN_REGISTER_SERVICES);
+
+        // neither the application's grants nor the organization's give it the role a deployment gives a microservice
+        assertRejected(() -> access.grant(TEST_APP_ID, subject, AuthzConstants.APPLICATION_RUNTIME_ROLE, APPLICATION), "No role of the application has id");
+        assertRejected(() -> permissions.grant(subject, AuthzConstants.APPLICATION_RUNTIME_ROLE, APPLICATION), "No member or machine of the organization has id");
+        // and no role of the application's own can hold the permission that role gives
+        assertRejected(() -> access.saveRole(TEST_APP_ID, new RoleDefinition(null, "Runtime " + suffix(), null, false, null, null,
+                                                                            Set.of(registers), Map.of(), false)),
+                       "No permission a role of the application can bundle is named");
+
+        // the application's administrator role leaves it unable to register or host a service
+        grant(TEST_APP_ID, machine, APPLICATION_ADMIN, APPLICATION);
+        EntityDefinition person = person();
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "deleteById", machine, row(person))), "the administrator was never admitted");
+        ServiceDirectoryEntry entry = new ServiceDirectoryEntry().setApplicationId(TEST_APP_ID)
+                                                                 .setZone(DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID))
+                                                                 .setVersion("1.0.0")
+                                                                 .setServiceDefinition(new ServiceDefinition().setNamespace("com.acme.machines").setName("Impostor"));
+        assertFalse(admitted(DIRECTORY_SERVICE, "register", machine, List.of(entry)));
+        assertThrows(ExecutionException.class, () -> await(runAs(machine, () -> applicationServiceDirectory.register(entry))));
+        assertFalse(await(zoneRulesResolver.resolve(machine).subscribeAllowed(report(TEST_APP_ID))));
     }
 
     @Test
@@ -268,6 +302,12 @@ public class ApplicationMachineTests extends KinoticTestBase {
         assertTrue(await(runAsOrganization(() -> access.findGrants(TEST_APP_ID, APPLICATION))).stream()
                                                                                                .noneMatch(grant -> gone.getId().equals(grant.subject().id())),
                    "the removed machine kept its role");
+    }
+
+    private void assertRejected(Supplier<Future<?>> request, String reason) {
+        ExecutionException refused = assertThrows(ExecutionException.class, () -> await(runAsOrganization(() -> request.get().mapEmpty())));
+        assertInstanceOf(IllegalArgumentException.class, refused.getCause(), String.valueOf(refused.getCause()));
+        assertTrue(refused.getCause().getMessage().contains(reason), refused.getCause().getMessage());
     }
 
     private MachineProvisionResult create(String applicationId) throws Exception {
