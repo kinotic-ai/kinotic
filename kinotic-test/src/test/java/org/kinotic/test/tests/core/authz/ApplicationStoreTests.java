@@ -374,17 +374,62 @@ public class ApplicationStoreTests extends KinoticTestBase {
     }
 
     @Test
+    public void aRuntimeCallsEveryServiceOfItsOwnApplicationAndOfNoOther() throws Exception {
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Runtime calls " + suffix(), "runtime calls", TenantManagement.SYSTEM)));
+        String appId = application.getId();
+        String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
+        Participant runtime = organizationMachine();
+        Participant sibling = organizationMachine();
+        Participant runtimeOfAnother = organizationMachine();
+        grantRuntime(runtime, appId);
+        grantRuntime(sibling, appId);
+        grantRuntime(runtimeOfAnother, TEST_APP_ID);
+        ServiceDefinition reports = ownTypeService("ReportService", "report", AuthzConstants.TENANT_TYPE)
+                .addFunction(new FunctionDefinition().setName("findReports"));
+        await(runAs(runtime, () -> applicationServiceDirectory.register(new ServiceDirectoryEntry().setApplicationId(appId)
+                                                                                                   .setZone(zone)
+                                                                                                   .setVersion("1.0.0")
+                                                                                                   .setServiceDefinition(reports))));
+        String reportService = zone + "~com.acme.reports.ReportService";
+
+        assertTrue(awaitUntil(() -> admitted(reportService, "findReports", sibling, List.of())), "a runtime was never admitted to its application's service");
+        authorize(reportService, "findById", sibling, List.of("r-1"));
+
+        // what no contract covers is refused to a runtime as to anyone
+        assertRefused(reportService, "purge", sibling, List.of(), "No contract covers purge");
+        // a runtime of another application, a machine that runs none, and a person are checked for the permission
+        String readReports = AuthzUtil.permissionName("report", AuthzConstants.CAN_READ);
+        assertRefused(reportService, "findById", runtimeOfAnother, List.of("r-1"), readReports);
+        assertRefused(reportService, "findById", organizationMachine(), List.of("r-1"), readReports);
+        assertRefused(reportService, "findById", TEST_ORGANIZATION_PARTICIPANT, List.of("r-1"), readReports);
+        // so are the application's own user and the machine of its Machines page
+        assertRefused(reportService, "findById", applicationUser(appId, endUser(appId, null)), List.of("r-1"), readReports);
+        assertRefused(reportService, "findById",
+                      new DefaultApplicationParticipant(UUID.randomUUID().toString(), TEST_ORG_ID, appId, null,
+                                                        Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_MACHINE),
+                                                        List.of()),
+                      List.of("r-1"), readReports);
+    }
+
+    private static Participant organizationMachine() {
+        return new DefaultOrganizationParticipant(UUID.randomUUID().toString(), TEST_ORG_ID,
+                                                  Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_MACHINE),
+                                                  List.of());
+    }
+
+    private void grantRuntime(Participant machine, String applicationId) throws Exception {
+        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
+                                 AuthzNameUtil.object(AuthzConstants.USER_TYPE, machine.getId()), AuthzGraphUtil.authzApplication(TEST_ORG_ID, applicationId)));
+    }
+
+    @Test
     public void aUserReachesAResourceOfTheApplicationsOwnTypeThroughItsGrantOnTheTenant() throws Exception {
         Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Own types " + suffix(), "own types", TenantManagement.SYSTEM)));
         String appId = application.getId();
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
         // the application's runtime registers a service of reports, held in a tenant, and one of the charts in a report
-        Participant runtime = new DefaultOrganizationParticipant(UUID.randomUUID().toString(), TEST_ORG_ID,
-                                                                 Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
-                                                                        ParticipantConstants.PARTICIPANT_TYPE_MACHINE),
-                                                                 List.of());
-        await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE,
-                                 AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()), AuthzGraphUtil.authzApplication(TEST_ORG_ID, appId)));
+        Participant runtime = organizationMachine();
+        grantRuntime(runtime, appId);
         ServiceDefinition reports = ownTypeService("ReportService", "report", AuthzConstants.TENANT_TYPE)
                 .addFunction(new FunctionDefinition().setName("findReports"));
         ServiceDefinition charts = ownTypeService("ChartService", "chart", "report")
