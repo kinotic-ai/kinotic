@@ -3,7 +3,6 @@ package org.kinotic.domain.internal.api.services.security;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.authz.api.model.AuthzNameUtil;
 import org.kinotic.authz.api.model.Consistency;
 import org.kinotic.authz.api.model.RelationshipTuple;
 import org.kinotic.authz.api.services.AccessCheckService;
@@ -13,6 +12,7 @@ import org.kinotic.core.api.event.ZoneRules;
 import org.kinotic.core.api.event.ZoneRulesResolver;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
@@ -55,14 +55,13 @@ public class ScopedParticipantZoneRulesResolver implements ZoneRulesResolver {
             // what the engine answered for each application, for as long as these rules are used: a connection
             // subscribes once for every service it hosts, and a machine whose grant is revoked has its
             // connections ended
-            Map<String, Future<Boolean>> registers = new ConcurrentHashMap<>();
+            Map<ApplicationKey, Future<Boolean>> registers = new ConcurrentHashMap<>();
             ret = DomainUtil.zoneRules(participant, List.of(DomainUtil.APP_ZONE_PREFIX + "." + organizationId))
                             .subscribingWhere(zone -> {
-                                // app.<organizationId>.<applicationId>, or a zone within it
-                                String[] labels = zone.split("\\.");
-                                return labels.length < 3
+                                ApplicationKey application = DomainUtil.applicationOfZone(zone);
+                                return application == null
                                         ? Future.succeededFuture(false)
-                                        : registers.computeIfAbsent(labels[2], applicationId -> registers(user, organizationId, applicationId));
+                                        : registers.computeIfAbsent(application, key -> registers(user, key));
                             });
         } else {
             ret = DomainUtil.zoneRules(participant, List.of());
@@ -72,8 +71,8 @@ public class ScopedParticipantZoneRulesResolver implements ZoneRulesResolver {
 
     // Read past the engine's caches: a machine whose grant is revoked has its connections ended and reconnects at
     // once, and an answer kept from before the revocation gives it the zone back
-    private Future<Boolean> registers(String user, String organizationId, String applicationId) {
-        String application = AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, AuthzGraphUtil.authzApplicationId(organizationId, applicationId));
-        return accessChecks.check(AuthzStoreService.SYSTEM, new RelationshipTuple(user, CAN_REGISTER_SERVICES, application), Consistency.HIGHER_CONSISTENCY);
+    private Future<Boolean> registers(String user, ApplicationKey application) {
+        String object = AuthzGraphUtil.authzApplication(application.organizationId(), application.applicationId());
+        return accessChecks.check(AuthzStoreService.SYSTEM, new RelationshipTuple(user, CAN_REGISTER_SERVICES, object), Consistency.HIGHER_CONSISTENCY);
     }
 }

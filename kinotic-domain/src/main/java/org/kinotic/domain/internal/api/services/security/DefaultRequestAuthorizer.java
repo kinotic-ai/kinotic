@@ -22,6 +22,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.SecurityExceptionFactory;
 import org.kinotic.core.api.utils.KinoticUtil;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
@@ -181,7 +182,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         Validate.notNull(cri, "cri cannot be null");
         return withStore(participant, (scoped, store) -> spec(cri).compose(spec -> {
             Future<Void> ret;
-            String application = applicationOf(cri);
+            ApplicationKey application = DomainUtil.applicationOfZone(cri.zone());
             if (application != null && scoped instanceof OrganizationParticipant && DomainUtil.isMachineParticipant(scoped)) {
                 ret = authorizeRuntime(scoped, application, spec, cri);
             } else if (spec.check() == null) {
@@ -194,21 +195,13 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         }));
     }
 
-    // The application the destination is a service of, as the engine names it, or null for a service of no application
-    private static String applicationOf(CRI cri) {
-        // app.<organizationId>.<applicationId>, or a zone within it
-        String[] labels = cri.hasZone() ? cri.zone().split("\\.") : new String[0];
-        return labels.length >= 3 && DomainUtil.APP_ZONE_PREFIX.equals(labels[0])
-                ? AuthzGraphUtil.authzApplication(labels[1], labels[2])
-                : null;
-    }
-
     // Serves an organization's machine every function of the services of an application it runs, and refuses it every
     // function of any other application's, the unchecked too. A machine runs an application when it may register the
     // application's services, which is what lets it host them
-    private Future<Void> authorizeRuntime(ScopedParticipant machine, String application, FunctionSpec spec, CRI cri) {
+    private Future<Void> authorizeRuntime(ScopedParticipant machine, ApplicationKey application, FunctionSpec spec, CRI cri) {
         Consistency consistency = spec.check() != null && spec.check().isConsistent() ? Consistency.HIGHER_CONSISTENCY : Consistency.MINIMIZE_LATENCY;
-        return accessChecks.check(SYSTEM, new RelationshipTuple(AuthzGraphUtil.authzUser(machine), CAN_REGISTER_SERVICES, application), consistency)
+        String object = AuthzGraphUtil.authzApplication(application.organizationId(), application.applicationId());
+        return accessChecks.check(SYSTEM, new RelationshipTuple(AuthzGraphUtil.authzUser(machine), CAN_REGISTER_SERVICES, object), consistency)
                            .compose(runs -> runs
                                    ? Future.succeededFuture()
                                    : Future.failedFuture(securityExceptions.notAuthorized("Machine {} does not run the application {} is a service of",

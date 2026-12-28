@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.ZonePartitioningService;
 import org.kinotic.core.api.event.ZoneRules;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.security.participant.DefaultApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
@@ -13,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -58,6 +61,19 @@ public class DomainUtilZoneRulesTest {
                                                                        .roles(List.of())
                                                                        .build();
         return DomainUtil.zoneRules(participant, List.of()).restrictedTo(partitioning);
+    }
+
+    @Test
+    public void applicationOfZoneNamesTheApplicationOfItsZoneAndTheZonesWithin() {
+        ApplicationKey orders = new ApplicationKey("acme-org", "orders-app");
+        assertEquals(orders, DomainUtil.applicationOfZone(DomainUtil.applicationZone("acme-org", "orders-app")));
+        assertEquals(orders, DomainUtil.applicationOfZone("app.acme-org.orders-app.internal"));
+
+        for (String zone : List.of("app", "app.acme-org", "app.acme-org.", "app..orders-app", "app.acme-org..internal",
+                                   "app-api", "management-api", "apps.acme-org.orders-app")) {
+            assertNull(DomainUtil.applicationOfZone(zone), zone);
+        }
+        assertNull(DomainUtil.applicationOfZone(null));
     }
 
     @Test
