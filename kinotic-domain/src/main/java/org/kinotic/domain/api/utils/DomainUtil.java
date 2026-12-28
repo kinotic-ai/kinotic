@@ -87,6 +87,21 @@ public class DomainUtil {
     }
 
     /**
+     * The application whose services a zone addresses, the inverse of {@link #applicationZone}.
+     *
+     * @param zone the zone, or null
+     * @return the application of an {@code app.<organizationId>.<applicationId>} zone or a zone within it, or null
+     *         for any other zone
+     */
+    public static ApplicationKey applicationOfZone(String zone) {
+        String[] labels = zone != null ? zone.split("\\.") : new String[0];
+        // a client names the zone, so a label may be empty
+        return labels.length >= 3 && APP_ZONE_PREFIX.equals(labels[0]) && !labels[1].isEmpty() && !labels[2].isEmpty()
+                ? new ApplicationKey(labels[1], labels[2])
+                : null;
+    }
+
+    /**
      * Derives the zone rules of one of Kinotic OS's participants. Application participants send to the
      * {@code app-api} data plane and their own {@code app.<organizationId>.<applicationId>} zone and subscribe in no
      * zone at all. Organization participants send to the {@code management-api} management surface, {@code app-api},
