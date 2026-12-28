@@ -216,7 +216,7 @@ public class StompRpcTransport implements RpcTransport {
         return Event.create(destination, metadata, data);
     }
 
-    // The gateway answers a request it cannot process, such as one whose reply destination is invalid, with an
+    // The gateway answers a request it refuses, such as one to a zone the participant may not address, with an
     // ERROR frame naming the request's receipt, so only that request fails with the error. An ERROR frame naming
     // no receipt fails every pending request, and like every other failure means the connection ended before the
     // gateway acknowledged the request
