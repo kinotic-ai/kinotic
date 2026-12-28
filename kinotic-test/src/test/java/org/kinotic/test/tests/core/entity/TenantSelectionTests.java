@@ -202,6 +202,14 @@ public class TenantSelectionTests extends KinoticTestBase {
                     .expectError(IllegalArgumentException.class)
                     .verify();
 
+        StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> entitiesService.count(definition.getId(), new DefaultEntityContext(TEST_ORGANIZATION_PARTICIPANT))).toCompletionStage()))
+                    .as("A read naming no tenant is refused with the field the entity lacks, since it has no admin repository")
+                    .expectErrorMatches(error -> error instanceof IllegalArgumentException
+                            && error.getMessage().contains(definition.getName())
+                            && error.getMessage().contains("@TenantId")
+                            && !error.getMessage().contains("admin repository"))
+                    .verify();
+
         StepVerifier.create(Mono.fromCompletionStage(runAsOrganization(() -> adminJsonEntitiesRepository.count(definition.getId(),
                                                                                                                List.of(EntityContext.ALL_TENANTS),
                                                                                                                applicationParticipant("tenant1", "user1"))).toCompletionStage()))
