@@ -204,8 +204,8 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         return accessChecks.check(SYSTEM, new RelationshipTuple(AuthzGraphUtil.authzUser(machine), CAN_REGISTER_SERVICES, object), consistency)
                            .compose(runs -> runs
                                    ? Future.succeededFuture()
-                                   : Future.failedFuture(securityExceptions.notAuthorized("Machine {} does not run the application {} is a service of",
-                                                                                          machine.getId(), cri.resourceName())));
+                                   : Future.failedFuture(securityExceptions.notAuthorized("Machine {} may not call {}: it is not a microservice of the application {}",
+                                                                                          machine.getId(), cri.resourceName(), application.applicationId())));
     }
 
     // Runs the authorization with the store answering for the caller: an application's own user's is the

@@ -469,7 +469,7 @@ class DefaultRequestAuthorizerTest {
         for (String function : List.of("generate", "purge", "ping")) {
             ExecutionException failure = assertThrows(ExecutionException.class, () -> callReports(function, machine()), function);
             assertInstanceOf(AuthorizationException.class, failure.getCause());
-            assertTrue(failure.getCause().getMessage().contains("does not run the application"), failure.getCause().getMessage());
+            assertTrue(failure.getCause().getMessage().contains("is not a microservice of the application"), failure.getCause().getMessage());
         }
         // it is refused whatever the engine holds of the permission
         verify(accessChecks, never()).check(any(), any(), any(), any());

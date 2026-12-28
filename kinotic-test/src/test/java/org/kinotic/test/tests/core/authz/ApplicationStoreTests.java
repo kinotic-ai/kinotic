@@ -404,8 +404,8 @@ public class ApplicationStoreTests extends KinoticTestBase {
         assertRefused(reportService, "purge", sibling, List.of(), "No contract covers purge");
         // a runtime of another application and a machine that runs none are refused every function, the unchecked too
         for (Participant stranger : List.of(runtimeOfAnother, organizationMachine())) {
-            assertRefused(reportService, "findById", stranger, List.of("r-1"), "does not run the application");
-            assertRefused(reportService, "ping", stranger, List.of(), "does not run the application");
+            assertRefused(reportService, "findById", stranger, List.of("r-1"), "is not a microservice of the application");
+            assertRefused(reportService, "ping", stranger, List.of(), "is not a microservice of the application");
         }
         // a person is checked for the permission
         String readReports = AuthzUtil.permissionName("report", AuthzConstants.CAN_READ);
