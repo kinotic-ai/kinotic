@@ -10,22 +10,22 @@ name: Publish npm packages
 # runs nothing else, so dependency code never runs where the publish identity can be requested. A
 # version is published only with a provenance attestation.
 #
-# It runs from develop and from staging, the only branches the npm-release environment allows, so another
+# It runs from develop and from integration/rebac, the only branches the npm-release environment allows, so another
 # branch carrying its own copy of this file cannot reach the publish identity.
 #
 # On develop a run publishes the chosen packages at the versions their package.json files hold. Every push to
-# staging is a release of its own for the stage stack: all the packages, as the commit's 0.0.0-stage.N under
+# integration/rebac is a release of its own for the stage stack: all the packages, as the commit's 0.0.0-stage.N under
 # the stage tag and without running their tests, then the images built on them. It is this workflow that
 # starts the images, because npm accepts a publish from no other.
 
 on:
   push:
     branches:
-      - staging
+      - integration/rebac
   workflow_dispatch:
     inputs:
       packages:
-        description: The packages to release from develop, staging always releasing all; versions already on npm are skipped
+        description: The packages to release from develop, integration/rebac always releasing all; versions already on npm are skipped
         required: true
         default: kinotic-js
         type: choice
@@ -36,18 +36,18 @@ on:
 
 permissions: {}
 
-# A push to staging replaces a release of an earlier commit, which may be waiting for its approval
+# A push to integration/rebac replaces a release of an earlier commit, which may be waiting for its approval
 concurrency:
   group: npm-publish-${{ github.ref_name }}
-  cancel-in-progress: ${{ github.ref_name == 'staging' }}
+  cancel-in-progress: ${{ github.ref_name == 'integration/rebac' }}
 
 jobs:
   pack:
     # The npm-release environment enforces the branches; this stops a run elsewhere before it builds
-    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging'
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/integration/rebac'
     runs-on: ubuntu-latest
     env:
-      PACKAGES: ${{ github.ref_name == 'staging' && 'stage' || inputs.packages }}
+      PACKAGES: ${{ github.ref_name == 'integration/rebac' && 'stage' || inputs.packages }}
     permissions:
       contents: read
       packages: read
@@ -301,11 +301,11 @@ jobs:
                 echo "::error::$name is not a @kinotic-ai package"
                 exit 1
               fi
-              # from staging, stage and 0.0.0-stage.N alone; from develop, latest only for a stable version
+              # from integration/rebac, stage and 0.0.0-stage.N alone; from develop, latest only for a stable version
               # and beta only for a -beta.N prerelease
-              if [ "$GITHUB_REF_NAME" = staging ]; then
+              if [ "$GITHUB_REF_NAME" = integration/rebac ]; then
                 if [[ ! "$version" =~ ^0\.0\.0-stage\.[0-9]+$ ]]; then
-                  echo "::error::$name@$version is not a 0.0.0-stage.N version, the only kind staging publishes"
+                  echo "::error::$name@$version is not a 0.0.0-stage.N version, the only kind integration/rebac publishes"
                   exit 1
                 fi
                 expected=stage
@@ -350,11 +350,11 @@ jobs:
     needs: [pack, publish]
     # publish is skipped when npm holds every version already, as in a second run of a commit
     if: >-
-      !cancelled() && github.ref == 'refs/heads/staging' && needs.pack.result == 'success' &&
+      !cancelled() && github.ref == 'refs/heads/integration/rebac' && needs.pack.result == 'success' &&
       (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     permissions:
       contents: read
-    uses: ./.github/workflows/staging-images.yml
+    uses: ./.github/workflows/stage-images.yml
     secrets:
       DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
       DOCKER_HUB_PASSWORD: ${{ secrets.DOCKER_HUB_PASSWORD }}

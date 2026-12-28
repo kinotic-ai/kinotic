@@ -135,9 +135,9 @@ locals {
   # Kin on stage reads the skills of stage's agent plugin, a branch of its own
   agent_plugin_env = var.name_prefix == "stage-" ? { KINOTIC_MANAGEMENTAPI_AGENTPLUGINBRANCH = "stage" } : {}
 
-  # A build of the staging branch has a workload runner of its own, under the build's tag; develop's builds
+  # A build of integration/rebac has a workload runner of its own, under the build's tag; develop's builds
   # run the server's default
-  runner_env = startswith(var.kinotic_version, "staging-") ? {
+  runner_env = startswith(var.kinotic_version, "stage-") ? {
     KINOTIC_SYSTEMAPI_DEPLOYMENT_WORKLOADRUNNERIMAGE = "kinoticai/workload-runner:${var.kinotic_version}"
   } : {}
 

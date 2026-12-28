@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gives every first-party npm package the checked-out commit's stage version (stage-version.sh), and pins the
-# CLI and the workload runner to it. A release of the staging branch runs it in its own checkouts, and its
+# CLI and the workload runner to it. A release of integration/rebac runs it in its own checkouts, and its
 # edits are never committed: a branch's package.json files hold the versions develop publishes.
 #
 # Needs the full git history, bun and jq.

@@ -71,7 +71,7 @@ if (buildResult.status !== 0) {
 type Pkg = { dir: string, name: string, version: string }
 
 // A stable version publishes under `latest` and a -beta.N prerelease under `beta`, so `latest` always
-// points at a stable version, and the staging branch's 0.0.0-stage.N under `stage`. Any other version has no
+// points at a stable version, and integration/rebac's 0.0.0-stage.N under `stage`. Any other version has no
 // dist-tag, and the release stops before packing.
 function distTagOf(pkg: Pkg): string {
     let ret: string

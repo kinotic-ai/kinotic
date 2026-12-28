@@ -436,13 +436,13 @@ build's `sha-` tag. It also takes `kinotic-frontend` as this checkout has it, an
 `releases.auto.tfvars.json` (gitignored), which this root reads, so a new tag replaces exactly
 the containers built from the old one.
 
-The `staging` branch holds a large change that is tried on stage before it is merged into `develop`.
+The `integration/rebac` branch holds a large change that is tried on stage before it is merged into `develop`.
 Every push to it runs the **Publish npm packages** workflow, which publishes the commit's npm packages
 once a reviewer approves them (`kinotic-js/CLAUDE.md`) and then builds its images, tagged
-`staging-<commit>`. When that run has finished, deploy the commit from a checkout of it:
+`stage-<commit>`. When that run has finished, deploy the commit from a checkout of it:
 
 ```bash
-../with-dev-server-secrets.sh ./redeploy.sh stage --staging
+../with-dev-server-secrets.sh ./redeploy.sh stage --rebac
 ```
 
 Production refuses such a release, so once the branch is merged, `redeploy.sh stage` puts develop's
