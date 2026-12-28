@@ -218,7 +218,7 @@ public class ServiceDirectoryEntryRepository extends AbstractRepository<ServiceD
     /**
      * The entry of one service, with the contract the gateway serves it by: the stored contract, and for a service
      * deployed before services declared their authorization, until its contract is published with a declaration,
-     * every function marked served with no check, so any caller its zone admits may call it.
+     * every function marked served with no check.
      *
      * @param entryId the entry's id
      * @return the entry, or null when the directory holds none of that id

@@ -1,4 +1,4 @@
-import type { OidcProviderType } from '@/api/model/security/OidcProviderType'
+import type { OidcProviderType } from '@kinotic-ai/app-api'
 
 /** A provider kind an organization may configure for itself, and what it asks the organization for. */
 export interface OrganizationOidcProvider {

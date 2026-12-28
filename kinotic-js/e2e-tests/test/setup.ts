@@ -1,14 +1,11 @@
 import {ManagementApiPlugin} from '@kinotic-ai/management-api'
 import {Kinotic} from '@kinotic-ai/core'
-import {ensureNodeWebSocket} from '@kinotic-ai/core/node'
 import {PersistencePlugin} from '@kinotic-ai/persistence'
 // @ts-ignore
 import path from 'node:path'
 import {StartedDockerComposeEnvironment, DockerComposeEnvironment, Wait, type WaitStrategy, getContainerRuntimeClient} from 'testcontainers'
 // @ts-ignore
 import {TestProject} from 'vitest/node.js'
-
-ensureNodeWebSocket()
 
 Kinotic.use(ManagementApiPlugin)
        .use(PersistencePlugin)

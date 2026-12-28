@@ -35,7 +35,7 @@ export class Synchronize extends Command {
         verbose:    Flags.boolean({char: 'v', description: 'Enable verbose logging'}),
         dryRun:     Flags.boolean({description: 'Dry run enables verbose logging and does not save any changes to the server'}),
         force:      Flags.boolean({description: 'Force full regeneration, ignoring incremental change detection', default: false}),
-        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked; without it such a service is generated with no authorization declaration, which a server that checks requests refuses to register', default: false})
+        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked, or one of its functions has no permission, declared or derived from its name; without it such a service is generated with a warning, and a server that checks requests refuses to register it', default: false})
     }
 
 
@@ -50,6 +50,11 @@ export class Synchronize extends Command {
             chdirToProjectRoot()
 
             const kinoticProjectConfig = await loadKinoticProjectConfig()
+
+            const serviceGenerationService = new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
+            // the entities are written to the server before the services are generated, since a service's types can
+            // come from the generated repositories, so what would refuse a service is found before the first write
+            serviceGenerationService.checkAuthz(kinoticProjectConfig)
 
             let serverUrl = ''
             if(!flags.dryRun) {
@@ -114,8 +119,7 @@ export class Synchronize extends Command {
                                      flags.force)
 
             // the services' definitions reach the directory from the runtime, as each service comes online
-            await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
-                .generateAll(kinoticProjectConfig, flags.verbose || flags.dryRun)
+            await serviceGenerationService.generateAll(kinoticProjectConfig, flags.verbose || flags.dryRun)
 
             // Apply migrations after entity synchronization
             if (!flags.dryRun) {

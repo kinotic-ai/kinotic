@@ -1,12 +1,12 @@
 import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import { FunctionalIterablePage, type IKinotic, type IServiceProxy, type IterablePage, type Page, type Pageable } from '@kinotic-ai/core'
 import type { AccessExplanation } from '@/api/model/security/AccessExplanation'
-import type { ApplicationParticipantIdentity } from '@/api/model/security/ApplicationParticipantIdentity'
-import type { Grant } from '@/api/model/security/Grant'
+import type { ApplicationParticipantIdentity } from '@kinotic-ai/app-api'
+import type { Grant } from '@kinotic-ai/app-api'
 import type { Group } from '@/api/model/security/Group'
-import type { Resource } from '@/api/model/security/Resource'
-import type { RoleDefinition } from '@/api/model/security/RoleDefinition'
-import type { Subject } from '@/api/model/security/Subject'
+import type { Resource } from '@kinotic-ai/app-api'
+import type { RoleDefinition } from '@kinotic-ai/app-api'
+import type { Subject } from '@kinotic-ai/app-api'
 
 /**
  * The access control of one application's users, in the application's own store: the roles its users and

@@ -1,4 +1,4 @@
-import type { OidcProviderType } from '@/api/model/security/OidcProviderType'
+import type { OidcProviderType } from '@kinotic-ai/app-api'
 import type { AuthType } from '@/api/model/security/AuthType'
 
 /** The id of the user's password as a sign-in method. */

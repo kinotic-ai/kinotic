@@ -1,13 +1,9 @@
 import {describe, expect, it} from 'vitest'
 import {ConnectedInfo, type ConnectOptions, Kinotic, KinoticSingleton, SessionKeepAliveMode} from '../src'
-import {ensureNodeWebSocket} from '../src/node'
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers'
 import {TestService} from './ITestService.js'
 import { logFailure, testCredentials, validateConnectedInfo } from './TestHelper'
 import {KINOTIC_DOCKER_IMAGE} from './TestHelper.js'
-
-// credential headers ride the WebSocket upgrade, which needs the header-capable ws WebSocket
-ensureNodeWebSocket()
 
 // These tests live in their own fle because if working improperly, the can cause the test to hang
 describe('Kinotic JS', () => {

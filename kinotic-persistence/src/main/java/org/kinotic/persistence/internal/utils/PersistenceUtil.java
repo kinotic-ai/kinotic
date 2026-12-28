@@ -56,8 +56,15 @@ public class PersistenceUtil {
                 || context.getTenantId() != null
                 || context.hasTenantSelection()){
             ret = Future.succeededFuture();
+        }else if(entityDescriptor.isMultiTenantSelectionEnabled()){
+            ret = Future.failedFuture(new IllegalArgumentException(
+                    ("%s is a SHARED entity and the caller belongs to no tenant. An organization's member or a deployed "
+                            + "microservice reads and deletes its rows through the admin repository, naming the tenants").formatted(entityDescriptor.name())));
         }else{
-            ret = Future.failedFuture(new IllegalArgumentException("Participant with a TenantId is required when MultiTenancyType is SHARED"));
+            // the admin repository is generated only for an entity with a tenant id field
+            ret = Future.failedFuture(new IllegalArgumentException(
+                    ("%s is a SHARED entity without a @TenantId field and the caller belongs to no tenant. Declare the field for an "
+                            + "organization's member or a deployed microservice to name the tenants it reads and writes").formatted(entityDescriptor.name())));
         }
         return ret;
     }

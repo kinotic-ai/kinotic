@@ -1,5 +1,5 @@
-import { ParticipantIdentityType } from '@/api/model/security/ParticipantIdentityType'
-import { UserParticipantIdentity } from '@/api/model/security/UserParticipantIdentity'
+import { ParticipantIdentityType } from '@kinotic-ai/app-api'
+import { UserParticipantIdentity } from '@kinotic-ai/app-api'
 
 /**
  * A member of one organization, signing in at that organization's login; unique by email within the organization. A

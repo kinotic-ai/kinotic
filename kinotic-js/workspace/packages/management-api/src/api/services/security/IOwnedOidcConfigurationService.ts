@@ -1,8 +1,8 @@
 import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import type { IKinotic, IServiceProxy } from '@kinotic-ai/core'
 import { FunctionalIterablePage, type IterablePage, type Page, type Pageable } from '@kinotic-ai/core'
-import type { OidcProviderType } from '@/api/model/security/OidcProviderType'
-import type { OwnedOidcConfiguration } from '@/api/model/security/OwnedOidcConfiguration'
+import type { OidcProviderType } from '@kinotic-ai/app-api'
+import type { OwnedOidcConfiguration } from '@kinotic-ai/app-api'
 
 /**
  * The caller's organization's own OIDC configurations: the providers it offers at its own login, at one of its

@@ -348,8 +348,8 @@ export class EventBus implements IEventBus {
         const cancelEvent: Event = new Event(cri)
         cancelEvent.setHeader(EventConstants.CONTROL_HEADER, EventConstants.CONTROL_VALUE_CANCEL)
         cancelEvent.setHeader(EventConstants.CORRELATION_ID_HEADER, correlationId)
-        // The service ignores it, but the gateway rejects any service send without a reply-to
-        // and terminates the connection over the rejection.
+        // The service ignores it, and a gateway that requires a reply-to on every service send
+        // would terminate the connection over a cancel without one.
         cancelEvent.setHeader(EventConstants.REPLY_TO_HEADER, this.stompConnectionManager.replyToCri as string)
         this.send(cancelEvent)
     }

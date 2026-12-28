@@ -218,6 +218,22 @@ public class EndpointConnectionHandlerTests {
     }
 
     @Test
+    public void testRequestToAZoneNotAllowedFailsTheConnection() throws Exception {
+        EndpointConnectionHandler handler = connect(Map.of());
+        String replyTo = subscribeReplies(handler);
+        Metadata metadata = Metadata.create(Map.of(EventConstants.REPLY_TO_HEADER, replyTo,
+                                                   EventConstants.CORRELATION_ID_HEADER, "corr-0"));
+        CRI managementService = CRI.create("srv://management-api~org.kinotic.management.api.services.security.PermissionService/listAccessible#1.0.0");
+
+        Future<Void> sent = handler.send(Event.create(managementService, metadata, new byte[0]));
+
+        // a send that fails ends the connection, which is deliberate: no client addresses such a zone in normal use
+        Assertions.assertInstanceOf(AuthorizationException.class, sent.cause());
+        verify(eventBusService, never()).sendWithAck(any());
+        verify(eventBusService, never()).send(any());
+    }
+
+    @Test
     public void testTerminalReplySettlesTheRequest() throws Exception {
         EndpointConnectionHandler handler = connect(Map.of());
         String replyTo = subscribeReplies(handler);

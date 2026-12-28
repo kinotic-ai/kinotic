@@ -11,6 +11,24 @@ import {v4 as uuidv4} from 'uuid'
 import {holdsLogin} from './SessionRoutes'
 import {StompActivation} from './StompActivation'
 
+type HeaderWebSocketConstructor = new (url: string, options: {headers: Record<string, string>}) => IWebSocket
+
+/**
+ * The WebSocket a connection that authenticates with upgrade headers is opened with: the ws one in Node, and the
+ * runtime's own everywhere else, such as Bun, whose WebSocket takes the headers too.
+ */
+async function headerWebSocket(): Promise<HeaderWebSocketConstructor> {
+    let ret: unknown
+    if (typeof process !== 'undefined' && process.versions?.node && !process.versions.bun) {
+        // Node's own WebSocket hides the gateway's answer to the upgrade; loaded here, ws stays out of a browser's
+        // initial bundle, where its browser entry is a stub
+        ret = (await import('ws')).WebSocket
+    } else {
+        ret = WebSocket
+    }
+    return ret as HeaderWebSocketConstructor
+}
+
 /**
  * Owns the process's single RxStomp client and manages its connection lifecycle.
  * The client is created once and reused across activate/deactivate cycles, so
@@ -357,15 +375,25 @@ export class StompConnectionManager {
         } else if (headerAuth) {
             // resolved on every attempt so short-lived credentials refresh each connect
             try {
+                // loaded first, so the credentials go into the socket in the turn they are resolved in
+                const HeaderWebSocket = await headerWebSocket()
+                // a deactivate() waits for this attempt, so a resolution that may be slow is not started after one
+                if (activation.ended) {
+                    return
+                }
                 const resolved = await credentialsResolver!.resolve(server)
+                // a deactivate() landed while the credentials were resolved
+                if (activation.ended) {
+                    return
+                }
                 if (resolved?.authHeaders == null) {
                     this.failConnection(activation, new Error(
                         'Credentials resolver no longer supplies auth headers: ' + credentialsResolver!.name))
                 } else {
-                    // The Node/Bun WebSocket accepts a `headers` option that the DOM lib typings omit.
-                    const WS = WebSocket as unknown as
-                        new (url: string, opts: {headers: Record<string, string>}) => IWebSocket
-                    const socket = new WS(url, {headers: resolved.authHeaders})
+                    const socket = new HeaderWebSocket(url, {headers: resolved.authHeaders})
+                    // a deactivate() may close the socket before stompjs takes it and sets its own handler; ws reports
+                    // that close as an error, which with no handler would end a Node process
+                    socket.onerror = (): void => {}
                     this.endOnRejectedUpgrade(activation, socket)
                     activation.preparedSocket = socket
                 }
@@ -383,8 +411,8 @@ export class StompConnectionManager {
     /**
      * Ends the connection for good when the gateway answers the socket's upgrade with a 4xx, on the initial
      * connect and on a reconnect alike: the answer is the gateway's verdict on the credentials, which no retry
-     * changes. Any other answer is a failed attempt, retried as a socket that could not be opened is. Only the
-     * ws WebSocket reports the answer; the DOM one hides it, and a rejection there stays a failed attempt.
+     * changes. Any other answer is a failed attempt, retried as a socket that could not be opened is. The ws
+     * WebSocket reports the answer; where the runtime's own one is used and hides it, a rejection is a failed attempt.
      */
     private endOnRejectedUpgrade(activation: StompActivation, socket: IWebSocket): void {
         const emitter = socket as unknown as {

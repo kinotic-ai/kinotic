@@ -1,6 +1,6 @@
 import type { MachineType } from '@/api/model/security/MachineType'
-import { ParticipantIdentity } from '@/api/model/security/ParticipantIdentity'
-import { ParticipantIdentityType } from '@/api/model/security/ParticipantIdentityType'
+import { ParticipantIdentity } from '@kinotic-ai/app-api'
+import { ParticipantIdentityType } from '@kinotic-ai/app-api'
 
 /**
  * A non-human principal with its own credential — a system daemon, an external caller of an

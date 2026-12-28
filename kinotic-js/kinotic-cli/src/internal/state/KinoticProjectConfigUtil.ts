@@ -173,22 +173,21 @@ export async function loadKinoticProjectConfig(): Promise<KinoticProjectConfig> 
         throw new Error(`Failed to load config from ${configFile}`)
     }
     const result = config as KinoticProjectConfig
-    // If name is not set, try to load from package.json in the project root
+    // What the config leaves out is taken from the package.json in the project root; only the name is required
     if (!result.name || !result.description) {
         try {
             const pkgPath = path.resolve(configDir, '..', 'package.json')
-            const pkgRaw = await fsPromises.readFile(pkgPath, 'utf-8')
-            const pkg = JSON.parse(pkgRaw)
-            if (!result.name && pkg.name) {
-                result.name = pkg.name
-            } else {
-                throw new Error('No "name" field found in package.json. Please set the name in your KinoticProjectConfig or package.json.')
-            }
-            if (!result.description && pkg.description) {
-                result.description = pkg.description
+            const pkg = JSON.parse(await fsPromises.readFile(pkgPath, 'utf-8'))
+            result.name ||= pkg.name
+            result.description ||= pkg.description
+            if (!result.name) {
+                throw new Error('No "name" field found in package.json.')
             }
         } catch (e) {
-            throw new Error('Could not determine project name. Please set the name in your KinoticProjectConfig.\nOriginal error: ' + (e instanceof Error ? e.message : String(e)))
+            // a config that sets the name loads without a readable package.json
+            if (!result.name) {
+                throw new Error('Could not determine project name. Please set the name in your KinoticProjectConfig or package.json.\nOriginal error: ' + (e instanceof Error ? e.message : String(e)))
+            }
         }
     }
     return result
