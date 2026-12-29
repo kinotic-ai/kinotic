@@ -48,10 +48,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -323,7 +321,8 @@ public class ProjectDeployJobDefinitionFactory {
      * Passes the artifacts on when the application stays within the beta limit on microservices
      * with them deployed: the commit's microservices together with the running microservices of the
      * application's other projects, which leaves out orphaned ones and ones asked to be removed. Fails
-     * the run, before any new runtime workload is asked for or UI published, when it does not.
+     * the run, before any new runtime workload is asked for or UI published, when it does not, naming
+     * each microservice counted and the project it is in.
      */
     private Future<ProjectArtifacts> requireRoomForMicroservices(Project project, ProjectArtifacts artifacts) {
         Integer max = managementApiProperties.getManagementApi().getBetaLimits().getMaxMicroservicesPerApplication();
@@ -335,20 +334,21 @@ public class ProjectDeployJobDefinitionFactory {
                     .compose(deployments -> {
                         // this project's microservices are the commit's, since the ones it drops are orphaned
                         // and an orphaned microservice's VM is stopped
-                        Set<String> running = new HashSet<>();
-                        deployments.stream()
+                        List<String> others = deployments.stream()
                                    .filter(deployment -> !project.getId().equals(deployment.getProjectId()))
                                    .filter(deployment -> deployment.getState().getDeletionRequested() == null)
                                    .filter(deployment -> deployment.getState().getDesired() == null
                                            || deployment.getState().getDesired().phase() != DeploymentStatusType.ORPHANED)
-                                   .forEach(deployment -> running.add(deployment.getId()));
-                        artifacts.microservices().forEach(artifact -> running.add(deploymentId(project, artifact)));
-                        int total = running.size();
+                                   .map(deployment -> deployment.getName() + " in project " + deployment.getProjectId())
+                                   .toList();
+                        int total = others.size() + artifacts.microservices().size();
                         return total > max
                                 ? Future.failedFuture(new BetaLimitException(
                                         "The application " + project.getApplicationId() + " can have at most " + max
                                                 + " microservices, and deploying this commit would give it " + total + "."
-                                                + " Put new services into the application's existing microservice instead of"
+                                                + " This commit has " + artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.joining(", "))
+                                                + (others.isEmpty() ? "." : ", and the application already runs " + String.join(", ", others) + ".")
+                                                + " Put new services into one of these microservices, in the project it is in, instead of"
                                                 + " adding another package under packages/microservices."))
                                 : Future.succeededFuture(artifacts);
                     });
