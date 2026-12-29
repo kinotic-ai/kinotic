@@ -11,6 +11,13 @@ export enum StatusConditionType {
      */
     NODE_UNREACHABLE = 'NODE_UNREACHABLE',
     /**
+     * No node could take a workload the record needs: its node has no room for it or is not taking
+     * workloads. On a project's deployment, set by the deployment run that was refused and cleared by
+     * the deployment's worker when it starts the next one, which it does once there is room. On a
+     * microservice's deployment, set and cleared by its worker, which tries the start again.
+     */
+    NO_ROOM = 'NO_ROOM',
+    /**
      * The server node running the record's execution left the cluster while it ran, so no node
      * will ever report its end: what the record says of the execution is the last that node wrote.
      * Set by the cluster membership watch on every node; never cleared, since the execution does

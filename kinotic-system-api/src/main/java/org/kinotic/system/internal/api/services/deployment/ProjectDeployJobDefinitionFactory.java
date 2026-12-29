@@ -3,8 +3,11 @@ package org.kinotic.system.internal.api.services.deployment;
 import io.vertx.core.Future;
 import java.util.function.Supplier;
 import org.kinotic.domain.api.model.Reconcilable;
-import org.kinotic.management.api.model.alert.PlacementRequest;
+import org.kinotic.domain.api.model.StatusCondition;
+import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.management.api.model.deployment.DeploymentState;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.model.WatchedParent;
 import io.vertx.core.Vertx;
@@ -29,6 +32,7 @@ import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
+import org.kinotic.system.api.exceptions.PlacementRefusedException;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
 import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
@@ -117,7 +121,7 @@ public class ProjectDeployJobDefinitionFactory {
                 // resume must replay the recorded choice from the run's own records, never
                 // re-derive it and risk landing on a different node
                 .task(Tasks.fromCallable("Resolve deployment target",
-                                         () -> resolveTarget(project, existing)
+                                         () -> markingRefusal(project, resolveTarget(project, existing))
                                                  .compose(target -> recordTarget(project, target))
                                                  .toCompletionStage().toCompletableFuture())
                            .icon("crosshair")
@@ -129,7 +133,7 @@ public class ProjectDeployJobDefinitionFactory {
 
                     @Override
                     public CompletableFuture<String> call() {
-                        return syncSource(project, target, commitSha);
+                        return markingRefusal(project, syncSource(project, target, commitSha)).toCompletionStage().toCompletableFuture();
                     }
                 })
                            .icon("folder-git-2")
@@ -150,7 +154,7 @@ public class ProjectDeployJobDefinitionFactory {
 
                     @Override
                     public CompletableFuture<MicroserviceDeployments> call() {
-                        return ensureRuntimeWorkloads(project, artifacts, commitSha)
+                        return markingRefusal(project, ensureRuntimeWorkloads(project, artifacts, commitSha))
                                 .toCompletionStage().toCompletableFuture();
                     }
                 })
@@ -165,7 +169,7 @@ public class ProjectDeployJobDefinitionFactory {
 
                     @Override
                     public CompletableFuture<UiDeployments> call() {
-                        return publishUis(project, target, artifacts, commitSha).toCompletionStage().toCompletableFuture();
+                        return markingRefusal(project, publishUis(project, target, artifacts, commitSha)).toCompletionStage().toCompletableFuture();
                     }
                 })
                            .icon("globe")
@@ -180,7 +184,7 @@ public class ProjectDeployJobDefinitionFactory {
 
                     @Override
                     public CompletableFuture<Boolean> call() {
-                        return generateSbom(project, target, artifacts).toCompletionStage().toCompletableFuture();
+                        return markingRefusal(project, generateSbom(project, target, artifacts)).toCompletionStage().toCompletableFuture();
                     }
                 })
                            .icon("list-tree")
@@ -191,66 +195,70 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
+     * The step's outcome unchanged, with the project's deployment marked {@link StatusConditionType#NO_ROOM}
+     * when it failed because a workload was refused a place: the run fails, and the deployment's worker
+     * deploys the commit again once there is room.
+     */
+    private <T> Future<T> markingRefusal(Project project, Future<T> step) {
+        return step.recover(error -> error instanceof PlacementRefusedException
+                ? projectDeploymentRepository.setCondition(project.getId(), project.getOrganizationId(),
+                                                           new StatusCondition(StatusConditionType.NO_ROOM, error.getMessage(), new Date()),
+                                                           "placement refused")
+                                             .onFailure(unmarked -> log.error("Could not mark the deployment of project {} as waiting for room",
+                                                                              project.getId(), unmarked))
+                                             .transform(_ -> Future.failedFuture(error))
+                : Future.failedFuture(error));
+    }
+
+    /**
      * Reuses the node and checkout directory of an existing deployment; a first deployment picks
-     * a node with the capacity the sync workload needs and derives the checkout directory from
+     * a node with the capacity the project needs and derives the checkout directory from
      * the node's advertised workload data directory. Either way the run's workloads get fresh ids.
      */
     private Future<DeployTarget> resolveTarget(Project project, ProjectDeployment existing) {
+        return existing != null && existing.getNodeId() != null
+                ? Future.succeededFuture(targetOn(existing.getNodeId(), existing.getHostDir()))
+                : pickTarget(project);
+    }
+
+    private static DeployTarget targetOn(String nodeId, String hostDir) {
+        return new DeployTarget(nodeId, hostDir, UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString());
+    }
+
+    private Future<DeployTarget> pickTarget(Project project) {
         String projectId = project.getId();
-        Future<DeployTarget> ret;
-        String syncWorkloadId = UUID.randomUUID().toString();
-        String uiPublishWorkloadId = UUID.randomUUID().toString();
-        String sbomWorkloadId = UUID.randomUUID().toString();
+        PlacementRequest needed = ProjectWorkloadSizes.newProjectRoom();
+        log.debug("Resolving deploy target for project {}: asking for a node with {} cpus, {}MB memory, {}MB disk",
+                 projectId, needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb());
 
-        if (existing != null && existing.getNodeId() != null) {
-            ret = Future.succeededFuture(new DeployTarget(existing.getNodeId(),
-                                                          existing.getHostDir(),
-                                                          syncWorkloadId,
-                                                          uiPublishWorkloadId,
-                                                          sbomWorkloadId));
-        } else {
-            log.debug("Resolving deploy target for project {}: asking for a node with {} cpus, {}MB memory, {}MB disk",
-                     projectId, ProjectWorkloadSizes.SYNC_CPUS, ProjectWorkloadSizes.SYNC_MEMORY_MB, ProjectWorkloadSizes.SYNC_DISK_SIZE_MB);
+        return vmNodeOrchestrationService.findAvailableNode(needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb())
+                .onFailure(error -> log.error("Placement query failed for project {}", projectId, error))
+                .compose(node -> {
+                    log.info("Placement query for project {} returned {}", projectId,
+                             node != null ? node.getId() + " (workloadDataDir=" + node.getWorkloadDataDir() + ")" : "no node");
 
-            ret = vmNodeOrchestrationService.findAvailableNode(ProjectWorkloadSizes.SYNC_CPUS,
-                                                               ProjectWorkloadSizes.SYNC_MEMORY_MB,
-                                                               ProjectWorkloadSizes.SYNC_DISK_SIZE_MB)
-                    .onFailure(error -> log.error("Placement query failed for project {}", projectId, error))
-                    .compose(node -> {
-                        log.info("Placement query for project {} returned {}", projectId,
-                                 node != null ? node.getId() + " (workloadDataDir=" + node.getWorkloadDataDir() + ")" : "no node");
+                    Future<DeployTarget> resolved;
 
-                        Future<DeployTarget> resolved;
+                    if (node == null) {
+                        PlacementRefusedException refused = new PlacementRefusedException(
+                                "No available node has room for project " + projectId + " beside the room it keeps for deployments");
+                        resolved = placementAlertRecorder.refused(null, needed, refused.getMessage())
+                                                         .onFailure(error -> log.warn("Could not raise the placement alert for project {}",
+                                                                                      projectId, error))
+                                                         .transform(_ -> Future.failedFuture(refused));
+                    } else if (node.getWorkloadDataDir() == null) {
+                        resolved = Future.failedFuture(new IllegalStateException(
+                                "Node " + node.getId() + " does not advertise a workload data directory"));
+                    } else {
+                        resolved = Future.succeededFuture(
+                                // a project id is unique only within its organization, so the checkout
+                                // directory is qualified by it: projects of two organizations never share one
+                                targetOn(node.getId(),
+                                         node.getWorkloadDataDir() + "/projects/" + project.getOrganizationId() + "/" + projectId));
+                    }
 
-                        if (node == null) {
-                            IllegalStateException refused = new IllegalStateException(
-                                    "No available node with sufficient resources to deploy project " + projectId);
-                            PlacementRequest request = new PlacementRequest().setCpus(ProjectWorkloadSizes.SYNC_CPUS)
-                                                                             .setMemoryMb(ProjectWorkloadSizes.SYNC_MEMORY_MB)
-                                                                             .setDiskMb(ProjectWorkloadSizes.SYNC_DISK_SIZE_MB);
-                            resolved = placementAlertRecorder.refused(null, request, refused.getMessage())
-                                                             .onFailure(error -> log.warn("Could not raise the placement alert for project {}",
-                                                                                          projectId, error))
-                                                             .transform(_ -> Future.failedFuture(refused));
-                        } else if (node.getWorkloadDataDir() == null) {
-                            resolved = Future.failedFuture(new IllegalStateException(
-                                    "Node " + node.getId() + " does not advertise a workload data directory"));
-                        } else {
-                            resolved = Future.succeededFuture(
-                                    // a project id is unique only within its organization, so the checkout
-                                    // directory is qualified by it: projects of two organizations never share one
-                                    new DeployTarget(node.getId(),
-                                                     node.getWorkloadDataDir() + "/projects/" + project.getOrganizationId() + "/" + projectId,
-                                                     syncWorkloadId,
-                                                     uiPublishWorkloadId,
-                                                     sbomWorkloadId));
-                        }
-
-                        return resolved;
-                    });
-        }
-
-        return ret;
+                    return resolved;
+                });
     }
 
     // The microservice workers read the target from the project's deployment, and this run's
@@ -264,13 +272,12 @@ public class ProjectDeployJobDefinitionFactory {
      * Runs the checkout-and-sync workload in the foreground on the target node; a failed run
      * fails the job.
      */
-    private CompletableFuture<String> syncSource(Project project, DeployTarget target, String commitSha) {
+    private Future<String> syncSource(Project project, DeployTarget target, String commitSha) {
         return projectRepoTokenProvider.issueRepoToken(project.getOrganizationId(), project.getId())
                 .compose(token -> projectDeployIdentityService.issueSyncCredentials(project)
                         .map(credentials -> projectWorkloadFactory.sync(project, target, token, credentials, commitSha)))
                 .compose(workloadOrchestrationService::deployWorkload)
-                .compose(finished -> requireSucceeded(finished, "Sync"))
-                .toCompletionStage().toCompletableFuture();
+                .compose(finished -> requireSucceeded(finished, "Sync"));
     }
 
     /**
@@ -366,8 +373,13 @@ public class ProjectDeployJobDefinitionFactory {
     private Future<MicroserviceDeployments> ensureRuntimeWorkloads(Project project, ProjectArtifacts artifacts, String commitSha) {
         String source = "deploy of " + commitSha;
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
-        Function<MicroserviceArtifact, Future<MicroserviceDeployment>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
-                deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source);
+        Function<MicroserviceArtifact, Future<Void>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
+                        deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source)
+                // an earlier run of the same commit left the intent in place, and a microservice that failed
+                // is started now
+                .compose(row -> row.getState().isIntentAnswered() && failed(row)
+                        ? microserviceDeploymentRepository.renewDesired(row.getId(), source)
+                        : Future.succeededFuture());
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());
         return listing.get()
                 .compose(existing -> {
@@ -392,10 +404,7 @@ public class ProjectDeployJobDefinitionFactory {
                 })
                 .compose(v -> awaitAll("Microservices of project " + project.getId() + " were not answered", listing,
                                        deployment -> deployment.getState().isIntentAnswered(), MicroserviceDeployment::getName))
-                .compose(rows -> requireNoneFailed(rows,
-                                                   row -> row.getState().getObserved().phase() == DeploymentStatusType.FAILED,
-                                                   row -> row.getName() + ": " + row.getFailureMessage(),
-                                                   "Microservices of project " + project.getId() + " could not be deployed"))
+                .compose(rows -> requireNoneFailed(project, rows))
                 .map(MicroserviceDeployments::new);
     }
 
@@ -531,18 +540,26 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * Emits the rows unchanged unless any is failed, then fails naming every failed row as
-     * {@code what: name: message; ...}.
+     * Emits the microservices unchanged unless any is failed, then fails naming every failed one with
+     * its reason: as a refused placement when each was refused a place for its VM.
      */
-    private static <T> Future<List<T>> requireNoneFailed(List<T> rows, Predicate<T> failed, Function<T, String> describe, String what) {
-        String failures = rows.stream().filter(failed).map(describe).collect(Collectors.joining("; "));
-        Future<List<T>> ret;
+    private static Future<List<MicroserviceDeployment>> requireNoneFailed(Project project, List<MicroserviceDeployment> rows) {
+        List<MicroserviceDeployment> failures = rows.stream().filter(ProjectDeployJobDefinitionFactory::failed).toList();
+        Future<List<MicroserviceDeployment>> ret;
         if (failures.isEmpty()) {
             ret = Future.succeededFuture(rows);
         } else {
-            ret = Future.failedFuture(new IllegalStateException(what + ": " + failures));
+            String message = "Microservices of project " + project.getId() + " could not be deployed: "
+                    + failures.stream().map(row -> row.getName() + ": " + row.getFailureMessage()).collect(Collectors.joining("; "));
+            boolean refused = failures.stream()
+                                      .allMatch(row -> StatusConditions.has(row.getState().getConditions(), StatusConditionType.NO_ROOM));
+            ret = Future.failedFuture(refused ? new PlacementRefusedException(message) : new IllegalStateException(message));
         }
         return ret;
+    }
+
+    private static boolean failed(MicroserviceDeployment deployment) {
+        return deployment.getState().getObserved().phase() == DeploymentStatusType.FAILED;
     }
 
 }

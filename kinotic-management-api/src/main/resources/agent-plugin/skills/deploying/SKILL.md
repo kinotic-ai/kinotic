@@ -134,8 +134,9 @@ Consequences worth stating to a user:
   single class. A process that exits is started again: inside the VM with a backoff from one
   second to thirty, and when the VM's run itself ends, the platform replaces the VM after a
   wait that doubles with each failure since the last deployment, from thirty seconds to ten
-  minutes (`restartAt` on the microservice's deployment says when). A new push or a restart
-  starts it again at once.
+  minutes (`restartAt` on the microservice's deployment says when). A microservice that ends
+  within thirty seconds of starting fifteen times in a row is reported `FAILED` and tried again
+  every hour: read its log, then push a fix. A new push or a restart starts it again at once.
 - **A microservice that disappears from a commit is removed by that commit's deployment**: its
   VM is stopped and its machine identity, deployment and logs are deleted. A commit that brings
   it back deploys it as a new one. A UI that disappears is marked **orphaned** instead: its site
@@ -179,7 +180,7 @@ with the pushed commit. `state.observed` is what the deployment is:
 |---|---|---|
 | `DEPLOYING` | A job is running for the latest qualifying push; `observed.commitSha` retains the previous successful deployment | Wait and re-check; the job page shows live steps |
 | `RUNNING` | Every step passed; `observed.commitSha` is live | Compare `observed.commitSha` to the pushed commit |
-| `FAILED` | The last deployment failed | Read `failureMessage` and the individual microservice/UI records; the project's retained `observed.commitSha` does not establish what is serving after a partial deployment. A `failureMessage` about the Kinotic beta cloud is a free beta limit, not a broken build: explain it as the `create-app` skill's **Beta limits** section says |
+| `FAILED` | The last deployment failed | Read `failureMessage` and the individual microservice/UI records; the project's retained `observed.commitSha` does not establish what is serving after a partial deployment. A `failureMessage` about the Kinotic beta cloud is a free beta limit, not a broken build: explain it as the `create-app` skill's **Beta limits** section says. `NO_ROOM` in `state.conditions` is not a broken build either: Kinotic deploys the commit again by itself once there is room, so wait and do not push again |
 
 The deployment completed successfully when `state.observed.phase` is `RUNNING` and
 `state.observed.commitSha` is the pushed commit. Poll rather than assume: after pushing,
@@ -255,7 +256,10 @@ the run keeps its message and steps, and `Log Service Find Workload Log` fails f
 The most common cause is the build gate: generation failed, the server rejected an entity
 change, or a UI build failed. Once the log shows the error, reproduce it locally:
 `bun install && bun run generate` runs the same generation the sync step does, and
-`bun run type-check` catches what the sync step does not. Then fix it and push again. For a
+`bun run type-check` catches what the sync step does not. Then fix it and push again. When the
+cause was outside the commit, such as a service that was down, `Project Service Redeploy`
+(`{"projectId": "<id>"}`) deploys the last pushed commit again; never push an empty commit for
+that. For a
 `RUNNING` project whose service does not answer, check
 `Microservice Deployment Service Find All For Project` first. A missing runtime failure still
 leaves connection, authentication and service addressing to check.

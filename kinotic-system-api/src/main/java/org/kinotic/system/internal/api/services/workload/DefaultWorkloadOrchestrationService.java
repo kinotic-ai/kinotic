@@ -12,6 +12,7 @@ import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
+import org.kinotic.system.api.exceptions.PlacementRefusedException;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.kinotic.system.api.services.workload.VmManagerProxy;
@@ -56,6 +57,12 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     @Override
     public Future<Workload> deployWorkload(Workload workload) {
+        return deployWorkloadKeepingRoom(workload, new PlacementRequest());
+    }
+
+    @Override
+    public Future<Workload> deployWorkloadKeepingRoom(Workload workload, PlacementRequest kept) {
+        Validate.notNull(kept, "kept cannot be null");
         Validate.notNull(workload, "Workload cannot be null");
         Validate.notNull(workload.getName(), "Workload name cannot be null");
         Validate.notNull(workload.getImage(), "Workload image cannot be null");
@@ -66,8 +73,8 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
         boolean pinned = workload.getNodeId() != null;
         Future<VmNode> nodeFuture = pinned
-                ? reserveOnPinnedNode(workload)
-                : placeWorkload(workload, 1);
+                ? reserveOnPinnedNode(workload, kept)
+                : placeWorkload(workload, kept, 1);
         return nodeFuture
                 .compose(node -> {
                     log.info("Selected node {} for workload {}", node.getId(), workload.getName());
@@ -230,15 +237,16 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
      * that stopped taking workloads in between, is answered by a declined reservation, and the pick runs again
      * on the nodes and capacity that are left.
      */
-    private Future<VmNode> placeWorkload(Workload workload, int attempt) {
-        return nodeOrchestrationService.findAvailableNode(workload.getCpus(), workload.getMemoryMb(), workload.getDiskSizeMb())
+    private Future<VmNode> placeWorkload(Workload workload, PlacementRequest kept, int attempt) {
+        PlacementRequest needed = roomNeeded(workload, kept);
+        return nodeOrchestrationService.findAvailableNode(needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb())
                 .compose(node -> {
                     Future<VmNode> ret;
                     if (node == null) {
-                        ret = placementRefused(null, new IllegalStateException(
-                                "No available node with sufficient resources to deploy workload"), workload);
+                        ret = placementRefused(null, new PlacementRefusedException(
+                                "No available node with sufficient resources to deploy workload"), workload, kept);
                     } else {
-                        ret = vmNodeRepository.reserveSync(node.getId(), workload)
+                        ret = vmNodeRepository.reserveSync(node.getId(), workload, kept)
                                 .compose(reserved -> {
                                     Future<VmNode> placed;
                                     if (reserved) {
@@ -246,11 +254,11 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                     } else if (attempt < PLACEMENT_ATTEMPTS) {
                                         log.info("Node {} declined workload {} since it was picked: its room was taken or it stopped taking workloads; picking again",
                                                  node.getId(), workload.getName());
-                                        placed = placeWorkload(workload, attempt + 1);
+                                        placed = placeWorkload(workload, kept, attempt + 1);
                                     } else {
-                                        placed = placementRefused(null, new IllegalStateException(
+                                        placed = placementRefused(null, new PlacementRefusedException(
                                                 "No available node with sufficient resources to deploy workload after "
-                                                        + PLACEMENT_ATTEMPTS + " placements"), workload);
+                                                        + PLACEMENT_ATTEMPTS + " placements"), workload, kept);
                                     }
                                     return placed;
                                 });
@@ -261,9 +269,10 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     /**
      * Reserves the workload's room on its pre-assigned node, failing unless the node is registered, in its
-     * desired state, and has that room, the same gates placement applies when it picks a node.
+     * desired state, and has that room beside the room to keep, the same gates placement applies when it
+     * picks a node.
      */
-    private Future<VmNode> reserveOnPinnedNode(Workload workload) {
+    private Future<VmNode> reserveOnPinnedNode(Workload workload, PlacementRequest kept) {
         String nodeId = workload.getNodeId();
         return vmNodeRepository.findById(nodeId)
                 .compose(node -> {
@@ -272,17 +281,18 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                         ret = Future.failedFuture(
                                 new IllegalArgumentException("Node not registered: " + nodeId));
                     } else if (!node.getState().isReconciled()) {
-                        ret = Future.failedFuture(new IllegalStateException(
+                        ret = Future.failedFuture(new PlacementRefusedException(
                                 "Node " + nodeId + " is not taking workloads (reported "
                                         + (node.getState().getObserved() == null ? null : node.getState().getObserved().phase())
                                         + ", conditions " + node.getState().getConditions() + ")"));
                     } else {
-                        ret = vmNodeRepository.reserveSync(node.getId(), workload)
+                        ret = vmNodeRepository.reserveSync(node.getId(), workload, kept)
                                 .compose(reserved -> reserved
                                         ? Future.succeededFuture(node)
-                                        : placementRefused(nodeId, new IllegalStateException(
+                                        : placementRefused(nodeId, new PlacementRefusedException(
                                                 "Node " + nodeId + " lacks capacity for workload " + workload.getName()
-                                                        + ", or stopped taking workloads since it was read"), workload));
+                                                        + (kept.equals(new PlacementRequest()) ? "" : " beside the room it is to keep free")
+                                                        + ", or stopped taking workloads since it was read"), workload, kept));
                     }
                     return ret;
                 });
@@ -292,16 +302,20 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
      * Fails the placement with the error, raising the system's {@link AlertType#PLACEMENT_REFUSED} alert
      * about the node that refused the workload, or about no one node when none had the room.
      */
-    private Future<VmNode> placementRefused(String nodeId, IllegalStateException error, Workload workload) {
+    private Future<VmNode> placementRefused(String nodeId, PlacementRefusedException error, Workload workload, PlacementRequest kept) {
         String reason = "Workload " + workload.getName() + " (" + workload.getCpus() + " CPU, " + workload.getMemoryMb()
                 + " MB memory, " + workload.getDiskSizeMb() + " MB disk) was refused: " + error.getMessage();
-        PlacementRequest request = new PlacementRequest().setCpus(workload.getCpus())
-                                                         .setMemoryMb(workload.getMemoryMb())
-                                                         .setDiskMb(workload.getDiskSizeMb());
-        return placementAlertRecorder.refused(nodeId, request, reason)
+        return placementAlertRecorder.refused(nodeId, roomNeeded(workload, kept), reason)
                                      .onFailure(raiseError -> log.warn("Could not raise the placement alert for workload {}",
                                                                        workload.getName(), raiseError))
                                      .transform(_ -> Future.failedFuture(error));
+    }
+
+    // The room a node must have free to be given the workload
+    private static PlacementRequest roomNeeded(Workload workload, PlacementRequest kept) {
+        return new PlacementRequest().setCpus(workload.getCpus() + kept.getCpus())
+                                     .setMemoryMb(workload.getMemoryMb() + kept.getMemoryMb())
+                                     .setDiskMb(workload.getDiskSizeMb() + kept.getDiskMb());
     }
 
     /**

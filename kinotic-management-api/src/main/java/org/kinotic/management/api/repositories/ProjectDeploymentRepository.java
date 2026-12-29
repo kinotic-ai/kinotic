@@ -5,6 +5,8 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.repositories.ReconcilableRepository;
+import org.kinotic.domain.api.model.StatusCondition;
+import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.WatchedType;
@@ -168,6 +170,33 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
         Validate.notBlank(projectId, "projectId cannot be blank");
         Validate.notBlank(orgId, "orgId cannot be blank");
         return reconcileStateRepository.reportObserved(document(projectId, orgId), observed, seen, source).mapEmpty();
+    }
+
+    /**
+     * @see ReconcileStateRepository#renewDesired(WatchedDocument, String)
+     */
+    public Future<Void> renewDesired(String projectId, String orgId, String source) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return reconcileStateRepository.renewDesired(document(projectId, orgId), source).mapEmpty();
+    }
+
+    /**
+     * @see WatchedStateRepository#setCondition(WatchedDocument, StatusCondition, String)
+     */
+    public Future<Boolean> setCondition(String projectId, String orgId, StatusCondition condition, String source) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return watchedStateRepository.setCondition(document(projectId, orgId), condition, source);
+    }
+
+    /**
+     * @see WatchedStateRepository#clearCondition(WatchedDocument, StatusConditionType, String)
+     */
+    public Future<Boolean> clearCondition(String projectId, String orgId, StatusConditionType type, String source) {
+        Validate.notBlank(projectId, "projectId cannot be blank");
+        Validate.notBlank(orgId, "orgId cannot be blank");
+        return watchedStateRepository.clearCondition(document(projectId, orgId), type, source);
     }
 
     /**
