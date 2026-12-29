@@ -99,8 +99,10 @@ export interface IApplicationAccessService {
      * those rows alone, one on a tenant every definition's rows in that tenant, one on a definition its rows in
      * every tenant, and one on the application the rows of every definition in every tenant. A definition named
      * must be one the application holds, and a tenant named one the application has where its administrators
-     * manage its tenants. An application's user is asked about within its own tenant alone, so a role granted to
-     * the application's default group on the application is the role each user starts with in its own tenant.
+     * manage its tenants. An application's user is checked within its own tenant, so a role granted to the
+     * application's default group on the application is the role each user starts with in its own tenant, except in
+     * a call to one of the application's own services that names a tenant, which a role on the application admits
+     * for any tenant.
      * @param subject a user naming the identity id of one of the application's users or machines, a group naming
      *                the id of one of its groups, whose every member then holds the grant, or a tenant naming the
      *                id of one of its tenants, whose every user then holds it
