@@ -15,14 +15,16 @@ import java.util.List;
  * @param resolver          the resolver deciding the permission; null for a check naming its permission, and for
  *                          one naming a resolver this node does not have
  * @param resolverArguments the parameters the resolver reads, in the order it reads them
+ * @param create            whether the function creates a resource
  */
 public record FunctionSpec(AuthzCheckC3Decorator check,
                            List<ParameterReference> references,
                            RequestPermissionResolver resolver,
-                           List<ParameterReference> resolverArguments) {
+                           List<ParameterReference> resolverArguments,
+                           boolean create) {
 
     /** The spec of a function its contract marks unchecked. */
-    public static final FunctionSpec UNCHECKED = new FunctionSpec(null, List.of(), null, List.of());
+    public static final FunctionSpec UNCHECKED = new FunctionSpec(null, List.of(), null, List.of(), false);
 
     /**
      * @param text a reference of the check's id template, as the template writes it

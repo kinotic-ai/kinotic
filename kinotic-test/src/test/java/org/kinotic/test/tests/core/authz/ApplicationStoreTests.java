@@ -39,6 +39,7 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
 import org.kinotic.idl.api.schema.StringC3Type;
@@ -54,6 +55,7 @@ import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import tools.jackson.databind.util.RawValue;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -491,6 +493,88 @@ public class ApplicationStoreTests extends KinoticTestBase {
         assertTrue(awaitUntil(() -> admitted(catalogService, "findById", stranger, List.of("k-1"))), "the application's grant never reached the catalog");
 
         await(runAsOrganization(() -> applicationService.deleteById(appId)));
+    }
+
+    @Test
+    public void aFunctionTakingATenantIdIsCheckedOnTheTenantItNames() throws Exception {
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Named tenants " + suffix(), "named tenants", TenantManagement.SYSTEM)));
+        String appId = application.getId();
+        String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
+        Participant runtime = organizationMachine();
+        grantRuntime(runtime, appId);
+        ObjectC3Type report = new ObjectC3Type().setNamespace("com.acme.reports").setName("Report");
+        report.addProperty("id", new StringC3Type());
+        report.addProperty("tenantId", new StringC3Type());
+        ServiceDefinition reports = ownTypeService("ReportService", "report", AuthzConstants.TENANT_TYPE)
+                .addFunction(new FunctionDefinition().setName("findReports"))
+                .addFunction(new FunctionDefinition().setName("findReportsForTenant").addParameter("tenantId", new StringC3Type()))
+                .addFunction(new FunctionDefinition().setName("findReportForTenant")
+                                                     .addParameter("reportId", new StringC3Type())
+                                                     .addParameter("tenantId", new StringC3Type()))
+                .addFunction(new FunctionDefinition().setName("createReport").addParameter("report", report))
+                .addFunction(new FunctionDefinition().setName("saveReport").addParameter("report", report));
+        await(runAs(runtime, () -> applicationServiceDirectory.register(new ServiceDirectoryEntry().setApplicationId(appId)
+                                                                                                   .setZone(zone)
+                                                                                                   .setVersion("1.0.0")
+                                                                                                   .setServiceDefinition(reports))));
+        String reportService = zone + "~com.acme.reports.ReportService";
+        // each user is given a tenant of its own
+        ApplicationParticipantIdentity everywhereIdentity = endUser(appId, null);
+        ApplicationParticipantIdentity ownTenantIdentity = endUser(appId, null);
+        ApplicationParticipantIdentity nowhereIdentity = endUser(appId, null);
+        Participant everywhere = applicationUser(appId, everywhereIdentity);
+        Participant ownTenant = applicationUser(appId, ownTenantIdentity);
+        Participant nowhere = applicationUser(appId, nowhereIdentity);
+        String everywheresTenant = everywhereIdentity.getTenantId();
+        String own = ownTenantIdentity.getTenantId();
+        String other = nowhereIdentity.getTenantId();
+        String madeUp = "no-such-tenant-" + suffix();
+        grantOnceDefined(appId, everywhereIdentity, "report.editor", new Resource(AuthzConstants.APPLICATION_TYPE, appId));
+        grantOnceDefined(appId, ownTenantIdentity, "report.editor", new Resource(AuthzConstants.TENANT_TYPE, own));
+        assertTrue(awaitUntil(() -> admitted(reportService, "findReports", everywhere, List.of())), "the application's grant never reached its holder");
+        assertTrue(awaitUntil(() -> admitted(reportService, "findReports", ownTenant, List.of())), "the tenant's grant never reached its holder");
+
+        // a role on the application reaches every tenant it has, and no other
+        for (String tenant : List.of(everywheresTenant, own, other)) {
+            authorize(reportService, "findReportsForTenant", everywhere, List.of(tenant));
+        }
+        assertRefused(reportService, "findReportsForTenant", everywhere, List.of(madeUp), readReportsOf(madeUp));
+
+        // a role on one tenant reaches that tenant alone
+        authorize(reportService, "findReportsForTenant", ownTenant, List.of(own));
+        assertRefused(reportService, "findReportsForTenant", ownTenant, List.of(other), readReportsOf(other));
+        assertRefused(reportService, "findReportsForTenant", ownTenant, List.of(madeUp), readReportsOf(madeUp));
+
+        for (String tenant : List.of(other, own, madeUp)) {
+            assertRefused(reportService, "findReportsForTenant", nowhere, List.of(tenant), readReportsOf(tenant));
+        }
+        // a blank tenant is refused wherever nothing is created: a service may read it as every tenant
+        assertRefused(reportService, "findReportsForTenant", everywhere, List.of(""), "names no tenantId");
+
+        // a create is checked on the tenant its argument carries, and on the caller's own when that is left blank
+        authorize(reportService, "createReport", ownTenant, List.of(Map.of("id", "r-1", "tenantId", own)));
+        assertRefused(reportService, "createReport", ownTenant, List.of(Map.of("id", "r-1", "tenantId", other)),
+                      AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, other));
+        authorize(reportService, "createReport", ownTenant, List.of(Map.of("id", "r-1", "tenantId", "")));
+        authorizeToolCall(reportService, "createReport", ownTenant, Map.of("report", Map.of("id", "r-1", "tenantId", "")));
+        assertRefused(reportService, "createReport", nowhere, List.of(Map.of("id", "r-1", "tenantId", "")),
+                      AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, other));
+        // a tenant left out, or one of a shape the service could bind to another tenant, is refused
+        assertRefused(reportService, "createReport", ownTenant, List.of(Map.of("id", "r-1")), "names no report.tenantId");
+        assertRefused(reportService, "createReport", ownTenant, List.of(Map.of("id", "r-1", "tenantId", List.of(other))), "names no report.tenantId");
+        for (String repeated : List.of("{\"tenantId\":\"\",\"tenantId\":\"" + other + "\"}", "{\"tenantId\":null,\"tenantId\":\"" + other + "\"}")) {
+            assertRefused(reportService, "createReport", ownTenant, List.of(new RawValue(repeated)), "tenantId");
+        }
+
+        // a function naming a report is checked on the caller's own tenant, whatever tenant it is given beside it
+        authorize(reportService, "findReportForTenant", ownTenant, List.of("r-1", other));
+        authorize(reportService, "saveReport", ownTenant, List.of(Map.of("id", "r-1", "tenantId", other)));
+
+        await(runAsOrganization(() -> applicationService.deleteById(appId)));
+    }
+
+    private static String readReportsOf(String tenantId) {
+        return AuthzUtil.permissionName("report", AuthzConstants.CAN_READ) + " on " + AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, tenantId);
     }
 
     @Test

@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 public final class AuthzUtil {
 
     private static final Pattern TEMPLATE_REFERENCE = Pattern.compile("\\{([^{}]+)}");
+    private static final Pattern CREATE = Pattern.compile("create(?![a-z]).*");
     private static final Pattern IDENTIFIER = Pattern.compile("[a-z][a-z0-9_]*");
 
     private AuthzUtil() {
@@ -65,4 +66,14 @@ public final class AuthzUtil {
         return name != null && IDENTIFIER.matcher(name).matches();
     }
 
+    /**
+     * Whether a function creates a resource, as one whose name's first word is {@code create} does: it is checked on
+     * the parent the resource is created in.
+     *
+     * @param functionName the function's name
+     * @return true when the function is a create
+     */
+    public static boolean isCreate(String functionName) {
+        return CREATE.matcher(functionName).matches();
+    }
 }

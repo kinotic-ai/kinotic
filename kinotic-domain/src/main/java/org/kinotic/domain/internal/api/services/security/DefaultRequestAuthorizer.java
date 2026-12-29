@@ -84,7 +84,9 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  *       tenants.</li>
  *   <li>A resource of a type an application's own services declare is checked on the caller's tenant, or on the
  *       application for a caller in no tenant: the caller must hold the permission there, and the service
- *       decides which of the type's resources belong to that tenant.</li>
+ *       decides which of the type's resources belong to that tenant. A function naming no resource of the type and
+ *       naming a tenant is checked on the tenant it names, and a create whose argument leaves that tenant blank on
+ *       the caller's own.</li>
  * </ul>
  * A refusal is answered "Not authorized", followed by its reason when {@code kinotic.debug} is on.
  */
@@ -172,7 +174,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                  .setPermissionResource(AuthzConstants.ENTITY_DEFINITION_TYPE)
                                                                  .setResourceId(STATEMENT_DEFINITION_ID)
                                                                  .setAcrossTenants(acrossTenants);
-        FunctionSpec spec = new FunctionSpec(check, STATEMENT_DEFINITION_REFERENCES, null, List.of());
+        FunctionSpec spec = new FunctionSpec(check, STATEMENT_DEFINITION_REFERENCES, null, List.of(), false);
         return withStore(participant, (scoped, store) -> check(new CheckedCall(spec, scoped, store, reference -> entityDefinitionId),
                                                                 NamedQueryPermissionResolver.permissionOf(statement)));
     }
@@ -270,7 +272,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                     } else {
                         ret.put(function.getName(), check.isUnchecked()
                                 ? FunctionSpec.UNCHECKED
-                                : specOf(check, parameters, entryId + "/" + function.getName()));
+                                : specOf(check, parameters, entryId, function.getName()));
                     }
                 }
             }
@@ -278,7 +280,8 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         });
     }
 
-    private FunctionSpec specOf(AuthzCheckC3Decorator check, List<String> parameters, String function) {
+    private FunctionSpec specOf(AuthzCheckC3Decorator check, List<String> parameters, String entryId, String functionName) {
+        String function = entryId + "/" + functionName;
         RequestPermissionResolver resolver = null;
         List<ParameterReference> resolverArguments = List.of();
         if (check.getPermissionResolver() != null) {
@@ -293,7 +296,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                 resolverArguments = argumentsOf(resolver, parameters, function);
             }
         }
-        return new FunctionSpec(check, referencesOf(check, parameters, function), resolver, resolverArguments);
+        return new FunctionSpec(check, referencesOf(check, parameters, function), resolver, resolverArguments, AuthzUtil.isCreate(functionName));
     }
 
     // Where each parameter the resolver reads is read from, resolved once per contract rather than per request
@@ -521,12 +524,27 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
             String value = parameter == null
                     ? scopeValue(reference, call.participant().getScope())
                     : call.arguments().apply(parameter);
+            if (createsInCallersTenant(call, parameter, value)) {
+                value = call.participant().getScope().tenantId();
+            }
             if (value == null || value.isEmpty()) {
                 throw securityExceptions.notAuthorized("The request names no {}, which its check needs", reference);
             }
             ret = ret.replace("{" + reference + "}", value);
         }
         return ret;
+    }
+
+    // Whether a create of an application's own type leaves blank the tenant its argument has a property for, which
+    // makes it a create in the caller's own. Only an empty string is blank: a value of any other shape reads as null
+    // here and is refused, since the service may bind it to a tenant this check never saw
+    private static boolean createsInCallersTenant(CheckedCall call, ParameterReference parameter, String value) {
+        AuthzCheckC3Decorator check = call.spec().check();
+        return call.spec().create()
+                && AuthzConstants.TENANT_TYPE.equals(check.getResourceType())
+                && !AuthzStoreService.places(call.store(), check.getPermissionResource())
+                && parameter != null && !parameter.path().isEmpty()
+                && value != null && value.isEmpty();
     }
 
     private String scopeValue(String reference, ParticipantScope scope) {

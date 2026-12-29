@@ -46,7 +46,6 @@ final class AuthzDecorators {
     private static final Set<String> READ_VERBS = Set.of("find", "get", "count", "search", "list");
     private static final Set<String> EDIT_VERBS = Set.of("save", "update", "set");
     private static final Set<String> DELETE_VERBS = Set.of("delete", "remove");
-    private static final String CREATE_VERB = "create";
     private static final Set<String> SCOPED_PARENTS = Set.of(AuthzConstants.ORGANIZATION_TYPE, AuthzConstants.APPLICATION_TYPE,
                                                              AuthzConstants.TENANT_TYPE);
     // the levels of the roles the model defines for every type, which a declared role would redefine
@@ -353,7 +352,7 @@ final class AuthzDecorators {
             // the service names the object its functions act on; what a function's arguments carry, a role, a
             // member, a machine, is what it acts with, not a resource of the service's type
             ret = new CheckedResource(type, resource.getResourceId(), type);
-        } else if (CREATE_VERB.equals(leadingWord(functionName))) {
+        } else if (AuthzUtil.isCreate(functionName)) {
             ret = new CheckedResource(requireParent(parent, where, "a create"), typedId(parent, parameters, conversionContext), type);
         } else {
             String ownId = resourceId(type, parameters, conversionContext);
@@ -465,7 +464,7 @@ final class AuthzDecorators {
         String ret;
         if (READ_VERBS.contains(verb)) {
             ret = AuthzConstants.CAN_READ;
-        } else if (EDIT_VERBS.contains(verb) || CREATE_VERB.equals(verb)) {
+        } else if (EDIT_VERBS.contains(verb) || AuthzUtil.isCreate(functionName)) {
             ret = AuthzConstants.CAN_EDIT;
         } else if (DELETE_VERBS.contains(verb)) {
             ret = AuthzConstants.CAN_DELETE;

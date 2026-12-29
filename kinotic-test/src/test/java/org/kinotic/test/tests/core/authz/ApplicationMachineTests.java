@@ -27,10 +27,12 @@ import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Tenant;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.MachineProvisionResult;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.services.security.CredentialAuthenticationService;
+import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.idl.api.schema.FunctionDefinition;
@@ -88,6 +90,9 @@ public class ApplicationMachineTests extends KinoticTestBase {
     private static final String READ_ROWS = AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_READ);
     private static final String EDIT_ROWS = AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_EDIT);
     private static final String DELETE_ROWS = AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_DELETE);
+
+    @Autowired
+    private ParticipantIdentityService identityService;
 
     @Autowired
     private MachineService machines;
@@ -260,6 +265,7 @@ public class ApplicationMachineTests extends KinoticTestBase {
         Resource application = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
         String reports = publish(appId, "ReportService", "report");
         String invoices = publish(appId, "InvoiceService", "invoice");
+        String tenantId = createTenant(appId);
         String readReports = AuthzUtil.permissionName("report", AuthzConstants.CAN_READ);
         String generateReports = AuthzUtil.permissionName("report", "can_generate");
         ApplicationParticipant unprivileged = signIn(create(appId));
@@ -279,6 +285,19 @@ public class ApplicationMachineTests extends KinoticTestBase {
 
         assertTrue(awaitUntil(() -> admitted(reports, "findById", viewer, List.of("r-1"))), "the viewer was never admitted");
         assertRefused(reports, "generate", viewer, List.of("r-1"), generateReports);
+        // a tenant is placed under the application by its first user or grant, and until then no role reaches it
+        assertRefused(reports, "findReportsForTenant", viewer, List.of(tenantId), readReports);
+        ApplicationParticipantIdentity customer = new ApplicationParticipantIdentity();
+        customer.setEmail("customer-" + suffix() + "@kinotic.test")
+                .setDisplayName("Customer");
+        customer.setOrganizationId(TEST_ORG_ID);
+        customer.setApplicationId(appId);
+        customer.setTenantId(tenantId);
+        await(identityService.createUser(customer, "Customer-1"));
+        // in no tenant itself, the machine reaches each of the application's that a function names
+        assertTrue(awaitUntil(() -> admitted(reports, "findReportsForTenant", viewer, List.of(tenantId))), "the viewer never reached the tenant");
+        assertRefused(reports, "findReportsForTenant", viewer, List.of("no-such-tenant"), readReports);
+        assertRefused(reports, "findReportsForTenant", unprivileged, List.of(tenantId), readReports);
         assertRefused(invoices, "findById", viewer, List.of("i-1"), AuthzUtil.permissionName("invoice", AuthzConstants.CAN_READ));
 
         assertTrue(awaitUntil(() -> admitted(reports, "generate", generator, List.of("r-1"))), "the generator was never admitted");
@@ -363,6 +382,7 @@ public class ApplicationMachineTests extends KinoticTestBase {
         ServiceDefinition definition = new ServiceDefinition().setNamespace("com.acme.machines").setName(name);
         definition.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(AuthzConstants.TENANT_TYPE)));
         definition.addFunction(new FunctionDefinition().setName("findById").addParameter("id", new StringC3Type()))
+                  .addFunction(new FunctionDefinition().setName("findReportsForTenant").addParameter("tenantId", new StringC3Type()))
                   .addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate")).addParameter("id", new StringC3Type()))
                   .addFunction(function("ping", new AuthzCheckC3Decorator().setUnchecked(true)));
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, applicationId);
