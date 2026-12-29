@@ -239,7 +239,7 @@ and before the stack's `terraform apply`: the management and system servers star
 
 ```bash
 ./generate-gitea-secrets.sh production        # or stage
-(cd ../azure/dev-server && terraform output -raw gitea_backup_env)   # → gitea-backup.env, with ../dev-server-secret-file.sh edit
+(cd ../azure/dev-server && terraform output -raw gitea_backup_env)   # production only → gitea-backup.env, with ../dev-server-secret-file.sh edit
 ./sync-secrets.sh production <host>
 ```
 
@@ -248,10 +248,10 @@ Gitea container from `gitea.env`. Gitea keeps the administrator's password it wa
 created with, so rotating it means changing it in Gitea as well (`gitea admin user change-password`
 inside the container) before syncing the new files.
 
-Gitea is the only copy of those repositories, so it is backed up every night:
-`kinotic-gitea-backup.timer` on the host runs `host/kinotic-gitea-backup.sh`, which takes each stack's
-`gitea dump` while it serves and uploads `<prefix>gitea-<UTC time>.tar.gz` to the `gitea-backups`
-container of that stack's snapshot storage account, where a dump is deleted after 30 days. The SAS
+Gitea is the only copy of those repositories, so production's is backed up every night (stage's holds
+test repositories and is not): `kinotic-gitea-backup.timer` on the host runs
+`host/kinotic-gitea-backup.sh`, which takes a `gitea dump` while it serves and uploads
+`gitea-<UTC time>.tar.gz` to the `gitea-backups` container of production's snapshot storage account, where a dump is deleted after 30 days. The SAS
 in `gitea-backup.env` can create a dump and can read or delete none, and expires on 10 December 2031.
 `systemctl status kinotic-gitea-backup` shows the last run, and the script's header has the restore
 steps. A host prepared before Gitea gets the timer by running `host/prepare-host.sh`'s Gitea block,

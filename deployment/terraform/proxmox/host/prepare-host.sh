@@ -13,7 +13,7 @@
 #     public address (host/kinotic-dyndns.py, beside this script)
 #   - kinotic-licenses-backup.timer, which uploads a dump of the license key server's database
 #     every night (host/kinotic-licenses-backup.sh, beside this script)
-#   - kinotic-gitea-backup.timer, which uploads a dump of each stack's Gitea every night
+#   - kinotic-gitea-backup.timer, which uploads a dump of production's Gitea every night
 #     (host/kinotic-gitea-backup.sh, beside this script)
 #   - the host's own exposure: SSH by key only, rpcbind off, and the Proxmox firewall admitting
 #     SSH and the web UI from the LAN alone
@@ -155,7 +155,7 @@ UNIT
 install -m 0755 "$(dirname "$0")/kinotic-gitea-backup.sh" /usr/local/sbin/kinotic-gitea-backup
 cat > /etc/systemd/system/kinotic-gitea-backup.service <<'UNIT'
 [Unit]
-Description=Upload a dump of each stack's Gitea
+Description=Upload a dump of production's Gitea
 After=network-online.target
 
 [Service]
@@ -166,7 +166,7 @@ ExecStart=/usr/local/sbin/kinotic-gitea-backup
 UNIT
 cat > /etc/systemd/system/kinotic-gitea-backup.timer <<'UNIT'
 [Unit]
-Description=Upload a dump of each stack's Gitea, every night
+Description=Upload a dump of production's Gitea, every night
 
 [Timer]
 OnCalendar=*-*-* 09:45:00 UTC

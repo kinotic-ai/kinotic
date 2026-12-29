@@ -53,7 +53,7 @@ locals {
     "node.roles"               = "master,data,ingest,transform"
     "xpack.security.enabled"   = "false"
     "action.auto_create_index" = "false"
-    "ES_JAVA_OPTS"             = "-Xms${var.sizing.es_memory_mb / 2}m -Xmx${var.sizing.es_memory_mb / 2}m -XX:-UseBASE64Intrinsics"
+    "ES_JAVA_OPTS"             = "-Xms${var.sizing.es_heap_mb}m -Xmx${var.sizing.es_heap_mb}m -XX:-UseBASE64Intrinsics"
     }, length(local.es_ips) == 1 ? {
     "discovery.type" = "single-node"
     } : {
@@ -354,7 +354,7 @@ locals {
       interfaces    = [{ bridge = var.private_network, address = "${local.gitea_private_ip}/${local.private_prefix}", gateway = local.private_gateway }]
       # The repositories and the SQLite database, and the app.ini Gitea completes with the secrets it
       # generates on its first start, both kept across containers; kinotic-gitea-backup uploads a dump
-      # of them every night
+      # of production's every night
       mounts = [
         { volume = "${local.data_root}/${var.name_prefix}gitea", path = "/var/lib/gitea", read_only = false },
         { volume = "${local.data_root}/${var.name_prefix}gitea-config", path = "/etc/gitea", read_only = false },

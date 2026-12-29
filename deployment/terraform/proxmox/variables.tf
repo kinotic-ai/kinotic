@@ -196,9 +196,9 @@ variable "es_cores" {
 }
 
 variable "es_memory_mb" {
-  description = "Per node; half of it is heap"
+  description = "Per node: the heap, plus the memory Elasticsearch uses outside it and the page cache its indices are read through"
   type        = number
-  default     = 4096
+  default     = 6144
 }
 
 variable "azure_state_path" {
@@ -208,6 +208,12 @@ variable "azure_state_path" {
 }
 
 variable "vm_nodes" {
+variable "es_heap_mb" {
+  description = "Java heap per node"
+  type        = number
+  default     = 2048
+}
+
   description = "The ssh targets (user@host) of production's nodes, which redeploy.sh keeps on its release's vm-manager"
   type        = list(string)
   default     = []
