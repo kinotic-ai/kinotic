@@ -60,6 +60,13 @@ export class EntityCodeGenerationService {
                                      entityProcessor?: GeneratedEntityProcessor,
                                      force: boolean = false){
 
+        // recording a generation for a project with no entities would leave the ones of a path configured later unchanged
+        // since that generation, and so never generated
+        if (!projectConfig.entitiesPaths || projectConfig.entitiesPaths.length === 0) {
+            this.logger.logVerbose('No entitiesPaths configured, so no entities are generated', verbose)
+            return
+        }
+
         const changeDetector = new GitChangeDetector(this.logger)
 
         // Resolve all entity paths for change detection
