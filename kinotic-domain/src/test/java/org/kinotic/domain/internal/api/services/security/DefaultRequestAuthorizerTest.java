@@ -26,6 +26,11 @@ import org.kinotic.domain.api.model.security.participant.DefaultApplicationParti
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
+import org.kinotic.domain.api.cache.CacheEvictionEvent;
+import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.RequestPermissionResolver;
 import org.kinotic.domain.api.utils.DomainUtil;
@@ -55,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -99,6 +105,7 @@ class DefaultRequestAuthorizerTest {
     private ServiceDirectory directory;
     private AccessCheckService accessChecks;
     private AuthzModelService models;
+    private EntityDefinitionRepository entityDefinitions;
     private DefaultRequestAuthorizer authorizer;
     private ServiceDirectoryEntry entry;
     private Vertx vertx;
@@ -120,7 +127,9 @@ class DefaultRequestAuthorizerTest {
         // the report type of acme.crm, whose editor holds generating
         when(models.findApplicationModelOf("acme", "crm", List.of("report"), List.of()))
                 .thenReturn(Future.succeededFuture(reportsModel("report.editor")));
-        authorizer = new DefaultRequestAuthorizer(provider, resolvers, accessChecks, models, jsonMapper, vertx, securityExceptions);
+        entityDefinitions = mock(EntityDefinitionRepository.class);
+        when(entityDefinitions.findById(any(), any())).thenReturn(Future.succeededFuture(new EntityDefinition().setMultiTenancyType(MultiTenancyType.SHARED)));
+        authorizer = new DefaultRequestAuthorizer(provider, resolvers, accessChecks, models, entityDefinitions, jsonMapper, vertx, securityExceptions);
         authorizer.listenForContractChanges();
 
         ServiceDefinition service = new ServiceDefinition().setNamespace("org.kinotic.management.api.services").setName("ProjectService");
@@ -330,7 +339,7 @@ class DefaultRequestAuthorizerTest {
     void aNodeWithoutADirectoryRefusesEveryRequest() {
         ObjectProvider<ServiceDirectory> none = mock(ObjectProvider.class);
         when(none.getIfAvailable()).thenReturn(null);
-        DefaultRequestAuthorizer alone = new DefaultRequestAuthorizer(none, mock(ObjectProvider.class), accessChecks, models,
+        DefaultRequestAuthorizer alone = new DefaultRequestAuthorizer(none, mock(ObjectProvider.class), accessChecks, models, entityDefinitions,
                                                                       JsonMapper.builder().build(), vertx, securityExceptions);
 
         ExecutionException failure = assertThrows(ExecutionException.class,
@@ -339,6 +348,24 @@ class DefaultRequestAuthorizerTest {
 
         AuthorizationException refused = assertInstanceOf(AuthorizationException.class, failure.getCause());
         assertTrue(refused.getMessage().contains("No service directory"), refused.getMessage());
+    }
+
+    @Test
+    void aDefinitionIsCheckedWhereItsRowsLiveOnceItChanges() throws Exception {
+        CRI find = CRI.create("srv://crm@" + ENTITIES + "/findById#1.0.0");
+        for (String object : List.of("tenant_definition:acme.crm.person@t1", "tenant_definition:acme.crm.person@t1", "entity_definition:acme.crm.person")) {
+            if (object.startsWith("entity_definition")) {
+                when(entityDefinitions.findById("acme.crm.person", "acme"))
+                        .thenReturn(Future.succeededFuture(new EntityDefinition().setMultiTenancyType(MultiTenancyType.NONE)));
+                authorizer.handleCacheEviction(CacheEvictionEvent.entityDefinition(new ApplicationKey("acme", "crm"), "acme.crm.person"));
+            }
+            clearInvocations(accessChecks);
+            authorizer.authorize(find, bob("t1"), EventConstants.CONTENT_TYPE_JSON, bytes("[\"acme.crm.person\",\"row-1\"]"))
+                      .toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            verify(accessChecks).check(eq("acme.crm"), eq(new RelationshipTuple("user:bob", "entity_definition_can_read", object)), any(), any());
+        }
+        // read once for the two requests before it changed, and once after
+        verify(entityDefinitions, times(2)).findById("acme.crm.person", "acme");
     }
 
     @Test

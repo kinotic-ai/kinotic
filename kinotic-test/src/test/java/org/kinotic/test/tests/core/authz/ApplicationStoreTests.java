@@ -30,6 +30,7 @@ import org.kinotic.domain.api.model.AuthzStore;
 import org.kinotic.domain.api.model.Tenant;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.DefaultApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
@@ -725,6 +726,49 @@ public class ApplicationStoreTests extends KinoticTestBase {
                                                                                                     .setZone(zone)
                                                                                                     .setVersion("1.0.0")
                                                                                                     .setServiceDefinition(service)));
+    }
+
+    @Test
+    public void rowsBelongingToTheApplicationAreReachedThroughAGrantOnTheirEntityOrTheApplicationAlone() throws Exception {
+        String name = "Catalog" + suffix();
+        EntityDefinition catalog = await(runAsOrganization(() -> testData.createEntityDefinition(name, testData.createPersonSchema(MultiTenancyType.NONE))));
+        EntityDefinition car = await(runAsOrganization(() -> testData.createCarEntityDefinitionIfNotExists(null))).getLeft();
+        String tenantId = createTenant(TEST_APP_ID);
+        ApplicationParticipantIdentity bob = endUser(TEST_APP_ID, tenantId);
+        Participant caller = applicationParticipant(tenantId, bob.getId());
+        Subject subject = new Subject(SubjectType.USER, bob.getId());
+        Resource itsTenant = new Resource(AuthzConstants.TENANT_TYPE, tenantId);
+        Resource itsEntity = new Resource(AuthzConstants.ENTITY_DEFINITION_TYPE, catalog.getId());
+        Resource inItsTenant = new Resource(AuthzConstants.TENANT_DEFINITION_TYPE, AuthzNameUtil.tenantDefinitionId(catalog.getId(), tenantId));
+        String admin = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN);
+        String viewer = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.VIEWER);
+        String canRead = AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_READ);
+        String onEntity = " on " + AuthzNameUtil.object(AuthzConstants.ENTITY_DEFINITION_TYPE, catalog.getId());
+        List<Object> row = List.of(catalog.getId(), "row-1");
+        List<Object> rows = List.of(catalog.getId(), List.of(Map.of("id", "row-1")));
+
+        // every permission on the tenant reaches the rows the tenant has, and none of those the application has
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, admin, itsTenant)));
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "deleteById", caller, List.of(car.getId(), "row-1"))), "the tenant's grant never reached the cars");
+        assertRefused(ENTITIES_SERVICE, "findById", caller, row, canRead + onEntity);
+        assertRefused(ENTITIES_SERVICE, "bulkSave", caller, rows, AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_EDIT) + onEntity);
+        assertRefused(ENTITIES_SERVICE, "deleteById", caller, row, AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_DELETE) + onEntity);
+        assertFalse(await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, canRead, inItsTenant))).allowed());
+        assertTrue(failure(() -> access.grant(TEST_APP_ID, subject, viewer, inItsTenant)).getMessage().contains("belong to the whole application"));
+
+        Grant viewing = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, viewer, itsEntity)));
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "findById", caller, row)), "the grant on the entity never reached its rows");
+        assertRefused(ENTITIES_SERVICE, "bulkSave", caller, rows, onEntity);
+        // asked about the rows within a tenant, what reaches them is what reaches the entity
+        assertEquals(List.of(viewing), await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, canRead, inItsTenant))).through());
+        assertEquals(await(runAsOrganization(() -> access.findGrants(TEST_APP_ID, itsEntity))), await(runAsOrganization(() -> access.findGrants(TEST_APP_ID, inItsTenant))));
+
+        Resource application = new Resource(AuthzConstants.APPLICATION_TYPE, TEST_APP_ID);
+        Grant everything = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, admin, application)));
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "bulkSave", caller, rows)), "the grant on the application never reached the rows");
+        authorize(ENTITIES_SERVICE, "deleteById", caller, row);
+        // the application is shared with the other tests, which read the grants made on it
+        await(runAsOrganization(() -> access.revoke(TEST_APP_ID, application, everything.id())));
     }
 
     private void assertDecided(boolean served, String service, String function, Participant caller, List<Object> arguments) throws Exception {

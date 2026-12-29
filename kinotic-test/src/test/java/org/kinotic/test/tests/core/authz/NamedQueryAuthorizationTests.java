@@ -70,7 +70,7 @@ public class NamedQueryAuthorizationTests extends KinoticTestBase {
 
     @Test
     public void aNamedQueryIsCheckedForThePermissionItsStatementNeeds() throws Exception {
-        EntityDefinition person = createPersonDefinition();
+        EntityDefinition person = createPersonDefinition(MultiTenancyType.SHARED);
         createQueries(person);
         String tenantId = createTenant(TEST_APP_ID);
         ApplicationParticipantIdentity bob = endUser(tenantId);
@@ -95,7 +95,7 @@ public class NamedQueryAuthorizationTests extends KinoticTestBase {
 
     @Test
     public void aNameGivenToTwoQueriesIsCheckedForTheOneThatRuns() throws Exception {
-        EntityDefinition person = createPersonDefinition();
+        EntityDefinition person = createPersonDefinition(MultiTenancyType.SHARED);
         FunctionDefinition update = query(RENAME_QUERY, "UPDATE %s SET lastName = 'Renamed' WHERE lastName = 'Nobody'".formatted(person.getName()));
         FunctionDefinition select = query(RENAME_QUERY, "SELECT * FROM %s WHERE lastName = 'Nobody'".formatted(person.getName()));
         saveQueries(person, List.of(update, select));
@@ -109,6 +109,27 @@ public class NamedQueryAuthorizationTests extends KinoticTestBase {
         // the viewer's grant has reached the engine once it reads the definition's rows
         assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "count", caller, List.of(person.getId()))), "the viewer was never admitted to read");
         assertRefused(ENTITIES_SERVICE, "namedQuery", caller, List.of(person.getId(), RENAME_QUERY, List.of()), "the query is an UPDATE");
+    }
+
+    @Test
+    public void aNamedQueryWritingWhatBelongsToTheApplicationNeedsAGrantOnTheEntity() throws Exception {
+        EntityDefinition person = createPersonDefinition(MultiTenancyType.NONE);
+        createQueries(person);
+        String tenantId = createTenant(TEST_APP_ID);
+        ApplicationParticipantIdentity bob = endUser(tenantId);
+        ScopedParticipant caller = applicationParticipant(tenantId, bob.getId());
+        Subject subject = new Subject(SubjectType.USER, bob.getId());
+        String editor = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.EDITOR);
+        List<Object> rename = List.of(person.getId(), RENAME_QUERY, List.of());
+
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, editor, new Resource(AuthzConstants.TENANT_TYPE, tenantId))));
+        assertRefused(ENTITIES_SERVICE, "namedQuery", caller, rename, "the query is an UPDATE");
+        assertInstanceOf(AuthorizationException.class,
+                         assertThrows(ExecutionException.class, () -> await(rename(person, caller))).getCause());
+
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, editor, new Resource(AuthzConstants.ENTITY_DEFINITION_TYPE, person.getId()))));
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "namedQuery", caller, rename)), "the editor was never admitted to the update");
+        assertEquals(0L, ((Number) await(rename(person, caller)).getFirst().get("count")).longValue());
     }
 
     @SuppressWarnings("rawtypes")
@@ -149,14 +170,14 @@ public class NamedQueryAuthorizationTests extends KinoticTestBase {
         await(runAsOrganization(() -> namedQueriesDefinitionService.saveSync(namedQueries)));
     }
 
-    private EntityDefinition createPersonDefinition() throws Exception {
+    private EntityDefinition createPersonDefinition(MultiTenancyType multiTenancyType) throws Exception {
         EntityDefinition definition = new EntityDefinition();
         definition.setName("NamedQueryPerson" + suffix());
         definition.setOrganizationId(TestDataService.SAMPLE_ORG_ID);
         definition.setApplicationId(TestDataService.SAMPLE_APP_ID);
         definition.setProjectId(TestDataService.SAMPLE_PROJECT_ID);
         definition.setDescription("Defines a Person that a named query renames");
-        definition.setSchema(testDataService.createPersonSchema(MultiTenancyType.SHARED));
+        definition.setSchema(testDataService.createPersonSchema(multiTenancyType));
         return await(runAsOrganization(() -> testDataService.createSampleProjectIfNotExist()
                                                                  .compose(v -> entityDefinitionService.create(definition))
                                                                  .compose(saved -> entityDefinitionService.publish(saved.getId()).map(saved))));

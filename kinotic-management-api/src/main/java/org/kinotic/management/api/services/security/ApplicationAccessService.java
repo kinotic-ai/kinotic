@@ -187,6 +187,8 @@ public interface ApplicationAccessService {
      * holds every permission the role bundles on the resource and on everything inside it: a grant on a definition
      * within a tenant reaches those rows alone, one on a tenant every definition's rows in that tenant, one on a
      * definition its rows in every tenant, and one on the application the rows of every definition in every tenant.
+     * The rows of a definition with {@code MultiTenancyType.NONE} belong to the application and to no tenant, so a
+     * grant on a tenant reaches none of them, and one on such a definition within a tenant is refused.
      * An application's user is checked within its own tenant, so a role granted to the application's default group
      * on the application is the role each user starts with in its own tenant, except in a call to one of the
      * application's own services that names a tenant, which a role on the application admits for any tenant. A
@@ -217,7 +219,8 @@ public interface ApplicationAccessService {
 
     /**
      * Whether a user or a machine of the application, every member of one of its groups or every user of one of
-     * its tenants holds a permission on a resource, and the grants it holds the permission through.
+     * its tenants holds a permission on a resource, and the grants it holds the permission through. A definition
+     * with {@code MultiTenancyType.NONE} named within a tenant is answered for as the definition itself.
      *
      * @param applicationId the application
      * @param subject       the user, the machine, the group or the tenant

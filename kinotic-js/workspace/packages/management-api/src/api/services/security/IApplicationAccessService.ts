@@ -102,7 +102,8 @@ export interface IApplicationAccessService {
      * manage its tenants. An application's user is checked within its own tenant, so a role granted to the
      * application's default group on the application is the role each user starts with in its own tenant, except in
      * a call to one of the application's own services that names a tenant, which a role on the application admits
-     * for any tenant.
+     * for any tenant. The rows of a definition with MultiTenancyType.NONE belong to the application and to no
+     * tenant, so a grant on a tenant reaches none of them, and one on such a definition within a tenant is refused.
      * @param subject a user naming the identity id of one of the application's users or machines, a group naming
      *                the id of one of its groups, whose every member then holds the grant, or a tenant naming the
      *                id of one of its tenants, whose every user then holds it
