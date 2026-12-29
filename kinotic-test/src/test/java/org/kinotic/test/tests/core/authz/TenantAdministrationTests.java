@@ -225,6 +225,7 @@ public class TenantAdministrationTests extends KinoticTestBase {
         assertNotNull(await(oidcConfigurations.findOwnedById(saved.getId(), TEST_ORG_ID)));
 
         await(runAs(admin, () -> administration.deleteSignInProvider(saved.getId())));
+        assertTrue(await(runAs(admin, () -> administration.findSignInProviders())).isEmpty());
         assertNull(await(oidcConfigurations.findOwnedById(saved.getId(), TEST_ORG_ID)));
     }
 
