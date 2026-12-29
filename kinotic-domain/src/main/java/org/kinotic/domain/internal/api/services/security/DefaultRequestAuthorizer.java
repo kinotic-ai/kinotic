@@ -36,6 +36,7 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.model.CheckedCall;
 import org.kinotic.domain.internal.api.model.FunctionSpec;
 import org.kinotic.domain.internal.api.model.ParameterReference;
+import org.kinotic.domain.internal.api.model.ServiceType;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ParameterDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
@@ -82,10 +83,11 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  *   <li>A definition's rows are checked on the definition within the caller's tenant for an application's user, and
  *       on the definition itself for every other caller and for a function its contract declares acting across
  *       tenants.</li>
- *   <li>A resource of a type an application's own services declare is checked on the caller's tenant, or on the
- *       application for a caller in no tenant: the caller must hold the permission there, and the service
- *       decides which of the type's resources belong to that tenant. A request naming a tenant is checked on the
- *       tenant it names, whatever else it names.</li>
+ *   <li>A resource of a type an application's own services declare is checked on the tenant the request names,
+ *       whatever else it names. A request naming none is checked on the caller's tenant, or on the application for a
+ *       caller in no tenant, and on the application for anything but reading a type the application's tenants share.
+ *       The caller must hold the permission there, and the service decides which of the type's resources belong to
+ *       the tenant.</li>
  * </ul>
  * A refusal is answered "Not authorized", followed by its reason when {@code kinotic.debug} is on.
  */
@@ -104,8 +106,10 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
 
     // the scope levels a check can be made on, each named by the template of its id, innermost first: a caller
     // missing one is checked on the next, and one missing them all on the system
-    private static final List<Resource> SCOPE_LEVELS = List.of(new Resource(AuthzConstants.TENANT_TYPE, "{" + AuthzConstants.TENANT_ID_REFERENCE + "}"),
-                                                               new Resource(AuthzConstants.APPLICATION_TYPE, "{" + AuthzConstants.APPLICATION_ID_REFERENCE + "}"),
+    private static final Resource CALLERS_TENANT = new Resource(AuthzConstants.TENANT_TYPE, "{" + AuthzConstants.TENANT_ID_REFERENCE + "}");
+    private static final Resource CALLERS_APPLICATION = new Resource(AuthzConstants.APPLICATION_TYPE, "{" + AuthzConstants.APPLICATION_ID_REFERENCE + "}");
+    private static final List<Resource> SCOPE_LEVELS = List.of(CALLERS_TENANT,
+                                                               CALLERS_APPLICATION,
                                                                new Resource(AuthzConstants.ORGANIZATION_TYPE, "{" + AuthzConstants.ORGANIZATION_ID_REFERENCE + "}"));
     private static final String CAN_REGISTER_SERVICES = AuthzUtil.permissionName(AuthzConstants.APPLICATION_TYPE, AuthzConstants.CAN_REGISTER_SERVICES);
     private static final Resource SYSTEM_LEVEL = new Resource(AuthzConstants.SYSTEM_TYPE, AuthzConstants.SYSTEM_OBJECT_ID);
@@ -128,10 +132,9 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                                     .weigher((String entryId, Map<String, FunctionSpec> functions) -> Math.max(1, functions.size()))
                                                                                     .expireAfterWrite(DEFINITION_RETENTION)
                                                                                     .buildAsync();
-    // The roles holding each permission of one type of an application's own services, by serviceTypeKey: all a check
-    // needs of the model the services deciding the type make, which is tens of kilobytes for each type. Read once
+    // Each type of an application's own services, by serviceTypeKey: all a check needs of the model the services deciding the type make, which is tens of kilobytes for each type. Read once
     // and kept until the directory announces the type decided again, with the retention a contract is kept by
-    private final AsyncCache<String, Map<String, Set<String>>> serviceTypes = Caffeine.newBuilder()
+    private final AsyncCache<String, ServiceType> serviceTypes = Caffeine.newBuilder()
                                                                                       .maximumSize(SERVICE_TYPE_CAPACITY)
                                                                                       .expireAfterWrite(DEFINITION_RETENTION)
                                                                                       .buildAsync();
@@ -388,67 +391,87 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
 
     private Future<Void> check(CheckedCall call, AuthzPermissionChoice permission) {
         AuthzCheckC3Decorator check = call.spec().check();
-        ScopedParticipant participant = call.participant();
-        ParticipantScope scope = participant.getScope();
         Future<Void> ret;
         try {
-            requireWithinTenant(participant, check, permission.getPermission());
-            requireWithinCeiling(participant, check.getPermissionResource(), permission.getPermission());
-            Resource checked = checkedOn(call);
-            String resourceId = authzIdOf(checked.type(), resolve(checked.id(), call), scope);
-            if (!AuthzNameUtil.isObjectId(resourceId)) {
-                throw securityExceptions.notAuthorized("The request names the {} '{}', which names no resource", checked.type(), resourceId);
+            requireWithinTenant(call.participant(), check, permission.getPermission());
+            requireWithinCeiling(call.participant(), check.getPermissionResource(), permission.getPermission());
+            if (AuthzStoreService.places(call.store(), check.getPermissionResource())) {
+                ret = checkPlaced(call, permission);
+            } else {
+                ret = serviceType(call.participant().getScope(), call.store(), check.getPermissionResource())
+                        .compose(type -> checkServiceType(call, permission, type));
             }
-            // An application's user is checked on the definition within its tenant, an object no store holds tuples
-            // for: its two edges come with the check, the tenant's from the caller's scope and the definition's from
-            // the request, and the model reaches it through a grant on the tenant only for a definition placed in the
-            // application. A caller in no tenant is checked on the definition itself: an application's machine, and
-            // an organization's member or runtime, which a function acting on every tenant's rows admits alone
-            boolean withinTenant = AuthzConstants.ENTITY_DEFINITION_TYPE.equals(checked.type()) && scope.tenantId() != null;
-            String object = withinTenant
-                    ? AuthzNameUtil.object(AuthzConstants.TENANT_DEFINITION_TYPE, AuthzNameUtil.tenantDefinitionId(resourceId, scope.tenantId()))
-                    : AuthzNameUtil.object(checked.type(), resourceId);
-            List<RelationshipTuple> edges = withinTenant ? AuthzGraphUtil.tenantDefinitionEdges(resourceId, scope.tenantId()) : List.of();
-            RelationshipTuple relationship = new RelationshipTuple(AuthzGraphUtil.authzUser(participant),
-                                                                   AuthzUtil.permissionName(check.getPermissionResource(), permission.getPermission()),
-                                                                   object);
-            ret = held(call, relationship, edges).compose(allowed -> allowed
-                    ? Future.succeededFuture()
-                    : Future.failedFuture(refusal(relationship, permission.getReason())));
         } catch (AuthorizationException e) {
             ret = Future.failedFuture(e);
         }
         return ret;
     }
 
-    // Whether the caller holds the permission the relationship names, with the edges of an object no store holds
-    private Future<Boolean> held(CheckedCall call, RelationshipTuple relationship, List<RelationshipTuple> edges) {
+    // Checks a permission of a type the store has resources of, on the resource the request names
+    private Future<Void> checkPlaced(CheckedCall call, AuthzPermissionChoice permission) {
         AuthzCheckC3Decorator check = call.spec().check();
-        String store = call.store();
-        Consistency consistency = check.isConsistent() ? Consistency.HIGHER_CONSISTENCY : Consistency.MINIMIZE_LATENCY;
-        Future<Boolean> ret;
-        if (AuthzStoreService.places(store, check.getPermissionResource())) {
-            ret = accessChecks.check(store, relationship, consistency, edges);
-        } else {
-            // an application's store has no relation for a permission of the application's own services: a role
-            // holds one by its name, which the check asks for
-            ret = rolesHolding(call.participant().getScope(), store, check.getPermissionResource(), relationship.relation())
-                    .compose(roles -> accessChecks.checkServicePermission(store, relationship.user(), relationship.relation(), relationship.object(),
-                                                                           roles, consistency));
+        ParticipantScope scope = call.participant().getScope();
+        Resource checked = scopeLevelOf(new Resource(check.getResourceType(), check.getResourceId()), scope);
+        String resourceId = resourceIdOf(checked, call);
+        // An application's user is checked on the definition within its tenant, an object no store holds tuples
+        // for: its two edges come with the check, the tenant's from the caller's scope and the definition's from
+        // the request, and the model reaches it through a grant on the tenant only for a definition placed in the
+        // application. A caller in no tenant is checked on the definition itself: an application's machine, and
+        // an organization's member or runtime, which a function acting on every tenant's rows admits alone
+        boolean withinTenant = AuthzConstants.ENTITY_DEFINITION_TYPE.equals(checked.type()) && scope.tenantId() != null;
+        String object = withinTenant
+                ? AuthzNameUtil.object(AuthzConstants.TENANT_DEFINITION_TYPE, AuthzNameUtil.tenantDefinitionId(resourceId, scope.tenantId()))
+                : AuthzNameUtil.object(checked.type(), resourceId);
+        List<RelationshipTuple> edges = withinTenant ? AuthzGraphUtil.tenantDefinitionEdges(resourceId, scope.tenantId()) : List.of();
+        RelationshipTuple relationship = relationshipOf(call, permission, object);
+        return requireHeld(accessChecks.check(call.store(), relationship, consistencyOf(check), edges), relationship, permission);
+    }
+
+    // Checks a permission of a type of the application's own services. An application's store has no relation for
+    // one: a role holds it by its name, which the check asks for
+    private Future<Void> checkServiceType(CheckedCall call, AuthzPermissionChoice permission, ServiceType type) {
+        Resource checked = checkedOn(call, permission.getPermission(), type);
+        RelationshipTuple relationship = relationshipOf(call, permission, AuthzNameUtil.object(checked.type(), resourceIdOf(checked, call)));
+        Set<String> roles = type.rolesHolding().getOrDefault(relationship.relation(), Set.of());
+        return requireHeld(accessChecks.checkServicePermission(call.store(), relationship.user(), relationship.relation(), relationship.object(),
+                                                               roles, consistencyOf(call.spec().check())),
+                           relationship, permission);
+    }
+
+    private static RelationshipTuple relationshipOf(CheckedCall call, AuthzPermissionChoice permission, String object) {
+        return new RelationshipTuple(AuthzGraphUtil.authzUser(call.participant()),
+                                     AuthzUtil.permissionName(call.spec().check().getPermissionResource(), permission.getPermission()),
+                                     object);
+    }
+
+    private static Consistency consistencyOf(AuthzCheckC3Decorator check) {
+        return check.isConsistent() ? Consistency.HIGHER_CONSISTENCY : Consistency.MINIMIZE_LATENCY;
+    }
+
+    private Future<Void> requireHeld(Future<Boolean> held, RelationshipTuple relationship, AuthzPermissionChoice permission) {
+        return held.compose(allowed -> allowed
+                ? Future.succeededFuture()
+                : Future.failedFuture(refusal(relationship, permission.getReason())));
+    }
+
+    // The id the engine knows the checked resource by, read from the request where the check names it there
+    private String resourceIdOf(Resource checked, CheckedCall call) {
+        String ret = authzIdOf(checked.type(), resolve(checked.id(), call), call.participant().getScope());
+        if (!AuthzNameUtil.isObjectId(ret)) {
+            throw securityExceptions.notAuthorized("The request names the {} '{}', which names no resource", checked.type(), ret);
         }
         return ret;
     }
 
-    // The roles holding a permission of a type of the application's own services by declaration, which the contracts
-    // of the services deciding the type say and no store holds
-    private Future<Set<String>> rolesHolding(ParticipantScope scope, String store, String type, String permission) {
+    // A type of the application's own services, as the contracts of the services deciding it say
+    private Future<ServiceType> serviceType(ParticipantScope scope, String store, String type) {
         return KinoticUtil.toFuture(serviceTypes.get(serviceTypeKey(store, type),
                                                      (k, executor) -> models.findApplicationModelOf(scope.organizationId(), scope.applicationId(),
                                                                                                     List.of(type), List.of())
-                                                                            .map(model -> model.rolesHoldingEach(type))
+                                                                            .map(model -> new ServiceType(model.rolesHoldingEach(type),
+                                                                                                          model.isInside(type, AuthzConstants.TENANT_TYPE)))
                                                                             .toCompletionStage()
-                                                                            .toCompletableFuture()))
-                          .map(held -> held.getOrDefault(permission, Set.of()));
+                                                                            .toCompletableFuture()));
     }
 
     private static String serviceTypeKey(String store, String type) {
@@ -481,39 +504,50 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                 : securityExceptions.notAuthorized("{} on {} for {}: {}", relationship.relation(), relationship.object(), relationship.user(), reason);
     }
 
-    // The resource the check is made on: the one it declares, or, for a resource of an application's own type, the
-    // caller's tenant, which carries every type of its application and where the caller holds the type's permissions
-    // through its grants; either way a scope level is then the caller's own, as scopeLevelOf decides
-    private Resource checkedOn(CheckedCall call) {
+    /**
+     * The tenant or the application a permission of an application's own type is checked on. Each carries every type
+     * of the application, and the caller holds the type's permissions there through its grants:
+     * <ul>
+     *   <li>the scope a function declares,</li>
+     *   <li>else the tenant the request names,</li>
+     *   <li>else the application, for anything but reading a type the tenants share, since a change to it reaches
+     *       them all,</li>
+     *   <li>else the caller's own tenant, or the application for a caller in none.</li>
+     * </ul>
+     */
+    private Resource checkedOn(CheckedCall call, String permission, ServiceType type) {
         AuthzCheckC3Decorator check = call.spec().check();
-        Resource ret = check.getTenantId() == null || AuthzStoreService.places(call.store(), check.getPermissionResource())
-                ? null
-                : tenantNamed(call);
-        if (ret == null) {
-            Resource declared = new Resource(check.getResourceType(), check.getResourceId());
-            ret = scopeLevelOf(AuthzStoreService.places(call.store(), declared.type()) ? declared : SCOPE_LEVELS.getFirst(),
-                               call.participant().getScope());
+        ParticipantScope scope = call.participant().getScope();
+        Resource ret;
+        if (check.isResourceDeclared() && AuthzStoreService.places(call.store(), check.getResourceType())) {
+            ret = scopeLevelOf(new Resource(check.getResourceType(), check.getResourceId()), scope);
+        } else if (check.getTenantId() != null) {
+            ret = scopeLevelOf(tenantNamed(call, type), scope);
+        } else {
+            ret = scopeLevelOf(type.ofTenant() || AuthzConstants.CAN_READ.equals(permission) ? CALLERS_TENANT : CALLERS_APPLICATION, scope);
         }
         return ret;
     }
 
     /**
-     * The tenant a request for a resource of an application's own type names, or null for one naming none, which is
-     * checked as a function taking no tenant is. An object may leave its tenant empty; a parameter of its own may
-     * not, and neither may an object that is all a listing is confined by, since the service may read an empty one
-     * as every tenant. Those are answered the empty reference, which its resolution refuses.
+     * The tenant a function taking one is checked on: the one the request names, or, where an object leaves its
+     * tenant empty, the caller's own, and the application for a type the tenants share. An empty one is refused, by
+     * answering the reference its resolution finds empty, where it could stand for no tenant or for every one: in a
+     * parameter of its own, from a caller in no tenant, and in an object that is all a listing is confined by.
      */
-    private Resource tenantNamed(CheckedCall call) {
+    private Resource tenantNamed(CheckedCall call, ServiceType type) {
         AuthzCheckC3Decorator check = call.spec().check();
         ParameterReference reference = call.spec().reference(AuthzUtil.templateReferences(check.getTenantId()).getFirst());
         String tenantId = call.arguments().apply(reference);
-        Resource ret = new Resource(AuthzConstants.TENANT_TYPE, check.getTenantId());
-        if ((tenantId == null || tenantId.isEmpty()) && !reference.path().isEmpty()) {
-            if (!AuthzConstants.TENANT_TYPE.equals(check.getResourceType())) {
-                ret = null;
-            } else if (call.spec().create() && call.participant().getScope().tenantId() != null) {
-                ret = SCOPE_LEVELS.getFirst();
-            }
+        boolean leftEmpty = (tenantId == null || tenantId.isEmpty()) && !reference.path().isEmpty();
+        boolean listing = AuthzConstants.TENANT_TYPE.equals(check.getResourceType()) && !call.spec().create();
+        Resource ret;
+        if (leftEmpty && !type.ofTenant()) {
+            ret = CALLERS_APPLICATION;
+        } else if (leftEmpty && !listing && call.participant().getScope().tenantId() != null) {
+            ret = CALLERS_TENANT;
+        } else {
+            ret = new Resource(AuthzConstants.TENANT_TYPE, check.getTenantId());
         }
         return ret;
     }

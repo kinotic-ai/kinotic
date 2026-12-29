@@ -690,7 +690,7 @@ class DefaultRequestAuthorizerTest {
         for (String role : roles) {
             bundling.put(role, Set.of("report_can_generate"));
         }
-        return new AuthzModel(null, "reports", Map.of("report", Set.of("can_generate")), bundling, Map.of(), Map.of(),
+        return new AuthzModel(null, "reports", Map.of("report", Set.of("can_generate")), bundling, Map.of(), Map.of("report", "tenant"),
                               Map.of("report_can_generate", Set.of("report_can_generate")));
     }
 

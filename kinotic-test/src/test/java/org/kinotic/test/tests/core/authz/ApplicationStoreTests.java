@@ -617,10 +617,10 @@ public class ApplicationStoreTests extends KinoticTestBase {
                 // a value the service could bind to a tenant the check never saw
                 decisions.add(() -> assertDecided(false, service, function, ownTenant, naming.apply(List.of(other))));
                 decisions.add(() -> assertDecided(false, service, function, ownTenant, naming.apply(Map.of("id", other))));
-                // an object alone may leave its tenant empty, and is then checked as one having none: on the caller's
-                // own tenant, or on the application for a create of a type the application holds
+                // an object alone may leave its tenant empty, which is the caller's own, or none at all for a type
+                // the application holds, which takes a role on the application
                 boolean object = function.endsWith("One");
-                boolean servedEmpty = object && !(type.equals("catalog") && function.equals("createOne"));
+                boolean servedEmpty = object && !type.equals("catalog");
                 decisions.add(() -> assertDecided(servedEmpty, service, function, ownTenant, naming.apply("")));
                 decisions.add(() -> assertDecided(false, service, function, nowhere, naming.apply("")));
                 if (object) {
@@ -633,6 +633,63 @@ public class ApplicationStoreTests extends KinoticTestBase {
                 }
             }
         }
+
+        assertAll(decisions);
+
+        await(runAsOrganization(() -> applicationService.deleteById(appId)));
+    }
+
+    @Test
+    public void whatTheApplicationHoldsIsReadThroughARoleOnATenantAndWrittenThroughOneOnTheApplication() throws Exception {
+        String appId = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Shared types " + suffix(), "shared types", TenantManagement.SYSTEM))).getId();
+        String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
+        Participant runtime = organizationMachine();
+        grantRuntime(runtime, appId);
+        FunctionDefinition generate = new FunctionDefinition().setName("generate").addParameter("id", new StringC3Type());
+        generate.setDecorators(List.of(new AuthzCheckC3Decorator().setPermission("can_generate")));
+        FunctionDefinition findEverywhere = new FunctionDefinition().setName("findEverywhere");
+        findEverywhere.setDecorators(List.of(new AuthzCheckC3Decorator().setResourceType(AuthzConstants.APPLICATION_TYPE)));
+        ServiceDefinition catalogs = ownTypeService("catalog", "catalog", AuthzConstants.APPLICATION_TYPE).addFunction(findEverywhere);
+        // the application holds a type inside one it holds
+        ServiceDefinition prices = ownTypeService("price", "price", "catalog");
+        for (ServiceDefinition service : List.of(catalogs, prices)) {
+            service.addFunction(new FunctionDefinition().setName("findAll").addParameter("catalogId", new StringC3Type()))
+                   .addFunction(new FunctionDefinition().setName("createOne").addParameter("catalogId", new StringC3Type()))
+                   .addFunction(new FunctionDefinition().setName("saveOne").addParameter("id", new StringC3Type()))
+                   .addFunction(new FunctionDefinition().setName("deleteById").addParameter("id", new StringC3Type()))
+                   .addFunction(generate);
+        }
+        catalogs.addFunction(new FunctionDefinition().setName("findCatalogs"));
+        for (ServiceDefinition service : List.of(catalogs, prices)) {
+            await(runAs(runtime, () -> applicationServiceDirectory.register(new ServiceDirectoryEntry().setApplicationId(appId)
+                                                                                                       .setZone(zone)
+                                                                                                       .setVersion("1.0.0")
+                                                                                                       .setServiceDefinition(service))));
+        }
+        ApplicationParticipantIdentity everywhereIdentity = endUser(appId, null);
+        ApplicationParticipantIdentity ownTenantIdentity = endUser(appId, null);
+        Participant everywhere = applicationUser(appId, everywhereIdentity);
+        Participant ownTenant = applicationUser(appId, ownTenantIdentity);
+        Participant nowhere = applicationUser(appId, endUser(appId, null));
+        List<Executable> decisions = new ArrayList<>();
+        for (String type : List.of("catalog", "price")) {
+            String service = zone + "~com.acme.reports." + type;
+            grantOnceDefined(appId, everywhereIdentity, type + ".admin", new Resource(AuthzConstants.APPLICATION_TYPE, appId));
+            grantOnceDefined(appId, ownTenantIdentity, type + ".admin", new Resource(AuthzConstants.TENANT_TYPE, ownTenantIdentity.getTenantId()));
+            assertTrue(awaitUntil(() -> admitted(service, "findById", everywhere, List.of("x-1")) && admitted(service, "findById", ownTenant, List.of("x-1"))),
+                       "the grants on " + type + " never reached their holders");
+            for (String function : List.of("findById", "findAll", "createOne", "saveOne", "deleteById", "generate")) {
+                decisions.add(() -> assertDecided(true, service, function, everywhere, List.of("x-1")));
+                decisions.add(() -> assertDecided(function.startsWith("find"), service, function, ownTenant, List.of("x-1")));
+                decisions.add(() -> assertDecided(false, service, function, nowhere, List.of("x-1")));
+            }
+        }
+        String catalogService = zone + "~com.acme.reports.catalog";
+        decisions.add(() -> assertDecided(true, catalogService, "findCatalogs", ownTenant, List.of()));
+        decisions.add(() -> assertDecided(false, catalogService, "findCatalogs", nowhere, List.of()));
+        // a function declaring the application is checked on it, a read too
+        decisions.add(() -> assertDecided(true, catalogService, "findEverywhere", everywhere, List.of()));
+        decisions.add(() -> assertDecided(false, catalogService, "findEverywhere", ownTenant, List.of()));
 
         assertAll(decisions);
 

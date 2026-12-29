@@ -62,6 +62,21 @@ public record AuthzModel(ObjectNode definition,
     }
 
     /**
+     * Whether a type is inside another, directly or inside a type that is.
+     *
+     * @param type      the type, such as {@code report}
+     * @param container the type it may be inside, such as {@code tenant}
+     * @return true when the container is among the types containing the type
+     */
+    public boolean isInside(String type, String container) {
+        String parent = parents.get(type);
+        while (parent != null && !parent.equals(container)) {
+            parent = parents.get(parent);
+        }
+        return parent != null;
+    }
+
+    /**
      * Whether a role may be granted on a resource of a type: its home is the type or one inside it, within the
      * type's trust boundary.
      *

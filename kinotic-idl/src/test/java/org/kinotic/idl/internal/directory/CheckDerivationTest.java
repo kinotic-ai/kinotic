@@ -93,7 +93,8 @@ public class CheckDerivationTest {
         assertEquals("{tenantId}", check(service, "archive").getTenantId());
         // a function declaring the tenant it is checked on is checked on that one
         assertEquals("tenant:{@tenantId}", at(check(service, "audit")));
-        assertNull(check(service, "audit").getTenantId());
+        assertTrue(check(service, "audit").isResourceDeclared());
+        assertFalse(check(service, "archive").isResourceDeclared());
     }
 
     @Test

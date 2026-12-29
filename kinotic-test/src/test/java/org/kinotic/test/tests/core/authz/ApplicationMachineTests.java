@@ -36,6 +36,7 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
@@ -299,6 +300,15 @@ public class ApplicationMachineTests extends KinoticTestBase {
         assertRefused(reports, "findReportsForTenant", viewer, List.of("no-such-tenant"), readReports);
         authorize(reports, "findForTenant", viewer, List.of("r-1", tenantId));
         assertRefused(reports, "findForTenant", viewer, List.of("r-1", "no-such-tenant"), readReports);
+        // nothing a tenant holds is created or saved in none, and the machine has no tenant an empty one could stand for
+        ApplicationParticipant editor = signIn(create(appId));
+        grant(appId, editor, "report.editor", application);
+        assertTrue(awaitUntil(() -> admitted(reports, "saveReport", editor, List.of(Map.of("id", "r-1", "tenantId", tenantId)))), "the editor was never admitted");
+        authorize(reports, "createReport", editor, List.of(Map.of("id", "r-1", "tenantId", tenantId)));
+        for (Map<String, String> report : List.of(Map.of("id", "r-1", "tenantId", ""), Map.of("id", "r-1"))) {
+            assertRefused(reports, "saveReport", editor, List.of(report), "names no report.tenantId");
+            assertRefused(reports, "createReport", editor, List.of(report), "names no report.tenantId");
+        }
         assertRefused(reports, "findReportsForTenant", unprivileged, List.of(tenantId), readReports);
         assertRefused(invoices, "findById", viewer, List.of("i-1"), AuthzUtil.permissionName("invoice", AuthzConstants.CAN_READ));
 
@@ -383,7 +393,12 @@ public class ApplicationMachineTests extends KinoticTestBase {
                                  AuthzGraphUtil.authzApplication(TEST_ORG_ID, applicationId)));
         ServiceDefinition definition = new ServiceDefinition().setNamespace("com.acme.machines").setName(name);
         definition.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(AuthzConstants.TENANT_TYPE)));
+        ObjectC3Type report = new ObjectC3Type().setNamespace("com.acme.machines").setName("Report");
+        report.addProperty("id", new StringC3Type());
+        report.addProperty("tenantId", new StringC3Type());
         definition.addFunction(new FunctionDefinition().setName("findById").addParameter("id", new StringC3Type()))
+                  .addFunction(new FunctionDefinition().setName("saveReport").addParameter("report", report))
+                  .addFunction(new FunctionDefinition().setName("createReport").addParameter("report", report))
                   .addFunction(new FunctionDefinition().setName("findReportsForTenant").addParameter("tenantId", new StringC3Type()))
                   .addFunction(new FunctionDefinition().setName("findForTenant").addParameter("id", new StringC3Type()).addParameter("tenantId", new StringC3Type()))
                   .addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate")).addParameter("id", new StringC3Type()))
