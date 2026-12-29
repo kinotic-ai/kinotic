@@ -140,6 +140,9 @@ class LicenseVerifierTest {
         assertRefused(claims("Acme", inDays(1)).put("exp", "tomorrow"));
         assertRefused(claims("Acme", inDays(1)).put("iat", "today"));
         assertRefused(claims("Acme", inDays(1)).put("nbf", "today"));
+        assertRefused(claims("Acme", inDays(1)).putNull("exp"));
+        assertRefused(claims("Acme", inDays(1)).putNull("iat"));
+        assertRefused(claims("Acme", inDays(1)).putNull("nbf"));
         assertRefused(claims("Acme", inDays(1)).put("clusterId", 42));
         // past the latest time an Instant holds
         assertRefused(claims("Acme", inDays(1)).put("exp", Long.MAX_VALUE));

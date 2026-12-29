@@ -14,7 +14,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.license.License;
 
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
@@ -83,9 +82,11 @@ public class LicenseVerifier {
     public License verify(String key) {
         try {
             return licenseOf(authenticatedClaims(key));
-        } catch (ClassCastException | DateTimeException e) {
-            // JsonObject's getters throw the first for a claim of another type, which JWTAuth lets through for exp, iat
-            // and nbf, and Instant the second for a time out of its range
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // a signed claim of another type, a null time or a time out of range fails in JWTAuth, JsonObject or Instant,
+            // each with an exception of its own
             throw new IllegalArgumentException("The license key holds a claim that cannot be read", e);
         }
     }
