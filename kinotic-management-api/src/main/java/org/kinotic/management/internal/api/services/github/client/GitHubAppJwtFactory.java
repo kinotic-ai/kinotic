@@ -1,18 +1,19 @@
 package org.kinotic.management.internal.api.services.github.client;
 
-import io.jsonwebtoken.Jwts;
+import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonObject;
+import io.vertx.ext.auth.JWTOptions;
+import io.vertx.ext.auth.PubSecKeyOptions;
+import io.vertx.ext.auth.jwt.JWTAuth;
+import io.vertx.ext.auth.jwt.JWTAuthOptions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.management.api.config.GithubProperties;
 import org.springframework.stereotype.Component;
 
-import java.security.KeyFactory;
-import java.security.PrivateKey;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
-import java.util.Date;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @RequiredArgsConstructor
 public class GitHubAppJwtFactory {
 
+    private static final String ALGORITHM = "RS256";
     private static final long REFRESH_BEFORE_EXPIRY_SECONDS = 60;
     /** {@code iat} backdating, per GitHub's clock-drift guidance. Eats into the 10-minute span. */
     private static final long IAT_BACKDATE_SECONDS = 60;
@@ -42,8 +44,9 @@ public class GitHubAppJwtFactory {
     private static final long JWT_TTL_SECONDS = 9 * 60;
 
     private final GithubProperties githubProperties;
+    private final Vertx vertx;
 
-    private final AtomicReference<PrivateKey> cachedKey = new AtomicReference<>();
+    private final AtomicReference<JWTAuth> cachedSigner = new AtomicReference<>();
     private final AtomicReference<CachedJwt> cachedJwt = new AtomicReference<>();
 
     /**
@@ -71,28 +74,34 @@ public class GitHubAppJwtFactory {
     }
 
     private CachedJwt mint(Instant now) {
-        PrivateKey key = ensureKey();
         Instant expiresAt = now.plus(JWT_TTL_SECONDS, ChronoUnit.SECONDS);
-        String token = Jwts.builder()
-                .issuer(githubProperties.getAppId())
-                .issuedAt(Date.from(now.minusSeconds(IAT_BACKDATE_SECONDS)))
-                .expiration(Date.from(expiresAt))
-                .signWith(key, Jwts.SIG.RS256)
-                .compact();
+        JsonObject claims = new JsonObject()
+                .put("iss", githubProperties.getAppId())
+                .put("iat", now.minusSeconds(IAT_BACKDATE_SECONDS).getEpochSecond())
+                .put("exp", expiresAt.getEpochSecond());
+        String token = ensureSigner().generateToken(claims, new JWTOptions().setAlgorithm(ALGORITHM));
         return new CachedJwt(token, expiresAt);
     }
 
-    private PrivateKey ensureKey() {
-        PrivateKey existing = cachedKey.get();
+    private JWTAuth ensureSigner() {
+        JWTAuth existing = cachedSigner.get();
         if (existing != null) {
             return existing;
         }
-        PrivateKey parsed = parsePem(githubProperties.getAppPrivateKey());
-        cachedKey.set(parsed);
-        return parsed;
+        JWTAuth created;
+        try {
+            created = JWTAuth.create(vertx, new JWTAuthOptions()
+                    .addPubSecKey(new PubSecKeyOptions().setAlgorithm(ALGORITHM)
+                                                        .setBuffer(toPkcs8Pem(githubProperties.getAppPrivateKey()))));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to parse GitHub App private key", e);
+        }
+        cachedSigner.set(created);
+        return created;
     }
 
-    static PrivateKey parsePem(String pem) {
+    // Vert.x hands the body of either PEM format to the JDK as PKCS#8, which the PKCS#1 key GitHub issues is not
+    private static String toPkcs8Pem(String pem) {
         String normalised = pem.replace("\r", "").trim();
         boolean pkcs1 = normalised.contains("BEGIN RSA PRIVATE KEY");
         String body = normalised
@@ -103,11 +112,7 @@ public class GitHubAppJwtFactory {
                 .replaceAll("\\s+", "");
         byte[] raw = Base64.getDecoder().decode(body);
         byte[] pkcs8 = pkcs1 ? wrapPkcs1AsPkcs8(raw) : raw;
-        try {
-            return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to parse GitHub App private key", e);
-        }
+        return "-----BEGIN PRIVATE KEY-----\n" + Base64.getEncoder().encodeToString(pkcs8) + "\n-----END PRIVATE KEY-----\n";
     }
 
     /**

@@ -1,6 +1,5 @@
 package org.kinotic.domain.api.services;
 
-import io.jsonwebtoken.JwtException;
 import io.vertx.core.Future;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.license.License;
@@ -27,10 +26,10 @@ public interface EntitlementService {
      * once it has read it, and a node the notice misses, or that could not read the key then, reads it at its next
      * reload, which it tries every ten minutes.
      *
-     * @return the license the key holds; fails with a {@link JwtException} when the key is not a valid license key
-     *         or its grace period has ended, and with an {@link IllegalArgumentException} when the key names no
-     *         licensee or no expiry or is bound to another cluster, or when this cluster stores secrets in Azure Key
-     *         Vault and the key does not turn {@link EnterpriseFeature#AZURE_KEY_VAULT} on
+     * @return the license the key holds; fails with an {@link IllegalArgumentException} when the key is not a valid
+     *         license key, its grace period has ended, it names no licensee or no expiry or is bound to another
+     *         cluster, or when this cluster stores secrets in Azure Key Vault and the key does not turn
+     *         {@link EnterpriseFeature#AZURE_KEY_VAULT} on
      */
     Future<License> install(String key);
 
