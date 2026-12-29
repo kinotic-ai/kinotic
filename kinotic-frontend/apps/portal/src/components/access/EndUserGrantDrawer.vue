@@ -48,6 +48,8 @@ const props = defineProps<{
   machines: SubjectOption[]
   /** The application's groups, the default group every user joins among them. */
   groups: SubjectOption[]
+  /** Whether the users, machines and groups are still being read. */
+  subjectsLoading: boolean
   /** The tenants known so far, offered in the picker; any other id can be typed. */
   tenants: string[]
   /** The application's published definitions. */
@@ -70,9 +72,9 @@ const tenantId = ref<string | null>(null)
 const definitionId = ref<string | null>(null)
 
 const tabs = computed<SubjectPickerTab[]>(() => [
-  { label: 'User', options: props.users, search: props.searchUsers, placeholder: 'Name or email of a user', emptyMessage: 'No user matches' },
-  { label: 'Machine', options: props.machines, placeholder: 'Choose a machine', emptyMessage: 'No machines yet' },
-  { label: 'Group', options: props.groups, placeholder: 'Choose a group', emptyMessage: 'No group matches' },
+  { label: 'User', options: props.users, loading: props.subjectsLoading, search: props.searchUsers, placeholder: 'Name or email of a user', emptyMessage: 'No user matches' },
+  { label: 'Machine', options: props.machines, loading: props.subjectsLoading, placeholder: 'Choose a machine', emptyMessage: 'No machines yet' },
+  { label: 'Group', options: props.groups, loading: props.subjectsLoading, placeholder: 'Choose a group', emptyMessage: 'No groups yet' },
   { label: 'Tenant', options: props.tenants.map(tenantOption), placeholder: 'Everyone in a tenant', emptyMessage: 'No tenant matches' }
 ])
 

@@ -14,7 +14,7 @@ const debug = createDebug('access')
  * and one the caller may not read is left empty, so a caller who may read access but not the members still
  * sees the grants, with such a subject named by its id; any other failure to read a list fails the load. Only
  * the latest load's lists are kept, so a page that switches application while a load is in flight shows the
- * subjects of the application it switched to.
+ * subjects of the application it switched to. The loading flag is set while the lists are being read.
  *
  * @param applicationId reads the application whose users, machines and groups are the subjects, or null for the
  *                      organization's members and groups; read on every load, so a page that switches application
@@ -24,6 +24,7 @@ export function useSubjects(applicationId: () => string | null = () => null): {
   members: Ref<SubjectOption[]>
   groups: Ref<SubjectOption[]>
   machines: Ref<SubjectOption[]>
+  loading: Ref<boolean>
   load: () => Promise<void>
   searchMembers: (text: string) => Promise<SubjectOption[]>
   labelOf: ComputedRef<(subject: Subject) => string>
@@ -31,6 +32,7 @@ export function useSubjects(applicationId: () => string | null = () => null): {
   const members = ref<SubjectOption[]>([])
   const groups = ref<SubjectOption[]>([])
   const machines = ref<SubjectOption[]>([])
+  const loading = ref(false)
   // the pickers list every group and machine and the first page of the members or users; a grant row names one
   // beyond it by its id until it has been searched for
   const { remember, labelOf } = useSubjectNames(() => [...members.value, ...groups.value, ...machines.value])
@@ -38,6 +40,17 @@ export function useSubjects(applicationId: () => string | null = () => null): {
 
   async function load(): Promise<void> {
     const isLatest = startLoad()
+    loading.value = true
+    try {
+      await readLists(isLatest)
+    } finally {
+      if (isLatest()) {
+        loading.value = false
+      }
+    }
+  }
+
+  async function readLists(isLatest: () => boolean): Promise<void> {
     const application = applicationId()
     const groupsRead = read(isLatest, 'groups', groupSourceOf(application ?? undefined).findGroups(), groups, groupOption)
     if (application === null) {
@@ -85,7 +98,7 @@ export function useSubjects(applicationId: () => string | null = () => null): {
     return found
   }
 
-  return { members, groups, machines, load, searchMembers, labelOf }
+  return { members, groups, machines, loading, load, searchMembers, labelOf }
 }
 
 async function firstPage<T>(page: Promise<Page<T>>): Promise<T[]> {

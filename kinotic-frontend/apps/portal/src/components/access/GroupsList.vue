@@ -97,7 +97,7 @@ const HEADERS: CrudHeader[] = [
 
 const toast = useToast()
 const confirm = useConfirm()
-const { members, load: loadSubjects, searchMembers } = useSubjects(() => props.applicationId ?? null)
+const { members, loading: subjectsLoading, load: loadSubjects, searchMembers } = useSubjects(() => props.applicationId ?? null)
 const manages = useManagesAccess(() => props.applicationId)
 
 const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
@@ -110,7 +110,7 @@ const shownGroup = computed(() => shownGroups.value.find(row => row.id === selec
 
 const cardTint = computed(() => props.tint ?? TINTS.green)
 // who a group's editor can add to it
-const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, search: searchMembers }))
+const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, loading: subjectsLoading.value, search: searchMembers }))
 
 const editorVisible = ref(false)
 // the group the editor shows, or null for a new one

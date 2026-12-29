@@ -64,7 +64,7 @@ const props = defineProps<{
 }>()
 
 const { canManageAccess } = useAccess()
-const { members, groups, load: loadSubjects, searchMembers, labelOf } = useSubjects()
+const { members, groups, loading: subjectsLoading, load: loadSubjects, searchMembers, labelOf } = useSubjects()
 
 const roles = ref<RoleDefinition[]>([])
 const catalog = ref<Record<string, string[]>>({})
@@ -86,8 +86,8 @@ const permissionOptions = computed(() => (catalog.value[props.resource.type] ?? 
 })))
 
 const grantTabs = computed<SubjectPickerTab[]>(() => [
-  { label: 'Member', options: members.value, search: searchMembers, placeholder: 'Name or email of a member', emptyMessage: 'No member matches' },
-  { label: 'Group', options: groups.value, placeholder: 'Choose a group', emptyMessage: 'No groups yet' }
+  { label: 'Member', options: members.value, loading: subjectsLoading.value, search: searchMembers, placeholder: 'Name or email of a member', emptyMessage: 'No member matches' },
+  { label: 'Group', options: groups.value, loading: subjectsLoading.value, placeholder: 'Choose a group', emptyMessage: 'No groups yet' }
 ])
 
 // the panel is kept when the header switches the resource in place, so a load may start while an earlier one is
