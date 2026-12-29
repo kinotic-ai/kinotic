@@ -14,6 +14,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.license.License;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
@@ -76,16 +77,29 @@ public class LicenseVerifier {
      * after its expiry. Its {@link License#getStatus() status} is left unset.
      *
      * @throws IllegalArgumentException when the key is not signed with the trusted key, is malformed, is not valid yet
-     *                                  by its {@code nbf}, names no licensee or no expiry, or is bound to a cluster
-     *                                  other than this verifier's
+     *                                  by its {@code nbf}, names no licensee or no expiry, holds a claim that cannot
+     *                                  be read, or is bound to a cluster other than this verifier's
      */
     public License verify(String key) {
+        try {
+            return licenseOf(authenticatedClaims(key));
+        } catch (ClassCastException | DateTimeException e) {
+            // JsonObject's getters throw the first for a claim of another type, which JWTAuth lets through for exp, iat
+            // and nbf, and Instant the second for a time out of its range
+            throw new IllegalArgumentException("The license key holds a claim that cannot be read", e);
+        }
+    }
+
+    private JsonObject authenticatedClaims(String key) {
         // JWTAuth verifies on the calling thread, so the future is complete here; one that is not is refused
         Future<User> verified = jwtAuth.authenticate(new TokenCredentials(key));
         if (!verified.succeeded()) {
             throw new IllegalArgumentException("The license key is malformed or is not signed by Minds Ignited", verified.cause());
         }
-        JsonObject claims = verified.result().attributes().getJsonObject("accessToken");
+        return verified.result().attributes().getJsonObject("accessToken");
+    }
+
+    private License licenseOf(JsonObject claims) {
         Date notBefore = dateOf(claims, "nbf");
         if (notBefore != null && notBefore.toInstant().isAfter(Instant.now())) {
             throw new IllegalArgumentException("The license key is not valid before " + notBefore.toInstant());

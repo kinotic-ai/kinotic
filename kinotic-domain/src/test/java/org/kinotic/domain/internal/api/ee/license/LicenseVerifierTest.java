@@ -33,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Covers {@link LicenseVerifier#verify(String)}: a key signed with the trusted key yields its licensee, issue time,
  * expiry, grace period end and the features this server knows, a key in or past its grace period still yields its
  * license, a key bound to the verifier's cluster or to none is accepted, and a key that is malformed, unsigned, altered,
- * signed with another key or algorithm, before its nbf, naming no licensee, or bound to another cluster is refused.
+ * signed with another key or algorithm, before its nbf, naming no licensee, holding a claim that cannot be read, or
+ * bound to another cluster is refused.
  */
 class LicenseVerifierTest {
 
@@ -134,6 +135,17 @@ class LicenseVerifierTest {
     }
 
     @Test
+    void aKeyWithAMalformedClaimIsRefused() {
+        assertRefused(claims("Acme", inDays(1)).put("features", LicenseVerifier.ALL_FEATURES));
+        assertRefused(claims("Acme", inDays(1)).put("exp", "tomorrow"));
+        assertRefused(claims("Acme", inDays(1)).put("iat", "today"));
+        assertRefused(claims("Acme", inDays(1)).put("nbf", "today"));
+        assertRefused(claims("Acme", inDays(1)).put("clusterId", 42));
+        // past the latest time an Instant holds
+        assertRefused(claims("Acme", inDays(1)).put("exp", Long.MAX_VALUE));
+    }
+
+    @Test
     void aKeyBoundToTheClusterYieldsItsCluster() {
         assertEquals(CLUSTER_ID, verifier.verify(keyBoundTo(CLUSTER_ID)).getClusterId());
         assertNull(verifier.verify(sign(claims("Acme", inDays(1)))).getClusterId());
@@ -146,6 +158,11 @@ class LicenseVerifierTest {
         // a cluster outside Kubernetes has no id, so it runs only on a key bound to no cluster
         LicenseVerifier outsideKubernetes = new LicenseVerifier(vertx, trustedPublicKey, null);
         assertThrows(IllegalArgumentException.class, () -> outsideKubernetes.verify(keyBoundTo(CLUSTER_ID)));
+    }
+
+    private void assertRefused(JsonObject claims) {
+        String key = sign(claims);
+        assertThrows(IllegalArgumentException.class, () -> verifier.verify(key), claims::encode);
     }
 
     private String keyBoundTo(String clusterId) {
