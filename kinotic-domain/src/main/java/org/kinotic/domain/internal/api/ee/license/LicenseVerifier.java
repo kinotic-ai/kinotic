@@ -126,13 +126,13 @@ public class LicenseVerifier {
     }
 
     // RFC 7519 section 2: a NumericDate counts seconds since the epoch
-    private static Date dateOf(JsonObject claims, String claim) {
+    private Date dateOf(JsonObject claims, String claim) {
         Long seconds = claims.getLong(claim);
         return seconds != null ? Date.from(Instant.ofEpochSecond(seconds)) : null;
     }
 
     // a key may name features a newer server knows; this server turns on the ones it knows
-    private static Set<EnterpriseFeature> features(JsonObject claims) {
+    private Set<EnterpriseFeature> features(JsonObject claims) {
         JsonArray named = claims.getJsonArray(FEATURES_CLAIM);
         Set<EnterpriseFeature> ret;
         if (named != null && named.contains(ALL_FEATURES)) {
