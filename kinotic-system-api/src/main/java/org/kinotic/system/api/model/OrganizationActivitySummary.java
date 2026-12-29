@@ -41,6 +41,12 @@ public class OrganizationActivitySummary {
     /** The number of entity definitions the organizations' projects model, all of them together. */
     private long entityDefinitionCount;
 
+    /** The number of the organizations' users who built an application with Kin, all of them together. */
+    private long builderCount;
+
+    /** The number of the {@link #builderCount} who came back to build with Kin in a later session than their first. */
+    private long returningBuilderCount;
+
     /**
      * The number of organizations created on each day from the start of the period, or the first sign-up when the
      * period has no start, through today, the earliest day first and days without a sign-up included.
