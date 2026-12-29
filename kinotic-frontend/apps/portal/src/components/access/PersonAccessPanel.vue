@@ -23,7 +23,7 @@
       </PickedList>
     </DashboardSection>
     <HeldRolesField :held="held" label="Roles given directly" :tint="tint" :resource-label="resourceLabel" :disabled="disabled"
-                    :hint="applicationId ? 'Held by this user alone, within their own tenant, on top of what their groups give.'
+                    :hint="applicationId ? `Held by this user alone, on top of what their groups give. ${TENANT_REACH}`
                                          : 'Held by this member alone, on the organization and everything inside it, on top of what their groups give.'" />
   </form>
 </template>
@@ -37,7 +37,7 @@ import { useToast } from 'primevue/usetoast'
 import { UsersRound } from '@lucide/vue'
 import { type Grant, type Group, type Resource, type Subject, SubjectType } from '@kinotic-ai/management-api'
 import { DashboardSection, PickedList, TableChip, errorMessage, settleAll, showErrorToast, typeLabel } from '@kinotic-ai/frontend-common'
-import { groupSourceOf } from './groupSource'
+import { TENANT_REACH, groupSourceOf } from './groupSource'
 import HeldRolesField from './HeldRolesField.vue'
 import { roleSourceOf } from './roleSource'
 import { useHeldRoles } from './useHeldRoles'

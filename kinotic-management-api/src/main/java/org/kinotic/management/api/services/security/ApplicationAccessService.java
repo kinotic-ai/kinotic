@@ -187,10 +187,11 @@ public interface ApplicationAccessService {
      * holds every permission the role bundles on the resource and on everything inside it: a grant on a definition
      * within a tenant reaches those rows alone, one on a tenant every definition's rows in that tenant, one on a
      * definition its rows in every tenant, and one on the application the rows of every definition in every tenant.
-     * An application's user is asked about within its own tenant alone, so a role granted to the application's
-     * default group on the application is the role each user starts with in its own tenant. A definition named
-     * must be one the application holds, and a tenant named one the application has where its administrators
-     * manage its tenants.
+     * An application's user is checked within its own tenant, so a role granted to the application's default group
+     * on the application is the role each user starts with in its own tenant, except in a call to one of the
+     * application's own services that names a tenant, which a role on the application admits for any tenant. A
+     * definition named must be one the application holds, and a tenant named one the application has where its
+     * administrators manage its tenants.
      *
      * @param applicationId the application
      * @param subject       who holds the grant, a user naming the identity id of one of the application's users
