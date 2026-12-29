@@ -182,12 +182,13 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
     }
 
     private Future<Boolean> hasRoomFor(ProjectDeployment current) {
-        return current.getNodeId() == null
-                // the run gives the project a node, which it is new to
-                ? vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom())
-                : microserviceWaitsForRoom(current).compose(waits -> waits
-                        ? Future.succeededFuture(false)
-                        : vmNodeRepository.hasRoom(current.getNodeId(), ProjectWorkloadSizes.syncRoom()));
+        return vmNodeRepository.findUnlessLost(current.getNodeId())
+                               .compose(node -> node == null
+                                       // the run gives the project a node, which it is new to
+                                       ? vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom())
+                                       : microserviceWaitsForRoom(current).compose(waits -> waits
+                                               ? Future.succeededFuture(false)
+                                               : vmNodeRepository.hasRoom(node.getId(), ProjectWorkloadSizes.syncRoom())));
     }
 
     // A microservice of this commit refused a place is started again by its own worker, and until it has one a

@@ -1,5 +1,6 @@
 package org.kinotic.system.internal.api.services.workload;
 
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.domain.api.model.security.participant.SystemParticipant;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.EventBusService;
 import org.kinotic.core.api.event.ListenerStatus;
@@ -26,6 +28,7 @@ import org.kinotic.core.api.service.ServiceIdentifier;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.model.workload.VmNode;
@@ -39,6 +42,7 @@ import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -49,19 +53,24 @@ import java.util.function.Function;
  * Keeps the record of each node true to what the node says and to what the platform can infer, and is
  * the node's worker: the reconcile master calls {@link #reconcile(VmNode)} for a node whose record
  * changed, for one not in its desired state, and whenever the node's heartbeat would next be overdue,
- * so a node that falls silent is marked unreachable with every run still open on it, and a node whose
- * deregistration was asked for is finalized.
+ * so a node that falls silent is marked unreachable with every run still open on it, the work of one that
+ * stays silent is moved to other nodes, and a node whose deregistration was asked for is finalized.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationService, Reconciler<VmNode> {
 
-    // Workloads read per node in one page: what a node can host is far below this
+    // Running workloads read per node in one page: what a node can host is far below this
     private static final int WORKLOAD_PAGE_SIZE = 500;
 
     // Rebuilds a registration may make before it gives up on room that deploys keep taking and returning
     private static final int INVENTORY_ATTEMPTS = 5;
+
+    private static final int PROJECT_PAGE_SIZE = 100;
+
+    // Longer than a machine takes to restart: moving a node's work starts all of it again
+    private static final Duration LOST_AFTER = Duration.ofMinutes(3);
 
     private static final VmNodeState ONLINE = new VmNodeState(VmNodeStatusType.ONLINE);
     private static final VmNodeState DRAINING = new VmNodeState(VmNodeStatusType.DRAINING);
@@ -70,9 +79,15 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     private final VmNodeRepository vmNodeRepository;
     private final PlacementAlertRecorder placementAlertRecorder;
     private final WorkloadRepository workloadRepository;
+    private final ProjectDeploymentRepository projectDeploymentRepository;
     private final EventBusService eventBusService;
+    @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
+    private final VmManagerProxy vmManagerProxy;
     private final SecurityContext securityContext;
     private final Vertx vertx;
+
+    // No node could be heard before this
+    private final Instant startedAt = Instant.now();
 
     @Override
     public Future<VmNode> registerNode(VmNodeRegistration registration) {
@@ -90,7 +105,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                 .compose(v -> vmNodeRepository.updateDesired(nodeId, ONLINE, null, "registration"))
                 // the registration is the node's own word that it is up, ahead of its first heartbeat
                 .compose(node -> vmNodeRepository.reportObserved(nodeId, ONLINE, node.getState().getGeneration(), "registration"))
-                .compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "registration"))
+                .compose(v -> clearSilence(nodeId, "registration"))
                 // looked at once the node is taking workloads, which the room it reported waits on
                 .onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
                 .compose(v -> vmNodeRepository.findById(nodeId));
@@ -105,9 +120,9 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
      */
     private Future<Void> recordInventory(String nodeId, String name, VmNodeRegistration registration, int attempt) {
         return vmNodeRepository.findById(nodeId)
-                .compose(asRead -> workloadRepository.findAllForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
-                        .compose(placed -> {
-                            List<Workload> open = placed.getContent().stream().filter(workload -> workload.getStatus().isOpen()).toList();
+                .compose(asRead -> workloadRepository.findRunningForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
+                        .compose(running -> {
+                            List<Workload> open = running.getContent();
                             VmNode inventory = new VmNode(nodeId, name, registration.getHostname())
                                     .setProviderType(registration.getProviderType())
                                     .setTotalCpus(registration.getTotalCpus())
@@ -171,8 +186,7 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                         }
                         if (marked) {
                             // the heartbeat ends whatever silence or undelivered call the condition was inferred from
-                            written = written.compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, "heartbeat")
-                                                                       .mapEmpty());
+                            written = written.compose(v -> clearSilence(nodeId, "heartbeat"));
                         }
                         if (reportChanged || marked) {
                             // the node may be taking workloads again, with room a refused one waits on
@@ -225,17 +239,29 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         return ret;
     }
 
+    // The unreachable mark goes last: while it stands, the next heartbeat finds what this one could not clear
+    private Future<Void> clearSilence(String nodeId, String source) {
+        return vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_LOST, source)
+                               .compose(v -> vmNodeRepository.clearCondition(nodeId, StatusConditionType.NODE_UNREACHABLE, source))
+                               .mapEmpty();
+    }
+
     private Future<Void> applyStatusReport(String nodeId, WorkloadStatusReport report) {
         return workloadRepository.findById(report.getWorkloadId())
                 .compose(workload -> {
                     Future<Void> ret;
 
                     if (workload == null) {
-                        // Destroyed since the node recorded the status — stale report
+                        if (report.getStatus().isOpen()) {
+                            destroyLeftover(nodeId, report.getWorkloadId());
+                        }
                         ret = Future.succeededFuture();
                     } else if (!nodeId.equals(workload.getNodeId())) {
                         log.warn("Ignoring status report from node {} for workload {} deployed on node {}",
                                  nodeId, report.getWorkloadId(), workload.getNodeId());
+                        ret = Future.succeededFuture();
+                    } else if (workload.getStatus().isComplete() && report.getStatus().isOpen()) {
+                        destroyLeftover(nodeId, report.getWorkloadId());
                         ret = Future.succeededFuture();
                     } else if (StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
                         // The condition was set from the node's silence, so the report that ends the
@@ -266,6 +292,15 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
 
                     return ret;
                 });
+    }
+
+    // A VM still up after its run was recorded ended is one a lost node came back with, and its replacement
+    // may be running on another node. The node reports it with every heartbeat until it is gone, so a
+    // destroy that fails is asked for again
+    private void destroyLeftover(String nodeId, String workloadId) {
+        log.warn("Destroying workload {}: node {} still runs it, and its run has ended", workloadId, nodeId);
+        vmManagerProxy.destroyWorkload(nodeId, workloadId)
+                      .onFailure(error -> log.warn("Workload {} left on node {} could not be destroyed", workloadId, nodeId, error));
     }
 
     // Records the report's status and exit code, and returns the run's room when the report is what
@@ -359,7 +394,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
 
     /**
      * Marks a node silent past the heartbeat timeout unreachable, whatever it reported last, with every
-     * run still open on it, and asks to be called again once the next heartbeat would be overdue.
+     * run still open on it, and asks to be called again once the next heartbeat would be overdue. One that
+     * stays unreachable is lost, and its work is moved to other nodes.
      */
     private Future<Requeue> watchHeartbeat(VmNode node) {
         long timeoutMs = orchestratorProperties.getSystemApi().getVmNode().getHeartbeatTimeoutSeconds() * 1000;
@@ -367,16 +403,50 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         Future<Void> marked;
         long wait;
         if (node.getLastSeen() != null && silentMs >= timeoutMs) {
-            // the open runs are marked again on every look, so a run placed between the node's mark
-            // and the ledger read is not missed; a mark already in place is left as it is
-            marked = markUnreachable(node, "Node " + node.getId() + " missed its heartbeat", "heartbeat timeout")
-                    .compose(v -> markNodeWorkloadsUnreachable(node.getId()));
+            StatusCondition lost = StatusConditions.find(node.getState().getConditions(), StatusConditionType.NODE_LOST).orElse(null);
+            Duration untilLost = untilLost(node);
             wait = timeoutMs;
+            if (lost != null) {
+                // looked at every time, so what a failed pass left on the node is moved by the next
+                marked = moveWork(node.getId(), lost.since(), "loss of node " + node.getId());
+            } else if (!untilLost.isPositive()) {
+                marked = markLost(node);
+            } else {
+                wait = Math.min(timeoutMs, untilLost.toMillis());
+                // the open runs are marked again on every look, so a run placed between the node's mark
+                // and the ledger read is not missed; a mark already in place is left as it is
+                marked = markUnreachable(node, "Node " + node.getId() + " missed its heartbeat", "heartbeat timeout")
+                        .compose(v -> markNodeWorkloadsUnreachable(node.getId()));
+            }
         } else {
             marked = Future.succeededFuture();
             wait = timeoutMs - silentMs;
         }
         return marked.map(Requeue.after(Duration.ofMillis(wait)));
+    }
+
+    // Counted from when the silence was noticed, or from this server's start if that is later: after the
+    // servers were down every node has been silent, and each is given the time to be heard again
+    private Duration untilLost(VmNode node) {
+        Instant now = Instant.now();
+        Instant noticed = StatusConditions.find(node.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)
+                                          .map(unreachable -> unreachable.since().toInstant())
+                                          .orElse(now);
+        Instant countedFrom = noticed.isAfter(startedAt) ? noticed : startedAt;
+        return LOST_AFTER.minus(Duration.between(countedFrom, now));
+    }
+
+    // The write of the mark has the master call this worker again, which moves the node's work
+    private Future<Void> markLost(VmNode node) {
+        String message = "Node " + node.getId() + " has been unreachable for " + LOST_AFTER.toMinutes()
+                + " minutes, so its work is moved to other nodes";
+        return vmNodeRepository.setCondition(node, new StatusCondition(StatusConditionType.NODE_LOST, message, new Date()), "heartbeat timeout")
+                               .onSuccess(set -> {
+                                   if (set) {
+                                       log.error("VmNode {} ({}) is lost: {}", node.getName(), node.getId(), message);
+                                   }
+                               })
+                               .mapEmpty();
     }
 
     // The mark is conditional on the node as read: a heartbeat since is the node's word that it is here
@@ -393,8 +463,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     }
 
     // A run the node last reported open may still be running on the other side of a partition, so
-    // the record keeps its status and its room; the node's next report settles both, and a
-    // deregistration settles them when the node is not coming back
+    // the record keeps its status and its room; the node's next report settles both, and they are
+    // settled without it once the node is lost or deregistered
     private Future<Void> markNodeWorkloadsUnreachable(String nodeId) {
         StatusCondition unreachable = new StatusCondition(StatusConditionType.NODE_UNREACHABLE,
                                                           "Node " + nodeId + " missed its heartbeat",
@@ -409,28 +479,49 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     }
 
     /**
-     * Records every run still open on the node FAILED, which routes each to the deployment it belongs
-     * to, and deletes the node. The runs' room goes with the node's record, so none is returned.
+     * Moves the node's work to other nodes and deletes the node.
      */
     private Future<Requeue> finalizeDeregistration(VmNode node) {
         String nodeId = node.getId();
-        log.info("Deregistering VmNode {}: its open runs are recorded FAILED", nodeId);
-        return forEachOpenRun(nodeId, workload -> {
-                    log.warn("Recording workload {} FAILED: node {} was deregistered while it was {}",
-                             workload.getId(), nodeId, workload.getStatus());
-                    return workloadRepository.endRunSync(workload.getId(), WorkloadStatus.FAILED, null, "deregistration of node " + nodeId).mapEmpty();
-                })
+        log.info("Deregistering VmNode {}", nodeId);
+        return moveWork(nodeId, node.getState().getDeletionRequested(), "deregistration of node " + nodeId)
                 .compose(v -> placementAlertRecorder.clearForRemovedNode(nodeId))
                 .compose(v -> vmNodeRepository.deleteByIdSync(nodeId))
                 .map(Requeue.NONE);
     }
 
+    /**
+     * Records every run still open on the node FAILED, which routes each to the deployment it belongs to,
+     * and asks for every project on the node to be deployed again, which gives it another node. Each project
+     * is asked for once, so the call may be repeated.
+     *
+     * @param nodeId the node, already marked lost or its removal asked for, so a deployment that starts now leaves it
+     * @param since  when it was
+     * @param source what caused it, for the ledger
+     */
+    private Future<Void> moveWork(String nodeId, Date since, String source) {
+        return forEachOpenRun(nodeId, workload -> endRun(nodeId, workload, source))
+                .compose(v -> CursorPaging.forEachPage(pageable -> projectDeploymentRepository.findAllOnNode(nodeId, pageable),
+                                                       PROJECT_PAGE_SIZE,
+                                                       // a project id is unique only within its organization
+                                                       Sort.by("organizationId", "id"),
+                                                       projects -> FutureUtil.forEachSequentially(
+                                                               // one asked for since then was given another node, or waits for room on one
+                                                               projects.stream().filter(project -> project.getState().getDesiredAt() < since.getTime()).toList(),
+                                                               project -> projectDeploymentRepository.renewDesired(project.getId(), project.getOrganizationId(), source))));
+    }
+
+    private Future<Void> endRun(String nodeId, Workload workload, String source) {
+        log.warn("Recording workload {} FAILED after the {}: it was {}", workload.getId(), source, workload.getStatus());
+        // a run marked unreachable is left alone by the deployment it belongs to, and this one has ended
+        return workloadRepository.clearCondition(workload.getId(), StatusConditionType.NODE_UNREACHABLE, source)
+                                 .compose(v -> workloadRepository.endRunSync(workload.getId(), WorkloadStatus.FAILED, null, source))
+                                 .compose(ended -> ended ? vmNodeRepository.releaseSync(nodeId, workload) : Future.succeededFuture());
+    }
+
     // Applies the change to every open run on the node, one at a time
     private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<Void>> change) {
-        return workloadRepository.findAllForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
-                .compose(page -> {
-                    List<Workload> open = page.getContent().stream().filter(workload -> workload.getStatus().isOpen()).toList();
-                    return FutureUtil.forEachSequentially(open, change);
-                });
+        return workloadRepository.findRunningForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
+                .compose(page -> FutureUtil.forEachSequentially(page.getContent(), change));
     }
 }

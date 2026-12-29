@@ -40,6 +40,7 @@ import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Store;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
+import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.kinotic.system.internal.api.services.workload.PlacementAlertRecorder;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.management.api.model.deployment.DeployTarget;
@@ -88,6 +89,7 @@ public class ProjectDeployJobDefinitionFactory {
 
     private final Vertx vertx;
     private final VmNodeOrchestrationService vmNodeOrchestrationService;
+    private final VmNodeRepository vmNodeRepository;
     private final WorkloadOrchestrationService workloadOrchestrationService;
     private final ProjectRepoTokenProvider projectRepoTokenProvider;
     private final ProjectDeploymentRepository projectDeploymentRepository;
@@ -122,7 +124,7 @@ public class ProjectDeployJobDefinitionFactory {
                 // re-derive it and risk landing on a different node
                 .task(Tasks.fromCallable("Resolve deployment target",
                                          () -> markingRefusal(project, resolveTarget(project, existing))
-                                                 .compose(target -> recordTarget(project, target))
+                                                 .compose(target -> recordTarget(project, existing, target))
                                                  .toCompletionStage().toCompletableFuture())
                            .icon("crosshair")
                            .store(Store.state(ProjectDeployResultNames.DEPLOY_TARGET)))
@@ -211,14 +213,16 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * Reuses the node and checkout directory of an existing deployment; a first deployment picks
-     * a node with the capacity the project needs and derives the checkout directory from
-     * the node's advertised workload data directory. Either way the run's workloads get fresh ids.
+     * Reuses the node and checkout directory of an existing deployment. A first deployment, or one whose
+     * node is lost or was removed, picks a node with the capacity the project needs and derives the checkout
+     * directory from the node's advertised workload data directory. Either way the run's workloads get
+     * fresh ids.
      */
     private Future<DeployTarget> resolveTarget(Project project, ProjectDeployment existing) {
-        return existing != null && existing.getNodeId() != null
-                ? Future.succeededFuture(targetOn(existing.getNodeId(), existing.getHostDir()))
-                : pickTarget(project);
+        return vmNodeRepository.findUnlessLost(existing != null ? existing.getNodeId() : null)
+                .compose(node -> node != null
+                        ? Future.succeededFuture(targetOn(node.getId(), existing.getHostDir()))
+                        : pickTarget(project));
     }
 
     private static DeployTarget targetOn(String nodeId, String hostDir) {
@@ -262,10 +266,16 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     // The microservice workers read the target from the project's deployment, and this run's
-    // "Ensure runtime workloads" waits on them, so the target is written before any workload runs
-    private Future<DeployTarget> recordTarget(Project project, DeployTarget target) {
-        return projectDeploymentRepository.recordTarget(project.getId(), project.getOrganizationId(), target)
-                                          .map(target);
+    // "Ensure runtime workloads" waits on them, so the target is written before any workload runs. The
+    // checkout of a project given another node is empty until the sync, and the artifacts of the last one
+    // would have a microservice's worker start a VM from it
+    private Future<DeployTarget> recordTarget(Project project, ProjectDeployment existing, DeployTarget target) {
+        boolean moved = existing != null && existing.getNodeId() != null && !existing.getNodeId().equals(target.nodeId());
+        Future<Void> cleared = moved
+                ? projectDeploymentRepository.clearArtifacts(project.getId(), project.getOrganizationId())
+                : Future.succeededFuture();
+        return cleared.compose(v -> projectDeploymentRepository.recordTarget(project.getId(), project.getOrganizationId(), target))
+                      .map(target);
     }
 
     /**
@@ -375,9 +385,9 @@ public class ProjectDeployJobDefinitionFactory {
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
         Function<MicroserviceArtifact, Future<Void>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
                         deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source)
-                // an earlier run of the same commit left the intent in place, and a microservice that failed
-                // is started now
-                .compose(row -> row.getState().isIntentAnswered() && failed(row)
+                // an earlier run of the same commit left the intent in place, and a microservice that failed or
+                // waits to be started again is started now
+                .compose(row -> row.getState().isIntentAnswered() && (failed(row) || row.getRestartAt() != null)
                         ? microserviceDeploymentRepository.renewDesired(row.getId(), source)
                         : Future.succeededFuture());
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());

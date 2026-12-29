@@ -133,6 +133,18 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
     }
 
     /**
+     * Lists the deployments whose checkout is on a node, whichever organization each belongs to.
+     *
+     * @param nodeId   the node
+     * @param pageable the page to return
+     */
+    public Future<Page<ProjectDeployment>> findAllOnNode(String nodeId, Pageable pageable) {
+        Validate.notBlank(nodeId, "nodeId cannot be blank");
+        return crudServiceTemplate.search(indexName, pageable, type,
+                                          b -> b.query(q -> q.term(t -> t.field("nodeId").value(nodeId))));
+    }
+
+    /**
      * Writes what the project's deployment should be, creating the record from {@code upsert} on the
      * project's first deployment, and enters the change in the ledger; visible to search on completion.
      *
@@ -265,6 +277,17 @@ public class ProjectDeploymentRepository extends AbstractApplicationScopedReposi
         Map<String, Object> fields = new HashMap<>();
         fields.put("artifacts", artifacts);
         fields.put("sbomGenerated", sbomGenerated);
+        return partial(projectId, orgId, fields);
+    }
+
+    /**
+     * Clears the artifacts of the commit last synced, so nothing is started from the project's checkout
+     * until a sync reports them again, leaving every other field as it is.
+     */
+    public Future<Void> clearArtifacts(String projectId, String orgId) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("artifacts", null);
+        fields.put("sbomGenerated", false);
         return partial(projectId, orgId, fields);
     }
 

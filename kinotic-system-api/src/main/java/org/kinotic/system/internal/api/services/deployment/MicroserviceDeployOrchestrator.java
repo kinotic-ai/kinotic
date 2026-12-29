@@ -127,7 +127,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 : StatusConditions.find(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE).orElse(null);
         if (unreachable != null) {
             // the VM may well be running on the far side of a partition, so nothing is deployed beside
-            // it; the node's next report brings the record back here
+            // it; the node's next report, or its loss, brings the record back here
             ret = microserviceDeploymentRepository.setCondition(current.getId(), unreachable, "workload " + workload.getId())
                                                   .map(Requeue.NONE);
         } else if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {

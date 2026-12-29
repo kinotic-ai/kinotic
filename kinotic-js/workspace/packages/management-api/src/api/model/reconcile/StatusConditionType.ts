@@ -11,6 +11,12 @@ export enum StatusConditionType {
      */
     NODE_UNREACHABLE = 'NODE_UNREACHABLE',
     /**
+     * The node has been unreachable for so long that the system stopped waiting for it: the runs left
+     * open on it are recorded failed and its projects are deployed on other nodes. Set on a node, beside
+     * NODE_UNREACHABLE, by its worker; cleared when the node is heard again.
+     */
+    NODE_LOST = 'NODE_LOST',
+    /**
      * No node could take a workload the record needs: its node has no room for it or is not taking
      * workloads. On a project's deployment, set by the deployment run that was refused and cleared by
      * the deployment's worker when it starts the next one, which it does once there is room. On a

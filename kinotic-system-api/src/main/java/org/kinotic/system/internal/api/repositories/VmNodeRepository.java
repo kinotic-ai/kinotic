@@ -4,6 +4,8 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.StatusCondition;
+import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.internal.api.repositories.AbstractReconcilableRepository;
 import org.kinotic.domain.internal.api.repositories.ReconcileStateRepository;
@@ -110,6 +112,20 @@ public class VmNodeRepository extends AbstractReconcilableRepository<VmNode, VmN
                                                     atLeast("freeCpus", requiredCpus),
                                                     atLeast("freeMemoryMb", requiredMemoryMb),
                                                     atLeast("freeDiskMb", requiredDiskMb))));
+    }
+
+    /**
+     * Returns the node, or {@code null} when it is lost, was removed, or its removal was asked for: what is
+     * tied to such a node belongs on another. A node only just unreachable is returned, since it may come back.
+     *
+     * @param nodeId the node, or null for what is tied to none
+     */
+    public Future<VmNode> findUnlessLost(String nodeId) {
+        return nodeId == null
+                ? Future.succeededFuture()
+                : findById(nodeId).map(node -> node != null
+                                               && node.getState().getDeletionRequested() == null
+                                               && !StatusConditions.has(node.getState().getConditions(), StatusConditionType.NODE_LOST) ? node : null);
     }
 
     /**

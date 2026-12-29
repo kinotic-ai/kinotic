@@ -469,6 +469,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
         awaitNodeGone(NODE_ID);
         assertEquals(WorkloadStatus.FAILED, workload(deployed.getId()).getStatus());
+        assertFalse(unreachable(deployed.getId()), "the run has ended, so what it belongs to starts another");
     }
 
     @Test
