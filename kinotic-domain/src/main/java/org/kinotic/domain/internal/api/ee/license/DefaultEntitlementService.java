@@ -84,7 +84,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
     // to start over its license
     @PostConstruct
     void start() {
-        verifier = LicenseVerifier.trusted(vertx, null);
+        verifier = LicenseVerifier.create(vertx, null);
         try {
             await(readClusterId());
         } catch (InterruptedException e) {
@@ -267,7 +267,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
 
     private synchronized void useClusterId(String id) {
         clusterId = id;
-        verifier = LicenseVerifier.trusted(vertx, id);
+        verifier = LicenseVerifier.create(vertx, id);
         clusterIdRead = true;
         if (id != null) {
             log.info("This cluster's id is {}", id);

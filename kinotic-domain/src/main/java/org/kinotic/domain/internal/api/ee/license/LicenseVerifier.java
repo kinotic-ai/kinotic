@@ -67,7 +67,7 @@ public class LicenseVerifier {
      *
      * @param clusterId the cluster's id, or {@code null} when the cluster has none
      */
-    public static LicenseVerifier trusted(Vertx vertx, String clusterId) {
+    public static LicenseVerifier create(Vertx vertx, String clusterId) {
         return new LicenseVerifier(vertx, TRUSTED_PUBLIC_KEY, clusterId);
     }
 
