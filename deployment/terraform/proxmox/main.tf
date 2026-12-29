@@ -228,7 +228,7 @@ locals {
     terminated = { license-key-server = merge(local.license_server, { cert = "/usr/local/etc/haproxy-certs/licenses.pem" }) }
   })
 
-  containers = merge(local.stack_containers, {
+  containers = merge(local.stack_containers, local.monitoring_containers, {
     licenses-db = {
       vm_id         = 126
       description   = "Postgres: the license key server's database"

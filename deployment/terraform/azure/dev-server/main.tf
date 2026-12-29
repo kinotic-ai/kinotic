@@ -32,6 +32,10 @@ terraform {
       source  = "cloudflare/cloudflare"
       version = "~> 5.0"
     }
+    azapi = {
+      source  = "azure/azapi"
+      version = "~> 2.0"
+    }
   }
 }
 
@@ -49,6 +53,9 @@ provider "azurerm" {
 }
 
 provider "azuread" {}
+
+# For the email service's SMTP username, which azurerm has no resource for (monitoring.tf)
+provider "azapi" {}
 
 provider "cloudflare" {
   api_token = var.cloudflare_api_token
@@ -72,17 +79,20 @@ locals {
   environment = terraform.workspace == "default" ? "dev" : terraform.workspace
 
   # Each environment's own settings: the prefix of its hostnames in the platform zone, the label its
-  # sites domain is under, and whether it runs the license key server, which production alone does
+  # sites domain is under, and whether it runs the license key server and the server's monitoring, which
+  # production alone does
   environments = {
     dev = {
       label_prefix    = ""
       sites_subdomain = ""
       license_server  = true
+      monitoring      = true
     }
     stage = {
       label_prefix    = "stage-"
       sites_subdomain = "stage"
       license_server  = false
+      monitoring      = false
     }
   }
   settings = local.environments[local.environment]

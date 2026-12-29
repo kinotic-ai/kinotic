@@ -5,7 +5,7 @@
 tempo:
   # Pinned so chart bumps can't silently change the app version. Keep in sync with the
   # canonical version in deployment/docker-compose/compose-otel.yml.
-  tag: "2.6.1"
+  tag: "2.10.11"
   reportingEnabled: false
   resources:
     requests:

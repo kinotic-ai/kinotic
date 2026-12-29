@@ -267,6 +267,7 @@ edge_mac          = "BC:24:11:00:00:01"
 loki_ip           = "192.168.1.21/24"
 tempo_ip          = "192.168.1.22/24"
 mimir_ip          = "192.168.1.23/24"
+# monitoring      = { grafana_ip = "192.168.1.24/24" }    # turns monitoring on, once its secrets are placed (Monitoring)
 gateway           = "192.168.1.1"
 dns_servers       = ["192.168.1.1"]
 ```
@@ -389,6 +390,53 @@ uploaded them.
 
    The keystore lives in each node's root filesystem, so this is repeated after a node's
    container is replaced.
+
+## Monitoring
+
+`monitoring.tf` runs Grafana (vmid 125) and its alerts, which the
+[Development Server](https://kinotic.ai/platform/development-server#monitoring) page lists, and installs Alloy and
+Proxmox's metric export on the host (`host/install-monitoring.sh`). It is off until `monitoring` is set.
+
+1. In Teams, on the channel the alerts go to: **Workflows** → "Post to a channel when a webhook request is
+   received", which gives the webhook's address.
+2. Apply the `dev-server` Azure root, which creates the identity the alert email is sent as.
+3. Store the secrets, and place them on the host before Grafana first starts:
+
+   ```bash
+   ./generate-monitoring-secrets.sh you@example.com        # prompts for the webhook's address
+   ../dev-server-secret-file.sh get grafana.env | ssh root@<host> 'install -m 0600 /dev/stdin /etc/kinotic/secrets/grafana.env'
+   ```
+
+4. A host prepared earlier needs `kinotic-keepalive` as `host/prepare-host.sh` now writes it, for the alert on a
+   container that stopped by itself.
+5. Set `monitoring = { grafana_ip = "<a free address on the LAN>/24" }` in `local.auto.tfvars`, and apply.
+
+Grafana is at `http://<grafana_ip>:3000`, as `admin` with the password in `grafana.env`. **Alerting → Contact
+points → Test** sends a trial message to each address. The alerts and the dashboard are files, so a change made in
+Grafana's pages does not last: edit `monitoring.tf` or `dashboards/server.json` and apply.
+
+**Kinotic's look.** Grafana's own Teams type takes no logo, so the card is posted by a webhook contact point with
+the payload in `grafana/teams-card.tmpl`. Teams names the sender and picks the exact red and green itself. For the
+email, `grafana/start.sh` runs before Grafana at every start and rewrites the logo, colors and footer of the
+installed version's own template, which Grafana calls internal and may change in any release. When a version's
+template no longer holds something the script rewrites, the email is sent with Grafana's look and
+`/var/log/kinotic/grafana.log` has a line starting `kinotic:` that names it.
+
+**Upgrading Grafana.** A newer version changes the database, and an older one is not meant to read it, so copy it
+with Grafana stopped before applying the new `grafana_version`:
+
+```bash
+ssh root@<host> 'rm -f /var/lib/kinotic/state/keepalive/125 && pct stop 125 && cp -a /var/lib/kinotic/data/grafana /var/lib/kinotic/data/grafana.before'
+```
+
+Then look for a `kinotic:` line in the log and send a test from **Contact points**. To go back, stop it the same way,
+put the copy back in place of `data/grafana`, and apply the version before. The copy holds the webhook's address, so
+delete it once the new version has proven itself.
+
+**Upgrading Loki, Tempo or Mimir.** `loki_version`, `tempo_version` and `mimir_version` are shared by both stacks, so
+target stage's containers first and check their logs, traces and metrics before production's. Applying a new version
+deletes the old image from the host: for a quick way back, copy it from `/var/lib/vz/template/cache` and the store's
+`data` directory, with the container stopped, first.
 
 ## Stage
 
