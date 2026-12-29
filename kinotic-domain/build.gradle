@@ -36,10 +36,6 @@ dependencies {
 
     implementation 'org.apache.ignite:ignite-core'
 
-    implementation 'io.jsonwebtoken:jjwt-api'
-    runtimeOnly    'io.jsonwebtoken:jjwt-impl'
-    runtimeOnly    'io.jsonwebtoken:jjwt-jackson'
-
     implementation 'com.github.ben-manes.caffeine:caffeine'
 
     implementation "com.github.slugify:slugify:${slugifyVersion}"
