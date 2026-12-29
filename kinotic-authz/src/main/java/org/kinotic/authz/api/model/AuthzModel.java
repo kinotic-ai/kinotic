@@ -78,14 +78,22 @@ public record AuthzModel(ObjectNode definition,
 
     /**
      * Whether a role may be granted on a resource of a type: its home is the type or one inside it, within the
-     * type's trust boundary.
+     * type's trust boundary, and a grant there gives something. A role of a type an application's own services
+     * declare outside the tenant is granted on the application its resources belong to, and on no tenant.
      *
      * @param roleId       the role, {@code <home type>.<name>}
      * @param resourceType the type of the resource the grant is made on
-     * @return true when the engine admits the grant
+     * @return true when the grant is admitted
      */
     public boolean grantable(String roleId, String resourceType) {
-        return tier(resourceType).contains(AuthzNameUtil.roleHome(roleId));
+        String home = AuthzNameUtil.roleHome(roleId);
+        return tier(resourceType).contains(home) && reaches(resourceType, home);
+    }
+
+    // Whether a grant on a resource of a type reaches the home type's resources: a tenant's reaches those of every
+    // type its store places, and of a type of the application's own services only one inside the tenant
+    private boolean reaches(String type, String home) {
+        return !AuthzConstants.TENANT_TYPE.equals(type) || bindable.containsKey(home) || isInside(home, AuthzConstants.TENANT_TYPE);
     }
 
     /**
@@ -93,7 +101,7 @@ public record AuthzModel(ObjectNode definition,
      *
      * @param roleId       the role, {@code <home type>.<name>}
      * @param resourceType the type of the resource the grant is made on
-     * @throws IllegalArgumentException when the engine would refuse the grant
+     * @throws IllegalArgumentException when it may not, as {@link #grantable} decides
      */
     public void requireGrantable(String roleId, String resourceType) {
         if (!grantable(roleId, resourceType)) {
@@ -113,7 +121,7 @@ public record AuthzModel(ObjectNode definition,
     public Set<String> grantableOn(String home, String root) {
         Set<String> ret = new TreeSet<>();
         bindable.forEach((type, homes) -> {
-            if (homes.contains(home) && tier(root).containsAll(homes)) {
+            if (homes.contains(home) && tier(root).containsAll(homes) && reaches(type, home)) {
                 ret.add(type);
             }
         });

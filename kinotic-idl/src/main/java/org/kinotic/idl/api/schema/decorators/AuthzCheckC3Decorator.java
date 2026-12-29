@@ -34,16 +34,11 @@ public final class AuthzCheckC3Decorator extends C3Decorator {
 
     /**
      * The tenant a request names beside the resource, as a template over the function's parameters, such as
-     * {@code {tenantId}} or {@code {report.tenantId}}; null for a function taking none. A check on a type an application's own services declare is
+     * {@code {tenantId}} or {@code {report.tenantId}}; null for a function taking none, and for one declaring a
+     * resource of another type than its service's own. A check on a type an application's own services declare is
      * made on this tenant when the request names it.
      */
     private String tenantId;
-
-    /**
-     * True for a function declaring a resource of another type than its service's own, which it is checked on
-     * whatever its request names beside it.
-     */
-    private boolean resourceDeclared;
 
     /**
      * The type the permission is named for: the service's own type for a check on one of its resources, and

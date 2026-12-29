@@ -618,9 +618,9 @@ public class AuthzModelGeneratorTest {
         assertEquals(Set.of("catalog_can_delete", "catalog_can_edit", "catalog_can_read", "price_can_quote", "price_can_read"),
                      model.roles().get("catalog.admin"));
         assertEquals(Set.of("price_can_quote"), model.roles().get("price.quoter"));
-        assertTrue(model.grantable("price.viewer", "tenant"));
-        assertTrue(model.grantable("price.viewer", "application"));
-        assertEquals(Set.of("application", "tenant"), model.grantableOn("price", "application"));
+        // what is not inside the tenant belongs to the application, where alone its roles are granted
+        assertFalse(model.grantable("price.viewer", "tenant"));
+        assertEquals(Set.of("application"), model.grantableOn("price", "application"));
         assertTrue(model.catalog("tenant").get("price").contains("price_can_quote"));
         // the application's administrator holds every permission of every service, named or not
         assertTrue(model.roles().get("application.admin").contains("service_permission"));
@@ -855,6 +855,8 @@ public class AuthzModelGeneratorTest {
         }
         assertEquals(whole.catalog("tenant").get("price"), partial.catalog("tenant").get("price"));
         assertFalse(partial.roles().containsKey("invoice.sender"));
+        // a type inside the tenant has its roles granted on a tenant too
+        assertEquals(Set.of("application", "tenant"), whole.grantableOn("invoice", "application"));
     }
 
     @Test
@@ -883,8 +885,7 @@ public class AuthzModelGeneratorTest {
         assertFalse(model.parents().containsKey("report"));
         for (String role : List.of("report.viewer", "report.admin", "report.auditor", "section.viewer")) {
             assertTrue(model.grantable(role, "application"), role);
-            assertTrue(model.grantable(role, "tenant"), role);
-            assertEquals(Set.of("application", "tenant"), model.grantableOn(AuthzNameUtil.roleHome(role), "application"), role);
+            assertEquals(Set.of("application"), model.grantableOn(AuthzNameUtil.roleHome(role), "application"), role);
             assertTrue(model.builtInRoles("application").stream().anyMatch(builtIn -> builtIn.id().equals(role)), role);
         }
         assertEquals(Set.of("report.admin", "section.admin", "section.editor", "section.viewer"), model.rolesHolding("section_can_read"));

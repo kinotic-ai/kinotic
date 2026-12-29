@@ -301,8 +301,7 @@ final class AuthzDecorators {
             ret = new AuthzCheckC3Decorator()
                     .setResourceType(checked.resourceType())
                     .setResourceId(checked.resourceId())
-                    .setTenantId(namedId(AuthzConstants.TENANT_TYPE, parameters, conversionContext))
-                    .setResourceDeclared(declaresOtherType(resource, declared))
+                    .setTenantId(tenantIdOf(resource, declared, parameters, conversionContext))
                     .setPermissionResource(checked.permissionResource())
                     .setPermission(permission)
                     .setImplies(implies)
@@ -379,9 +378,15 @@ final class AuthzDecorators {
         return ret;
     }
 
-    private static boolean declaresOtherType(AuthzResourceC3Decorator resource, AuthzCheckC3Decorator declared) {
-        String type = declared == null ? null : present(declared.getResourceType());
-        return type != null && !type.equals(resource.getResourceType());
+    // The tenant the parameters name; a function declaring a resource of another type is checked on that one alone
+    private static String tenantIdOf(AuthzResourceC3Decorator resource,
+                                     AuthzCheckC3Decorator declared,
+                                     List<ParameterDefinition> parameters,
+                                     ConversionContext conversionContext) {
+        String declaredType = declared == null ? null : present(declared.getResourceType());
+        return declaredType == null || declaredType.equals(resource.getResourceType())
+                ? namedId(AuthzConstants.TENANT_TYPE, parameters, conversionContext)
+                : null;
     }
 
     // A permission becomes the relation <type>_<permission> of the model, whose name the engine caps

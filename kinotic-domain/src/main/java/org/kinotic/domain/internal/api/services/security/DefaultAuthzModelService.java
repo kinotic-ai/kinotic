@@ -21,7 +21,9 @@ import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.internal.api.model.ServiceDirectoryRecord;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
+import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
+import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.springframework.stereotype.Component;
 
@@ -160,6 +162,7 @@ public class DefaultAuthzModelService implements AuthzModelService {
                                // only once they declare fewer
                                .map(model -> {
                                    model.requireCheckableServicePermissions();
+                                   candidates.forEach(candidate -> requireTenantOnlyInside(model, candidate.getServiceDefinition()));
                                    return model;
                                })
                                .onSuccess(model -> ret.put(store, model.permissions().keySet()))
@@ -170,6 +173,22 @@ public class DefaultAuthzModelService implements AuthzModelService {
                                                         KinoticUtil.singleLine(e.getMessage()))));
         });
         return Future.all(trials).map(ret);
+    }
+
+    // What a type not inside the tenant names lives in the application, in no tenant, so a function of one taking a
+    // tenant is a mistake: the tenant would be read by the service and by no check. Required of the contract being
+    // written alone, so a type may move in or out of the tenant while the contracts naming it are written one by one
+    private static void requireTenantOnlyInside(AuthzModel model, ServiceDefinition definition) {
+        for (FunctionDefinition function : definition.getFunctions()) {
+            AuthzCheckC3Decorator check = function.findDecorator(AuthzCheckC3Decorator.class);
+            if (check != null && check.getTenantId() != null
+                    && !AuthzModelGenerator.APPLICATION_TYPES.contains(check.getPermissionResource())
+                    && !model.isInside(check.getPermissionResource(), AuthzConstants.TENANT_TYPE)) {
+                throw new IllegalArgumentException(("%s on %s takes a tenantId, but '%s' is not inside 'tenant', so its data belongs to the whole"
+                        + " application and to no tenant. Declare parent: 'tenant' if each tenant has its own, or remove the tenantId")
+                                                           .formatted(function.getName(), definition.getQualifiedName(), check.getPermissionResource()));
+            }
+        }
     }
 
     // The entries are stored whether or not a store's renewal lands; a store left behind is regenerated when the

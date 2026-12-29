@@ -624,6 +624,71 @@ export class GreetingService {
         })
     }
 
+    // A service of a type under the given parent, whose one function takes the given parameter
+    function catalogSource(parent: string, parameter: string, decorator = ''): string {
+        return `import {AuthzCheck, AuthzResource, AuthzUnchecked, Publish} from '@kinotic-ai/core'
+
+export class Catalog {
+    id: string = ''
+    tenantId: string = ''
+}
+
+@Publish('com.acme.catalogs')
+@AuthzResource({resourceType: 'catalog', parent: ${parent}})
+export class CatalogService {
+    ${decorator}
+    save(${parameter}): Promise<void> {
+        return Promise.resolve()
+    }
+}
+`
+    }
+
+    it('refuses a tenant named for data that belongs to the whole application when authorization is required', async () => {
+        for (const parent of [`'application'`, 'null']) {
+            for (const parameter of ['id: string, tenantId: string', 'catalog: Catalog', 'catalog?: Catalog']) {
+                writeService(catalogSource(parent, parameter))
+                expect(await generateError(true), `${parent} ${parameter}`)
+                    .to.contain(`save on com.acme.catalogs.CatalogService takes a tenantId, but 'catalog' is not inside 'tenant'`)
+                // sync asks before it writes the project's entities to the server
+                expect(() => new ServiceDefinitionGenerationService(projectConfig.applicationId, new ConsoleLogger(), true).checkAuthz(projectConfig))
+                    .to.throw('takes a tenantId')
+                const warned: string[] = []
+                await generate(warned)
+                expect(warned.some(warning => warning.includes('takes a tenantId')), 'a warning').to.equal(true)
+            }
+        }
+    })
+
+    it('takes a tenant named for data each tenant has its own of, and for a function not checked on its type', async () => {
+        for (const source of [catalogSource(`'tenant'`, 'catalog: Catalog'),
+                              catalogSource(`'application'`, 'id: string'),
+                              catalogSource(`'application'`, 'catalog: Catalog', '@AuthzUnchecked'),
+                              // another project declares the type it is inside, which the server knows
+                              catalogSource(`'store'`, 'catalog: Catalog')]) {
+            writeService(source)
+            expect(await generateError(true)).to.equal('')
+        }
+    })
+
+    it('follows a type through the types containing it to where its data belongs', async () => {
+        const store = (parent: string) => `import {AuthzResource, Publish} from '@kinotic-ai/core'
+
+@Publish('com.acme.catalogs')
+@AuthzResource({resourceType: 'store', parent: '${parent}'})
+export class StoreService {
+    findById(id: string): Promise<string> {
+        return Promise.resolve(id)
+    }
+}
+`
+        writeService(catalogSource(`'store'`, 'catalog: Catalog'))
+        writeService(store('tenant'), 'StoreService.ts')
+        expect(await generateError(true)).to.equal('')
+        writeService(store('application'), 'StoreService.ts')
+        expect(await generateError(true)).to.contain(`'catalog' is not inside 'tenant'`)
+    })
+
     it('refuses services paths without a generated path', async () => {
         projectConfig.generatedPath = undefined
 

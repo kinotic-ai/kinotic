@@ -83,11 +83,10 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  *   <li>A definition's rows are checked on the definition within the caller's tenant for an application's user, and
  *       on the definition itself for every other caller and for a function its contract declares acting across
  *       tenants.</li>
- *   <li>A resource of a type an application's own services declare is checked on the tenant the request names,
- *       whatever else it names. A request naming none is checked on the caller's tenant, or on the application for a
- *       caller in no tenant, and on the application for anything but reading a type the application's tenants share.
- *       The caller must hold the permission there, and the service decides which of the type's resources belong to
- *       the tenant.</li>
+ *   <li>A resource of a type an application's own services declare is checked where the type's resources live. A
+ *       type declared inside the tenant is checked on the tenant the request names, whatever else it names, or on
+ *       the caller's own when it names none, and the service decides which of the type's resources belong to that
+ *       tenant. Any other type is checked on the application.</li>
  * </ul>
  * A refusal is answered "Not authorized", followed by its reason when {@code kinotic.debug} is on.
  */
@@ -132,12 +131,12 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                                     .weigher((String entryId, Map<String, FunctionSpec> functions) -> Math.max(1, functions.size()))
                                                                                     .expireAfterWrite(DEFINITION_RETENTION)
                                                                                     .buildAsync();
-    // Each type of an application's own services, by serviceTypeKey: all a check needs of the model the services deciding the type make, which is tens of kilobytes for each type. Read once
-    // and kept until the directory announces the type decided again, with the retention a contract is kept by
+    // Each type of an application's own services, by serviceTypeKey: all a check needs of the model the services
+    // deciding the type make, which is tens of kilobytes for each type. Read once and kept until the directory announces the type decided again, with the retention a contract is kept by
     private final AsyncCache<String, ServiceType> serviceTypes = Caffeine.newBuilder()
-                                                                                      .maximumSize(SERVICE_TYPE_CAPACITY)
-                                                                                      .expireAfterWrite(DEFINITION_RETENTION)
-                                                                                      .buildAsync();
+                                                                           .maximumSize(SERVICE_TYPE_CAPACITY)
+                                                                           .expireAfterWrite(DEFINITION_RETENTION)
+                                                                           .buildAsync();
 
     /**
      * Listens for the directory announcing a contract written, and drops what is kept of it, so a function's
@@ -430,7 +429,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // Checks a permission of a type of the application's own services. An application's store has no relation for
     // one: a role holds it by its name, which the check asks for
     private Future<Void> checkServiceType(CheckedCall call, AuthzPermissionChoice permission, ServiceType type) {
-        Resource checked = checkedOn(call, permission.getPermission(), type);
+        Resource checked = checkedOn(call, type);
         RelationshipTuple relationship = relationshipOf(call, permission, AuthzNameUtil.object(checked.type(), resourceIdOf(checked, call)));
         Set<String> roles = type.rolesHolding().getOrDefault(relationship.relation(), Set.of());
         return requireHeld(accessChecks.checkServicePermission(call.store(), relationship.user(), relationship.relation(), relationship.object(),
@@ -504,52 +503,39 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                 : securityExceptions.notAuthorized("{} on {} for {}: {}", relationship.relation(), relationship.object(), relationship.user(), reason);
     }
 
-    /**
-     * The tenant or the application a permission of an application's own type is checked on. Each carries every type
-     * of the application, and the caller holds the type's permissions there through its grants:
-     * <ul>
-     *   <li>the scope a function declares,</li>
-     *   <li>else the tenant the request names,</li>
-     *   <li>else the application, for anything but reading a type the tenants share, since a change to it reaches
-     *       them all,</li>
-     *   <li>else the caller's own tenant, or the application for a caller in none.</li>
-     * </ul>
-     */
-    private Resource checkedOn(CheckedCall call, String permission, ServiceType type) {
+    // Where a permission of an application's own type is checked: on the application for a type the application holds,
+    // else on the tenant the request names, else on the caller's own, or on the application for a caller in none. Each
+    // carries every type of the application, and the caller holds the type's permissions there through its grants
+    private Resource checkedOn(CheckedCall call, ServiceType type) {
         AuthzCheckC3Decorator check = call.spec().check();
-        ParticipantScope scope = call.participant().getScope();
         Resource ret;
-        if (check.isResourceDeclared() && AuthzStoreService.places(call.store(), check.getResourceType())) {
-            ret = scopeLevelOf(new Resource(check.getResourceType(), check.getResourceId()), scope);
+        if (!type.ofTenant()) {
+            ret = CALLERS_APPLICATION;
         } else if (check.getTenantId() != null) {
-            ret = scopeLevelOf(tenantNamed(call, type), scope);
+            ret = tenantNamed(call);
+        } else if (AuthzStoreService.places(call.store(), check.getResourceType())) {
+            ret = new Resource(check.getResourceType(), check.getResourceId());
         } else {
-            ret = scopeLevelOf(type.ofTenant() || AuthzConstants.CAN_READ.equals(permission) ? CALLERS_TENANT : CALLERS_APPLICATION, scope);
+            ret = CALLERS_TENANT;
         }
-        return ret;
+        return scopeLevelOf(ret, call.participant().getScope());
     }
 
     /**
-     * The tenant a function taking one is checked on: the one the request names, or, where an object leaves its
-     * tenant empty, the caller's own, and the application for a type the tenants share. An empty one is refused, by
-     * answering the reference its resolution finds empty, where it could stand for no tenant or for every one: in a
-     * parameter of its own, from a caller in no tenant, and in an object that is all a listing is confined by.
+     * The tenant a function taking one is checked on: the one the request names, or the caller's own where an object
+     * leaves its tenant empty. An empty one is refused, by answering the reference its resolution finds empty, where
+     * it could stand for no tenant or for every one: in a parameter of its own, from a caller in no tenant, and in an
+     * object that is all a listing is confined by.
      */
-    private Resource tenantNamed(CheckedCall call, ServiceType type) {
+    private Resource tenantNamed(CheckedCall call) {
         AuthzCheckC3Decorator check = call.spec().check();
         ParameterReference reference = call.spec().reference(AuthzUtil.templateReferences(check.getTenantId()).getFirst());
         String tenantId = call.arguments().apply(reference);
         boolean leftEmpty = (tenantId == null || tenantId.isEmpty()) && !reference.path().isEmpty();
         boolean listing = AuthzConstants.TENANT_TYPE.equals(check.getResourceType()) && !call.spec().create();
-        Resource ret;
-        if (leftEmpty && !type.ofTenant()) {
-            ret = CALLERS_APPLICATION;
-        } else if (leftEmpty && !listing && call.participant().getScope().tenantId() != null) {
-            ret = CALLERS_TENANT;
-        } else {
-            ret = new Resource(AuthzConstants.TENANT_TYPE, check.getTenantId());
-        }
-        return ret;
+        return leftEmpty && !listing && call.participant().getScope().tenantId() != null
+                ? CALLERS_TENANT
+                : new Resource(AuthzConstants.TENANT_TYPE, check.getTenantId());
     }
 
     /**

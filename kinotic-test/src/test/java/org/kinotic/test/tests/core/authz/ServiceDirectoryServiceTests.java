@@ -220,30 +220,29 @@ public class ServiceDirectoryServiceTests extends KinoticTestBase {
         await(runAs(runtimeCaller, () -> directoryService.register(entry)));
 
         // the application lists the type's roles, the built-in ones and the one its service declares, each granted
-        // on a tenant or on the whole application
+        // on the application its data belongs to
         String viewer = AuthzNameUtil.roleId(type, AuthzConstants.VIEWER);
         Map<String, Set<String>> grantableOn = new HashMap<>();
         for (RoleDefinition role : await(runAsOrganization(() -> access.findRoles(TEST_APP_ID)))) {
             grantableOn.put(role.id(), role.grantableOn());
         }
         for (String role : List.of(viewer, AuthzNameUtil.roleId(type, AuthzConstants.ADMIN), type + ".generator")) {
-            assertEquals(Set.of(AuthzConstants.APPLICATION_TYPE, AuthzConstants.TENANT_TYPE), grantableOn.get(role), role);
+            assertEquals(Set.of(AuthzConstants.APPLICATION_TYPE), grantableOn.get(role), role);
         }
 
-        // a grant made on the application reaches the user in its tenant
+        // a grant made on the application reaches the user, whatever its tenant
         String tenantId = createTenant(TEST_APP_ID);
         ApplicationParticipantIdentity bob = endUser(tenantId);
         Participant caller = applicationParticipant(tenantId, bob.getId());
         Subject subject = new Subject(SubjectType.USER, bob.getId());
         Resource application = new Resource(AuthzConstants.APPLICATION_TYPE, TEST_APP_ID);
-        assertRefused(service, "findReport", caller, List.of("q3"), type + "_can_read on tenant:" + tenantId);
+        assertRefused(service, "findReport", caller, List.of("q3"), type + "_can_read on " + AuthzGraphUtil.authzApplication(TEST_ORG_ID, TEST_APP_ID));
         Grant viewing = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, viewer, application)));
         assertTrue(awaitUntil(() -> admitted(service, "findReport", caller, List.of("q3"))), "the viewer granted on the application was never admitted");
         assertRefused(service, "generate", caller, List.of("q3"), type + "_can_generate");
         Grant generating = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, type + ".generator", application)));
         assertTrue(awaitUntil(() -> admitted(service, "generate", caller, List.of("q3"))), "the generator granted on the application was never admitted");
-        AccessExplanation explained = await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, type + "_can_read",
-                                                                                   new Resource(AuthzConstants.TENANT_TYPE, tenantId))));
+        AccessExplanation explained = await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, type + "_can_read", application)));
         assertTrue(explained.allowed());
         assertEquals(List.of(viewing), explained.through());
         // the application is shared with the other tests, which read the grants made on it

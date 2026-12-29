@@ -15,7 +15,7 @@ import {
 import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import fsPromises from 'fs/promises'
 import path from 'path'
-import {ClassDeclaration, Decorator, MethodDeclaration, Project, Scope, Type} from 'ts-morph'
+import {ClassDeclaration, Decorator, MethodDeclaration, ParameterDeclaration, Project, Scope, Type} from 'ts-morph'
 import {createConversionContext, IConversionContext} from './converter/IConversionContext'
 import {tsDecoratorToC3Decorator} from './converter/typescript/ConverterUtils'
 import {TypescriptConversionState} from './converter/typescript/TypescriptConversionState'
@@ -43,6 +43,12 @@ type ServiceName = {namespace: string | null, name: string}
 
 /** What a service declares of its authorization: the resource its functions act on, or that none is checked. */
 type ServiceAuthz = {resource?: AuthzResourceDecorator, unchecked?: Decorator}
+
+/** A class the project publishes, with the decorator publishing it. */
+type PublishedClass = {declaration: ClassDeclaration, publish: Decorator}
+
+// The types an application's store places; AuthzModelGenerator.APPLICATION_TYPES of kinotic-authz holds the same list
+const PLACED_TYPES = new Set(['application', 'tenant', 'entity_definition'])
 
 /**
  * Generates the definition of every service the project publishes, the classes decorated with @Publish under
@@ -82,15 +88,15 @@ export class ServiceDefinitionGenerationService {
     public checkAuthz(projectConfig: KinoticProjectConfig): void {
         if (this.requireAuthz) {
             const project = createTsMorphProject()
-            for (const servicesPath of projectConfig.servicesPaths ?? []) {
-                for (const {declaration, publish} of this.findServices(project, servicesPath)) {
-                    const service = qualifiedName(serviceNameOf(declaration, publish))
-                    const authz = this.serviceAuthzOf(declaration, service)
-                    for (const method of servedMethods(declaration)) {
-                        this.functionAuthzOf(method, `${method.getName()} on ${service}`, authz)
-                    }
+            const services = (projectConfig.servicesPaths ?? []).flatMap(servicesPath => this.findServices(project, servicesPath))
+            for (const {declaration, publish} of services) {
+                const service = qualifiedName(serviceNameOf(declaration, publish))
+                const authz = this.serviceAuthzOf(declaration, service)
+                for (const method of servedMethods(declaration)) {
+                    this.functionAuthzOf(method, `${method.getName()} on ${service}`, authz)
                 }
             }
+            this.checkTenants(services)
         }
     }
 
@@ -108,13 +114,13 @@ export class ServiceDefinitionGenerationService {
                 throw new Error('servicesPaths is configured but no generatedPath is, which the ServiceDefinitions module is written to')
             }
             const project = createTsMorphProject()
-            for (const servicesPath of projectConfig.servicesPaths) {
-                for (const declaration of this.findServices(project, servicesPath)) {
-                    const definition = this.convertService(declaration.declaration, declaration.publish)
-                    this.logger.logVerbose(`Generated the definition of ${definition.namespace}.${definition.name}`, verbose)
-                    ret.push(definition)
-                }
+            const services = projectConfig.servicesPaths.flatMap(servicesPath => this.findServices(project, servicesPath))
+            for (const {declaration, publish} of services) {
+                const definition = this.convertService(declaration, publish)
+                this.logger.logVerbose(`Generated the definition of ${definition.namespace}.${definition.name}`, verbose)
+                ret.push(definition)
             }
+            this.checkTenants(services)
             const modulePath = path.resolve(projectConfig.generatedPath, SERVICE_DEFINITIONS_MODULE)
             await fsPromises.mkdir(path.dirname(modulePath), {recursive: true})
             await fsPromises.writeFile(modulePath, renderModule(ret))
@@ -124,8 +130,8 @@ export class ServiceDefinitionGenerationService {
     }
 
     // Every class decorated with @Publish in the files under the path, in source order
-    private findServices(project: Project, servicesPath: string): {declaration: ClassDeclaration, publish: Decorator}[] {
-        const ret: {declaration: ClassDeclaration, publish: Decorator}[] = []
+    private findServices(project: Project, servicesPath: string): PublishedClass[] {
+        const ret: PublishedClass[] = []
         let absServicesPath = path.resolve(servicesPath)
         if (!absServicesPath.endsWith('.ts') && !absServicesPath.endsWith(path.sep)) {
             absServicesPath = absServicesPath + path.sep
@@ -142,6 +148,37 @@ export class ServiceDefinitionGenerationService {
             }
         }
         return ret
+    }
+
+    // Refuses, or warns of when authorization is not required, a function taking a tenant for data that belongs to the
+    // whole application. A type inside one the project does not declare is left to the server, which knows every
+    // project's types
+    private checkTenants(services: PublishedClass[]): void {
+        const resources = new Map<PublishedClass, AuthzResourceDecorator>()
+        const parents = new Map<string, string | null>()
+        for (const service of services) {
+            const decorator = nearestClassDecorator(service.declaration, 'AuthzResource')
+            if (decorator) {
+                const resource = authzDecorator(decorator, qualifiedName(serviceNameOf(service.declaration, service.publish))) as AuthzResourceDecorator
+                resources.set(service, resource)
+                parents.set(resource.resourceType, resource.parent ?? parents.get(resource.resourceType) ?? null)
+            }
+        }
+        for (const [{declaration, publish}, resource] of resources) {
+            if (belongsToApplication(resource.resourceType, parents)) {
+                for (const method of servedMethods(declaration)) {
+                    if (takesTenant(method, resource.resourceType)) {
+                        const problem = `${method.getName()} on ${qualifiedName(serviceNameOf(declaration, publish))} takes a tenantId, but `
+                            + `'${resource.resourceType}' is not inside 'tenant', so its data belongs to the whole application and to no tenant. `
+                            + `Declare parent: 'tenant' if each tenant has its own, or remove the tenantId`
+                        if (this.requireAuthz) {
+                            throw new Error(problem)
+                        }
+                        this.logger.warn(`${problem}. A server that checks requests refuses to register the service as it is.`)
+                    }
+                }
+            }
+        }
     }
 
     private convertService(declaration: ClassDeclaration, publish: Decorator): ServiceDefinition {
@@ -199,10 +236,7 @@ export class ServiceDefinitionGenerationService {
         if (authz) {
             ret.addDecorator(authz)
         }
-        const parameters = method.getParameters()
-        // the context a @Context method takes last is the platform's, not the caller's
-        const carried = method.getDecorator('Context') ? parameters.slice(0, -1) : parameters
-        carried.forEach((parameter, index) => {
+        carriedParameters(method).forEach((parameter, index) => {
             // a destructured parameter has no name of its own, so it is named for its position
             const parameterName = IDENTIFIER.test(parameter.getName()) ? parameter.getName() : `arg${index}`
             const type = this.convertType(parameter.getType(),
@@ -389,4 +423,36 @@ import {declareServiceDefinitions} from '@kinotic-ai/core'
 
 declareServiceDefinitions(JSON.parse(\`${escaped}\`))
 `
+}
+
+// The parameters a caller sends: the context a @Context method takes last is the platform's
+function carriedParameters(method: MethodDeclaration): ParameterDeclaration[] {
+    const parameters = method.getParameters()
+    return method.getDecorator('Context') ? parameters.slice(0, -1) : parameters
+}
+
+// Whether every resource of the type belongs to the application as a whole: neither the type nor one containing it is
+// inside 'tenant'
+function belongsToApplication(resourceType: string, parents: Map<string, string | null>): boolean {
+    const passed = new Set<string>()
+    let type: string | null = resourceType
+    while (type !== null && !PLACED_TYPES.has(type) && parents.has(type) && !passed.has(type)) {
+        passed.add(type)
+        type = parents.get(type)!
+    }
+    return !PLACED_TYPES.has(resourceType) && (type === null || type === 'application')
+}
+
+// Whether a call of the function is checked for the service's own type and names a tenant, in a tenantId parameter or in
+// that field of an object, as the server reads one
+function takesTenant(method: MethodDeclaration, resourceType: string): boolean {
+    const check = method.getDecorator('AuthzCheck')
+    const checkedType = check ? (authzDecorator(check, method.getName()) as AuthzCheckDecorator).resourceType : null
+    return !method.getDecorator('AuthzUnchecked')
+        && (!checkedType || checkedType === resourceType)
+        && carriedParameters(method).some(parameter => {
+            const type = parameter.getType().getNonNullableType()
+            const object = (type.isObject() || type.isIntersection()) && !type.isArray()
+            return object ? type.getProperty('tenantId') !== undefined : parameter.getName() === 'tenantId'
+        })
 }

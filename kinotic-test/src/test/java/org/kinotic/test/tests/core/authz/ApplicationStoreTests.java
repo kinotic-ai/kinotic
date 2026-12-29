@@ -447,7 +447,7 @@ public class ApplicationStoreTests extends KinoticTestBase {
                 .addFunction(new FunctionDefinition().setName("findReports"));
         ServiceDefinition charts = ownTypeService("ChartService", "chart", "report")
                 .addFunction(new FunctionDefinition().setName("createChart").addParameter("reportId", new StringC3Type()));
-        // and one of a catalog every tenant shares, declared under the application, with its prices
+        // and one of a catalog that belongs to the application, with its prices
         ServiceDefinition catalogs = ownTypeService("CatalogService", "catalog", AuthzConstants.APPLICATION_TYPE);
         ServiceDefinition prices = ownTypeService("PriceService", "price", "catalog");
         for (ServiceDefinition definition : List.of(reports, charts, catalogs, prices)) {
@@ -484,16 +484,21 @@ public class ApplicationStoreTests extends KinoticTestBase {
                       AuthzUtil.permissionName("report", AuthzConstants.CAN_READ) + " on " + AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, carol.getTenantId()));
         assertRefused(chartService, "findById", stranger, List.of("c-1"), AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, carol.getTenantId()));
 
-        // a type declared under the application is checked on the caller's tenant too, so a grant made on the tenant
-        // reaches it as one made on the application does
-        String readCatalogs = AuthzUtil.permissionName("catalog", AuthzConstants.CAN_READ) + " on ";
-        grantOnceDefined(appId, bob, "catalog.viewer", bobsTenant);
-        grantOnceDefined(appId, bob, "price.viewer", bobsTenant);
-        assertTrue(awaitUntil(() -> admitted(catalogService, "findById", viewer, List.of("k-1"))), "the tenant's grant never reached the catalog");
-        authorize(priceService, "findById", viewer, List.of("p-1"));
-        assertRefused(catalogService, "findById", stranger, List.of("k-1"), readCatalogs + AuthzNameUtil.object(AuthzConstants.TENANT_TYPE, carol.getTenantId()));
-        grantOnceDefined(appId, carol, "catalog.viewer", new Resource(AuthzConstants.APPLICATION_TYPE, appId));
-        assertTrue(awaitUntil(() -> admitted(catalogService, "findById", stranger, List.of("k-1"))), "the application's grant never reached the catalog");
+        // a type declared under the application is checked on the application, which a grant on a tenant never reaches
+        Resource everywhere = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
+        String onApplication = " on " + AuthzGraphUtil.authzApplication(TEST_ORG_ID, appId);
+        assertTrue(failure(() -> access.grant(appId, new Subject(SubjectType.USER, bob.getId()), "catalog.viewer", bobsTenant)).getMessage()
+                                                                                                                           .contains("cannot be granted on a tenant"));
+        // a role of the application's own that reads the catalog gives nothing of it when held on the tenant
+        String tenantRole = await(runAsOrganization(() -> access.saveRole(appId, bundling("Cataloguer", "catalog_can_read")))).id();
+        await(runAsOrganization(() -> access.grant(appId, new Subject(SubjectType.USER, bob.getId()), tenantRole, bobsTenant)));
+        assertRefused(catalogService, "findById", viewer, List.of("k-1"), AuthzUtil.permissionName("catalog", AuthzConstants.CAN_READ) + onApplication);
+        grantOnceDefined(appId, bob, "catalog.viewer", everywhere);
+        assertTrue(awaitUntil(() -> admitted(catalogService, "findById", viewer, List.of("k-1"))), "the application's grant never reached the catalog");
+        // the catalog's role is the catalog's alone, so its prices take one of their own
+        assertRefused(priceService, "findById", viewer, List.of("p-1"), AuthzUtil.permissionName("price", AuthzConstants.CAN_READ) + onApplication);
+        grantOnceDefined(appId, bob, "price.viewer", everywhere);
+        assertTrue(awaitUntil(() -> admitted(priceService, "findById", viewer, List.of("p-1"))), "the application's grant never reached the prices");
 
         await(runAsOrganization(() -> applicationService.deleteById(appId)));
     }
@@ -568,9 +573,8 @@ public class ApplicationStoreTests extends KinoticTestBase {
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
         Participant runtime = organizationMachine();
         grantRuntime(runtime, appId);
-        // a type in each place one is declared: in a tenant, in another of the application's types, in the application
-        for (List<String> type : List.of(List.of("report", AuthzConstants.TENANT_TYPE), List.of("chart", "report"),
-                                         List.of("catalog", AuthzConstants.APPLICATION_TYPE))) {
+        // a type held in a tenant, and one held in a resource that is
+        for (List<String> type : List.of(List.of("report", AuthzConstants.TENANT_TYPE), List.of("chart", "report"))) {
             ObjectC3Type value = new ObjectC3Type().setNamespace("com.acme.reports").setName(type.getFirst() + "Value");
             value.addProperty("id", new StringC3Type());
             // what a create of a type inside a report is made in
@@ -596,7 +600,7 @@ public class ApplicationStoreTests extends KinoticTestBase {
         String other = nowhereIdentity.getTenantId();
         String madeUp = "no-such-tenant-" + suffix();
         List<Executable> decisions = new ArrayList<>();
-        for (String type : List.of("report", "chart", "catalog")) {
+        for (String type : List.of("report", "chart")) {
             String service = zone + "~com.acme.reports." + type;
             grantOnceDefined(appId, everywhereIdentity, type + ".editor", new Resource(AuthzConstants.APPLICATION_TYPE, appId));
             grantOnceDefined(appId, ownTenantIdentity, type + ".editor", new Resource(AuthzConstants.TENANT_TYPE, own));
@@ -617,15 +621,13 @@ public class ApplicationStoreTests extends KinoticTestBase {
                 // a value the service could bind to a tenant the check never saw
                 decisions.add(() -> assertDecided(false, service, function, ownTenant, naming.apply(List.of(other))));
                 decisions.add(() -> assertDecided(false, service, function, ownTenant, naming.apply(Map.of("id", other))));
-                // an object alone may leave its tenant empty, which is the caller's own, or none at all for a type
-                // the application holds, which takes a role on the application
+                // an object alone may leave its tenant empty, which is then the caller's own
                 boolean object = function.endsWith("One");
-                boolean servedEmpty = object && !type.equals("catalog");
-                decisions.add(() -> assertDecided(servedEmpty, service, function, ownTenant, naming.apply("")));
+                decisions.add(() -> assertDecided(object, service, function, ownTenant, naming.apply("")));
                 decisions.add(() -> assertDecided(false, service, function, nowhere, naming.apply("")));
                 if (object) {
-                    decisions.add(() -> assertDecided(servedEmpty, service, function, ownTenant, List.of(Map.of("id", "x-1"))));
-                    decisions.add(() -> assertDecided(servedEmpty, service, function, ownTenant, List.of(new RawValue("{\"id\":\"x-1\",\"tenantId\":null}"))));
+                    decisions.add(() -> assertDecided(true, service, function, ownTenant, List.of(Map.of("id", "x-1"))));
+                    decisions.add(() -> assertDecided(true, service, function, ownTenant, List.of(new RawValue("{\"id\":\"x-1\",\"tenantId\":null}"))));
                     for (String first : List.of("null", "\"\"", "\"" + own + "\"")) {
                         decisions.add(() -> assertDecided(false, service, function, ownTenant,
                                                           List.of(new RawValue("{\"tenantId\":" + first + ",\"tenantId\":\"" + other + "\"}"))));
@@ -640,60 +642,89 @@ public class ApplicationStoreTests extends KinoticTestBase {
     }
 
     @Test
-    public void whatTheApplicationHoldsIsReadThroughARoleOnATenantAndWrittenThroughOneOnTheApplication() throws Exception {
-        String appId = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Shared types " + suffix(), "shared types", TenantManagement.SYSTEM))).getId();
+    public void whatBelongsToTheApplicationIsReachedThroughARoleOnTheApplicationAlone() throws Exception {
+        String appId = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Application data " + suffix(), "application data", TenantManagement.SYSTEM))).getId();
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
         Participant runtime = organizationMachine();
         grantRuntime(runtime, appId);
         FunctionDefinition generate = new FunctionDefinition().setName("generate").addParameter("id", new StringC3Type());
         generate.setDecorators(List.of(new AuthzCheckC3Decorator().setPermission("can_generate")));
-        FunctionDefinition findEverywhere = new FunctionDefinition().setName("findEverywhere");
-        findEverywhere.setDecorators(List.of(new AuthzCheckC3Decorator().setResourceType(AuthzConstants.APPLICATION_TYPE)));
-        ServiceDefinition catalogs = ownTypeService("catalog", "catalog", AuthzConstants.APPLICATION_TYPE).addFunction(findEverywhere);
-        // the application holds a type inside one it holds
+        // a type under the application, one inside it and one under nothing
+        ServiceDefinition catalogs = ownTypeService("catalog", "catalog", AuthzConstants.APPLICATION_TYPE)
+                .addFunction(new FunctionDefinition().setName("findAll"));
         ServiceDefinition prices = ownTypeService("price", "price", "catalog");
-        for (ServiceDefinition service : List.of(catalogs, prices)) {
-            service.addFunction(new FunctionDefinition().setName("findAll").addParameter("catalogId", new StringC3Type()))
-                   .addFunction(new FunctionDefinition().setName("createOne").addParameter("catalogId", new StringC3Type()))
-                   .addFunction(new FunctionDefinition().setName("saveOne").addParameter("id", new StringC3Type()))
+        ServiceDefinition notices = ownTypeService("notice", "notice", null);
+        for (ServiceDefinition service : List.of(catalogs, prices, notices)) {
+            service.addFunction(new FunctionDefinition().setName("saveOne").addParameter("id", new StringC3Type()))
                    .addFunction(new FunctionDefinition().setName("deleteById").addParameter("id", new StringC3Type()))
                    .addFunction(generate);
+            await(register(runtime, appId, zone, service));
         }
-        catalogs.addFunction(new FunctionDefinition().setName("findCatalogs"));
-        for (ServiceDefinition service : List.of(catalogs, prices)) {
-            await(runAs(runtime, () -> applicationServiceDirectory.register(new ServiceDirectoryEntry().setApplicationId(appId)
-                                                                                                       .setZone(zone)
-                                                                                                       .setVersion("1.0.0")
-                                                                                                       .setServiceDefinition(service))));
-        }
+        prices.addFunction(new FunctionDefinition().setName("createOne").addParameter("catalogId", new StringC3Type()));
+        await(register(runtime, appId, zone, prices));
         ApplicationParticipantIdentity everywhereIdentity = endUser(appId, null);
         ApplicationParticipantIdentity ownTenantIdentity = endUser(appId, null);
         Participant everywhere = applicationUser(appId, everywhereIdentity);
         Participant ownTenant = applicationUser(appId, ownTenantIdentity);
-        Participant nowhere = applicationUser(appId, endUser(appId, null));
         List<Executable> decisions = new ArrayList<>();
-        for (String type : List.of("catalog", "price")) {
+        for (String type : List.of("catalog", "price", "notice")) {
             String service = zone + "~com.acme.reports." + type;
             grantOnceDefined(appId, everywhereIdentity, type + ".admin", new Resource(AuthzConstants.APPLICATION_TYPE, appId));
-            grantOnceDefined(appId, ownTenantIdentity, type + ".admin", new Resource(AuthzConstants.TENANT_TYPE, ownTenantIdentity.getTenantId()));
-            assertTrue(awaitUntil(() -> admitted(service, "findById", everywhere, List.of("x-1")) && admitted(service, "findById", ownTenant, List.of("x-1"))),
-                       "the grants on " + type + " never reached their holders");
-            for (String function : List.of("findById", "findAll", "createOne", "saveOne", "deleteById", "generate")) {
+            // a role of the application's own is granted on a tenant whatever it bundles
+            String role = await(runAsOrganization(() -> access.saveRole(appId, bundling(type + " writer", type + "_can_delete", type + "_can_generate")))).id();
+            await(runAsOrganization(() -> access.grant(appId, new Subject(SubjectType.USER, ownTenantIdentity.getId()), role,
+                                                       new Resource(AuthzConstants.TENANT_TYPE, ownTenantIdentity.getTenantId()))));
+            assertTrue(awaitUntil(() -> admitted(service, "findById", everywhere, List.of("x-1"))), "the grant on " + type + " never reached its holder");
+            for (String function : List.of("findById", "saveOne", "deleteById", "generate")) {
                 decisions.add(() -> assertDecided(true, service, function, everywhere, List.of("x-1")));
-                decisions.add(() -> assertDecided(function.startsWith("find"), service, function, ownTenant, List.of("x-1")));
-                decisions.add(() -> assertDecided(false, service, function, nowhere, List.of("x-1")));
+                decisions.add(() -> assertDecided(false, service, function, ownTenant, List.of("x-1")));
             }
         }
-        String catalogService = zone + "~com.acme.reports.catalog";
-        decisions.add(() -> assertDecided(true, catalogService, "findCatalogs", ownTenant, List.of()));
-        decisions.add(() -> assertDecided(false, catalogService, "findCatalogs", nowhere, List.of()));
-        // a function declaring the application is checked on it, a read too
-        decisions.add(() -> assertDecided(true, catalogService, "findEverywhere", everywhere, List.of()));
-        decisions.add(() -> assertDecided(false, catalogService, "findEverywhere", ownTenant, List.of()));
+        decisions.add(() -> assertDecided(true, zone + "~com.acme.reports.catalog", "findAll", everywhere, List.of()));
+        decisions.add(() -> assertDecided(false, zone + "~com.acme.reports.catalog", "findAll", ownTenant, List.of()));
+        decisions.add(() -> assertDecided(true, zone + "~com.acme.reports.price", "createOne", everywhere, List.of("c-1")));
+        decisions.add(() -> assertDecided(false, zone + "~com.acme.reports.price", "createOne", ownTenant, List.of("c-1")));
 
         assertAll(decisions);
 
         await(runAsOrganization(() -> applicationService.deleteById(appId)));
+    }
+
+    @Test
+    public void aServiceTakingATenantForWhatBelongsToTheApplicationIsNotRegistered() throws Exception {
+        String appId = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Mistaken tenant " + suffix(), "mistaken tenant", TenantManagement.SYSTEM))).getId();
+        String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
+        Participant runtime = organizationMachine();
+        grantRuntime(runtime, appId);
+        ObjectC3Type value = new ObjectC3Type().setNamespace("com.acme.reports").setName("Value");
+        value.addProperty("id", new StringC3Type());
+        value.addProperty("tenantId", new StringC3Type());
+        FunctionDefinition named = new FunctionDefinition().setName("findForTenant").addParameter("id", new StringC3Type()).addParameter("tenantId", new StringC3Type());
+        FunctionDefinition carried = new FunctionDefinition().setName("saveOne").addParameter("value", value);
+        await(register(runtime, appId, zone, ownTypeService("catalog", "catalog", AuthzConstants.APPLICATION_TYPE)));
+
+        for (FunctionDefinition function : List.of(named, carried)) {
+            for (List<String> type : List.of(List.of("price", "catalog"), List.of("offer", AuthzConstants.APPLICATION_TYPE))) {
+                Throwable refused = assertThrows(ExecutionException.class,
+                                                 () -> await(register(runtime, appId, zone, ownTypeService(type.getFirst(), type.getFirst(), type.getLast()).addFunction(function)))).getCause();
+                assertTrue(refused.getMessage().contains(function.getName() + " on com.acme.reports." + type.getFirst() + " takes a tenantId"), refused.getMessage());
+            }
+            // the same function is what a type inside a tenant takes
+            await(register(runtime, appId, zone, ownTypeService("report", "report", AuthzConstants.TENANT_TYPE).addFunction(function)));
+        }
+        // a type moves out of the tenant while a contract still naming one is stored, and that one follows
+        await(register(runtime, appId, zone, ownTypeService("chart", "chart", "report").addFunction(carried)));
+        await(register(runtime, appId, zone, ownTypeService("report", "report", AuthzConstants.APPLICATION_TYPE)));
+        await(register(runtime, appId, zone, ownTypeService("chart", "chart", "report")));
+
+        await(runAsOrganization(() -> applicationService.deleteById(appId)));
+    }
+
+    private Future<Void> register(Participant runtime, String applicationId, String zone, ServiceDefinition service) {
+        return runAs(runtime, () -> applicationServiceDirectory.register(new ServiceDirectoryEntry().setApplicationId(applicationId)
+                                                                                                    .setZone(zone)
+                                                                                                    .setVersion("1.0.0")
+                                                                                                    .setServiceDefinition(service)));
     }
 
     private void assertDecided(boolean served, String service, String function, Participant caller, List<Object> arguments) throws Exception {
@@ -1067,6 +1098,11 @@ public class ApplicationStoreTests extends KinoticTestBase {
         return new DefaultApplicationParticipant(identity.getId(), TEST_ORG_ID, applicationId, identity.getTenantId(),
                                                  Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_USER),
                                                  List.of("USER"));
+    }
+
+    // a role of the application's own holding the given permissions
+    private static RoleDefinition bundling(String name, String... permissions) {
+        return new RoleDefinition(null, name + " " + suffix(), null, false, null, null, Set.of(permissions), Map.of(), false);
     }
 
     private Throwable failure(java.util.function.Supplier<Future<?>> call) {
