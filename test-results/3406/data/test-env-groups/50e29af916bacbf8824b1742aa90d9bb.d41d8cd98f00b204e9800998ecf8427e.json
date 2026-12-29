@@ -1,0 +1,1 @@
+{"id":"50e29af916bacbf8824b1742aa90d9bb.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.SystemJobServiceTests.theJobRunRetentionSweepDeletesRunsThatEndedLongAgoWithTheirTaskRecords","name":"theJobRunRetentionSweepDeletesRunsThatEndedLongAgoWithTheirTaskRecords()","status":"passed","testResultsByEnv":{"default":"a06ad8df4d04fcd3dbc8d85f8d133e44"}}

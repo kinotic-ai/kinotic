@@ -1,0 +1,1 @@
+{"id":"25a706b02e8ff01ef07def52ff4e974b.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.sql.CompositeTypeTest.whenInsertUnionLiteral_thenVariantStoredAndSwitchable","name":"whenInsertUnionLiteral_thenVariantStoredAndSwitchable()","status":"passed","testResultsByEnv":{"default":"46522650c5fe4de1f2f92e0cf8b4a8a1"}}
