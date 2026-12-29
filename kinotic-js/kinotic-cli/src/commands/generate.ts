@@ -35,14 +35,16 @@ export class Generate extends Command {
 
         const kinoticProjectConfig = await loadKinoticProjectConfig()
 
+        const serviceGenerationService = new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
+        serviceGenerationService.checkAuthz(kinoticProjectConfig)
+
         const codeGenerationService = new EntityCodeGenerationService(kinoticProjectConfig.applicationId,
                                                                       kinoticProjectConfig.fileExtensionForImports,
                                                                       this)
 
         await codeGenerationService.generateAllEntities(kinoticProjectConfig, flags.verbose, undefined, flags.force)
 
-        await new ServiceDefinitionGenerationService(kinoticProjectConfig.applicationId, this, flags.requireAuthz)
-            .generateAll(kinoticProjectConfig, flags.verbose)
+        await serviceGenerationService.generateAll(kinoticProjectConfig, flags.verbose)
 
         this.log(`Code Generation Complete For application: ${kinoticProjectConfig.applicationId}`)
     }
