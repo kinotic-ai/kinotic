@@ -47,12 +47,13 @@
 
       <!-- which ads brought the founders, and how far each ad's organizations got -->
       <DashboardSection :icon="Megaphone" :tint="TINTS.orange" title="By campaign"
-                        description="The organizations whose founders first came to the website through each ad, from its UTM tags.">
+                        description="The organizations whose founders first came to the website through each ad, and how many deployed an app of their own.">
         <table class="w-full text-sm">
           <thead class="text-left text-xs text-muted-color">
             <tr>
               <th class="px-5 py-2 font-medium">Ad</th>
               <th class="px-3 py-2 text-right font-medium">Sign-ups</th>
+              <th class="px-3 py-2 text-right font-medium">Deployed</th>
               <th class="px-3 py-2 text-right font-medium">App</th>
               <th class="px-3 py-2 text-right font-medium">Project</th>
               <th class="px-3 py-2 text-right font-medium">Kin build</th>
@@ -64,6 +65,7 @@
             <tr v-for="ad in summary?.funnelByCampaign ?? []" :key="adLabel(ad)">
               <td class="px-5 py-2.5 text-surface-700 dark:text-surface-200">{{ adLabel(ad) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums font-medium text-surface-950 dark:text-surface-0">{{ ad.funnel.organizationCount }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums font-medium text-surface-950 dark:text-surface-0">{{ ad.funnel.deployedCount }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.withApplicationCount, ad.funnel) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.withProjectCount, ad.funnel) }}</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.builtWithKinCount, ad.funnel) }}</td>
@@ -71,7 +73,7 @@
               <td class="px-5 py-2.5 text-right tabular-nums">{{ percentOf(ad.funnel.activeLast7DaysCount, ad.funnel) }}</td>
             </tr>
             <tr v-if="(summary?.funnelByCampaign ?? []).length === 0">
-              <td colspan="7" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
+              <td colspan="8" class="py-6 text-center text-muted-color">No sign-ups recorded yet</td>
             </tr>
           </tbody>
         </table>

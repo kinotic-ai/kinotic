@@ -17,10 +17,11 @@ import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
+import org.kinotic.management.api.config.MetaProperties;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.managementserver.api.config.ManagementServerProperties;
-import org.kinotic.managementserver.api.config.MetaConversionsProperties;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
@@ -29,8 +30,8 @@ import java.util.Date;
 
 /**
  * Tells Meta's Conversions API how a new organization's founder came to build on Kinotic, while the system's
- * {@link FeatureFlag#KINOTIC_CLOUD} flag is on, {@code kinotic.managementServer.metaConversions.*} names a dataset and
- * its access token, and {@link MetaConversionPolicy} allows it for the visitor who signed up: a {@code Lead} event when
+ * {@link FeatureFlag#KINOTIC_CLOUD} flag is on, {@code kinotic.managementServer.metaConversions.datasetId} and
+ * {@code kinotic.managementApi.meta.accessToken} are set, and {@link MetaConversionPolicy} allows it for the visitor who signed up: a {@code Lead} event when
  * the organization is created, and a {@code CompleteRegistration} event at the organization's first push of its own code
  * to one of its projects' repositories, the push that starts its first deployment. The push of the starter template a
  * new repository is initialized with is not one. Both events carry the time, a portal page, the
@@ -53,6 +54,7 @@ public class MetaConversionsReporter {
     private static final int MAX_USER_AGENT_LENGTH = 1_000;
 
     private final ManagementServerProperties properties;
+    private final KinoticManagementApiProperties managementApiProperties;
     private final KinoticDomainProperties domainProperties;
     private final FeatureFlagService featureFlagService;
     private final MetaSignUpAttributionRepository attributionRepository;
@@ -198,10 +200,10 @@ public class MetaConversionsReporter {
     }
 
     private void send(JsonObject payload) {
-        MetaConversionsProperties meta = properties.getMetaConversions();
+        MetaProperties meta = managementApiProperties.getManagementApi().getMeta();
         String eventName = payload.getJsonArray("data").getJsonObject(0).getString("event_name");
         // the URL carries the access token, so it is never logged
-        String url = "https://graph.facebook.com/" + encode(meta.getApiVersion()) + "/" + encode(meta.getDatasetId())
+        String url = "https://graph.facebook.com/" + encode(meta.getApiVersion()) + "/" + encode(properties.getMetaConversions().getDatasetId())
                      + "/events?access_token=" + encode(meta.getAccessToken());
         // A JSON body goes out in one end(Buffer), as TurnstileVerifier's does, so the OpenTelemetry agent cannot
         // race the event loop writing the headers
@@ -221,8 +223,8 @@ public class MetaConversionsReporter {
     }
 
     private boolean isConfigured() {
-        MetaConversionsProperties meta = properties.getMetaConversions();
-        return notBlank(meta.getDatasetId()) && notBlank(meta.getAccessToken()) && notBlank(meta.getApiVersion());
+        MetaProperties meta = managementApiProperties.getManagementApi().getMeta();
+        return notBlank(properties.getMetaConversions().getDatasetId()) && notBlank(meta.getAccessToken()) && notBlank(meta.getApiVersion());
     }
 
     // only the error's message, type and code, which carry no token

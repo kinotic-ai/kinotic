@@ -16,7 +16,8 @@ import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Tasks;
-import org.kinotic.system.api.config.KinoticSystemApiProperties;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
+import org.kinotic.management.api.config.MetaProperties;
 import org.kinotic.system.api.model.MetaAd;
 import org.kinotic.system.api.model.OrganizationActivity;
 import org.kinotic.system.internal.api.repositories.MetaAdRepository;
@@ -34,7 +35,7 @@ import java.util.regex.Pattern;
  * The hourly lookup of the ads that brought founders to Kinotic as a system job. A run asks Meta for the name, ad set
  * and campaign of each ad an {@link OrganizationActivity} names by id and keeps them as a {@link MetaAd}, once per ad.
  * An id Meta knows no ad by is logged and asked for again on the next run. A run asks nothing while
- * {@code kinotic.systemApi.metaAds.accessToken} is unset, and fails when Meta refuses the token or cannot be reached.
+ * {@code kinotic.managementApi.meta.accessToken} is unset, and fails when Meta refuses the token or cannot be reached.
  * An operator can run it ahead of the schedule.
  */
 @Slf4j
@@ -43,7 +44,6 @@ import java.util.regex.Pattern;
 public class MetaAdLookupJob {
 
     private static final String API_HOST = "graph.facebook.com";
-    private static final String API_VERSION = "v27.0";
     private static final String AD_FIELDS = "name,adset{name},campaign{id,name}";
     // Meta's code for an id that names nothing the token can read, or an object without the fields of an ad
     private static final int INVALID_PARAMETER = 100;
@@ -52,7 +52,7 @@ public class MetaAdLookupJob {
     // the id comes from the link a visitor followed, which anyone can write, and becomes a path of the request
     private static final Pattern AD_ID = Pattern.compile("[0-9]{1,30}");
 
-    private final KinoticSystemApiProperties properties;
+    private final KinoticManagementApiProperties properties;
     private final OrganizationActivityRepository activityRepository;
     private final MetaAdRepository adRepository;
     private final Vertx vertx;
@@ -82,15 +82,15 @@ public class MetaAdLookupJob {
 
     /** Completes with the number of ads found. */
     private Future<Long> lookUp() {
-        String accessToken = properties.getSystemApi().getMetaAds().getAccessToken();
-        if (accessToken == null || accessToken.isBlank()) {
+        MetaProperties meta = properties.getManagementApi().getMeta();
+        if (meta.getAccessToken() == null || meta.getAccessToken().isBlank()) {
             return Future.succeededFuture(0L);
         }
         AtomicLong found = new AtomicLong();
         return findUnknownAdIds().compose(adIds -> {
             Future<Void> lookups = Future.succeededFuture();
             for (String adId : adIds) {
-                lookups = lookups.compose(v -> lookUp(adId, accessToken, found));
+                lookups = lookups.compose(v -> lookUp(adId, meta, found));
             }
             return lookups;
         }).map(v -> found.get());
@@ -116,11 +116,11 @@ public class MetaAdLookupJob {
                            }));
     }
 
-    private Future<Void> lookUp(String adId, String accessToken, AtomicLong found) {
-        return webClient.get("/" + API_VERSION + "/" + adId)
+    private Future<Void> lookUp(String adId, MetaProperties meta, AtomicLong found) {
+        return webClient.get("/" + meta.getApiVersion() + "/" + adId)
                         .addQueryParam("fields", AD_FIELDS)
                         .timeout(REQUEST_TIMEOUT_MS)
-                        .bearerTokenAuthentication(accessToken)
+                        .bearerTokenAuthentication(meta.getAccessToken())
                         .send()
                         .compose(response -> {
                             Future<Void> ret;
