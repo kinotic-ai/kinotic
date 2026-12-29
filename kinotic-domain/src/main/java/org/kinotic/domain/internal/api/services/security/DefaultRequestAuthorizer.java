@@ -84,9 +84,8 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  *       tenants.</li>
  *   <li>A resource of a type an application's own services declare is checked on the caller's tenant, or on the
  *       application for a caller in no tenant: the caller must hold the permission there, and the service
- *       decides which of the type's resources belong to that tenant. A function naming no resource of the type and
- *       naming a tenant is checked on the tenant it names, and a create whose argument leaves that tenant blank on
- *       the caller's own.</li>
+ *       decides which of the type's resources belong to that tenant. A request naming a tenant is checked on the
+ *       tenant it names, whatever else it names.</li>
  * </ul>
  * A refusal is answered "Not authorized", followed by its reason when {@code kinotic.debug} is on.
  */
@@ -315,11 +314,15 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         return ret;
     }
 
-    // Where each parameter reference of the check's id is read from, resolved once per contract rather than per
+    // Where each parameter reference of the check's id and of the tenant it names is read from, resolved once per contract rather than per
     // request; a reference to the caller's scope names no parameter
     private static List<ParameterReference> referencesOf(AuthzCheckC3Decorator check, List<String> parameters, String function) {
         List<ParameterReference> ret = new ArrayList<>();
-        for (String reference : AuthzUtil.templateReferences(check.getResourceId())) {
+        List<String> named = new ArrayList<>(AuthzUtil.templateReferences(check.getResourceId()));
+        if (check.getTenantId() != null) {
+            named.addAll(AuthzUtil.templateReferences(check.getTenantId()));
+        }
+        for (String reference : named) {
             String parameter = AuthzUtil.referencedParameter(reference);
             if (parameter != null) {
                 int position = parameters.indexOf(parameter);
@@ -391,7 +394,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         try {
             requireWithinTenant(participant, check, permission.getPermission());
             requireWithinCeiling(participant, check.getPermissionResource(), permission.getPermission());
-            Resource checked = checkedOn(check, scope, call.store());
+            Resource checked = checkedOn(call);
             String resourceId = authzIdOf(checked.type(), resolve(checked.id(), call), scope);
             if (!AuthzNameUtil.isObjectId(resourceId)) {
                 throw securityExceptions.notAuthorized("The request names the {} '{}', which names no resource", checked.type(), resourceId);
@@ -481,9 +484,38 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // The resource the check is made on: the one it declares, or, for a resource of an application's own type, the
     // caller's tenant, which carries every type of its application and where the caller holds the type's permissions
     // through its grants; either way a scope level is then the caller's own, as scopeLevelOf decides
-    private Resource checkedOn(AuthzCheckC3Decorator check, ParticipantScope scope, String store) {
-        Resource declared = new Resource(check.getResourceType(), check.getResourceId());
-        return scopeLevelOf(AuthzStoreService.places(store, declared.type()) ? declared : SCOPE_LEVELS.getFirst(), scope);
+    private Resource checkedOn(CheckedCall call) {
+        AuthzCheckC3Decorator check = call.spec().check();
+        Resource ret = check.getTenantId() == null || AuthzStoreService.places(call.store(), check.getPermissionResource())
+                ? null
+                : tenantNamed(call);
+        if (ret == null) {
+            Resource declared = new Resource(check.getResourceType(), check.getResourceId());
+            ret = scopeLevelOf(AuthzStoreService.places(call.store(), declared.type()) ? declared : SCOPE_LEVELS.getFirst(),
+                               call.participant().getScope());
+        }
+        return ret;
+    }
+
+    /**
+     * The tenant a request for a resource of an application's own type names, or null for one naming none, which is
+     * checked as a function taking no tenant is. An object may leave its tenant empty; a parameter of its own may
+     * not, and neither may an object that is all a listing is confined by, since the service may read an empty one
+     * as every tenant. Those are answered the empty reference, which its resolution refuses.
+     */
+    private Resource tenantNamed(CheckedCall call) {
+        AuthzCheckC3Decorator check = call.spec().check();
+        ParameterReference reference = call.spec().reference(AuthzUtil.templateReferences(check.getTenantId()).getFirst());
+        String tenantId = call.arguments().apply(reference);
+        Resource ret = new Resource(AuthzConstants.TENANT_TYPE, check.getTenantId());
+        if ((tenantId == null || tenantId.isEmpty()) && !reference.path().isEmpty()) {
+            if (!AuthzConstants.TENANT_TYPE.equals(check.getResourceType())) {
+                ret = null;
+            } else if (call.spec().create() && call.participant().getScope().tenantId() != null) {
+                ret = SCOPE_LEVELS.getFirst();
+            }
+        }
+        return ret;
     }
 
     /**
@@ -524,27 +556,12 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
             String value = parameter == null
                     ? scopeValue(reference, call.participant().getScope())
                     : call.arguments().apply(parameter);
-            if (createsInCallersTenant(call, parameter, value)) {
-                value = call.participant().getScope().tenantId();
-            }
             if (value == null || value.isEmpty()) {
                 throw securityExceptions.notAuthorized("The request names no {}, which its check needs", reference);
             }
             ret = ret.replace("{" + reference + "}", value);
         }
         return ret;
-    }
-
-    // Whether a create of an application's own type leaves blank the tenant its argument has a property for, which
-    // makes it a create in the caller's own. Only an empty string is blank: a value of any other shape reads as null
-    // here and is refused, since the service may bind it to a tenant this check never saw
-    private static boolean createsInCallersTenant(CheckedCall call, ParameterReference parameter, String value) {
-        AuthzCheckC3Decorator check = call.spec().check();
-        return call.spec().create()
-                && AuthzConstants.TENANT_TYPE.equals(check.getResourceType())
-                && !AuthzStoreService.places(call.store(), check.getPermissionResource())
-                && parameter != null && !parameter.path().isEmpty()
-                && value != null && value.isEmpty();
     }
 
     private String scopeValue(String reference, ParticipantScope scope) {
@@ -561,8 +578,10 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
      * stops once it has read the parameter: the element at the parameter's position, and the objects the path
      * descends into.
      *
-     * @throws AuthorizationException when the body is not a positional JSON body, or an object the path descends
-     *                                into names a property twice
+     * @return the scalar, or null when the request leaves it out or null
+     * @throws AuthorizationException when the body is not a positional JSON body, an object the path descends into
+     *                                names a property twice, or a value of another shape is in the scalar's place
+     *                                or an object's
      */
     private String located(String contentType, byte[] body, ParameterReference reference) {
         if (body == null || body.length == 0) {
@@ -577,20 +596,32 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         try (JsonParser parser = jsonMapper.reader().with(StreamReadFeature.STRICT_DUPLICATE_DETECTION).createParser(body)) {
             boolean found = parser.nextToken() == JsonToken.START_ARRAY && element(parser, reference.position());
             List<String> path = reference.path();
-            for (int i = 0; found && i < path.size(); i++) {
-                found = parser.currentToken() == JsonToken.START_OBJECT && field(parser, path.get(i));
+            int entered = 0;
+            while (found && entered < path.size() && parser.currentToken() != JsonToken.VALUE_NULL) {
+                requireShape(parser.currentToken() == JsonToken.START_OBJECT, reference);
+                found = field(parser, path.get(entered));
+                entered++;
             }
-            ret = found && parser.currentToken() != null && parser.currentToken().isScalarValue()
-                    ? parser.getValueAsString()
-                    : null;
-            if (ret != null) {
-                finish(parser, path.size());
+            if (found) {
+                requireShape(parser.currentToken().isScalarValue(), reference);
+                ret = parser.currentToken() == JsonToken.VALUE_NULL ? null : parser.getValueAsString();
+                finish(parser, entered);
+            } else {
+                ret = null;
             }
         } catch (JacksonException e) {
             // a malformed body and one past the parser's limits on length and nesting are refused alike
             throw securityExceptions.notAuthorized("The request's body cannot be read for its check: {}", e.getOriginalMessage());
         }
         return ret;
+    }
+
+    // A service may bind a value of an unexpected shape to an id the check never saw, so it is refused rather than
+    // read as one left out
+    private void requireShape(boolean expected, ParameterReference reference) {
+        if (!expected) {
+            throw securityExceptions.notAuthorized("The request's {} is no value an id can be read from", reference.text());
+        }
     }
 
     // Reads past the end of the given number of objects the parser is inside, the innermost first
@@ -608,12 +639,14 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     }
 
     // The scalar at a parameter, or at a property path inside it, of a tool call's arguments
-    private static String named(ObjectNode arguments, ParameterReference reference) {
+    private String named(ObjectNode arguments, ParameterReference reference) {
         JsonNode node = arguments.get(reference.parameter());
-        for (int i = 0; node != null && i < reference.path().size(); i++) {
-            node = node.isObject() ? node.get(reference.path().get(i)) : null;
+        for (int i = 0; node != null && !node.isNull() && i < reference.path().size(); i++) {
+            requireShape(node.isObject(), reference);
+            node = node.get(reference.path().get(i));
         }
-        return node != null && node.isValueNode() && !node.isNull() ? node.asString() : null;
+        requireShape(node == null || node.isValueNode(), reference);
+        return node == null || node.isNull() ? null : node.asString();
     }
 
     // Leaves the parser on the value of the named field of the object it has just entered, false when there is none

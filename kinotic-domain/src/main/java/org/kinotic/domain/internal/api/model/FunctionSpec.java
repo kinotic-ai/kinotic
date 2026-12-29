@@ -11,7 +11,7 @@ import java.util.List;
  * request, the resolver deciding it with the parameters the resolver reads.
  *
  * @param check             the function's check, or null for a function marked unchecked
- * @param references        the parameter references the check's id template makes
+ * @param references        the parameter references the templates of the check's id and tenant make
  * @param resolver          the resolver deciding the permission; null for a check naming its permission, and for
  *                          one naming a resolver this node does not have
  * @param resolverArguments the parameters the resolver reads, in the order it reads them
@@ -27,7 +27,7 @@ public record FunctionSpec(AuthzCheckC3Decorator check,
     public static final FunctionSpec UNCHECKED = new FunctionSpec(null, List.of(), null, List.of(), false);
 
     /**
-     * @param text a reference of the check's id template, as the template writes it
+     * @param text a reference of one of the check's templates, as the template writes it
      * @return the parameter reference it is, or null for a reference to the caller's scope
      */
     public ParameterReference reference(String text) {

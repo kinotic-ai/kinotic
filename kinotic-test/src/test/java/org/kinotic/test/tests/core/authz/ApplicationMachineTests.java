@@ -297,6 +297,8 @@ public class ApplicationMachineTests extends KinoticTestBase {
         // in no tenant itself, the machine reaches each of the application's that a function names
         assertTrue(awaitUntil(() -> admitted(reports, "findReportsForTenant", viewer, List.of(tenantId))), "the viewer never reached the tenant");
         assertRefused(reports, "findReportsForTenant", viewer, List.of("no-such-tenant"), readReports);
+        authorize(reports, "findForTenant", viewer, List.of("r-1", tenantId));
+        assertRefused(reports, "findForTenant", viewer, List.of("r-1", "no-such-tenant"), readReports);
         assertRefused(reports, "findReportsForTenant", unprivileged, List.of(tenantId), readReports);
         assertRefused(invoices, "findById", viewer, List.of("i-1"), AuthzUtil.permissionName("invoice", AuthzConstants.CAN_READ));
 
@@ -383,6 +385,7 @@ public class ApplicationMachineTests extends KinoticTestBase {
         definition.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(AuthzConstants.TENANT_TYPE)));
         definition.addFunction(new FunctionDefinition().setName("findById").addParameter("id", new StringC3Type()))
                   .addFunction(new FunctionDefinition().setName("findReportsForTenant").addParameter("tenantId", new StringC3Type()))
+                  .addFunction(new FunctionDefinition().setName("findForTenant").addParameter("id", new StringC3Type()).addParameter("tenantId", new StringC3Type()))
                   .addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate")).addParameter("id", new StringC3Type()))
                   .addFunction(function("ping", new AuthzCheckC3Decorator().setUnchecked(true)));
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, applicationId);

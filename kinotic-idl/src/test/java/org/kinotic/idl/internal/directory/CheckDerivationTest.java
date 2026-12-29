@@ -80,6 +80,23 @@ public class CheckDerivationTest {
     }
 
     @Test
+    public void aCheckRecordsTheTenantItsFunctionTakes() {
+        ServiceDefinition service = schemaService.deriveChecks(reports(
+                function("findById", null, "reportId", "tenantId"),
+                function("findReports", null),
+                function("archive", new AuthzCheckC3Decorator().setPermission("can_archive"), "reportId", "tenantId"),
+                function("audit", new AuthzCheckC3Decorator().setPermission("can_audit").setResourceType("tenant").setResourceId("{@tenantId}"), "tenantId")));
+
+        assertEquals("report:{reportId}", at(check(service, "findById")));
+        assertEquals("{tenantId}", check(service, "findById").getTenantId());
+        assertNull(check(service, "findReports").getTenantId());
+        assertEquals("{tenantId}", check(service, "archive").getTenantId());
+        // a function declaring the tenant it is checked on is checked on that one
+        assertEquals("tenant:{@tenantId}", at(check(service, "audit")));
+        assertNull(check(service, "audit").getTenantId());
+    }
+
+    @Test
     public void aDefinitionNamingAPermissionResolverIsRefused() {
         AuthzCheckC3Decorator resolved = new AuthzCheckC3Decorator().setPermissionResolver("test_statement");
 

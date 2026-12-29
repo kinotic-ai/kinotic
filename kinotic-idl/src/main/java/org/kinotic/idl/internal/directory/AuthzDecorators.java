@@ -301,6 +301,7 @@ final class AuthzDecorators {
             ret = new AuthzCheckC3Decorator()
                     .setResourceType(checked.resourceType())
                     .setResourceId(checked.resourceId())
+                    .setTenantId(tenantIdOf(resource, declared, parameters, conversionContext))
                     .setPermissionResource(checked.permissionResource())
                     .setPermission(permission)
                     .setImplies(implies)
@@ -375,6 +376,17 @@ final class AuthzDecorators {
                                                     + " is not a lowercase identifier");
         }
         return ret;
+    }
+
+    // The tenant the parameters name; a function declaring a resource of another type is checked on that one alone
+    private static String tenantIdOf(AuthzResourceC3Decorator resource,
+                                     AuthzCheckC3Decorator declared,
+                                     List<ParameterDefinition> parameters,
+                                     ConversionContext conversionContext) {
+        String declaredType = declared == null ? null : present(declared.getResourceType());
+        return declaredType == null || declaredType.equals(resource.getResourceType())
+                ? namedId(AuthzConstants.TENANT_TYPE, parameters, conversionContext)
+                : null;
     }
 
     // A permission becomes the relation <type>_<permission> of the model, whose name the engine caps
@@ -505,6 +517,18 @@ final class AuthzDecorators {
      * the caller's own scope for a type the scope carries, else the system's fixed id for the system.
      */
     private static String typedId(String resourceType, List<ParameterDefinition> parameters, ConversionContext conversionContext) {
+        String ret = namedId(resourceType, parameters, conversionContext);
+        if (ret == null && SCOPED_PARENTS.contains(resourceType)) {
+            ret = "{" + AuthzConstants.SCOPE_REFERENCE_PREFIX + camelCase(resourceType) + "Id}";
+        }
+        if (ret == null && AuthzConstants.SYSTEM_TYPE.equals(resourceType)) {
+            ret = AuthzConstants.SYSTEM_OBJECT_ID;
+        }
+        return ret;
+    }
+
+    // The id parameter named <type>Id, else that property of the first object parameter that has it, else null
+    private static String namedId(String resourceType, List<ParameterDefinition> parameters, ConversionContext conversionContext) {
         String idName = camelCase(resourceType) + "Id";
         String ret = null;
         for (ParameterDefinition parameter : parameters) {
@@ -513,16 +537,7 @@ final class AuthzDecorators {
                 break;
             }
         }
-        if (ret == null) {
-            ret = propertyReference(parameters, idName, conversionContext);
-        }
-        if (ret == null && SCOPED_PARENTS.contains(resourceType)) {
-            ret = "{" + AuthzConstants.SCOPE_REFERENCE_PREFIX + idName + "}";
-        }
-        if (ret == null && AuthzConstants.SYSTEM_TYPE.equals(resourceType)) {
-            ret = AuthzConstants.SYSTEM_OBJECT_ID;
-        }
-        return ret;
+        return ret == null ? propertyReference(parameters, idName, conversionContext) : ret;
     }
 
     // A parameter an id can be: a string, or one a runtime's definition leaves untyped
