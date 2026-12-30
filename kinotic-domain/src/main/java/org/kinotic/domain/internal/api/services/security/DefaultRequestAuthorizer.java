@@ -476,11 +476,6 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // holds it by its name, which the check asks for
     private Future<Void> checkServiceType(CheckedCall call, AuthzPermissionChoice permission, ServiceType type) {
         if (type.ofTenant()) {
-            // a contract stored before its type moved into the tenant may still take one
-            if (call.spec().takesTenant()) {
-                throw securityExceptions.notAuthorized("The function takes a tenant, but {} is checked in the caller's own",
-                                                       call.spec().check().getPermissionResource());
-            }
             requireOwnTenant(call);
         }
         Resource checked = scopeLevelOf(type.ofTenant() ? CALLERS_TENANT : CALLERS_APPLICATION, call.participant().getScope());
@@ -494,6 +489,12 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // A service working in the caller's tenant may keep what an object says its tenant is, so an object of another
     // tenant is refused; one left empty is the service's to fill
     private void requireOwnTenant(CheckedCall call) {
+        // the directory refuses a function that takes a tenant, but may hold a contract stored before it did, or before
+        // its type moved into the tenant
+        if (call.spec().takesTenant()) {
+            throw securityExceptions.notAuthorized("The function takes a tenant, but {} is checked in the caller's own",
+                                                   call.spec().check().getPermissionResource());
+        }
         String own = call.participant().getScope().tenantId();
         for (String tenant : call.tenants().get()) {
             if (!tenant.equals(own)) {

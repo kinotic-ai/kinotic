@@ -420,6 +420,26 @@ class DefaultRequestAuthorizerTest {
     }
 
     @Test
+    void aStoredContractTakingATenantBesideAnEntityIsRefusedWithoutTheEngine() {
+        // the directory refuses to register this one, and may hold it from before it did
+        String exports = "app.acme.crm~org.acme.crm.ExportService";
+        ServiceDefinition service = new ServiceDefinition().setNamespace("org.acme.crm").setName("ExportService");
+        service.addFunction(function("findExport", check("entity_definition", "{entityDefinitionId}", "entity_definition", "can_read", false),
+                                     "entityDefinitionId", "tenantId"));
+        when(directory.findEntry(exports)).thenReturn(Future.succeededFuture(new ServiceDirectoryEntry().setId(exports).setServiceDefinition(service)));
+
+        for (String tenant : List.of("t1", "t2")) {
+            ExecutionException failure = assertThrows(ExecutionException.class,
+                                                      () -> authorizer.authorize(CRI.create("srv://" + exports + "/findExport#1.0.0"), bob("t1"),
+                                                                                 EventConstants.CONTENT_TYPE_JSON,
+                                                                                 bytes("[\"acme.crm.person\",\"" + tenant + "\"]"))
+                                                                      .toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS));
+            assertTrue(assertInstanceOf(AuthorizationException.class, failure.getCause()).getMessage().contains("takes a tenant"));
+        }
+        verify(accessChecks, never()).check(any(), any(), any(), any());
+    }
+
+    @Test
     void aPermissionOfAnApplicationsOwnServiceIsAskedByItsNameOnTheCallersTenant() throws Exception {
         when(accessChecks.checkServicePermission(eq("acme.crm"), any(), any(), any(), any(), any())).thenReturn(Future.succeededFuture(true));
 
