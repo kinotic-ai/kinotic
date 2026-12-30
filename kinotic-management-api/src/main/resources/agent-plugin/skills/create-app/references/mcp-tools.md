@@ -704,8 +704,8 @@ as for the other services; their arguments are in **Every tool's arguments** abo
 | `Alert Service Acknowledge` | `null`; marks the alert as seen, idempotently |
 
 `types` is always sent, and `[]` means every type: `VULNERABILITY` (an advisory affects a
-package of the project's SBOM) or `MICROSERVICE_FAILING` (a microservice's deployment failed or
-its VM keeps exiting).
+package of the project's SBOM) or `MICROSERVICE_FAILING` (a microservice failed, keeps
+ending, or waits for room).
 
 An alert has `id`, `type`, `organizationId`, `applicationId`, `projectId`, `created` and
 `acknowledged`. A `MICROSERVICE_FAILING` alert has the microservice deployment's id as its
