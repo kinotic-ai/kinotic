@@ -38,6 +38,18 @@ public class TenantAccess {
     }
 
     /**
+     * Whether the participant may read the given organization's telemetry: a system participant reads any, an
+     * organization participant its own organization's.
+     *
+     * @param participant    the caller
+     * @param organizationId the organization whose telemetry is wanted, or null for the system's
+     */
+    public boolean mayRead(Participant participant, String organizationId) {
+        return participant instanceof SystemParticipant
+                || participant instanceof OrganizationParticipant op && op.getOrganizationId().equals(organizationId);
+    }
+
+    /**
      * The tenant holding the given organization's telemetry — the system's when it has none —
      * provided the participant may read it.
      *
@@ -47,17 +59,12 @@ public class TenantAccess {
      * @throws AuthorizationException when the participant may not read that tenant
      */
     public String readableTenant(Participant participant, String organizationId) {
-        String ret;
-        if (participant instanceof SystemParticipant) {
-            ret = TelemetryTenant.of(organizationId);
-        } else if (participant instanceof OrganizationParticipant op && op.getOrganizationId().equals(organizationId)) {
-            ret = organizationId;
-        } else {
+        if (!mayRead(participant, organizationId)) {
             // Log the mismatch server-side; surface only a generic message to the caller
             log.error("Possibly malicious request refused, the portal never sends it: a participant of organization {} asked for the telemetry of organization {}",
                       participant instanceof OrganizationParticipant op ? op.getOrganizationId() : null, KinoticUtil.singleLine(organizationId));
             throw new AuthorizationException("Access denied");
         }
-        return ret;
+        return TelemetryTenant.of(organizationId);
     }
 }

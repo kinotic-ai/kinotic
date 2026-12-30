@@ -5,7 +5,6 @@ import io.vertx.core.buffer.Buffer;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.management.api.model.telemetry.LogQuery;
 import org.kinotic.management.api.model.telemetry.LogStream;
@@ -95,16 +94,12 @@ public class DefaultLogService implements LogService {
             Participant participant = tenantAccess.currentParticipant();
             ret = workloadRepository.findById(workloadId)
                                     .compose(workload -> {
-                                        if (workload == null) {
-                                            throw workloadNotFound(workloadId);
+                                        // another organization's workload is answered as one that does not exist, so an id
+                                        // says nothing of what exists
+                                        if (workload == null || !tenantAccess.mayRead(participant, workload.getOrganizationId())) {
+                                            throw new IllegalArgumentException("Workload not found: " + workloadId);
                                         }
-                                        String tenant;
-                                        try {
-                                            tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());
-                                        } catch (AuthorizationException e) {
-                                            // answered as a workload that does not exist is, so an id says nothing of what exists
-                                            throw workloadNotFound(workloadId);
-                                        }
+                                        String tenant = TelemetryTenant.of(workload.getOrganizationId());
                                         Instant start = Instant.ofEpochMilli(workload.getCreated().getTime() - RUN_MARGIN_MS);
                                         Instant end = beforeAt != null ? beforeAt : runEnd(workload);
                                         return lokiClient.queryRange(tenant, TelemetryTenant.workloadLogSelector(workloadId), start, end, limit)
@@ -114,10 +109,6 @@ public class DefaultLogService implements LogService {
             ret = Future.failedFuture(e);
         }
         return ret;
-    }
-
-    private static IllegalArgumentException workloadNotFound(String workloadId) {
-        return new IllegalArgumentException("Workload not found: " + workloadId);
     }
 
     // The exclusive end of a run's window: a minute past the end of a run that has ended, now while it runs
