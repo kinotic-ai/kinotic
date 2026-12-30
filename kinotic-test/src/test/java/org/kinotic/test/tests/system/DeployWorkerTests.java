@@ -1072,6 +1072,8 @@ public class DeployWorkerTests extends KinoticTestBase {
         Workload stored = await(workloads.findById(untyped));
         await(workloads.saveSync(stored.setType(null)));
 
+        // the node reports the end of the run it is at
+        vmManager.held.get(untyped).setRestartCount(report.getRestartCount());
         await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
                 report.setWorkloadId(untyped).setUpdated(System.currentTimeMillis())))));
 
