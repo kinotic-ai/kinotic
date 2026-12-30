@@ -13,6 +13,7 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 @Component
@@ -32,12 +33,34 @@ public class UseConversationReviewRepository extends AbstractApplicationScopedRe
     public Future<Page<UseConversationReview>> findAllAcrossOrganizations(String organizationId, List<UseTurnFlagType> flags,
                                                                           Pageable pageable) {
         List<Query> filters = new ArrayList<>();
-        if (organizationId != null) {
-            filters.add(termFilter("organizationId", organizationId));
-        }
         if (!flags.isEmpty()) {
             List<FieldValue> names = flags.stream().map(flag -> FieldValue.of(flag.name())).toList();
             filters.add(Query.of(q -> q.terms(t -> t.field("flags").terms(v -> v.value(names)))));
+        }
+        return findLatestFirst(organizationId, filters, pageable);
+    }
+
+    /**
+     * The reviews of the conversations that hold a single message of their user, in which the assistant made no
+     * commit, the most recently updated first. Each comes as from {@link #findAllAcrossOrganizations}.
+     *
+     * @param organizationId the organization whose conversations to return, or null for every organization's
+     * @param quietSince     the time a conversation's latest turn must have ended before
+     */
+    public Future<Page<UseConversationReview>> findAbandonedAcrossOrganizations(String organizationId, Date quietSince,
+                                                                                Pageable pageable) {
+        // a user's second message follows the reply to their first, so its turn has a higher messageIndex
+        Query oneMessageAndNoCommit = Query.of(q -> q.bool(b -> b.mustNot(
+                Query.of(n -> n.range(r -> r.number(v -> v.field("turns.messageIndex").gt(0d)))),
+                Query.of(n -> n.range(r -> r.number(v -> v.field("turns.commits").gt(0d)))))));
+        Query quiet = Query.of(q -> q.range(r -> r.date(d -> d.field("updated").lt(quietSince.toInstant().toString()))));
+        return findLatestFirst(organizationId, List.of(oneMessageAndNoCommit, quiet), pageable);
+    }
+
+    private Future<Page<UseConversationReview>> findLatestFirst(String organizationId, List<Query> conditions, Pageable pageable) {
+        List<Query> filters = new ArrayList<>(conditions);
+        if (organizationId != null) {
+            filters.add(termFilter("organizationId", organizationId));
         }
         return findAll(pageable, b -> {
             if (organizationId != null) {

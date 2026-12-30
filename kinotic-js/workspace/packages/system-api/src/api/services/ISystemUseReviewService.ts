@@ -23,6 +23,15 @@ export interface ISystemUseReviewService {
     findReviews(organizationId: string | null, flags: UseTurnFlagType[], pageable: Pageable): Promise<Page<UseConversationReview>>
 
     /**
+     * Returns the reviews of the conversations whose member left after one message: Kin made no commit in answer to
+     * it, and the member has taken no other turn for eight hours. A turn recorded before commits were counted is
+     * taken to have made none. The reviews come in the order and with the content of findReviews.
+     * @param organizationId the organization whose conversations to return, or null for every organization's
+     * @param pageable the page settings to use
+     */
+    findAbandonedReviews(organizationId: string | null, pageable: Pageable): Promise<Page<UseConversationReview>>
+
+    /**
      * Opens a conversation in which an application is built, with what was said in it. Rejects when the
      * organization has no such conversation.
      * @param organizationId the organization the conversation belongs to
@@ -63,6 +72,10 @@ export class SystemUseReviewService implements ISystemUseReviewService {
 
     public findReviews(organizationId: string | null, flags: UseTurnFlagType[], pageable: Pageable): Promise<Page<UseConversationReview>> {
         return this.serviceProxy.invoke('findReviews', [organizationId, flags, pageable])
+    }
+
+    public findAbandonedReviews(organizationId: string | null, pageable: Pageable): Promise<Page<UseConversationReview>> {
+        return this.serviceProxy.invoke('findAbandonedReviews', [organizationId, pageable])
     }
 
     public readConversation(organizationId: string, conversationId: string): Promise<UseReviewedConversation> {

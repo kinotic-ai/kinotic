@@ -67,7 +67,7 @@
                 <span class="w-16 text-right tabular-nums text-muted-color">{{ formatSpan(event.call.durationMs) }}</span>
               </div>
               <!-- what Kin said before the calls that follow, as it reads in the chat -->
-              <div v-if="event.said" class="mb-1 ml-[26px] max-h-40 w-fit max-w-full overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tl-md bg-surface-100 px-3 py-2 text-xs text-surface-950 dark:bg-surface-800 dark:text-surface-0">{{ event.said }}</div>
+              <KinReply v-if="event.said" :text="event.said" class="mb-1 ml-[26px] max-h-40 w-fit max-w-full overflow-y-auto rounded-2xl rounded-tl-md bg-surface-100 px-3 py-2 text-xs text-surface-950 dark:bg-surface-800 dark:text-surface-0" />
             </template>
             <details v-else-if="event.step"
                      :class="['rounded-lg border px-3 py-1.5 text-xs', hasProblem(event.step) ? FAILED_STEP : 'border-surface-200 dark:border-surface-700']">
@@ -113,7 +113,7 @@
         </ol>
       </div>
 
-      <div v-if="turn.reply" class="max-h-72 self-start overflow-y-auto whitespace-pre-wrap rounded-2xl rounded-tl-md bg-surface-100 px-4 py-2.5 text-sm text-surface-950 dark:bg-surface-800 dark:text-surface-0">{{ turn.reply }}</div>
+      <KinReply v-if="turn.reply" :text="turn.reply" class="max-h-72 self-start overflow-y-auto rounded-2xl rounded-tl-md bg-surface-100 px-4 py-2.5 text-sm text-surface-950 dark:bg-surface-800 dark:text-surface-0" />
       <p v-else class="m-0 text-sm font-medium text-red-700 dark:text-red-400">The turn ended without a closing reply from Kin.</p>
     </div>
 
@@ -138,6 +138,7 @@ import { BookOpen, BrainCircuit, FileText, Flag, GitCommitHorizontal, Info, Rock
 import { DatetimeUtil } from '@kinotic-ai/frontend-common'
 import { traceWindowQuery } from '@kinotic-ai/frontend-common/management'
 
+import KinReply from '@/components/KinReply.vue'
 import type { ReviewedEvent, ReviewedTurn } from '@/util/builderReview'
 import { ReviewStepType, shortSha, type ReviewedArgument, type ReviewedStep } from '@/util/builderSteps'
 import { formatSpan, formatTokens, plural } from '@/util/formats'

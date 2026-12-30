@@ -8,6 +8,7 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
 import org.kinotic.domain.api.ee.services.use.UseTool;
 import org.kinotic.domain.api.ee.services.use.UseTurn;
+import org.kinotic.domain.api.model.use.UseTranscriptEntry;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.ReconcileState;
@@ -56,6 +57,7 @@ public class UseBuilderTools {
     // the most files one call reads, and the most characters of them it answers with
     private static final int MAX_FILES_READ = 30;
     private static final int MAX_CHARACTERS_READ = 200_000;
+    private static final String COMMIT_TOOL = "writeProjectFiles";
     private static final String PROJECT_ID = "\"projectId\": {\"type\": \"string\", \"description\": \"The id of the project\"}";
     private static final int DEFAULT_COMMITS_LISTED = 10;
     private static final int MAX_COMMITS_LISTED = 30;
@@ -135,7 +137,7 @@ public class UseBuilderTools {
     public List<UseTool> writeTools() {
         return List.of(
                 new UseFunctionTool(
-                        "writeProjectFiles", "Committing to the project",
+                        COMMIT_TOOL, "Committing to the project",
                         "Commits changes to a project's repository as one commit on its default branch, which deploys the "
                                 + "project. `edits` change part of an existing file, each replacing text that occurs exactly once "
                                 + "in it; use them for every change to an existing file that keeps most of it. `files` write new "
@@ -163,6 +165,14 @@ public class UseBuilderTools {
                                 + "\"description\": \"The commit writeProjectFiles returned\"}}, \"required\": [\"projectId\", \"commitSha\"]}",
                         DEPLOYMENT_TIMEOUT.plusMinutes(1),
                         this::waitForDeployment));
+    }
+
+    /**
+     * @param transcript what the assistant said and did in a turn
+     * @return how many commits it made in the turn
+     */
+    public int countCommits(List<UseTranscriptEntry> transcript) {
+        return (int) transcript.stream().filter(entry -> COMMIT_TOOL.equals(entry.getTool()) && !entry.isFailed()).count();
     }
 
     /**
