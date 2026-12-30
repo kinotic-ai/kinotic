@@ -99,7 +99,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
@@ -267,19 +267,28 @@ async function loadProviders() {
   }
 }
 
+// each submission takes the next number, so a lookup that a newer submission or leaving the page replaced changes nothing
+let currentSubmission = 0
+onUnmounted(() => { currentSubmission++ })
+
 async function continueToOrganization() {
   const typed = organization.value.trim()
   if (!typed) {
     displayError('Enter your organization.')
     return
   }
+  const submission = ++currentSubmission
   try {
     const found = await findTypedOrganization(typed)
-    // the organization's page answers what names no organization
-    continueTo(found?.id ?? typed)
+    if (submission === currentSubmission) {
+      // the organization's page answers what names no organization
+      continueTo(found?.id ?? typed)
+    }
   } catch (err) {
     debug('Failed to find the organization %s: %O', typed, err)
-    displayError('Something went wrong. Refresh the page and try again.')
+    if (submission === currentSubmission) {
+      displayError('Something went wrong. Refresh the page and try again.')
+    }
   }
 }
 

@@ -1,11 +1,12 @@
 package org.kinotic.test.tests.core;
 
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
+import co.elastic.clients.elasticsearch._types.Refresh;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.utils.DomainUtil;
-import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -33,7 +35,7 @@ public class OrganizationNameTests extends KinoticTestBase {
     @Autowired
     private OrganizationService organizations;
     @Autowired
-    private CrudServiceTemplate crudServiceTemplate;
+    private ElasticsearchAsyncClient elasticsearch;
 
     @Test
     public void anOrganizationIsFoundByItsNameAndKeepsItUnique() throws Exception {
@@ -78,18 +80,37 @@ public class OrganizationNameTests extends KinoticTestBase {
         String slug = DomainUtil.slugifyId(name);
         // the claim a server writes before it stops, never writing the organization; a recent one may be a create in progress
         Date recent = new Date();
-        await(crudServiceTemplate.createSync("kinotic_organization_slug", slug,
-                                             Map.of("organizationId", "neverwritten", "created", recent), null));
+        writeClaim(slug, "neverwritten", recent);
 
         ExecutionException taken = assertThrows(ExecutionException.class,
                                                 () -> await(organizations.create(new Organization().setName(name))));
         assertInstanceOf(AlreadyExistsException.class, taken.getCause());
 
         Date old = new Date(recent.getTime() - 10 * 60 * 1000);
-        await(crudServiceTemplate.saveSync("kinotic_organization_slug", slug,
-                                           Map.of("organizationId", "neverwritten", "created", old), null));
+        writeClaim(slug, "neverwritten", old);
         Organization organization = await(organizations.create(new Organization().setName(name)));
         assertEquals(organization.getId(), await(organizations.findByName(name)).getId());
         await(organizations.deleteByIdSync(organization.getId()));
+    }
+
+    @Test
+    public void deletingAnOrganizationThatIsGoneFreesTheNameItStillHolds() throws Exception {
+        String name = "Name Tests " + suffix();
+        // what a delete leaves when the organization went and the release of its name failed
+        writeClaim(DomainUtil.slugifyId(name), "deletedalready", new Date());
+
+        await(organizations.deleteByIdSync("deletedalready"));
+
+        Organization organization = await(organizations.create(new Organization().setName(name)));
+        assertEquals(organization.getId(), await(organizations.findByName(name)).getId());
+        await(organizations.deleteByIdSync(organization.getId()));
+    }
+
+    private void writeClaim(String slug, String organizationId, Date created) throws Exception {
+        elasticsearch.index(i -> i.index("kinotic_organization_slug")
+                                  .id(slug)
+                                  .document(Map.of("organizationId", organizationId, "created", created))
+                                  .refresh(Refresh.WaitFor))
+                     .get(30, TimeUnit.SECONDS);
     }
 }
