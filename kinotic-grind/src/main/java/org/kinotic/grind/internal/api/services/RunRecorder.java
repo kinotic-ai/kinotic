@@ -217,10 +217,13 @@ public class RunRecorder implements RunListener {
         if (record == null) {
             log.warn("Task failed for unknown task path {} in run {}", taskPath, jobRunId);
         } else {
+            // all that executed below a failed task has ended, so what is RUNNING there was cancelled
+            List<TaskRecord> changed = cancelRunning(taskPath + "/");
             record.setStatus(ExecutionStatus.FAILED)
                   .setError(error.toString())
                   .setFinished(new Date());
-            writeTasks(List.of(record));
+            changed.add(record);
+            writeTasks(changed);
         }
     }
 
@@ -234,32 +237,38 @@ public class RunRecorder implements RunListener {
         if (loggedFailures.add(error)) {
             log.warn("Run {} of job {} failed", jobRunId, jobRun.getName(), error);
         }
-        finishRemainingRecords(ExecutionStatus.CANCELLED);
+        cancelRemainingRecords();
         recordOutcome(ExecutionStatus.FAILED, error.toString());
     }
 
     @Override
     public void runCancelled() {
-        finishRemainingRecords(ExecutionStatus.CANCELLED);
+        cancelRemainingRecords();
         recordOutcome(ExecutionStatus.CANCELLED, null);
     }
 
     /**
-     * Marks every record still RUNNING with the given terminal status. Used when the run
-     * terminates abnormally and in-flight tasks will never report completion.
+     * Records every task still RUNNING as CANCELLED. Used when the run terminates abnormally and
+     * in-flight tasks will never report completion.
      */
-    private void finishRemainingRecords(ExecutionStatus status) {
-        List<TaskRecord> remaining = new ArrayList<>();
-        for (TaskRecord record : recordsByPath.values()) {
-            if (record.getStatus() == ExecutionStatus.RUNNING) {
-                record.setStatus(status)
-                      .setFinished(new Date());
-                remaining.add(record);
-            }
-        }
+    private void cancelRemainingRecords() {
+        List<TaskRecord> remaining = cancelRunning("");
         if (!remaining.isEmpty()) {
             writeTasks(remaining);
         }
+    }
+
+    // Marks the RUNNING records whose task path starts with the given prefix, for the caller to write
+    private List<TaskRecord> cancelRunning(String pathPrefix) {
+        List<TaskRecord> ret = new ArrayList<>();
+        for (TaskRecord record : recordsByPath.values()) {
+            if (record.getStatus() == ExecutionStatus.RUNNING && record.getTaskPath().startsWith(pathPrefix)) {
+                record.setStatus(ExecutionStatus.CANCELLED)
+                      .setFinished(new Date());
+                ret.add(record);
+            }
+        }
+        return ret;
     }
 
     private Future<JobRun> saveRun() {

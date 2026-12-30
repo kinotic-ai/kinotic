@@ -103,6 +103,7 @@ public class DefaultJobDefinition implements JobDefinition {
 
     @Override
     public JobDefinition input(Object... values) {
+        Validate.validState(scope == JobScope.CHILD, "a definition that executes in its parent's scope takes no inputs");
         for (Object value : values) {
             Validate.notNull(value, "input values cannot be null");
             // each element of a collection is a bean of its own, so two of them do not collide
@@ -134,7 +135,7 @@ public class DefaultJobDefinition implements JobDefinition {
     }
 
     /**
-     * The values seeded into the scope this definition executes in before its first task runs.
+     * The values this definition's tasks find in the scope before the first of them runs.
      */
     public List<Object> getInputs() {
         return Collections.unmodifiableList(inputs);

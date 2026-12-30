@@ -2,6 +2,7 @@ package org.kinotic.grind;
 
 import org.junit.jupiter.api.Test;
 import org.kinotic.grind.api.model.ExecutionStatus;
+import org.kinotic.grind.api.model.JobContext;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRunHandle;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -163,6 +165,48 @@ public class FluentJobTest extends AbstractGrindTest {
     }
 
     @Test
+    public void aNamedResultIsFoundBeforeAnInputOfItsType() throws Exception {
+        AtomicReference<Widget> seen = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("painting")
+                .name("painting").version("1")
+                .input(new Widget("input"))
+                .task(Tasks.fromCallable("paint", () -> new Widget("painted")).store(Store.result("painted")))
+                .task(lookUp(context -> seen.set(context.getBean(Widget.class))));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(new Widget("painted"), seen.get());
+    }
+
+    @Test
+    public void aResultStoredUnderTheNameOfAnInputLeavesTheInputInPlace() throws Exception {
+        AtomicReference<Widget> input = new AtomicReference<>();
+        AtomicReference<ProjectRef> stored = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("sharing a name")
+                .name("sharing-a-name").version("1")
+                .input(new Widget("input"))
+                .task(Tasks.fromCallable("project", () -> new ProjectRef("p1")).store(Store.result("widget")))
+                .task(lookUp(context -> {
+                    input.set(context.getBean(Widget.class));
+                    stored.set(context.getBean(ProjectRef.class));
+                }));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(new Widget("input"), input.get());
+        assertEquals(new ProjectRef("p1"), stored.get());
+    }
+
+    @Test
+    public void aDefinitionInItsParentsScopeTakesNoInputs() {
+        JobDefinition nested = JobDefinition.create("nested", JobScope.PARENT);
+
+        assertThrows(IllegalStateException.class, () -> nested.input(new Widget("nested")));
+    }
+
+    @Test
     public void twoInputsOfOneClassAreRefused() {
         JobDefinition job = JobDefinition.create("inputs").input(new Widget("first"));
 
@@ -269,6 +313,20 @@ public class FluentJobTest extends AbstractGrindTest {
         assertEquals("first", repository.taskAt(handle.getJobRunId(), "0/1").getStoredName());
         assertEquals("second", repository.taskAt(handle.getJobRunId(), "0/2").getStoredName());
         assertNull(repository.taskAt(handle.getJobRunId(), "0/3").getStoredName());
+    }
+
+    private Task<Void> lookUp(Consumer<JobContext> lookups) {
+        return Tasks.fromCallable("look up", new Callable<>() {
+
+            @Autowired
+            private JobContext context;
+
+            @Override
+            public Void call() {
+                lookups.accept(context);
+                return null;
+            }
+        });
     }
 
     private Task<Void> probe(AtomicReference<Widget> target) {

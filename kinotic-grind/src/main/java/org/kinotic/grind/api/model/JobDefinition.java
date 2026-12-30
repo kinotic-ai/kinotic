@@ -133,10 +133,13 @@ public interface JobDefinition {
     JobDefinition timeout(Duration timeout);
 
     /**
-     * Seeds the given values into the scope this definition executes in before its first task
-     * runs, each stored as a bean so tasks can inject it by type.
+     * Gives this definition's tasks the given values before the first of them runs, each stored
+     * as a bean so tasks can inject it by type. Once a task has stored a result of an input's type,
+     * the tasks after it find the result.
      * @param values to seed
      * @return this for fluent use
+     * @throws IllegalStateException if the definition's scope is {@link JobScope#PARENT}, whose
+     *         values are its parent's
      * @throws IllegalArgumentException if two values are of the same class, since a task could
      *         not tell them apart
      */

@@ -61,11 +61,12 @@ public interface JobContext {
 
     /**
      * Stores a bean for the given name, making it available for {@code @Autowired} injection
-     * and {@link #getBean(Class)} lookup. Replaces a bean of the same class this scope already
-     * holds for the name.
+     * and {@link #getBean(Class)} lookup. Replaces a bean this scope already holds for
+     * the name.
      * @param name to store the bean under
      * @param bean to store
-     * @throws IllegalStateException if this scope holds a bean of another class for the name
+     * @throws IllegalStateException if another task of the same parallel definition stored a bean
+     *         for the name
      */
     void storeBean(String name, Object bean);
 

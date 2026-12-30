@@ -7,6 +7,7 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The {@link BeanFactory} of one job scope, chained to its parent scope's. A dependency on a single
@@ -15,25 +16,34 @@ import java.util.Map;
  */
 public class ScopeBeanFactory extends DefaultListableBeanFactory {
 
+    // The latest value stored under each name. The registry can only remove a value and register the
+    // next, and a lookup between the two finds neither, so it keeps the first and lookups read this
+    private final Map<String, Object> latest = new ConcurrentHashMap<>();
+
     public ScopeBeanFactory(BeanFactory parent) {
         super(parent);
     }
 
     /**
-     * Registers the given value under the given name, in place of the value of the same class this
-     * scope holds for it.
-     * @param name to register the value under
-     * @param value to register
-     * @throws IllegalStateException if this scope holds a value of another class for the name
+     * Stores the given value under the given name, in place of the value this scope holds for it. A
+     * lookup made meanwhile finds one of the two.
+     * @param name to store the value under
+     * @param value to store
      */
     public synchronized void storeSingleton(String name, Object value) {
-        Object held = getSingleton(name);
-        if (held != null && held.getClass() == value.getClass()) {
-            // destroySingleton would also remove the beans constructed with the held value, a tasks
-            // class instance among them
-            removeSingleton(name);
+        latest.put(name, value);
+        if (!containsSingleton(name)) {
+            registerSingleton(name, value);
         }
-        registerSingleton(name, value);
+    }
+
+    @Override
+    protected Object getSingleton(String beanName, boolean allowEarlyReference) {
+        Object ret = latest.get(beanName);
+        if (ret == null) {
+            ret = super.getSingleton(beanName, allowEarlyReference);
+        }
+        return ret;
     }
 
     @Override

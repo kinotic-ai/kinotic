@@ -1,5 +1,6 @@
 package org.kinotic.grind.internal.api.model;
 
+import org.apache.commons.lang3.Validate;
 import org.kinotic.grind.api.model.JobContext;
 import org.kinotic.grind.api.model.TaskReporter;
 import org.springframework.beans.factory.BeanFactory;
@@ -36,9 +37,14 @@ public class DefaultJobContext implements JobContext {
     // Non-null only on the root scope, so property lookups end at the application configuration
     private final Environment fallbackEnvironment;
     private final ScopeBeanFactory beanFactory;
-    private final Map<String, Object> properties = new ConcurrentHashMap<>();
+    private final Map<String, Object> properties;
     // Instances that received lifecycle initialization, so destroy() can invoke @PreDestroy on them
-    private final List<Object> managedInstances = new CopyOnWriteArrayList<>();
+    private final List<Object> managedInstances;
+    // Set only on what one child of a parallel definition executes in: the scope it stands for, the
+    // child's task path, and the path of the child that stored each bean, shared by all the children
+    private final DefaultJobContext shared;
+    private final String childPath;
+    private final Map<String, String> storedBy;
     private final PropertyPlaceholderHelper placeholderHelper = new PropertyPlaceholderHelper("${", "}", ":", null, false);
 
     /**
@@ -62,6 +68,11 @@ public class DefaultJobContext implements JobContext {
         this.owner = owner != null ? owner : this;
         this.fallbackEnvironment = fallbackEnvironment;
         this.beanFactory = new ScopeBeanFactory(parentBeanFactory);
+        this.properties = new ConcurrentHashMap<>();
+        this.managedInstances = new CopyOnWriteArrayList<>();
+        this.shared = null;
+        this.childPath = null;
+        this.storedBy = null;
 
         // The subset of AnnotationConfigApplicationContext machinery injection actually needs:
         // @Autowired fields, @Value resolution, and @PostConstruct/@PreDestroy callbacks
@@ -77,6 +88,18 @@ public class DefaultJobContext implements JobContext {
 
         beanFactory.addEmbeddedValueResolver(this::resolvePlaceholders);
         beanFactory.registerResolvableDependency(JobContext.class, this);
+    }
+
+    private DefaultJobContext(DefaultJobContext shared, String childPath, Map<String, String> storedBy) {
+        this.parent = shared.parent;
+        this.owner = this;
+        this.fallbackEnvironment = shared.fallbackEnvironment;
+        this.beanFactory = shared.beanFactory;
+        this.properties = shared.properties;
+        this.managedInstances = shared.managedInstances;
+        this.shared = shared;
+        this.childPath = childPath;
+        this.storedBy = storedBy;
     }
 
     /**
@@ -137,7 +160,21 @@ public class DefaultJobContext implements JobContext {
 
     @Override
     public void storeBean(String name, Object bean) {
+        owner.claimName(name);
         owner.beanFactory.storeSingleton(name, bean);
+    }
+
+    // Children of a parallel definition finish in no fixed order, so of two that store one name
+    // neither value is the latest. A parallel definition nested in another by PARENT scope stores for
+    // a child of the outer one as well
+    private void claimName(String name) {
+        if (storedBy != null) {
+            String other = storedBy.putIfAbsent(name, childPath);
+            Validate.validState(other == null || other.equals(childPath),
+                                "Tasks %s and %s execute in parallel and both store a bean named '%s'; give each result a name of its own",
+                                other, childPath, name);
+            shared.claimName(name);
+        }
     }
 
     /**
@@ -146,6 +183,18 @@ public class DefaultJobContext implements JobContext {
      */
     public DefaultJobContext createChild() {
         return new DefaultJobContext(this, beanFactory, null);
+    }
+
+    /**
+     * Creates what one child of a parallel definition executing in this scope uses as its scope. It
+     * is this scope, except that it refuses to store a bean under a name another child stored one
+     * under.
+     * @param childPath the child's position in the run's task tree
+     * @param storedBy  the path of the child that stored each bean, one map for all the children
+     * @return the child's scope
+     */
+    public DefaultJobContext createParallelScope(String childPath, Map<String, String> storedBy) {
+        return new DefaultJobContext(this, childPath, storedBy);
     }
 
     /**

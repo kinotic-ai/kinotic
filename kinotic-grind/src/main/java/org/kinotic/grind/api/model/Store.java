@@ -56,8 +56,9 @@ public class Store {
 
     /**
      * Stores the result in the job scope under a name derived from the value's type, in place
-     * of an earlier result of that type stored the same way. On resume the task re-executes to
-     * regenerate it, so it must be safe to re-run.
+     * of an earlier result of that type stored the same way. Tasks that execute in parallel need
+     * {@link #result(String)} when their results are of one type. On resume the task re-executes
+     * to regenerate it, so it must be safe to re-run.
      * @return the store
      */
     public static Store result() {

@@ -31,7 +31,9 @@ import org.springframework.context.ConfigurableApplicationContext;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -115,11 +117,23 @@ public class JobInterpreter {
 
     private void executeDefinition(String path, DefaultJobContext parentScope, DefaultJobDefinition definition) {
         notifyTaskStarted(path, definition.getDescription(), null);
-        boolean destroyOnExit = definition.getScope() == JobScope.CHILD;
-        DefaultJobContext scope = destroyOnExit ? parentScope.createChild() : parentScope;
+        // what is created for the definition, the scope its tasks store in first
+        Deque<DefaultJobContext> created = new ArrayDeque<>();
+        DefaultJobContext scope = parentScope;
         try {
-            for (Object input : definition.getInputs()) {
-                ScopeWriter.store(scope, StoreType.RESULT, null, input);
+            // only a definition with a scope of its own takes inputs
+            if (definition.getScope() == JobScope.CHILD) {
+                if (!definition.getInputs().isEmpty()) {
+                    // around the scope results are stored in, so a result is found before an input of
+                    // its type, and one stored under an input's name leaves the input as it is
+                    scope = scope.createChild();
+                    created.push(scope);
+                    for (Object input : definition.getInputs()) {
+                        ScopeWriter.store(scope, StoreType.RESULT, null, input);
+                    }
+                }
+                scope = scope.createChild();
+                created.push(scope);
             }
             if (definition.getTimeout() != null) {
                 executeChildrenWithinTimeout(path, scope, definition);
@@ -130,9 +144,7 @@ public class JobInterpreter {
         } catch (Throwable t) {
             handleTaskFailure(path, t);
         } finally {
-            if (destroyOnExit) {
-                scope.destroy();
-            }
+            created.forEach(DefaultJobContext::destroy);
         }
     }
 
@@ -146,8 +158,8 @@ public class JobInterpreter {
 
     /**
      * Executes the children on a run thread of their own, which is cancelled when the definition's
-     * time limit passes. The tasks in flight are then recorded CANCELLED once the run terminates,
-     * and the definition carries the failure.
+     * time limit passes. The definition carries the failure, and the tasks that were in flight are
+     * recorded CANCELLED with it.
      */
     private void executeChildrenWithinTimeout(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
         // A run thread stays cancelled once it is, so what executes after a timeout, the tasks of a
@@ -387,11 +399,13 @@ public class JobInterpreter {
         // each child gets its own virtual-thread context, so context-locals never cross siblings
         List<RunThread> threads = new CopyOnWriteArrayList<>();
         AtomicReference<Throwable> firstError = new AtomicReference<>();
+        Map<String, String> storedBy = new ConcurrentHashMap<>();
         for (JobNode child : children) {
-            threads.add(runThreads.start("grind-" + runId + "-" + parentPath + "/" + child.sequence(),
+            String childPath = parentPath + "/" + child.sequence();
+            threads.add(runThreads.start("grind-" + runId + "-" + childPath,
                                          () -> {
                                              try {
-                                                 executeChild(parentPath, scope, child);
+                                                 executeChild(parentPath, scope.createParallelScope(childPath, storedBy), child);
                                              } catch (Throwable t) {
                                                  // first failure wins and cancels the siblings; a sibling's
                                                  // own RunCancelledException from that interrupt is
@@ -491,7 +505,8 @@ public class JobInterpreter {
 
     /**
      * Reports the failure and rethrows it. Cancellation passes through unreported: the
-     * recorder marks in-flight tasks CANCELLED when the run terminates.
+     * recorder marks in-flight tasks CANCELLED when a definition above them fails or the run
+     * terminates.
      */
     @SneakyThrows
     private void handleTaskFailure(String path, Throwable error) {

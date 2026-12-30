@@ -11,10 +11,13 @@ import org.kinotic.grind.api.model.JobScope;
 import org.kinotic.grind.api.model.Tasks;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -79,6 +82,27 @@ public class TimeoutTest extends AbstractGrindTest {
         assertEquals(ExecutionStatus.CANCELLED, repository.taskAt(handle.getJobRunId(), "0/1/1").getStatus());
         assertEquals(ExecutionStatus.COMPLETED, repository.taskAt(handle.getJobRunId(), "0/2").getStatus());
         assertEquals(ExecutionStatus.COMPLETED, repository.taskAt(handle.getJobRunId(), "0/3").getStatus());
+    }
+
+    @Test
+    public void aTaskItsLimitStoppedIsRecordedCancelledWhileTheRunGoesOn() throws Exception {
+        AtomicReference<String> runId = new AtomicReference<>();
+        List<ExecutionStatus> seen = new CopyOnWriteArrayList<>();
+        JobDefinition job = JobDefinition.create("Each source").name("each").version("1").continueOnFailure()
+                                         .jobDefinition(JobDefinition.create("Hangs").timeout(LIMIT)
+                                                                     .jobDefinition(JobDefinition.create("Nested")
+                                                                                                 .task(Tasks.fromCallable("stuck", CompletableFuture::new))))
+                                         .task(Tasks.fromRunnable("after", () -> {
+                                             for (String path : List.of("0/1", "0/1/1", "0/1/1/1")) {
+                                                 seen.add(repository.taskAt(runId.get(), path).getStatus());
+                                             }
+                                         }));
+
+        JobRunHandle handle = jobService.run(job, JobOwner.system());
+        runId.set(handle.getJobRunId());
+        await(handle);
+
+        assertEquals(List.of(ExecutionStatus.FAILED, ExecutionStatus.CANCELLED, ExecutionStatus.CANCELLED), seen);
     }
 
     @Test
