@@ -211,7 +211,7 @@ public class OrganizationDeleteTests extends KinoticTestBase {
                         .completion());
 
         JobRun run = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId)));
-        assertEquals("organization-delete:" + orgId, run.getName());
+        assertEquals("organization-delete-" + orgId, run.getName());
         assertNull(run.getOrganizationId());
         // a watch attaches to the run while it executes, replays its events from the start and ends with it; the
         // task records are read from the replay because a search sees them only once the index refreshes

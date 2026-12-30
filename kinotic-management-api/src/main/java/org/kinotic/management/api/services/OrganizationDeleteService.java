@@ -23,7 +23,7 @@ public interface OrganizationDeleteService {
      * @return the job's name
      */
     static String jobNameOf(String organizationId) {
-        return "organization-delete:" + organizationId;
+        return "organization-delete-" + organizationId;
     }
 
     /**
