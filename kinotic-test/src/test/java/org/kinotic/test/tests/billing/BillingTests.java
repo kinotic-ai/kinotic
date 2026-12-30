@@ -126,7 +126,7 @@ public class BillingTests extends KinoticTestBase {
         BillingPlan plan = teamPlan(null);
         plan.getComponents().add(new PlanComponent().setType(PlanComponentType.METERED)
                                                     .setMeter(UsageMeter.VCPU_HOURS)
-                                                    .setUnitAmount(BigDecimal.ONE));
+                                                    .setUnitAmount(1.0));
         assertThrows(IllegalArgumentException.class, () -> await(plans.create(plan)));
     }
 
@@ -536,7 +536,7 @@ public class BillingTests extends KinoticTestBase {
                                         new PlanComponent().setType(PlanComponentType.FLAT).setAmount(4900L),
                                         new PlanComponent().setType(PlanComponentType.METERED)
                                                            .setMeter(UsageMeter.VCPU_HOURS)
-                                                           .setUnitAmount(new BigDecimal("2.5"))
+                                                           .setUnitAmount(2.5)
                                                            .setIncludedQuantity(100))));
     }
 

@@ -5,7 +5,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 
-import java.math.BigDecimal;
 
 /**
  * One charge of a {@link BillingPlan}: a flat fee each billing interval, or a price for each unit of a meter used.
@@ -30,7 +29,7 @@ public class PlanComponent {
      * {@link PlanComponentType#METERED} component; it may hold a fraction of the smallest unit, such as {@code 0.5}
      * cents, to at most 12 decimal places.
      */
-    private BigDecimal unitAmount;
+    private Double unitAmount;
 
     /**
      * How many units of {@link #meter} each billing interval are free, for a {@link PlanComponentType#METERED}

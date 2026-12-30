@@ -34,6 +34,7 @@ import org.kinotic.management.api.model.billing.UsageMeter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -273,10 +274,10 @@ public class StripeBilling {
                                                     .build())
                      .addTier(PriceCreateParams.Tier.builder()
                                                     .setUpTo(PriceCreateParams.Tier.UpTo.INF)
-                                                    .setUnitAmountDecimal(component.getUnitAmount())
+                                                    .setUnitAmountDecimal(BigDecimal.valueOf(component.getUnitAmount()))
                                                     .build());
             } else {
-                price.setUnitAmountDecimal(component.getUnitAmount());
+                price.setUnitAmountDecimal(BigDecimal.valueOf(component.getUnitAmount()));
             }
         }
         return stripe.v1().prices().create(price.setRecurring(recurring.build()).build());

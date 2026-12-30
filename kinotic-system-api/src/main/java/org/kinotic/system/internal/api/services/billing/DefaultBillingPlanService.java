@@ -107,9 +107,9 @@ public class DefaultBillingPlanService implements BillingPlanService {
             } else {
                 Validate.notNull(component.getMeter(), "A METERED component's meter is required");
                 Validate.isTrue(metered.add(component.getMeter()), "The plan meters %s twice", component.getMeter());
-                BigDecimal unitAmount = component.getUnitAmount();
-                Validate.isTrue(unitAmount != null && unitAmount.signum() >= 0
-                                        && unitAmount.stripTrailingZeros().scale() <= MAX_UNIT_AMOUNT_SCALE,
+                Double unitAmount = component.getUnitAmount();
+                Validate.isTrue(unitAmount != null && Double.isFinite(unitAmount) && unitAmount >= 0
+                                        && BigDecimal.valueOf(unitAmount).stripTrailingZeros().scale() <= MAX_UNIT_AMOUNT_SCALE,
                                 "A METERED component's unit amount is required, not negative, and has at most %d decimal places",
                                 MAX_UNIT_AMOUNT_SCALE);
                 Validate.isTrue(component.getIncludedQuantity() >= 0, "A METERED component's included quantity is not negative");

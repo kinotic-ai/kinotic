@@ -299,7 +299,7 @@ public class DefaultBillingOperationsService implements BillingOperationsService
             } else {
                 double beyondIncluded = ret.getProjectedUsage().getOrDefault(component.getMeter(), 0.0) - component.getIncludedQuantity();
                 if (beyondIncluded > 0) {
-                    amount = amount.add(component.getUnitAmount().multiply(BigDecimal.valueOf(beyondIncluded)));
+                    amount = amount.add(BigDecimal.valueOf(component.getUnitAmount()).multiply(BigDecimal.valueOf(beyondIncluded)));
                 }
             }
         }
