@@ -69,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Password from 'primevue/password'
@@ -113,6 +113,10 @@ const router = useRouter()
 // the router reuses this page when a name in its path is replaced by the organization's id
 watch(() => props.organizationId, () => void loadProviders(), { immediate: true })
 
+// each load takes the next number, so a load that a newer one or leaving the page replaced changes nothing
+let currentLoad = 0
+onUnmounted(() => { currentLoad++ })
+
 /**
  * The gateway endpoint that starts a sign-in through one of the organization's configurations,
  * carrying the router guard's `referer` so the gateway can send the browser back there. The
@@ -126,12 +130,16 @@ function startUrl(configurationId: string): string {
 }
 
 async function loadProviders() {
+  const load = ++currentLoad
   organizationName.value = props.organizationId
   unknown.value = false
   providers.value = []
   try {
     // the path names the organization by its id, or by its name as a person typed it
     const organization = await findOrganization(props.organizationId)
+    if (load !== currentLoad) {
+      return
+    }
     if (organization === null) {
       await unknownOrganization()
       return
@@ -143,6 +151,9 @@ async function loadProviders() {
     }
     const res = await fetch(apiUrl(`/api/auth/org/login/${encodeURIComponent(props.organizationId)}/providers`),
                             { credentials: 'same-origin' })
+    if (load !== currentLoad) {
+      return
+    }
     if (res.status === 404) {
       await unknownOrganization()
     } else if (!res.ok) {
@@ -159,7 +170,9 @@ async function loadProviders() {
     }
   } catch (err) {
     debug('Failed to load providers: %O', err)
-    displayError(PROVIDERS_UNAVAILABLE)
+    if (load === currentLoad) {
+      displayError(PROVIDERS_UNAVAILABLE)
+    }
   }
 }
 

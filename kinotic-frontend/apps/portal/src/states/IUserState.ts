@@ -20,7 +20,8 @@ export interface IUserState extends ISessionState {
 
 export class UserState extends SessionState implements IUserState {
 
-    private organizationName: string | null = null
+    // the name of the organization the last login signed in to, with that organization's id
+    private organizationName: { id: string, name: string } | null = null
 
     /**
      * Opens the realtime connection as {@link SessionState.login} does, and remembers the participant's
@@ -37,7 +38,7 @@ export class UserState extends SessionState implements IUserState {
                 .then(organization => {
                     // a later login of another organization owns the name by then
                     if (organization !== null && organizationId === organizationIdOf(this.connectedInfo?.participant)) {
-                        this.organizationName = organization.name
+                        this.organizationName = { id: organizationId, name: organization.name }
                     }
                 })
                 .catch(err => debug('Failed to load the name of organization %s: %O', organizationId, err))
@@ -46,7 +47,9 @@ export class UserState extends SessionState implements IUserState {
     }
 
     public getOrganizationName(): string {
-        return this.organizationName ?? this.getOrganizationId()
+        // a reconnect can sign this tab in to another organization without a login
+        const organizationId = this.getOrganizationId()
+        return this.organizationName?.id === organizationId ? this.organizationName.name : organizationId
     }
 
     public getOrganizationId(): string {

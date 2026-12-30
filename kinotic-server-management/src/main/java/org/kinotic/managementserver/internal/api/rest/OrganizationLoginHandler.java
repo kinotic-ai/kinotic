@@ -242,6 +242,10 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
      */
     private void handleOrganization(RoutingContext ctx) {
         String named = ctx.pathParam("organization");
+        if (named == null || named.isBlank()) {
+            authEndpointSupport.respondError(ctx, 404, "Unknown organization: " + named);
+            return;
+        }
         organizationService.findById(named)
                            .compose(organization -> organization != null
                                    ? Future.succeededFuture(organization)

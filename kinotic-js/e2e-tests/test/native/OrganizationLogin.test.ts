@@ -147,5 +147,6 @@ describe('Organization login routes', () => {
         expect((await second.json()).id).toBe(SECOND_ORGANIZATION_ID)
 
         expect((await get('/api/auth/org/login/no-such-organization')).status).toBe(404)
+        expect((await get('/api/auth/org/login/%20')).status).toBe(404)
     })
 })

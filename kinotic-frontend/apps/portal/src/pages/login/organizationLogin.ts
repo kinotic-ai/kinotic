@@ -81,7 +81,11 @@ export async function findOrganization(named: string): Promise<OrganizationChoic
     const res = await fetch(apiUrl(`/api/auth/org/login/${encodeURIComponent(named)}`), { credentials: 'same-origin' })
     let ret: OrganizationChoice | null = null
     if (res.ok) {
-        ret = await res.json()
+        const data = await res.json()
+        // a reserved word such as `choices` reaches another route, which answers with something else
+        if (typeof data?.id === 'string' && data.id.length > 0 && typeof data.name === 'string') {
+            ret = { id: data.id, name: data.name }
+        }
     } else if (res.status !== 404) {
         throw new Error(`The organization could not be found (${res.status})`)
     }
@@ -113,12 +117,25 @@ export async function loadOrganizationChoices(): Promise<OrganizationChoice[] | 
 }
 
 /**
- * How what a person typed names an organization, for {@link findOrganization}: an organization's host
- * (`acme.kinotic.io`) names it by its first label, its id, and one of its sites' URLs (`orders--web.acme.kinotic.io`)
- * by its second; anything else is the organization's id or name as typed. Empty when nothing was typed.
+ * The organization a person names by what they typed: its name or id as typed, or else the organization of a host
+ * (`acme.kinotic.io`, whose first label is its id) or of one of its sites' URLs (`orders--web.acme.kinotic.io`, whose
+ * second label is). Null when what was typed names none.
  */
-export function organizationNamed(typed: string): string {
-    let ret = typed.trim().toLowerCase()
+export async function findTypedOrganization(typed: string): Promise<OrganizationChoice | null> {
+    const named = typed.trim()
+    let ret = named ? await findOrganization(named) : null
+    if (ret === null) {
+        const label = hostLabel(named)
+        if (label && label !== named) {
+            ret = await findOrganization(label)
+        }
+    }
+    return ret
+}
+
+/** The label of `typed` that names an organization when it is a host or a URL. */
+function hostLabel(typed: string): string {
+    let ret = typed.toLowerCase()
     ret = ret.replace(/^[a-z]+:\/\//, '')
     const labels = (ret.split('/')[0] ?? '').split('.')
     // a site's label joins its names with --, which an organization id never contains
