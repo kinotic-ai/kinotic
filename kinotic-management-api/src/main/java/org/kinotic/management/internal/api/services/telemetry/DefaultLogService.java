@@ -96,10 +96,15 @@ public class DefaultLogService implements LogService {
             ret = workloadRepository.findById(workloadId)
                                     .compose(workload -> {
                                         if (workload == null) {
-                                            // answered as another organization's workload is, so an id says nothing of what exists
-                                            throw new AuthorizationException("Access denied");
+                                            throw workloadNotFound(workloadId);
                                         }
-                                        String tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());
+                                        String tenant;
+                                        try {
+                                            tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());
+                                        } catch (AuthorizationException e) {
+                                            // answered as a workload that does not exist is, so an id says nothing of what exists
+                                            throw workloadNotFound(workloadId);
+                                        }
                                         Instant start = Instant.ofEpochMilli(workload.getCreated().getTime() - RUN_MARGIN_MS);
                                         Instant end = beforeAt != null ? beforeAt : runEnd(workload);
                                         return lokiClient.queryRange(tenant, TelemetryTenant.workloadLogSelector(workloadId), start, end, limit)
@@ -109,6 +114,10 @@ public class DefaultLogService implements LogService {
             ret = Future.failedFuture(e);
         }
         return ret;
+    }
+
+    private static IllegalArgumentException workloadNotFound(String workloadId) {
+        return new IllegalArgumentException("Workload not found: " + workloadId);
     }
 
     // The exclusive end of a run's window: a minute past the end of a run that has ended, now while it runs
