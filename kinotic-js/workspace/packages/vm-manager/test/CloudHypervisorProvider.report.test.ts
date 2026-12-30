@@ -21,7 +21,7 @@ describe('CloudHypervisorProvider process reports', () => {
     beforeEach(() => {
         baseDir = join(tmpdir(), `clh-report-${crypto.randomUUID()}`)
         recorded = []
-        provider = newProvider()
+        provider = newProvider(recorded)
     })
 
     afterEach(async () => {
@@ -29,7 +29,7 @@ describe('CloudHypervisorProvider process reports', () => {
         rmSync(baseDir, { recursive: true, force: true })
     })
 
-    function newProvider(): CloudHypervisorProvider {
+    function newProvider(into: Workload[]): CloudHypervisorProvider {
         const container = {
             start: async () => {},
             remove: async () => {},
@@ -45,7 +45,7 @@ describe('CloudHypervisorProvider process reports', () => {
             },
         } as unknown as Docker
         return new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), undefined, null,
-                                           workload => recorded.push(structuredClone(workload)))
+                                           workload => into.push(structuredClone(workload)))
     }
 
     async function start(detached = true): Promise<void> {
@@ -97,8 +97,9 @@ describe('CloudHypervisorProvider process reports', () => {
         report(JSON.stringify({ commitSha: COMMIT, up: true, lastEnd: null, crashCount: 0 }))
         await recordedProcess(process => process.up)
 
+        // the first provider still watches the file, so the second records apart from it
         recorded = []
-        const second = newProvider()
+        const second = newProvider(recorded)
         await second.recover()
         writeFileSync(file, JSON.stringify({ commitSha: COMMIT, up: false, lastEnd: { type: 'EXITED', exitCode: 1, message: null }, crashCount: 1 }))
 

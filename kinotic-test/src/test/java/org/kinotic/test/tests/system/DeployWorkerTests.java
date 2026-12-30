@@ -639,6 +639,53 @@ public class DeployWorkerTests extends KinoticTestBase {
         awaitRunEnded(projectId);
     }
 
+    @Test
+    @Timeout(300)
+    public void aProjectWhoseBuildOnANewNodeIsCutOffIsBuiltAgainThoughItsMicroserviceWaitedForRoom() throws Exception {
+        String projectId = "worker-moved-waiting";
+        // no room for the microservice beside the room kept for deployments, nor for a sync VM
+        deployable(projectId, 768);
+        awaitRunEnded(projectId);
+        withRepository(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        awaitPhase(deployment.getId(), DeploymentStatusType.WAITING_FOR_ROOM);
+        await(runAsOrganization(() -> projectService.redeploy(projectId)));
+        ProjectDeployment refused = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                               found -> found.getState().isIntentAnswered()
+                                                       && found.getState().getObserved().phase() == DeploymentStatusType.FAILED
+                                                       && StatusConditions.has(found.getState().getConditions(), StatusConditionType.NO_ROOM));
+        assertTrue(StatusConditions.has(refused.getState().getConditions(), StatusConditionType.NO_ROOM), refused.getFailureMessage());
+        jobRunIds.add(refused.getLastJobRunId());
+
+        otherNode();
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
+        awaitUntil(() -> Future.succeededFuture(otherVmManager.started.size()), started -> started == 1, 60_000);
+        assertEquals(1, otherVmManager.started.size(), "the project is built on the other node");
+        String cutOff = otherVmManager.lastStarted.getId();
+        awaitUntil(() -> workloads.findById(cutOff), found -> found.getStatus() == WorkloadStatus.RUNNING);
+        jobRunIds.add(await(projectDeployments.findById(projectId, TEST_ORG_ID)).getLastJobRunId());
+        assertTrue(StatusConditions.has(await(microservices.findById(deployment.getId())).getState().getConditions(), StatusConditionType.NO_ROOM),
+                   "the microservice still waits for room when the build is cut off");
+
+        otherVmManager.onStart = workload -> workload.isDetached()
+                ? Future.succeededFuture()
+                : projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
+                                                     new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())),
+                                                                          List.of(), "dependencies"),
+                                                     true)
+                                    .onSuccess(v -> otherVmManager.completeRun(WorkloadStatus.STOPPED, 0));
+        await(otherVmManager.loseRun("The host restarted"));
+
+        ProjectDeployment rebuilt = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                               found -> found.getState().getObserved().phase() == DeploymentStatusType.RUNNING,
+                                               120_000);
+        jobRunIds.add(rebuilt.getLastJobRunId());
+        assertEquals(DeploymentStatusType.RUNNING, rebuilt.getState().getObserved().phase(), rebuilt.getFailureMessage());
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+        assertEquals(OTHER_NODE_ID, await(workloads.findById(deployed.getWorkloadId())).getNodeId());
+        assertFalse(StatusConditions.has(deployed.getState().getConditions(), StatusConditionType.NO_ROOM), describe(deployed));
+    }
+
     // The server counts a node's silence from its own start at the earliest, which may be seconds ago here
     @Test
     @Timeout(300)
@@ -1003,7 +1050,21 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Test
     public void aWorkloadWithNoTypeIsReplacedOnceItsNodeHasToStartItAgain() throws Exception {
-        String projectId = "worker-untyped";
+        assertUntypedIsReplacedAfter("worker-untyped", new WorkloadStatusReport()
+                .setStatus(WorkloadStatus.RESTARTING)
+                .setFailure(new WorkloadFailure(WorkloadFailureType.NODE_LOST, "The host restarted"))
+                .setRestartAt(System.currentTimeMillis()));
+    }
+
+    @Test
+    public void aWorkloadWithNoTypeIsReplacedWhenItsNodeHasStartedItAgainAlready() throws Exception {
+        assertUntypedIsReplacedAfter("worker-untyped-restarted", new WorkloadStatusReport()
+                .setStatus(WorkloadStatus.RUNNING)
+                .setRestartCount(1));
+    }
+
+    /** A microservice's workload stored without a type is replaced by one with secrets once its node makes the report. */
+    private void assertUntypedIsReplacedAfter(String projectId, WorkloadStatusReport report) throws Exception {
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String untyped = awaitDeployed(deployment.getId(), null).getWorkloadId();
@@ -1011,7 +1072,8 @@ public class DeployWorkerTests extends KinoticTestBase {
         Workload stored = await(workloads.findById(untyped));
         await(workloads.saveSync(stored.setType(null)));
 
-        reportRestarting(untyped, null, new WorkloadFailure(WorkloadFailureType.NODE_LOST, "The host restarted"), System.currentTimeMillis());
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
+                report.setWorkloadId(untyped).setUpdated(System.currentTimeMillis())))));
 
         MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), untyped);
         assertNotEquals(untyped, replaced.getWorkloadId(), describe(replaced));
@@ -1353,7 +1415,8 @@ public class DeployWorkerTests extends KinoticTestBase {
                                       workload -> workload.getStatus() == WorkloadStatus.RUNNING);
         assertNotNull(running, "workload " + named.getWorkloadId() + " of microservice " + id + " is gone");
         assertEquals(WorkloadStatus.RUNNING, running.getStatus(), "the VM of microservice " + id + " never started: " + describe(named));
-        return await(microservices.findById(id));
+        // a VM that runs is deployed only once its process is up
+        return awaitPhase(id, DeploymentStatusType.DEPLOYED);
     }
 
     /** Waits for the master's worker to answer the given generation of the microservice's intent. */

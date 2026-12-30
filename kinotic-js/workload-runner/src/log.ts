@@ -108,14 +108,23 @@ const TAIL_CHARACTERS = 64 * 1024
 export class OutputTail {
 
     private text = ''
+    // Whether text starts inside a line
+    private cut = false
 
     push(text: string): void {
-        this.text = (this.text + text).slice(-TAIL_CHARACTERS)
+        const whole = this.text + text
+        const start = whole.length - TAIL_CHARACTERS
+        if (start > 0) {
+            this.cut = whole[start - 1] !== '\n'
+        }
+        this.text = whole.slice(-TAIL_CHARACTERS)
     }
 
-    /** The last lines the child printed, at most forty. */
+    /** The last lines the child printed, at most forty, each of them whole. */
     lines(): string {
-        return this.text.replace(/\n$/, '').split('\n').slice(-TAIL_LINES).join('\n')
+        const lines = this.text.replace(/\n$/, '').split('\n')
+        // the rest of a line cut in a credential would hold a part of it, which redact(...) does not know
+        return lines.slice(this.cut ? 1 : 0).slice(-TAIL_LINES).join('\n')
     }
 }
 

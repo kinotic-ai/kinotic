@@ -107,9 +107,14 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
      */
     private Future<Workload> awaitEnd(String workloadId) {
         return workloadRepository.findById(workloadId)
-                .compose(workload -> {
+                .transform(read -> {
+                    Workload workload = read.result();
                     Future<Workload> ret;
-                    if (workload == null) {
+                    if (read.failed()) {
+                        // the workload runs on whether or not its record can be read
+                        log.warn("Could not read workload {} while waiting for its end, reading it again", workloadId, read.cause());
+                        ret = awaitEndLater(workloadId);
+                    } else if (workload == null) {
                         ret = Future.failedFuture(new IllegalStateException("Workload " + workloadId + " was deleted while it ran"));
                     } else if (workload.getStatus().isComplete()) {
                         ret = Future.succeededFuture(workload);
@@ -125,10 +130,14 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                         "Node " + workload.getNodeId() + " did not start workload " + workloadId + " within "
                                                 + FOREGROUND_START_DEADLINE.toMinutes() + " minutes; the workload is asked to stop")));
                     } else {
-                        ret = vertx.timer(FOREGROUND_POLL_INTERVAL.toMillis()).compose(id -> awaitEnd(workloadId));
+                        ret = awaitEndLater(workloadId);
                     }
                     return ret;
                 });
+    }
+
+    private Future<Workload> awaitEndLater(String workloadId) {
+        return vertx.timer(FOREGROUND_POLL_INTERVAL.toMillis()).compose(_ -> awaitEnd(workloadId));
     }
 
     @Override

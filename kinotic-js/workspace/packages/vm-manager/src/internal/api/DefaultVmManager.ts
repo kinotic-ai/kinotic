@@ -62,8 +62,9 @@ export class DefaultVmManager implements IVmManager {
     // Passes run one at a time; a request made while one runs queues a single pass after it
     private queuedPass: Promise<void> | null = null
     private lastPass: Promise<void> = Promise.resolve()
-    // The starts a pass made and has not awaited, which endAll waits for before it lists what to stop
-    private readonly starts = new Set<Promise<void>>()
+    // The starts a pass made and has not awaited, by workload id. A workload is removed only once its start
+    // has settled, and endAll waits for them all before it lists what to stop
+    private readonly starts = new Map<string, Promise<void>>()
     // Set by endAll, after which no pass runs
     private ending = false
 
@@ -151,7 +152,7 @@ export class DefaultVmManager implements IVmManager {
         }
         // the pass under way and the starts it made finish first, so every VM they bring up is listed below
         await this.lastPass
-        await Promise.allSettled([...this.starts])
+        await Promise.allSettled(this.starts.values())
         for (const workload of await this.provider.listWorkloads()) {
             const id = workload.id!
             try {
@@ -199,7 +200,8 @@ export class DefaultVmManager implements IVmManager {
 
         // Stops come first, so the room they free is there for the starts
         for (const [id, workload] of held) {
-            if (!assignedById.has(id)) {
+            // a start under way could bring its guest up after the removal, so a later pass removes it
+            if (!assignedById.has(id) && !this.starts.has(id)) {
                 await this.remove(workload)
                 held.delete(id)
             }
@@ -310,9 +312,15 @@ export class DefaultVmManager implements IVmManager {
     // Not awaited by the pass, so a long image pull holds up no other workload. The provider
     // holds the workload from the call on, so the next pass sees it as starting.
     private start(workload: Workload, restartCount: number): void {
+        const id = workload.id!
         const started = this.startVm(workload, restartCount)
-        this.starts.add(started)
-        void started.finally(() => this.starts.delete(started))
+        this.starts.set(id, started)
+        void started.finally(() => {
+            // a start that failed can be followed by the next one before this runs
+            if (this.starts.get(id) === started) {
+                this.starts.delete(id)
+            }
+        })
     }
 
     private async startVm(workload: Workload, restartCount: number): Promise<void> {

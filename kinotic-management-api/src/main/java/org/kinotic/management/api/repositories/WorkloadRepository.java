@@ -201,8 +201,9 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      * The workloads on a node that have not ended: the ones assigned to it, holding room there.
      */
     public Future<List<Workload>> findOpenForNode(String nodeId) {
-        // read to the end: the node stops every VM the list leaves out
-        return CursorPaging.readAll(pageable -> findAll(pageable, b -> b.query(openOn(nodeId))), OPEN_PAGE_SIZE, Sort.by("id"));
+        // read to the end, and failed when a shard does not answer: the node stops every VM the list leaves out
+        return CursorPaging.readAll(pageable -> findAll(pageable, b -> b.allowPartialSearchResults(false).query(openOn(nodeId))),
+                                    OPEN_PAGE_SIZE, Sort.by("id"));
     }
 
     /**

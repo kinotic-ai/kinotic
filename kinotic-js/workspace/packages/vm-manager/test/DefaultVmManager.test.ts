@@ -75,6 +75,7 @@ describe('DefaultVmManager', () => {
     let assigned: Workload[]
     let reports: WorkloadStatusReport[]
     let rejectReports: boolean
+    let issueSecrets: () => Promise<Record<string, string>>
     let manager: DefaultVmManager
 
     beforeEach(() => {
@@ -82,9 +83,10 @@ describe('DefaultVmManager', () => {
         assigned = []
         reports = []
         rejectReports = false
+        issueSecrets = async () => ({})
         const server = {
             findAssignedWorkloads: async () => structuredClone(assigned),
-            issueWorkloadSecrets: async () => ({}),
+            issueWorkloadSecrets: () => issueSecrets(),
             reportWorkloadStatus: async (reported: WorkloadStatusReport[]) => {
                 if (rejectReports) {
                     throw new Error('the server is gone')
@@ -136,6 +138,24 @@ describe('DefaultVmManager', () => {
         assigned = []
         await manager.requestPass()
 
+        expect(provider.stops).toEqual(['wl-1'])
+        expect(provider.held.size).toBe(0)
+    })
+
+    it('removes a workload unassigned while it starts once its start has settled', async () => {
+        const secrets = Promise.withResolvers<Record<string, string>>()
+        issueSecrets = () => secrets.promise
+        assign('wl-1')
+        await manager.requestPass()
+
+        assigned = []
+        await manager.requestPass()
+        // removed now, the guest the start brings up would be one the node does not know of
+        expect([...provider.held.keys()]).toEqual(['wl-1'])
+
+        secrets.resolve({})
+        await until(() => provider.starts.length === 1)
+        await manager.requestPass()
         expect(provider.stops).toEqual(['wl-1'])
         expect(provider.held.size).toBe(0)
     })

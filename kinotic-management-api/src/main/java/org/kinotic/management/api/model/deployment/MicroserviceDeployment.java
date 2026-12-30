@@ -83,8 +83,8 @@ public class MicroserviceDeployment implements Reconcilable<DeploymentState>, Or
      * on its own account, exiting, its image not pulling or its node unable to start it, waits ten
      * seconds, doubling with each failure in a row to five minutes, and a run that stays up ten minutes
      * starts the count afresh; one its node lost waits at most thirty seconds. A new deployment or a
-     * restart starts it at once. A process that ends inside a VM that stays up is started again within
-     * thirty seconds, with no time named here.
+     * restart starts it at once. A process that ends inside a VM that stays up is started again at once,
+     * then after ten seconds, doubling with each end in a row to five minutes, with no time named here.
      */
     private Date restartAt;
 

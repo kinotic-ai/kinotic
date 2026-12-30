@@ -52,6 +52,8 @@ let child: ChildProcess | null = null
 let commitSha: string | null = null
 let crashCount = 0
 let lastEnd: ProcessEnd | null = null
+// Counts crashes and reloads, so that the end of a crash is told apart from every later one
+let changes = 0
 let pendingRespawn: Timer | null = null
 let reloading = false
 let shuttingDown = false
@@ -86,11 +88,11 @@ function startChild(): void {
             const backoffMs = crashCount === 1 ? 0 : Math.min(INITIAL_BACKOFF_MS * 2 ** (crashCount - 2), MAX_BACKOFF_MS)
             logError(`[workload-runner] microservice exited (code ${code}, signal ${signal}); restarting in ${backoffMs / 1000}s`)
             pendingRespawn = setTimeout(startChild, backoffMs)
-            const crash = crashCount
+            const change = ++changes
             const killed = countMemoryKills() - memoryKills
             void Promise.race([drained, Bun.sleep(OUTPUT_DRAIN_MS)]).then(() => {
-                // a reload meanwhile starts the count over, and this end is not its commit's
-                if (crashCount === crash) {
+                // after a reload or another crash meanwhile, this end is not the last one of the commit reported
+                if (changes === change) {
                     lastEnd = describeEnd(code, signal, output.lines(), killed)
                     report(false)
                 }
@@ -104,6 +106,7 @@ function report(up: boolean): void {
 }
 
 function reload(): void {
+    changes++
     crashCount = 0
     lastEnd = null
     if (child !== null) {

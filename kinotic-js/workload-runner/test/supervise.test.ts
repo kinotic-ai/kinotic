@@ -263,6 +263,16 @@ describe('supervise entrypoint', () => {
 
             expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBe('error: refused ***')
         }, 40_000)
+
+        it('reports no part of a credential that scrolled half out of the output it keeps', async () => {
+            // the 64 KiB kept of the line start in the middle of the credential
+            writeFileSync(join(appDir, 'service.ts'),
+                          `process.stdout.write(process.env.KINOTIC_CLIENT_SECRET + '.'.repeat(64 * 1024 - 8) + '\\n')
+                           process.exitCode = 1`)
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_CLIENT_SECRET: 'machine-secret' })
+
+            expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBeNull()
+        }, 40_000)
     })
 
     it('reports a project whose OpenTelemetry API is newer than the one its SDK is registered with', async () => {

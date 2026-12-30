@@ -236,8 +236,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                                            ProjectDeployment target, MicroserviceArtifact artifact) {
         boolean open = workload != null && workload.getStatus().isOpen();
         // a workload placed before workloads carried their type is issued no secrets, so a VM of one that its
-        // node has to start again cannot connect, and the workload is replaced instead
-        boolean restartable = workload == null || workload.getType() != null || workload.getStatus() != WorkloadStatus.RESTARTING;
+        // node has to start again, or already has, cannot connect, and the workload is replaced instead
+        boolean restartable = workload == null || workload.getType() != null
+                || (workload.getStatus() != WorkloadStatus.RESTARTING && workload.getRestartCount() == 0);
         Future<Requeue> ret;
         if (open && startedAs(current, artifact) && restartable && !waitedForEarlierIntent(current, workload)) {
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
@@ -449,7 +450,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
 
     // Answers the intent with a microservice that is not up, and will not be tried again before a new one
     private Future<Requeue> fail(MicroserviceDeployment current, String message) {
-        return answerFailing(current, DeploymentStatusType.FAILED, message, null);
+        // it waits for no room any more, and the mark would have its project wait with it
+        return clearRefusal(current).compose(v -> answerFailing(current, DeploymentStatusType.FAILED, message, null));
     }
 
     // Answers the intent with a microservice that is not up. The alert is raised before the answer, so a pass

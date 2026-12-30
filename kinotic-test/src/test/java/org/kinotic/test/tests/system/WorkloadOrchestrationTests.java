@@ -6,6 +6,7 @@ import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipan
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import io.vertx.core.Future;
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +78,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     private static final String NODE_ID = "node-1";
     private static final String OTHER_NODE_ID = "node-2";
+    private static final String WORKLOAD_INDEX = "kinotic_workload";
     private static final VmNodeState ONLINE = new VmNodeState(VmNodeStatusType.ONLINE);
     private static final VmNodeState DRAINING = new VmNodeState(VmNodeStatusType.DRAINING);
     private static final long DEFAULT_HEARTBEAT_TIMEOUT_SECONDS = 90;
@@ -89,6 +91,9 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Autowired
     private Reconciler<VmNode> nodeWorker;
+
+    @Autowired
+    private ElasticsearchAsyncClient elasticsearch;
 
     @Autowired
     private WorkloadRepository workloads;
@@ -567,10 +572,29 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
+    public void foregroundDeployOutlivesReadsOfItsRunThatFail() throws Exception {
+        Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
+        awaitStarted(vmManager);
+
+        // every read of a closed index fails, and the run is read each second
+        elasticsearch.indices().close(c -> c.index(WORKLOAD_INDEX)).get();
+        try {
+            Thread.sleep(3_000);
+            assertFalse(run.isComplete(), "the node still runs the workload: " + run.cause());
+        } finally {
+            elasticsearch.indices().open(o -> o.index(WORKLOAD_INDEX)).get();
+        }
+
+        await(vmManager.completeRun(WorkloadStatus.STOPPED, 0));
+        assertEquals(WorkloadStatus.STOPPED, await(run).getStatus());
+    }
+
+    @Test
     public void foregroundDeployWhoseNodeStopsAnsweringFailsAndAsksForAStop() throws Exception {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
         Future<Workload> run = runAsOrganization(() -> orchestration.deployWorkload(newForegroundWorkload()));
         Workload started = awaitStarted(vmManager);
+        vmManager.holdStops = true;
         silentFor(Duration.ofSeconds(10));
 
         await(nodeWorker.reconcile(node()));

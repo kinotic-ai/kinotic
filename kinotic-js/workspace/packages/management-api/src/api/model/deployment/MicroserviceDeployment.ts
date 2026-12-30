@@ -65,8 +65,8 @@ export class MicroserviceDeployment implements Reconcilable<DeploymentState> {
      * When a VM that failed is started again, as an ISO-8601 timestamp, or null while none is waiting.
      * A VM that failed on its own account waits ten seconds, doubling with each failure in a row to
      * five minutes; one its node lost waits at most thirty seconds. A new deployment or a restart starts
-     * it at once. A process that ends inside a VM that stays up is started again within thirty seconds,
-     * with no time named here.
+     * it at once. A process that ends inside a VM that stays up is started again at once, then after
+     * ten seconds, doubling with each end in a row to five minutes, with no time named here.
      */
     public restartAt: string | null = null
 
