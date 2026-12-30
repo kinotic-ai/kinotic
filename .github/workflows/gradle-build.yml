@@ -6,8 +6,8 @@ on:
       - develop
       - main
   # Compiles and unit tests the change against the merge result before it lands, as the changes job
-  # decides; the image builds and the suites that run against them are left to the push. A draft is
-  # built once it is marked ready for review.
+  # decides; the image builds and the suites that run against them are left to the push, except on a
+  # Dependabot pull request. A draft is built once it is marked ready for review.
   pull_request:
     branches:
       - develop
@@ -35,10 +35,10 @@ env:
 jobs:
   # Decides which parts of the pipeline a change needs. The server pipeline runs for any change
   # outside the frontend, the CLI and the paths below: on a pull request that is the build job, and on
-  # any other run also every job from migration_image, server_images and arm64_images on. js_build
-  # compiles the frontend and the CLI when they change. A scheduled or manual run, a push whose
-  # previous commit cannot be fetched, or a push that follows a run of this workflow on the branch
-  # that did not succeed runs everything. A draft pull request runs nothing.
+  # a Dependabot pull request or any other run also every job from migration_image, server_images and
+  # arm64_images on. js_build compiles the frontend and the CLI when they change. A scheduled or manual
+  # run, a push whose previous commit cannot be fetched, or a push that follows a run of this workflow
+  # on the branch that did not succeed runs everything. A draft pull request runs nothing.
   changes:
     name: Changes
     if: ${{ !github.event.pull_request.draft }}
@@ -61,6 +61,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           BRANCH: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -107,8 +108,12 @@ jobs:
           [ "$cli" = true ] && projects+=('"kinotic-js/kinotic-cli"')
           js_projects="[$(IFS=,; echo "${projects[*]}")]"
 
+          # Dependabot Merge merges a passing Dependabot pull request with GITHUB_TOKEN, which starts no push
+          # run, so its pull request run is the only full validation the change gets before it lands
           images=false
-          [ "$server" = true ] && [ "$EVENT" != pull_request ] && images=true
+          if [ "$server" = true ] && { [ "$EVENT" != pull_request ] || [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
+            images=true
+          fi
 
           echo "server=$server" >> "$GITHUB_OUTPUT"
           echo "images=$images" >> "$GITHUB_OUTPUT"
@@ -731,7 +736,7 @@ jobs:
 
       # `skipped` is a pass: the publish job is skipped on every develop push by design, the server
       # pipeline and js_build are skipped for a change outside their paths, and the image jobs and the
-      # suites that run against them are skipped on a pull request.
+      # suites that run against them are skipped on a pull request that Dependabot did not open.
       - name: Fail if any job failed
         run: |
           failed=false
