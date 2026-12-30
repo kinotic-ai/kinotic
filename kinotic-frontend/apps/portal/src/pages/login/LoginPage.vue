@@ -111,7 +111,7 @@ import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { useTurnstile } from '@/composables/useTurnstile'
-import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath, organizationSlug, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
+import { loadOrganizationChoices, type OrganizationChoice, findTypedOrganization, organizationLoginPath, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
 import { emailNotVerifiedMessage, providerDisplayName } from '@kinotic-ai/frontend-common'
 
 const debug = createDebug('login')
@@ -267,17 +267,24 @@ async function loadProviders() {
   }
 }
 
-function continueToOrganization() {
-  const slug = organizationSlug(organization.value)
-  if (!slug) {
+async function continueToOrganization() {
+  const typed = organization.value.trim()
+  if (!typed) {
     displayError('Enter your organization.')
     return
   }
-  continueTo(slug)
+  try {
+    const found = await findTypedOrganization(typed)
+    // the organization's page answers what names no organization
+    continueTo(found?.id ?? typed)
+  } catch (err) {
+    debug('Failed to find the organization %s: %O', typed, err)
+    displayError('Something went wrong. Refresh the page and try again.')
+  }
 }
 
-function continueTo(organizationId: string) {
-  router.push({ path: organizationLoginPath(organizationId), query: route.query })
+function continueTo(organization: string) {
+  router.push({ path: organizationLoginPath(organization), query: route.query })
 }
 
 async function findOrganizations() {

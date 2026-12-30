@@ -13,6 +13,15 @@ public interface OrganizationService extends IdentifiableCrudService<Organizatio
     Future<List<Organization>> findAllById(Collection<String> ids);
 
     /**
+     * Finds the organization by its name, as a person types it: any text with the same slug as the organization's
+     * name names it, so {@code "acme corp"} finds the organization {@code "Acme Corp"}.
+     *
+     * @param name the organization's name
+     * @return a future emitting the organization, or {@code null} when no organization's name has the slug
+     */
+    Future<Organization> findByName(String name);
+
+    /**
      * Emails the person at {@code email} the organizations the address is an enabled member of, each with a link
      * to that organization's login, for someone who does not remember where to sign in. The email is
      * sent whether or not the address is a member of any organization, so the caller learns nothing

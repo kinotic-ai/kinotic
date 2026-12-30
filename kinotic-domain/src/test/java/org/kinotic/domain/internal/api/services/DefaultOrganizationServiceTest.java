@@ -6,36 +6,36 @@ import org.kinotic.domain.api.model.Organization;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Covers id minting in {@link DefaultOrganizationService#beforeSave}: slug derivation, the
- * reserved platform prefix guard, and the reserved {@code system} label. The repository and
- * the provisioners are unused by beforeSave, so none are given.
+ * Covers {@link DefaultOrganizationService#beforeSave}: random ids, and the names and ids it refuses for the
+ * reserved platform prefix and the reserved labels. The repositories and the email service are unused by
+ * beforeSave, so none are given.
  */
 class DefaultOrganizationServiceTest {
 
     private final DefaultOrganizationService service = new DefaultOrganizationService(null, null, null);
 
     @Test
-    void mintsIdFromSlugifiedName() {
-        Organization organization = new Organization().setName("Acme Rockets");
+    void mintsRandomIds() {
+        Organization first = new Organization().setName("Acme Rockets");
+        Organization second = new Organization().setName("Acme Rockets");
 
-        service.beforeSave(organization).await();
+        service.beforeSave(first).await();
+        service.beforeSave(second).await();
 
-        assertEquals("acme-rockets", organization.getId());
-        assertNotNull(organization.getCreated());
+        assertTrue(first.getId().matches("[a-z][a-z0-9]{11}"), first.getId());
+        assertNotEquals(first.getId(), second.getId());
+        assertNotNull(first.getCreated());
     }
 
     @Test
-    void mintsLabelSafeIdsFromPunctuatedNames() {
-        Organization organization = new Organization().setName("Acme Inc.");
-
-        service.beforeSave(organization).await();
-
-        assertEquals("acme-inc", organization.getId());
+    void allowsPunctuatedNames() {
+        assertDoesNotThrow(() -> service.beforeSave(new Organization().setName("Acme Inc.")));
     }
 
     @Test
@@ -49,11 +49,7 @@ class DefaultOrganizationServiceTest {
 
     @Test
     void allowsNamesNearTheReservedPrefix() {
-        Organization organization = new Organization().setName("Kinetic Corp");
-
-        service.beforeSave(organization).await();
-
-        assertEquals("kinetic-corp", organization.getId());
+        assertDoesNotThrow(() -> service.beforeSave(new Organization().setName("Kinetic Corp")));
     }
 
     @Test

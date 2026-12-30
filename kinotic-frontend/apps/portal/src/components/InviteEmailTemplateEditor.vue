@@ -178,7 +178,7 @@ const SAMPLE = {
   inviteeEmail: 'teammate@example.com',
   values: computed<Record<Variable, string>>(() => ({
     inviterName: PROFILE_STATE.profile?.displayName || PROFILE_STATE.profile?.email || 'Ava Chen',
-    organizationName: USER_STATE.getOrganizationId() || 'Your organization',
+    organizationName: USER_STATE.getOrganizationName() || 'Your organization',
     applicationName: APPLICATION_STATE.currentApplication?.name || props.applicationId,
     acceptUrl: 'https://example.com/invitations/accept',
     expiresInDays: '7'
