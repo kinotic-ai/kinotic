@@ -78,8 +78,8 @@ public class DefaultMcpToolDispatcher implements McpToolDispatcher {
         // the same zone send rules StompAuthorizer enforces, so a directory or query defect can never
         // dispatch across zones — logged as a server fault, answered as an unknown tool
         if (!zoneRulesResolver.resolve(participant).restrictedTo(zonePartitioningService).sendAllowed(requestCri)) {
-            log.error("MCP tool '{}' resolved to CRI {} which participant {} may not address",
-                      tool.getName(), tool.getCri(), participant.getId());
+            log.error("MCP tool '{}' resolved to CRI {} which the calling {} may not address",
+                      tool.getName(), tool.getCri(), participant.getClass().getSimpleName());
             return Future.failedFuture(new IllegalArgumentException("Unknown tool: " + tool.getName()));
         }
 

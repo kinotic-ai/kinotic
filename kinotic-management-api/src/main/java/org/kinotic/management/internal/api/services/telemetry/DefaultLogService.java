@@ -100,8 +100,8 @@ public class DefaultLogService implements LogService {
                                     .compose(workload -> {
                                         if (workload == null) {
                                             // answered as another organization's workload is, so an id says nothing of what exists
-                                            log.error("Participant {} asked for the log of workload {}, which does not exist",
-                                                      participant.getId(), KinoticUtil.singleLine(workloadId));
+                                            log.error("The log of workload {} was asked for, which does not exist",
+                                                      KinoticUtil.singleLine(workloadId));
                                             throw new AuthorizationException("Access denied");
                                         }
                                         String tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());

@@ -55,8 +55,8 @@ public class DefaultJobMonitoringService implements JobMonitoringService {
         Future<Page<JobRun>> ret;
         if (namesOther(filter.getOrganizationId(), scope.organizationId())
                 || namesOther(filter.getApplicationId(), scope.applicationId())) {
-            log.error("Participant {} may not view the job runs of organization {} application {}",
-                      participant.getId(), filter.getOrganizationId(), filter.getApplicationId());
+            log.error("A participant of organization {} application {} may not view the job runs of organization {} application {}",
+                      scope.organizationId(), scope.applicationId(), filter.getOrganizationId(), filter.getApplicationId());
             ret = Future.failedFuture(new AuthorizationException("Access denied"));
         } else {
             // a SYSTEM-scoped caller, with no organization, may view every run; anyone else is narrowed to their own
@@ -137,8 +137,8 @@ public class DefaultJobMonitoringService implements JobMonitoringService {
             // a null organizationId is a SYSTEM-scoped caller, who may view any run
             if(organizationId != null && !organizationId.equals(run.getOrganizationId())){
                 // Log the mismatch server-side; surface only a generic message to the caller
-                log.error("Participant {} may not view job run {} (run org={})",
-                          participant.getId(), jobRunId, run.getOrganizationId());
+                log.error("A participant of organization {} may not view job run {} (run org={})",
+                          organizationId, jobRunId, run.getOrganizationId());
                 throw new AuthorizationException("Access denied");
             }
             return run;

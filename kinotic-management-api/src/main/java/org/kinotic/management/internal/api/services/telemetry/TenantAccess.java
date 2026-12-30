@@ -54,7 +54,8 @@ public class TenantAccess {
             ret = organizationId;
         } else {
             // Log the mismatch server-side; surface only a generic message to the caller
-            log.error("Participant {} may not read the telemetry of organization {}", participant.getId(), KinoticUtil.singleLine(organizationId));
+            log.error("A {} of another scope may not read the telemetry of organization {}",
+                      participant.getClass().getSimpleName(), KinoticUtil.singleLine(organizationId));
             throw new AuthorizationException("Access denied");
         }
         return ret;
