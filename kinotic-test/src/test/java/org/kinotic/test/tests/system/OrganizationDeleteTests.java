@@ -8,6 +8,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.ee.repositories.UseBuildSpendRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.FeatureFlag;
@@ -30,6 +31,8 @@ import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.model.events.JobRunEvent;
+import org.kinotic.grind.api.model.events.TasksDiscoveredEvent;
 import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.repositories.ProjectRepository;
@@ -51,6 +54,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -105,6 +109,9 @@ public class OrganizationDeleteTests extends KinoticTestBase {
     private UseMessageCountRepository useMessageCounts;
 
     @Autowired
+    private UseBuildSpendRepository useBuildSpends;
+
+    @Autowired
     private JobMonitoringService jobMonitoring;
 
     @Autowired
@@ -149,6 +156,8 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertNotNull(await(invites.findPendingInvite(email, orgId, null)));
         await(useMessageCounts.countMessage(orgId, memberId, LocalDate.now(), 10));
         assertEquals(1L, await(useMessageCounts.count(orgId)));
+        await(useBuildSpends.addSpend(orgId, "2026-W51", 1_500_000L));
+        assertEquals(1_500_000L, await(useBuildSpends.findSpend(orgId, "2026-W51")));
 
         await(jobService.run(JobDefinition.create("Earlier work").name("earlier-work-" + suffix())
                                           .task(Tasks.fromCallable("Do nothing", () -> null)),
@@ -158,7 +167,17 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         JobRun run = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId)));
         assertEquals("organization-delete", run.getName());
         assertEquals(orgId, run.getOrganizationId());
-        jobService.watchRun(run.getId()).blockLast(Duration.ofMinutes(3));
+        // a watch attaches to the run while it executes, replays its events from the start and ends with it; the
+        // task records are read from the replay because a search sees them only once the index refreshes
+        List<JobRunEvent> events = jobService.watchRun(run.getId()).collectList().block(Duration.ofMinutes(3));
+        assertFalse(events.isEmpty(), "the run ended before the watch attached");
+        List<String> tasks = events.stream()
+                                   .filter(TasksDiscoveredEvent.class::isInstance)
+                                   .flatMap(event -> ((TasksDiscoveredEvent) event).tasks().stream())
+                                   .map(TaskRecord::getDescription)
+                                   .toList();
+        assertTrue(tasks.contains("Delete application " + applicationName), tasks.toString());
+        assertTrue(tasks.contains("Delete project Main"), tasks.toString());
 
         assertNull(await(organizations.findById(orgId)));
         assertNull(await(applicationRepository.findById(appId, orgId)));
@@ -170,15 +189,12 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertTrue(await(asAdministrator(() -> featureFlags.findAll(Pageable.ofSize(10)))).getContent()
                            .stream().noneMatch(found -> found.getId().equals(flag.getId())));
         assertEquals(0L, await(useMessageCounts.count(orgId)));
+        assertEquals(0L, await(useBuildSpends.findSpend(orgId, "2026-W51")));
 
         // the run made earlier is deleted by the delete's run, which outlives the organization as its only one
         Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setOrganizationId(orgId), Pageable.ofSize(10))));
         assertEquals(List.of(run.getId()), runs.getContent().stream().map(JobRun::getId).toList());
         assertEquals(ExecutionStatus.COMPLETED, runs.getContent().getFirst().getStatus());
-        List<String> tasks = await(asAdministrator(() -> jobMonitoring.findTasks(run.getId(), Pageable.ofSize(100))))
-                .getContent().stream().map(TaskRecord::getDescription).toList();
-        assertTrue(tasks.contains("Delete application " + applicationName), tasks.toString());
-        assertTrue(tasks.contains("Delete project Main"), tasks.toString());
 
         assertNull(await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId))));
     }

@@ -37,9 +37,6 @@ a force-with-lease push if it still exists on the remote) and open a **new** pul
 that work. If the branch carries unmerged commits, rebase them onto the new base instead of
 discarding them.
 
-A pull request description never mentions Claude or any AI tool: no "Generated with Claude Code"
-line, no `Co-Authored-By` trailer, no session link, and no other attribution to an assistant.
-
 ## Enterprise Features live in `ee` packages
 
 The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). An Enterprise class another module has to reach lives in `api/ee/` as well, mirroring `api/`: the repositories of what the User Specific Experience keeps are in `kinotic-domain`'s `api/ee/repositories`, where the application delete job loads them. The package name is the license designation, whichever module the package is in, so an `ee` package may hold a single file, and a class that moves between modules keeps its `ee` segment. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.

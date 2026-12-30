@@ -23,6 +23,7 @@ import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseBuildSpendRepository;
 import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.ee.repositories.UseTurnTranscriptRepository;
@@ -101,6 +102,7 @@ public class DeleteJobRunner {
     private final UseTurnTranscriptRepository useTurnTranscriptRepository;
     private final UsePreferenceRepository usePreferenceRepository;
     private final UseMessageCountRepository useMessageCountRepository;
+    private final UseBuildSpendRepository useBuildSpendRepository;
     private final GitHubAppInstallationService gitHubAppInstallationService;
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
@@ -153,8 +155,9 @@ public class DeleteJobRunner {
      * applications, so none can be accepted, and the users, machines and delegates of the organization and of its
      * applications, ending the connections they hold. It then marks every application and its projects as being
      * deleted and deletes each application as {@link #deleteApplication} deletes one, as steps of the same run.
-     * Last it deletes the organization's sign-in providers; its feature flags; the conversations, preferences and
-     * message counts the User Specific Experience kept for its members; its GitHub link; its alerts; the
+     * Last it deletes the organization's sign-in providers; its feature flags; the conversations with their reviews
+     * and turn transcripts, the preferences, the message counts and the build spend the User Specific Experience
+     * kept for its members; its GitHub link; its alerts; the
      * organization the system's Gitea keeps for its repositories, when the system hosts repositories there; its
      * earlier job runs that have ended; and the organization itself. The run is the record of the delete and
      * outlives the organization. The organization's GitHub account keeps the Kinotic GitHub App installed.
@@ -243,8 +246,11 @@ public class DeleteJobRunner {
                            () -> featureFlagRepository.deleteAllForOrganization(organizationId)))
                 .task(task("Delete User Specific Experience data", "sparkles", participant,
                            () -> useConversationRepository.deleteAllForOrganization(organizationId)
+                                                          .compose(v -> useConversationReviewRepository.deleteAllForOrganization(organizationId))
+                                                          .compose(v -> useTurnTranscriptRepository.deleteAllForOrganization(organizationId))
                                                           .compose(v -> usePreferenceRepository.deleteAllForOrganization(organizationId))
-                                                          .compose(v -> useMessageCountRepository.deleteAllForOrganization(organizationId))))
+                                                          .compose(v -> useMessageCountRepository.deleteAllForOrganization(organizationId))
+                                                          .compose(v -> useBuildSpendRepository.deleteAllForOrganization(organizationId))))
                 .task(task("Delete the GitHub link", "link", participant, gitHubAppInstallationService::unlink))
                 .task(task("Delete alerts", "bell", participant,
                            () -> alertRepository.deleteAllForOrganization(organizationId)));

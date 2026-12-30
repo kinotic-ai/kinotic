@@ -53,6 +53,15 @@ public class UseTurnTranscriptRepository {
     }
 
     /**
+     * Deletes the transcript of every turn of every conversation of the organization, visible to search when the
+     * future completes.
+     */
+    public Future<Void> deleteAllForOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(DATA_STREAM, b -> b.query(crudServiceTemplate.termFilter("organizationId", organizationId)));
+    }
+
+    /**
      * Deletes the transcript of every turn of every conversation about the application, visible to search when the
      * future completes.
      */
