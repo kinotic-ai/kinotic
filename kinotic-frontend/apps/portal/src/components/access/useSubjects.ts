@@ -54,16 +54,24 @@ export function useSubjects(applicationId: () => string | null = () => null): {
     const application = applicationId()
     const groupsRead = read(isLatest, 'groups', groupSourceOf(application ?? undefined).findGroups(), groups, groupOption)
     if (application === null) {
-      await Promise.all([
+      await everyRead([
         read(isLatest, 'members', firstPage(Kinotic.members.findMembers(Pageable.create(0, SUBJECT_PAGE_SIZE))), members, userOption),
         groupsRead
       ])
     } else {
-      await Promise.all([
+      await everyRead([
         read(isLatest, 'users', firstPage(Kinotic.members.findApplicationUsers(application, Pageable.create(0, SUBJECT_PAGE_SIZE))), members, userOption),
         read(isLatest, 'machines', everyPage(Kinotic.machines.findMachines(application, Pageable.create(0, SUBJECT_PAGE_SIZE))), machines, machineOption),
         groupsRead
       ])
+    }
+  }
+
+  // waits for the other lists when one fails, since the pickers offer those that are read
+  async function everyRead(reads: Promise<void>[]): Promise<void> {
+    const failed = (await Promise.allSettled(reads)).find(result => result.status === 'rejected')
+    if (failed) {
+      throw failed.reason
     }
   }
 

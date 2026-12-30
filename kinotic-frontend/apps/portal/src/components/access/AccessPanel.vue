@@ -3,7 +3,7 @@
     <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
     <AccessCheckPanel :tint="tint" description="Ask whether someone holds a permission here, and which grants give it."
-                      :subject-groups="[{ label: 'Members', options: members, search: searchMembers }, { label: 'Groups', options: groups }]"
+                      :subject-groups="[{ label: 'Members', options: members, loading: subjectsLoading, search: searchMembers }, { label: 'Groups', options: groups, loading: subjectsLoading }]"
                       subject-placeholder="Member or group" :permission-options="permissionOptions" :roles="roles" :label-of="labelOf"
                       :held-without-grant="`Held, but no grant on this ${resourceTypeLabel} or above it accounts for it.`"
                       :no-grant="`No grant on this ${resourceTypeLabel} or above it gives the permission.`" :explain="explain">

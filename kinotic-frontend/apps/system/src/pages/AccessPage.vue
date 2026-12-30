@@ -18,7 +18,7 @@
 
       <AccessCheckPanel :tint="TINTS.ink"
                         description="Ask whether a system user or a machine holds one of the system's permissions, and which grants give it."
-                        :subject-groups="[{ label: 'System users', options: systemUsers, search: searchSystemUsers }, { label: 'Machines', options: machines }]"
+                        :subject-groups="[{ label: 'System users', options: systemUsers, loading: subjectsLoading, search: searchSystemUsers }, { label: 'Machines', options: machines, loading: subjectsLoading }]"
                         subject-placeholder="System user or machine" :permission-options="permissionOptions" :roles="roles"
                         :label-of="labelOf" :initial-subject="subjectFilter ?? undefined"
                         held-without-grant="Held, but no grant on the system accounts for it." no-grant="No grant on the system gives the permission."

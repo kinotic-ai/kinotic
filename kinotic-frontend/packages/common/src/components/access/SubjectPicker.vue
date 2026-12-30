@@ -1,8 +1,8 @@
 <template>
   <AutoComplete v-model="entered" :input-id="inputId" :suggestions="suggestions" option-label="label"
                 :option-group-label="grouped ? 'label' : undefined" :option-group-children="grouped ? 'options' : undefined"
-                :placeholder="placeholder" :empty-search-message="nothingListed" dropdown fluid
-                @complete="complete($event.query)" @hide="listed = null" @keydown.esc="keepEscape">
+                :placeholder="placeholder" :empty-search-message="emptyText" dropdown fluid
+                @complete="complete($event.query)" @hide="closed" @keydown.esc="keepEscape">
     <template #option="{ option }">
       <SubjectOptionItem :option="option" />
     </template>
@@ -22,8 +22,8 @@ import type { SubjectSource } from './SubjectSource'
 /**
  * Picks one subject from the given sources: opening the list offers each source's options, and typing offers the
  * subjects that match, found by the source's search or, for a source without one, among its options. Several
- * sources are listed under their labels. A list opened before a source's options are read says so, and fills when
- * they arrive.
+ * sources are listed under their labels. A list opened before every source has its options says so, and fills once
+ * they are all read.
  */
 const props = withDefaults(defineProps<{
   sources: SubjectSource[]
@@ -45,15 +45,12 @@ const suggestions = ref<SubjectOption[] | SubjectSource[]>([])
 const grouped = computed(() => props.sources.length > 1)
 // the text the open list was asked for, empty when it was opened with none, or null while the list is closed
 const listed = ref<string | null>(null)
-const nothingListed = computed(() => {
-  let ret: string
-  if (props.sources.some(source => source.loading)) {
-    ret = 'Loading…'
-  } else {
-    ret = listed.value ? 'Nothing matches' : props.emptyMessage
-  }
-  return ret
-})
+// a source read again keeps the options it has, which are offered meanwhile
+const waiting = computed(() => props.sources.some(source => source.loading && source.options.length === 0))
+// PrimeVue also puts this text in a live region while the list is closed, so it is blank then, and changes only with
+// an answer; an empty string would show PrimeVue's own text
+const BLANK = ' '
+const emptyText = ref(BLANK)
 // a search may answer after a later one was started, so only the latest search's answer, or failure, is shown
 const startSearch = latestOnly()
 
@@ -70,12 +67,18 @@ watch(() => props.sources.map(source => source.label).join('\n'), () => {
   suggestions.value = []
 })
 
-// options that arrive while the list is open are listed at once
-watch(() => props.sources.map(source => source.options), (options, before) => {
-  if (listed.value !== null && options.some((option, index) => option !== before[index])) {
+// a list opened while waiting is empty, so filling it moves no option from under the highlight, which PrimeVue keeps
+// by position
+watch(waiting, value => {
+  if (!value && listed.value !== null && suggestions.value.length === 0) {
     complete(listed.value)
   }
 })
+
+function closed(): void {
+  listed.value = null
+  emptyText.value = BLANK
+}
 
 // Escape closes the open list and stops there: left to bubble, it would also close a drawer the picker is in.
 // The input still says the list is open, since the component renders it closed after the event
@@ -93,9 +96,19 @@ async function complete(query: string): Promise<void> {
   const isLatest = startSearch()
   const text = query.trim()
   listed.value = text
+  if (waiting.value) {
+    suggestions.value = []
+    emptyText.value = 'Loading…'
+  } else {
+    await list(text, isLatest)
+  }
+}
+
+async function list(text: string, isLatest: () => boolean): Promise<void> {
   try {
     const found = await Promise.all(props.sources.map(source => matching(source, text)))
     if (isLatest()) {
+      emptyText.value = text ? 'Nothing matches' : props.emptyMessage
       suggestions.value = grouped.value
           ? props.sources.map((source, index) => ({ label: source.label, options: found[index] ?? [] }))
                          .filter(source => source.options.length > 0)
@@ -103,6 +116,7 @@ async function complete(query: string): Promise<void> {
     }
   } catch (err) {
     if (isLatest()) {
+      emptyText.value = 'The search failed'
       suggestions.value = []
       showErrorToast(toast, 'Failed to search', err, { life: 8000 })
     }
