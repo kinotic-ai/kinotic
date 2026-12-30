@@ -107,11 +107,35 @@ public class GiteaClient {
     }
 
     /**
-     * Deletes the organization {@code name}, which must hold no repository. Succeeds when it doesn't exist.
+     * Deletes the organization {@code name} with every repository it holds. Succeeds when it doesn't exist.
      */
     public Future<Void> deleteOrganization(String name) {
-        return send(HttpMethod.DELETE, "/orgs/" + name, null)
+        // Gitea refuses to delete an organization that still owns repositories
+        return deleteRepositories(name)
+                .compose(v -> send(HttpMethod.DELETE, "/orgs/" + name, null))
                 .compose(response -> expect(response, "delete the organization " + name, 204, 404));
+    }
+
+    // the first page is listed again after each round of deletes, which moves the repositories left onto it
+    private Future<Void> deleteRepositories(String name) {
+        return send(HttpMethod.GET, "/orgs/" + name + "/repos?limit=" + REPOSITORY_PAGE_SIZE + "&page=1", null)
+                .compose(response -> {
+                    Future<Void> ret;
+                    if (response.statusCode() == 404) {
+                        ret = Future.succeededFuture();
+                    } else {
+                        ret = expect(response, "list the repositories of " + name, 200).compose(v -> {
+                            List<Future<Void>> deletes = response.bodyAsJsonArray().stream()
+                                                                 .map(JsonObject.class::cast)
+                                                                 .map(repository -> deleteRepository(repository.getString("full_name")))
+                                                                 .toList();
+                            return deletes.isEmpty()
+                                    ? Future.succeededFuture()
+                                    : Future.all(deletes).compose(deleted -> deleteRepositories(name));
+                        });
+                    }
+                    return ret;
+                });
     }
 
     /** Creates the empty repository {@code owner/name}, whose default branch is created by its first commit. */

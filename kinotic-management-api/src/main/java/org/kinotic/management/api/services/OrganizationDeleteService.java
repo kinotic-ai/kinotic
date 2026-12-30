@@ -9,11 +9,15 @@ import org.kinotic.grind.api.model.JobRun;
  * applications; its members and the users, machines and delegates of its applications; its applications, each as
  * {@link ApplicationService} deletes an application, as steps of the same run; its sign-in providers, feature
  * flags, GitHub link and alerts; what the User Specific Experience kept for its members; the organization the
- * system's Gitea keeps for its repositories; its earlier job runs that have ended; and the organization itself.
- * The run of the delete outlives the organization as its record. A job that fails leaves whatever it had not yet
- * deleted, and deleting the organization again continues.
+ * system's Gitea keeps for its repositories, with every repository it holds; its earlier job runs that have ended;
+ * and the organization itself. The system's customer insights keep what they recorded of the organization under an
+ * id that names nothing, without what identifies a person. The run is deleted once it completes. A run that fails
+ * stays, and leaves whatever it had not yet deleted; deleting the organization again continues.
  */
 public interface OrganizationDeleteService {
+
+    /** The name of the job that deletes an organization. */
+    String JOB_NAME = "organization-delete";
 
     /**
      * Starts the job that deletes the organization, and answers once its run is recorded, while it executes. The

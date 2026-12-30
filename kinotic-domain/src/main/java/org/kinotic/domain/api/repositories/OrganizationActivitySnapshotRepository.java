@@ -1,4 +1,4 @@
-package org.kinotic.system.internal.api.repositories;
+package org.kinotic.domain.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
@@ -8,7 +8,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
-import org.kinotic.system.api.model.OrganizationActivitySnapshot;
+import org.kinotic.domain.api.model.OrganizationActivitySnapshot;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -62,6 +62,14 @@ public class OrganizationActivitySnapshotRepository {
         }
         return crudServiceTemplate.search(DATA_STREAM, pageable, OrganizationActivitySnapshot.class,
                                           b -> b.query(q -> q.bool(bq -> bq.filter(filters))));
+    }
+
+    /**
+     * Deletes every snapshot of the organization, visible to search when the future completes.
+     */
+    public Future<Void> deleteAllForOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(DATA_STREAM, b -> b.query(crudServiceTemplate.termFilter("organizationId", organizationId)));
     }
 
 }

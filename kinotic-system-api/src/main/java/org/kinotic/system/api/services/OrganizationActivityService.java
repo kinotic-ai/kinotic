@@ -6,7 +6,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.ActivityFunnelStepType;
 import org.kinotic.domain.api.model.OrganizationActivity;
-import org.kinotic.system.api.model.OrganizationActivitySnapshot;
+import org.kinotic.domain.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
 

@@ -19,14 +19,14 @@ import org.kinotic.domain.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.CampaignFunnel;
 import org.kinotic.system.api.model.MetaAd;
 import org.kinotic.domain.api.model.OrganizationActivity;
-import org.kinotic.system.api.model.OrganizationActivitySnapshot;
+import org.kinotic.domain.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
 import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
 import org.kinotic.system.api.model.DailySignUpCount;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.internal.api.repositories.MetaAdRepository;
 import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
-import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
+import org.kinotic.domain.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;

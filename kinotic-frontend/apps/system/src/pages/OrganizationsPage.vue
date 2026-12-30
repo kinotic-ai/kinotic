@@ -80,7 +80,6 @@
     </SteppingDrawer>
 
     <DeleteOrganizationDialog :organization="organizationToDelete"
-                              @started="onOrganizationDeleteStarted"
                               @deleted="onOrganizationDeleted"
                               @close="organizationToDelete = null" />
   </div>
@@ -88,7 +87,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { Building2, LayoutGrid, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
@@ -175,15 +173,8 @@ const shownOrganizations = computed(() => shownRows.value as OrganizationRow[])
 const { selected: selectedOrganization, visible: drawerVisible, position, open: openOrganization, step: stepOrganization,
         highlighted: highlightedOrganization, hover: hoverOrganization } = useSteppingDrawer(shownOrganizations, row => row.id)
 
-const router = useRouter()
 const crudTable = ref<InstanceType<typeof CrudTable>>()
 const organizationToDelete = ref<OrganizationRow | null>(null)
-
-// The run outlives the organization, so it opens under the system's Jobs rather than the organization's
-function onOrganizationDeleteStarted(_organization: OrganizationToDelete, jobRunId: string): void {
-  organizationToDelete.value = null
-  router.push({ name: 'job-run', params: { jobRunId } })
-}
 
 function onOrganizationDeleted(deleted: OrganizationToDelete): void {
   organizationToDelete.value = null
