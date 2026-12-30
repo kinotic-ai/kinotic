@@ -110,12 +110,12 @@ const userState: IUserState = KinoticStates.getUserState()
 const route = useRoute()
 const router = useRouter()
 
-// the router reuses this page when a name in its path is replaced by the organization's id
-watch(() => props.organizationId, () => void loadProviders(), { immediate: true })
-
 // each load takes the next number, so a load that a newer one or leaving the page replaced changes nothing
 let currentLoad = 0
 onUnmounted(() => { currentLoad++ })
+
+// the router reuses this page when a name in its path is replaced by the organization's id
+watch(() => props.organizationId, () => void loadProviders(), { immediate: true })
 
 /**
  * The gateway endpoint that starts a sign-in through one of the organization's configurations,
