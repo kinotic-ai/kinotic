@@ -13,7 +13,9 @@
         (coll.Dict "type" "TextBlock" "size" "large" "weight" "bolder" "wrap" true
           "color" (tmpl.Inline `{{ if eq .Status "firing" }}attention{{ else }}good{{ end }}` .)
           "text" (tmpl.Exec "default.title" .))
-        (coll.Dict "type" "TextBlock" "wrap" true "text" (tmpl.Exec "teams.default.message" .))
+        (coll.Dict "type" "TextBlock" "wrap" true "text" (tmpl.Inline `{{ template "teams.default.message" . }}{{ range .Alerts.Firing }}{{ with .Labels.conversation }}[Open the conversation]({{ . }})
+
+{{ end }}{{ end }}` .))
         (coll.Dict "type" "ActionSet" "actions" (coll.Slice
           (coll.Dict "type" "Action.OpenUrl" "title" "View URL" "url" (tmpl.Inline `{{ .ExternalURL }}alerting/list` .))))
       )

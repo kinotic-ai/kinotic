@@ -50,14 +50,15 @@ locals {
       title      = "Kin is turning people away"
       severity   = "urgent"
       datasource = "loki"
-      # The words are those UseConversationService logs when it refuses a turn
-      expr      = "sum by (service_name) (count_over_time({service_name=~\"kinotic-server-.*\"} |= \"refused: the server runs\" [10m]))"
+      # The words and the link are those UseConversationService logs when it refuses a turn. Teams takes no message
+      # over 28 KB, so only the five conversations refused most are sent
+      expr      = "topk(5, sum by (service_name, conversation) (count_over_time({service_name=~\"kinotic-server-.*\"} |= \"refused: the server runs\" | regexp `conversation (?P<conversation>https?://\\S+) refused` [10m])))"
       breach    = "gt"
       threshold = 0
       for       = "0s"
       # store-down reports a Loki that does not answer
       exec_error = "OK"
-      summary    = "{{ $labels.service_name }} refused {{ printf \"%.0f\" $values.A.Value }} messages to Kin in 10 minutes: it ran as many turns at once as kinotic.domain.use.maxRunningTurns allows. Raise it if the container has memory to spare, or add a server. To open the conversations, run this in Grafana's Explore on Loki: {service_name=\"{{ $labels.service_name }}\"} |= \"refused: the server runs\""
+      summary    = "{{ $labels.service_name }} refused {{ printf \"%.0f\" $values.A.Value }} messages to Kin in 10 minutes in {{ $labels.conversation }}: it ran as many turns at once as kinotic.domain.use.maxRunningTurns allows. Raise it if the container has memory to spare, or add a server."
     }
     server-errors = {
       title      = "A Kinotic server logged an error"
@@ -293,21 +294,11 @@ locals {
     "provisioning/datasources/loki.yaml" = yamlencode({
       apiVersion = 1
       datasources = [{
-        uid  = "loki"
-        name = "Loki"
-        type = "loki"
-        url  = "http://${split("/", var.loki_ip)[0]}:3100"
-        jsonData = {
-          httpHeaderName1 = "X-Scope-OrgID"
-          # A link beside each message Kin refused, to its conversation in the system console, which has a page
-          # for a conversation that builds an application and has had an answer. Grafana reads $$ as $
-          derivedFields = [{
-            name            = "conversation"
-            matcherRegex    = "Chat turn of conversation (\\S+) refused"
-            url             = "https://${local.stacks["production"].azure.console_hostname}/builder-reviews/$$${__value.raw}"
-            urlDisplayLabel = "Open the conversation"
-          }]
-        }
+        uid            = "loki"
+        name           = "Loki"
+        type           = "loki"
+        url            = "http://${split("/", var.loki_ip)[0]}:3100"
+        jsonData       = { httpHeaderName1 = "X-Scope-OrgID" }
         secureJsonData = { httpHeaderValue1 = "kinotic-system" }
       }]
     })
