@@ -1,0 +1,1 @@
+{"id":"ad7b856516d4944912961f7a232a40ef.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.sql.parsers.SelectStatementParserTest.whenGroupedWithoutFunction_thenAggregate","name":"whenGroupedWithoutFunction_thenAggregate()","status":"passed","testResultsByEnv":{"default":"6d18fa92b7e0c185ca35d6231a1d534c"}}
