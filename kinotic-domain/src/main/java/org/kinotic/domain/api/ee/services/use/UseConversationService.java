@@ -80,6 +80,7 @@ public class UseConversationService {
 
     private static final String INSTRUMENTATION_SCOPE = "org.kinotic.domain.use";
     private static final String TURN_RUNNING = "Kin is still working on your last message";
+    private static final String SERVER_BUSY = "Kin is helping a lot of people right now. Please try again in a moment.";
     private static final String NOT_WAITING = "Kin is no longer waiting on this decision";
     private static final String TURN_FAILED = "Something went wrong. Please try again.";
     private static final String NO_CONVERSATION = "This conversation no longer exists";
@@ -217,7 +218,9 @@ public class UseConversationService {
      * Records the user's message in their conversation and streams the turn that answers it. The turn runs to its
      * end whether or not the stream is still subscribed, and records its reply in the conversation. The stream
      * completes when the turn is over, and ends with an {@link UseEventType#ERROR} event when the turn fails, the
-     * conversation is not the user's, or a turn of the conversation is already running.
+     * conversation is not the user's, a turn of the conversation is already running, or the server already runs as
+     * many turns as {@link UseProperties#getMaxRunningTurns} allows. A message refused for that last reason is left
+     * out of the conversation and of the sender's daily count.
      *
      * @param participant    the user
      * @param conversationId the id of a conversation of the user
@@ -255,7 +258,8 @@ public class UseConversationService {
      * Approves or declines the action the last reply of the user's conversation waits on, and streams the turn that
      * carries the reply on from it as {@link #chat} streams a turn: an approved action is taken first, and a
      * declined one is told to the assistant. The stream ends with an {@link UseEventType#ERROR} event when the
-     * conversation waits on no approval with the id.
+     * conversation waits on no approval with the id, and when the server already runs as many turns as
+     * {@link UseProperties#getMaxRunningTurns} allows, which leaves the approval waiting.
      *
      * @param assistant answers what a turn of the conversation is answered with
      * @return the turn's events
@@ -327,7 +331,7 @@ public class UseConversationService {
         if (conversation.getTitle() == null) {
             conversation.setTitle(StringUtils.abbreviate(message.strip(), MAX_TITLE_LENGTH));
         }
-        return runTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, messageFlags, assistant);
+        return startTurn(conversation, new UseTurn(participant, conversation.getId(), telemetry, vertx), message, messageFlags, assistant);
     }
 
     // starts the turn that carries the conversation's last reply on from the user's decision on the action it waits on
@@ -339,10 +343,26 @@ public class UseConversationService {
         if (waitingOn != null && waitingOn.getId().equals(approvalId)) {
             UseTurn turn = new UseTurn(participant, conversation.getId(), telemetry, vertx);
             turn.carryOnFrom(waitingOn, approved);
-            ret = runTurn(conversation, turn, null, List.of(), assistant);
+            ret = startTurn(conversation, turn, null, List.of(), assistant);
         } else {
             heldConversations.remove(conversationKey(conversation));
             ret = Flux.just(UseEvent.error(NOT_WAITING));
+        }
+        return ret;
+    }
+
+    // runs the turn, or refuses it and releases the conversation while the server runs as many turns as it may
+    private Flux<UseEvent> startTurn(UseConversation conversation, UseTurn turn, String message, List<UseTurnFlagType> messageFlags,
+                                     Function<UseConversation, Future<UseAssistant>> assistant) {
+        Flux<UseEvent> ret;
+        // checked in the same call that adds the turn to runningTurns, so a burst of messages is not let in while
+        // their conversations are still being read
+        if (runningTurns.size() < properties.getDomain().getUse().getMaxRunningTurns()) {
+            ret = runTurn(conversation, turn, message, messageFlags, assistant);
+        } else {
+            heldConversations.remove(conversationKey(conversation));
+            log.warn("Chat turn of conversation {} refused: {} turns are running", conversation.getId(), runningTurns.size());
+            ret = Flux.just(UseEvent.error(SERVER_BUSY));
         }
         return ret;
     }

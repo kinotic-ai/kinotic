@@ -142,6 +142,8 @@ kinotic:
       # The most messages the users of all of one organization's applications may send Kin
       # together on one UTC day. Empty sets no limit.
       applicationDailyMessageLimit:
+      # The most turns one server runs at once, sized to its heap. Empty keeps the default of 100.
+      maxRunningTurns:
       # kinotic.domain.use.build.* — what the installation spends on Kin building applications
       build:
         # The US dollars all organizations together may spend on builds in one week. Empty sets

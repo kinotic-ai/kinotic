@@ -109,6 +109,9 @@ KINOTIC_DOMAIN_USE_MEMBERDAILYMESSAGELIMIT: "{{ . }}"
 {{- with $root.Values.kinotic.domain.use.applicationDailyMessageLimit }}
 KINOTIC_DOMAIN_USE_APPLICATIONDAILYMESSAGELIMIT: "{{ . }}"
 {{- end }}
+{{- with $root.Values.kinotic.domain.use.maxRunningTurns }}
+KINOTIC_DOMAIN_USE_MAXRUNNINGTURNS: "{{ . }}"
+{{- end }}
 {{- range $name, $value := $root.Values.kinotic.domain.use.build }}
 {{- if not (kindIs "invalid" $value) }}
 KINOTIC_DOMAIN_USE_BUILD_{{ upper $name }}: "{{ $value }}"
