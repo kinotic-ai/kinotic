@@ -13,13 +13,13 @@
       <template #actions>
         <Button v-if="canStop" label="Stop" icon="pi pi-stop-circle" severity="secondary" outlined
                 @click="act(() => Kinotic.workloadOrchestration.stopWorkload(workloadId), 'Workload stopping', 'Failed to stop workload')" />
-        <Button v-if="canDelete" label="Delete" icon="pi pi-trash" severity="danger" outlined :disabled="!workload" @click="confirmDelete" />
+        <Button v-if="canDestroy" label="Destroy" icon="pi pi-power-off" severity="danger" outlined @click="confirmDestroy" />
+        <Button v-else label="Delete" icon="pi pi-trash" severity="danger" outlined :disabled="!workload" @click="confirmDelete" />
       </template>
     </PageHeader>
 
     <Message v-if="error" severity="error" :closable="false" class="mb-4">{{ error }}</Message>
-    <Message v-if="failure" severity="error" :closable="false" class="mb-4 break-words">{{ failure }}. Its last log lines are on the Logs tab.</Message>
-    <Message v-if="restart" severity="warn" :closable="false" class="mb-4 break-words">{{ restart }}. Its last log lines are on the Logs tab.</Message>
+    <Message v-if="failure" severity="error" :closable="false" class="mb-4 break-words">{{ failure }}</Message>
 
     <Tabs v-model:value="tab">
       <TabList>
@@ -117,7 +117,7 @@
 <script setup lang="ts">
 import { Building2, CalendarClock, CalendarPlus, Clock, Cpu, FileText, HardDrive, History, KeyRound, LayoutDashboard, LayoutGrid,
          Network, Package, Radio, Repeat, ScrollText, Server, Shield, Terminal } from '@lucide/vue'
-import { computed, getCurrentInstance, markRaw, onUnmounted, ref, watch, type Component } from 'vue'
+import { computed, getCurrentInstance, markRaw, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
@@ -139,7 +139,7 @@ import { WatchEventsTimeline, WorkloadLogView, workloadRun } from '@kinotic-ai/f
 
 import { formatCpus, nodeHealth } from '@/util/nodes'
 import { applicationPath, organizationPath, scopePath, scopeTint, type Scope } from '@/util/scope'
-import { canStopRun, nodeUnreachable, runOpen, workloadFailure, workloadRestart, workloadSeverity } from '@/util/workloads'
+import { nodeUnreachable, runOpen, workloadSeverity } from '@/util/workloads'
 
 /**
  * One workload, opened from a Workloads list: its state with the exit code, where it runs and
@@ -161,7 +161,6 @@ const emit = defineEmits<{
 const embedded = !!getCurrentInstance()?.vnode.props?.onDeleted
 
 const HISTORY_PAGE_SIZE = 50
-const STOP_POLL_MS = 2000
 
 const route = useRoute()
 const router = useRouter()
@@ -190,14 +189,25 @@ const tab = computed<string>({
   set: value => { router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : value } }) }
 })
 
-const canStop = computed(() => workload.value !== null && canStopRun(workload.value.status))
-// Only a workload that has ended is deleted, with its logs
-const canDelete = computed(() => workload.value === null || !runOpen(workload.value.status))
+const canStop = computed(() => workload.value?.status === WorkloadStatus.RUNNING || workload.value?.status === WorkloadStatus.STARTING)
+// A run holding a VM is destroyed; an ended one is deleted with its logs
+const canDestroy = computed(() => workload.value !== null && runOpen(workload.value.status))
 const unreachable = computed(() => workload.value ? nodeUnreachable(workload.value) : undefined)
 
-// Shown above every tab
-const failure = computed(() => workload.value ? workloadFailure(workload.value) : null)
-const restart = computed(() => workload.value ? workloadRestart(workload.value) : null)
+/** Why the run failed, shown above every tab, or null for a run that did not. */
+const failure = computed<string | null>(() => {
+  const w = workload.value
+  let ret: string | null = null
+  if (w?.status === WorkloadStatus.FAILED) {
+    if (w.exitCode === null && w.failureReason) {
+      ret = `The run failed: ${w.failureReason}`
+    } else {
+      const exited = `The VM exited${w.exitCode !== null ? ` with code ${w.exitCode}` : ''}`
+      ret = `${exited}${w.failureReason ? `: ${w.failureReason}` : '. Its last log lines are on the Logs tab.'}`
+    }
+  }
+  return ret
+})
 
 const command = computed(() => [...(workload.value?.entrypoint ?? []), ...(workload.value?.cmd ?? [])].join(' '))
 const allowedHosts = computed(() => workload.value?.network?.allowedHosts ?? [])
@@ -276,7 +286,7 @@ const stats = computed<Stat[]>(() => {
     {
       label: 'Status',
       value: w.status,
-      detail: w.exitCode !== null ? `exit code ${w.exitCode}` : w.failure?.type ?? DatetimeUtil.formatRelativeDate(w.updated ?? w.created),
+      detail: w.exitCode !== null ? `exit code ${w.exitCode}` : DatetimeUtil.formatRelativeDate(w.updated ?? w.created),
       tag: workloadSeverity(w.status),
       heartbeat: workloadHeartbeat(w.status),
       tint: HEARTBEAT_TINTS[workloadHeartbeat(w.status)]
@@ -335,6 +345,17 @@ async function act(action: () => Promise<unknown>, successMessage: string, failu
   }
 }
 
+function confirmDestroy() {
+  confirm.require({
+    header: 'Confirm destroy',
+    message: `Destroy workload ${workload.value?.name}? Its VM and disk are removed permanently; its record and logs stay.`,
+    icon: 'pi pi-exclamation-triangle',
+    acceptProps: { label: 'Destroy', severity: 'danger' },
+    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
+    accept: () => act(() => Kinotic.workloadOrchestration.destroyWorkload(props.workloadId), 'Workload destroyed', 'Failed to destroy workload')
+  })
+}
+
 function confirmDelete() {
   confirm.require({
     header: 'Confirm delete',
@@ -358,14 +379,4 @@ function confirmDelete() {
 }
 
 watch(() => props.workloadId, load, { immediate: true })
-
-// A stop is only asked for, so the page looks again until the node has carried it out
-let stopPoll: ReturnType<typeof setTimeout> | undefined
-watch(workload, current => {
-  clearTimeout(stopPoll)
-  if (current?.status === WorkloadStatus.STOPPING) {
-    stopPoll = setTimeout(load, STOP_POLL_MS)
-  }
-})
-onUnmounted(() => clearTimeout(stopPoll))
 </script>
