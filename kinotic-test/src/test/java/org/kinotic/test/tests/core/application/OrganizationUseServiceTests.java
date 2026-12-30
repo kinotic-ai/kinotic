@@ -393,6 +393,7 @@ public class OrganizationUseServiceTests extends UseChatTestBase {
         assertEquals(0, turn.getMessageIndex());
         assertEquals(1, turn.getReplyIndex());
         assertEquals(1, turn.getToolCalls());
+        assertEquals(0, turn.getCommits(), "a commit that failed is not counted");
         // the call that committed, and the answer that followed its result
         assertEquals(2, turn.getModelCalls().size());
         assertNotNull(turn.getPromptHash());

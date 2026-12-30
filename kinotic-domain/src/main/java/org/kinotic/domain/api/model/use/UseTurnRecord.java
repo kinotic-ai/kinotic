@@ -78,6 +78,11 @@ public class UseTurnRecord {
     private int toolCalls;
 
     /**
+     * How many commits the assistant made; null for a turn recorded before commits were counted.
+     */
+    private Integer commits;
+
+    /**
      * The tool calls that failed, in the order the assistant made them; empty for a turn recorded before failed
      * calls were kept.
      */

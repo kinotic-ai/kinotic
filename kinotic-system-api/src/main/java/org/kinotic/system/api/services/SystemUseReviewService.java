@@ -34,6 +34,17 @@ public interface SystemUseReviewService {
     Future<Page<UseConversationReview>> findReviews(String organizationId, List<UseTurnFlagType> flags, Pageable pageable);
 
     /**
+     * Returns the reviews of the conversations whose member left after one message: Kin made no commit in answer to
+     * it, and the member has taken no other turn for eight hours. A turn recorded before commits were counted is
+     * taken to have made none. The reviews come in the order and with the content of {@link #findReviews}.
+     *
+     * @param organizationId the organization whose conversations to return, or null for every organization's
+     * @param pageable       the page settings to use
+     * @return a page of {@link UseConversationReview}s
+     */
+    Future<Page<UseConversationReview>> findAbandonedReviews(String organizationId, Pageable pageable);
+
+    /**
      * Opens a conversation in which an application is built, with what was said in it.
      *
      * @param organizationId the organization the conversation belongs to

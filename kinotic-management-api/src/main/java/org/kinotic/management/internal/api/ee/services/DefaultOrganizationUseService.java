@@ -146,7 +146,8 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                              if (buildClient == null) {
                                  ret = Future.succeededFuture(new UseAssistant(answerClient, buildPrompt, tools, false, (turn, transcript) ->
                                          reviewService.recordTurn(conversation, turn.setLlmConfiguration(UseChatClientFactory.LLM_CONFIGURATION_NAME)
-                                                                           .setSkillsVersion(skillsVersion), transcript)));
+                                                                           .setSkillsVersion(skillsVersion)
+                                                                           .setCommits(builderTools.countCommits(transcript)), transcript)));
                              } else {
                                  ret = buildBudgetService.requireBudget(organizationId)
                                                   .map(v -> new UseAssistant(buildClient, buildPrompt, tools, false, (turn, transcript) -> {
@@ -157,6 +158,7 @@ public class DefaultOrganizationUseService extends AbstractUseService<Organizati
                                                                                                  organizationId, e));
                                                       return reviewService.recordTurn(conversation, turn.setLlmConfiguration(BUILD_LLM_CONFIGURATION_NAME)
                                                                                                .setSkillsVersion(skillsVersion)
+                                                                                               .setCommits(builderTools.countCommits(transcript))
                                                                                                .setCostMicroDollars(buildBudgetService.costOf(usage)),
                                                                                transcript);
                                                   }));

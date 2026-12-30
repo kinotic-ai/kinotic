@@ -19,7 +19,7 @@
             <Chip :label="organizationFilter" removable @remove="organizationFilter = null" />
           </div>
 
-          <StatusChips v-model="flagFilter" :chips="chips" class="mb-4 mt-2" />
+          <StatusChips v-model="reviewFilter" :chips="chips" class="mb-4 mt-2" />
 
           <CrudTable
             ref="crudTable"
@@ -95,7 +95,7 @@ import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import { CircleAlert, Flag, MessagesSquare } from '@lucide/vue'
 
-import { Kinotic, Pageable } from '@kinotic-ai/core'
+import { Kinotic, Pageable, type Page } from '@kinotic-ai/core'
 import type { UseTurnOutcome } from '@kinotic-ai/app-api'
 import { UseTurnFlagType, type UseConversationReview } from '@kinotic-ai/system-api'
 import {
@@ -120,9 +120,9 @@ import { formatTokens, plural } from '@/util/formats'
  * The conversations in which applications are built with Kin, across every organization, for the
  * system users who improve the builder, and beside them what goes wrong across those conversations.
  * A conversation in which something went wrong is listed under a red flag. A chip narrows the list
- * to the flagged conversations or to those with a turn that carries its flag, and the
- * {@code organization} query parameter to one organization's. The {@code view} query parameter
- * names the tab that is open.
+ * to the flagged conversations, to those whose member left after one message, or to those with a
+ * turn that carries its flag, and the {@code organization} query parameter to one organization's.
+ * The {@code view} query parameter names the tab that is open.
  */
 
 /** The tabs of the page. */
@@ -166,13 +166,16 @@ const view = computed<ReviewView>({
 })
 const problems = ref<InstanceType<typeof BuilderProblems> | null>(null)
 
-/** What the chips narrow the list by: every flagged conversation, or those that carry one flag. */
-type FlagFilter = UseTurnFlagType | typeof FLAGGED_FILTER
+// the filter for the conversations whose member sent one message, got nothing built and did not come back
+const LEFT_FILTER = 'left'
 
-const FLAG_FILTERS: FlagFilter[] = [FLAGGED_FILTER, ...FLAG_ORDER]
+/** What the chips narrow the list by: every flagged conversation, those whose member left, or those that carry one flag. */
+type ReviewFilter = UseTurnFlagType | typeof FLAGGED_FILTER | typeof LEFT_FILTER
 
-const flagFilter = computed<FlagFilter | null>({
-  get: () => FLAG_FILTERS.includes(route.query.flag as FlagFilter) ? route.query.flag as FlagFilter : null,
+const REVIEW_FILTERS: ReviewFilter[] = [FLAGGED_FILTER, LEFT_FILTER, ...FLAG_ORDER]
+
+const reviewFilter = computed<ReviewFilter | null>({
+  get: () => REVIEW_FILTERS.includes(route.query.flag as ReviewFilter) ? route.query.flag as ReviewFilter : null,
   set: value => { router.replace({ query: { ...route.query, flag: value ?? undefined } }) }
 })
 
@@ -187,6 +190,7 @@ const counts = ref<{ total: number, byFilter: Record<string, number> } | null>(n
 const chips = computed<StatusChip[]>(() => [
   { label: 'All', value: null, count: counts.value?.total },
   { label: 'Flagged', value: FLAGGED_FILTER, count: counts.value?.byFilter[FLAGGED_FILTER], severity: 'danger' },
+  { label: 'Left after one message', value: LEFT_FILTER, count: counts.value?.byFilter[LEFT_FILTER], severity: 'warn' },
   ...FLAG_ORDER.map(flag => ({
     label: FLAGS[flag].label,
     value: flag,
@@ -195,15 +199,18 @@ const chips = computed<StatusChip[]>(() => [
   }))
 ])
 
-// the flags a conversation must carry one of to pass a filter
-function flagsOf(filter: FlagFilter | null): UseTurnFlagType[] {
-  let ret: UseTurnFlagType[]
+// a page of the conversations that pass a filter
+function findReviews(filter: ReviewFilter | null, page: Pageable): Promise<Page<UseConversationReview>> {
+  const organization = organizationFilter.value
+  let ret: Promise<Page<UseConversationReview>>
   if (filter === null) {
-    ret = []
+    ret = Kinotic.useReviews.findReviews(organization, [], page)
+  } else if (filter === LEFT_FILTER) {
+    ret = Kinotic.useReviews.findAbandonedReviews(organization, page)
   } else if (filter === FLAGGED_FILTER) {
-    ret = FLAG_ORDER
+    ret = Kinotic.useReviews.findReviews(organization, FLAG_ORDER, page)
   } else {
-    ret = [filter]
+    ret = Kinotic.useReviews.findReviews(organization, [filter], page)
   }
   return ret
 }
@@ -211,8 +218,7 @@ function flagsOf(filter: FlagFilter | null): UseTurnFlagType[] {
 // The search narrows the page the server returned; the server orders the reviews itself, the most recently
 // continued first
 const { tableSearch, dataSource, refreshTable } = useCrudTablePage(
-  filteredPageLoader((pageable: Pageable) => Kinotic.useReviews.findReviews(organizationFilter.value, flagsOf(flagFilter.value),
-                                                                           Pageable.create(pageNumberOf(pageable), pageable.pageSize)),
+  filteredPageLoader((pageable: Pageable) => findReviews(reviewFilter.value, Pageable.create(pageNumberOf(pageable), pageable.pageSize)),
                      toRow,
                      row => [row.title, row.organizationId, row.applicationId])
 )
@@ -238,9 +244,9 @@ function toRow(review: UseConversationReview): ReviewRow {
 async function count() {
   const firstPage = Pageable.create(0, 1)
   try {
-    const [total, ...byFilter] = await Promise.all([null, ...FLAG_FILTERS].map(
-        filter => Kinotic.useReviews.findReviews(organizationFilter.value, flagsOf(filter), firstPage).then(page => page.totalElements ?? 0)))
-    counts.value = { total, byFilter: Object.fromEntries(FLAG_FILTERS.map((filter, index) => [filter, byFilter[index]])) }
+    const [total, ...byFilter] = await Promise.all([null, ...REVIEW_FILTERS].map(
+        filter => findReviews(filter, firstPage).then(page => page.totalElements ?? 0)))
+    counts.value = { total, byFilter: Object.fromEntries(REVIEW_FILTERS.map((filter, index) => [filter, byFilter[index]])) }
   } catch {
     // The chips keep their last counts; the table reports the failure itself
   }
@@ -252,7 +258,7 @@ function refresh() {
   problems.value?.refresh()
 }
 
-watch(flagFilter, refreshTable)
+watch(reviewFilter, refreshTable)
 watch(organizationFilter, refresh)
 onMounted(count)
 </script>

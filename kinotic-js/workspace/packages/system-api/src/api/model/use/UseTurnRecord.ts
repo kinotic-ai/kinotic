@@ -75,6 +75,11 @@ export interface UseTurnRecord {
     toolCalls: number
 
     /**
+     * How many commits the assistant made; null for a turn recorded before commits were counted.
+     */
+    commits: number | null
+
+    /**
      * The tool calls that failed, in the order the assistant made them; empty for a turn recorded before failed
      * calls were kept.
      */
