@@ -30,7 +30,8 @@
       </section>
     </div>
 
-    <template #footer>
+    <!-- a deleted organization has neither conversations nor a page to open -->
+    <template v-if="!activity?.deleted" #footer>
       <Button label="Builder conversations" severity="secondary" outlined @click="activity && emit('reviews', activity.id)" />
       <Button label="Open organization" severity="secondary" outlined @click="activity && emit('open', activity.id)" />
     </template>

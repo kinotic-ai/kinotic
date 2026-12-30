@@ -153,4 +153,10 @@ public class OrganizationActivity implements Identifiable<String> {
     /** When the organization was deleted, or {@code null} while it exists. */
     private Date deleted;
 
+    /**
+     * The id the organization's delete keeps this activity under once it has moved it, set on the organization's own
+     * record while the delete moves it, or {@code null}.
+     */
+    private String anonymizedAs;
+
 }

@@ -28,4 +28,10 @@ public class LoggingOrganizationDnsRecordProvisioner implements OrganizationDnsR
                  organizationId, organizationId, properties.getDomain().getPublishedSites().getDomain());
         return Future.succeededFuture();
     }
+
+    @Override
+    public Future<Void> remove(String organizationId) {
+        log.info("No DNS zone is configured; organization {} has no record to remove", organizationId);
+        return Future.succeededFuture();
+    }
 }

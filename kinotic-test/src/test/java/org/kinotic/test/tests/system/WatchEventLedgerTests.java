@@ -11,7 +11,7 @@ import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.WatchedType;
-import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;

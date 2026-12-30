@@ -60,20 +60,25 @@ const note = ref<string | undefined>()
 
 watch(() => props.organization, loadImpact)
 
+// each lookup takes the next number, so one that a newer lookup replaced changes nothing
+let currentLookup = 0
+
 function count(n: number, singular: string, plural = `${singular}s`): string {
   return `${n} ${n === 1 ? singular : plural}`
 }
 
 async function loadImpact(organization: OrganizationToDelete | null): Promise<void> {
+  const lookup = ++currentLookup
   removes.value = []
   kept.value = []
   note.value = undefined
   if (!organization) {
+    loading.value = false
     return
   }
   const organizationRow: DeleteImpactRow = { icon: markRaw(Building2), label: 'The organization', items: [organization.id] }
   // what the delete removes whatever the lookups below find
-  const signInRow: DeleteImpactRow = { icon: markRaw(KeyRound), label: 'Its sign-in providers, invitations, feature flags, alerts and GitHub link' }
+  const signInRow: DeleteImpactRow = { icon: markRaw(KeyRound), label: "Its sign-in providers, invitations, feature flags, alerts, GitHub link, deployment history and sites' DNS records" }
   loading.value = true
   try {
     const [applications, projectCount, memberCount] = await Promise.all([
@@ -81,8 +86,7 @@ async function loadImpact(organization: OrganizationToDelete | null): Promise<vo
       Kinotic.systemOrganizations.findProjects(organization.id, Pageable.create(0, 1)).then(page => page.totalElements ?? 0),
       Kinotic.systemOrganizations.findMembers(organization.id, Pageable.create(0, 1)).then(page => page.totalElements ?? 0)
     ])
-    // the dialog may have moved on to another organization while the lookups ran
-    if (props.organization?.id !== organization.id) {
+    if (lookup !== currentLookup) {
       return
     }
     const listed = applications.content ?? []
@@ -106,10 +110,14 @@ async function loadImpact(organization: OrganizationToDelete | null): Promise<vo
       : JOB_NOTE
   } catch (error) {
     debug('Failed to look up what deleting %s affects: %O', organization.id, error)
-    removes.value = [organizationRow, signInRow]
-    note.value = 'Could not look up its applications and members; they are still deleted with it.'
+    if (lookup === currentLookup) {
+      removes.value = [organizationRow, signInRow]
+      note.value = 'Could not look up its applications and members; they are still deleted with it.'
+    }
   } finally {
-    loading.value = false
+    if (lookup === currentLookup) {
+      loading.value = false
+    }
   }
 }
 

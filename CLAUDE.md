@@ -190,9 +190,7 @@ an application or project delete and the system's record of an organization dele
 system's customer insights about a deleted organization (`OrganizationActivity`, `OrganizationSignUp`,
 `OrganizationActivitySnapshot`), which the organization delete keeps for Kinotic's own use under an id
 that names nothing, after removing every field that identifies a person. Data kept for Kinotic holds no
-personal data once its organization is deleted. An organization's id is the slug of its name, and a new
-organization can take it, so nothing kept after an organization delete is owned by or filed under that
-id: the organization delete's run is owned by the system. A repository the system's Gitea
+personal data once its organization is deleted. A repository the system's Gitea
 hosts for a project is deleted with it.
 
 ## Keep docs in sync with code

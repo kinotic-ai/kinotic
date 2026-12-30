@@ -6,6 +6,7 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.Reconcilable;
 import org.kinotic.domain.api.repositories.ReconcilableRepository;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 
 /**

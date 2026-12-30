@@ -1,4 +1,4 @@
-package org.kinotic.managementserver.internal.api.services.meta;
+package org.kinotic.domain.api.model;
 
 import lombok.Getter;
 import lombok.NoArgsConstructor;

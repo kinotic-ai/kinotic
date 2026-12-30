@@ -13,21 +13,27 @@ import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.MetaSignUpAttribution;
 import org.kinotic.domain.api.model.OrganizationActivity;
 import org.kinotic.domain.api.model.OrganizationActivitySnapshot;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.UtmTags;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.TenantManagement;
+import org.kinotic.domain.api.model.WatchEvent;
+import org.kinotic.domain.api.model.WatchEventType;
+import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.model.security.OrganizationOidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.MetaSignUpAttributionRepository;
 import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
 import org.kinotic.domain.api.repositories.OrganizationActivitySnapshotRepository;
 import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
@@ -60,6 +66,7 @@ import java.time.LocalDate;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Predicate;
@@ -68,18 +75,20 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies that a system user deleting an organization starts a job, owned by the organization, that deletes
- * everything kept for it: its application with its project, as steps of the same run; its member and the invitation
- * sent to them; its sign-in providers; its feature flag; the message count the User Specific Experience kept for a
- * member; and a job run made for it earlier, leaving the run of the delete as its only one. The run outlives the
- * organization, and deleting an organization that no longer exists starts nothing. A member of the organization
- * cannot delete it.
+ * Verifies that a system user deleting an organization starts a job, owned by the system, that deletes everything
+ * kept for it: its application with its project, as steps of the same run; its member and the invitation sent to
+ * them; its sign-in providers; its feature flag; the message count and build spend the User Specific Experience kept;
+ * its Meta sign-up attribution; its deployment history; and a job run made for it earlier. The customer insights are
+ * kept under an id that names nothing, without what identifies a person. The run outlives the organization, deleting
+ * an organization that no longer exists starts nothing, and a new organization of the same name gets a new id. A
+ * member of the organization cannot delete it.
  */
 @SpringBootTest
 public class OrganizationDeleteTests extends KinoticTestBase {
@@ -133,6 +142,12 @@ public class OrganizationDeleteTests extends KinoticTestBase {
     private OrganizationActivitySnapshotRepository snapshots;
 
     @Autowired
+    private MetaSignUpAttributionRepository metaSignUpAttributions;
+
+    @Autowired
+    private WatchEventRepository watchEvents;
+
+    @Autowired
     private JobMonitoringService jobMonitoring;
 
     @Autowired
@@ -176,7 +191,8 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         String memberId = await(asAdministrator(() -> members.addOrganizationUser(email, "Pat Member", true))).getId();
         assertNotNull(await(invites.findPendingInvite(email, orgId, null)));
         await(useMessageCounts.countMessage(orgId, memberId, LocalDate.now(), 10));
-        assertEquals(1L, await(useMessageCounts.count(orgId)));
+        // the count is a search, which sees the scripted update once the index refreshes
+        eventually(() -> await(useMessageCounts.count(orgId)), found -> found == 1L);
         await(useBuildSpends.addSpend(orgId, "2026-W51", 1_500_000L));
         assertEquals(1_500_000L, await(useBuildSpends.findSpend(orgId, "2026-W51")));
         // the campaign finds the insights again once the delete has moved them to an id of their own
@@ -204,6 +220,18 @@ public class OrganizationDeleteTests extends KinoticTestBase {
                                                                  .setActive(true)
                                                                  .setApplicationCount(1)));
         eventually(() -> await(snapshots.findSince(orgId, new Date(0), Pageable.ofSize(10))).getContent(), found -> found.size() == 1);
+        await(metaSignUpAttributions.saveSync(new MetaSignUpAttribution().setId(orgId)
+                                                                         .setFbp("fb.1.1700000000000.123")
+                                                                         .setClientIp("203.0.113.7")
+                                                                         .setCreated(new Date())));
+        String deploymentId = "deployment-" + suffix();
+        await(watchEvents.record(UUID.randomUUID().toString(),
+                                 new WatchEvent(new Date(), WatchedType.PROJECT_DEPLOYMENT, deploymentId, null, orgId, null,
+                                                WatchEventType.OBSERVED_REPORTED, "delete test", "test-node", null,
+                                                "deployed", null)));
+        eventually(() -> await(watchEvents.findHistoryOfAll(WatchedType.PROJECT_DEPLOYMENT, orgId,
+                                                            List.of(WatchEventType.OBSERVED_REPORTED), Pageable.ofSize(10))).getContent(),
+                   found -> found.size() == 1);
 
         await(jobService.run(JobDefinition.create("Earlier work").name("earlier-work-" + suffix())
                                           .task(Tasks.fromCallable("Do nothing", () -> null)),
@@ -236,6 +264,10 @@ public class OrganizationDeleteTests extends KinoticTestBase {
                            .stream().noneMatch(found -> found.getId().equals(flag.getId())));
         assertEquals(0L, await(useMessageCounts.count(orgId)));
         assertEquals(0L, await(useBuildSpends.findSpend(orgId, "2026-W51")));
+        assertNull(await(metaSignUpAttributions.findById(orgId)));
+        eventually(() -> await(watchEvents.findHistoryOfAll(WatchedType.PROJECT_DEPLOYMENT, orgId,
+                                                            List.of(WatchEventType.OBSERVED_REPORTED), Pageable.ofSize(10))).getContent(),
+                   List::isEmpty);
 
         // the customer insights keep the organization's activity, sign-up and snapshots under an id that names
         // nothing, without what identifies a person
@@ -273,12 +305,10 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertEquals(ExecutionStatus.COMPLETED, deleteRun.getStatus());
         assertNull(await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId))));
 
-        // the id is free for a new organization of the same name, which sees nothing of the one deleted
+        // the name is free for a new organization, which gets an id of its own
         Organization recreated = await(organizations.create(new Organization().setName(organization.getName())));
-        assertEquals(orgId, recreated.getId());
-        assertTrue(await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter(), Pageable.ofSize(10))))
-                           .getContent().stream().noneMatch(found -> found.getId().equals(run.getId())));
-        JobRun cleanup = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId)));
+        assertNotEquals(orgId, recreated.getId());
+        JobRun cleanup = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(recreated.getId())));
         jobService.watchRun(cleanup.getId()).blockLast(Duration.ofMinutes(3));
     }
 

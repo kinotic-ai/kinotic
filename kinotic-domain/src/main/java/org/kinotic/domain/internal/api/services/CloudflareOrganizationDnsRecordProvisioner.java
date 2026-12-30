@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Creates each organization's records as proxied DNS records under the published sites domain, in the Cloudflare
+ * Creates each organization's records, and removes them with it, as proxied DNS records under the published sites domain, in the Cloudflare
  * zone {@code kinotic.domain.publishedSites.cloudflare.zoneId}: the wildcard {@code *.<org>} for its sites and
  * {@code <org>} for its own host. Each points at a placeholder address because the zone's sites Worker answers
  * every request to it; their existence is what the zone's Total TLS issues the organization's certificates from.
@@ -74,6 +74,27 @@ public class CloudflareOrganizationDnsRecordProvisioner implements OrganizationD
                 .mapEmpty();
     }
 
+    @Override
+    public Future<Void> remove(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return recordNames(organizationId)
+                .compose(names -> Future.all(names.stream().map(name -> removeRecord(name, organizationId)).toList()))
+                .mapEmpty();
+    }
+
+    // only the record createRecord made, which its comment names, so a record an operator made under the name stays
+    private Future<Void> removeRecord(String name, String organizationId) {
+        return findRecord(name).compose(existing -> existing != null && commentOf(organizationId).equals(existing.getString("comment"))
+                ? request(webClient.deleteAbs(zoneUrl("/dns_records/" + existing.getString("id"))))
+                        .onSuccess(v -> log.info("Removed the sites record {} of organization {}", name, organizationId))
+                        .<Void>mapEmpty()
+                : Future.succeededFuture());
+    }
+
+    private static String commentOf(String organizationId) {
+        return "Sites of organization " + organizationId;
+    }
+
     private Future<Void> ensureRecord(String name, String organizationId) {
         return findRecord(name).compose(existing -> existing != null ? Future.succeededFuture() : createRecord(name, organizationId));
     }
@@ -105,7 +126,7 @@ public class CloudflareOrganizationDnsRecordProvisioner implements OrganizationD
                 .put("content", PLACEHOLDER_ADDRESS)
                 .put("proxied", true)
                 .put("ttl", AUTOMATIC_TTL)
-                .put("comment", "Sites of organization " + organizationId);
+                .put("comment", commentOf(organizationId));
         return request(webClient.postAbs(zoneUrl("/dns_records")), record)
                 .onSuccess(v -> log.info("Created the sites record {} for organization {}", name, organizationId))
                 .<Void>mapEmpty()

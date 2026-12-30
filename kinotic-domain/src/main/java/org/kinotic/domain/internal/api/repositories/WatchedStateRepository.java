@@ -15,6 +15,7 @@ import org.kinotic.domain.api.model.Watched;
 import org.kinotic.domain.api.model.WatchedState;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;

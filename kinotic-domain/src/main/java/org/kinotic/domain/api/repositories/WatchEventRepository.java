@@ -1,4 +1,4 @@
-package org.kinotic.domain.internal.api.repositories;
+package org.kinotic.domain.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
@@ -47,6 +47,17 @@ public class WatchEventRepository {
                                   .recover(error -> error instanceof AlreadyExistsException
                                           ? Future.succeededFuture()
                                           : Future.failedFuture(error));
+    }
+
+    /**
+     * Deletes every entry of the records addressed under the scope, and of the records they made.
+     *
+     * @param scope the scope the records are addressed under, as their repository's {@code scopeOf} gives it
+     * @return a future that completes once the entries are deleted
+     */
+    public Future<Void> deleteAllUnder(String scope) {
+        Validate.notBlank(scope, "scope cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(DATA_STREAM, b -> b.query(crudServiceTemplate.termFilter("scope", scope)));
     }
 
     /**

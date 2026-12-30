@@ -14,6 +14,8 @@ import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.MetaAdClick;
 import org.kinotic.domain.api.model.Organization;
+import org.kinotic.domain.api.model.OrganizationActivity;
+import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
@@ -21,10 +23,13 @@ import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.FeatureFlagRepository;
 import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
 import org.kinotic.domain.api.repositories.OrganizationActivitySnapshotRepository;
+import org.kinotic.domain.api.repositories.MetaSignUpAttributionRepository;
 import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
+import org.kinotic.domain.api.services.OrganizationDnsRecordProvisioner;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
 import org.kinotic.domain.api.ee.repositories.UseBuildSpendRepository;
@@ -94,6 +99,9 @@ public class DeleteJobRunner {
     private final AlertRepository alertRepository;
     private final OrganizationActivityRepository organizationActivityRepository;
     private final OrganizationSignUpRepository organizationSignUpRepository;
+    private final MetaSignUpAttributionRepository metaSignUpAttributionRepository;
+    private final OrganizationDnsRecordProvisioner dnsRecordProvisioner;
+    private final WatchEventRepository watchEventRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ParticipantIdentityService identityService;
@@ -160,17 +168,18 @@ public class DeleteJobRunner {
     }
 
     /**
-     * Starts the job that deletes {@code organization}, owned by the organization, and answers once the run is
-     * recorded, while it executes. The run first deletes the invitations into the organization and its
+     * Starts the job that deletes {@code organization}, owned by the system, and answers once the run is recorded,
+     * while it executes. The run first deletes the invitations into the organization and its
      * applications, so none can be accepted, and the users, machines and delegates of the organization and of its
      * applications, ending the connections they hold. It then marks every application and its projects as being
      * deleted and deletes each application as {@link #deleteApplication} deletes one, as steps of the same run.
      * Last it deletes the organization's sign-in providers; its feature flags; the conversations with their reviews
      * and turn transcripts, the preferences, the message counts and the build spend the User Specific Experience
-     * kept for its members; its GitHub link; its alerts; the
-     * organization the system's Gitea keeps for its repositories, when the system hosts repositories there; its
-     * earlier job runs that have ended; and the organization itself. The run is owned by the system and outlives
-     * the organization as the system's record of the delete. The organization's GitHub account keeps the Kinotic
+     * kept for its members; its Meta sign-up attribution; its GitHub link; its alerts; the organization the system's
+     * Gitea keeps for its repositories, when the system hosts repositories there; its sites' DNS records; its
+     * deployment history; its earlier job runs that have ended; and the organization itself, then whatever a request
+     * already under way wrote under its id during the delete. The run outlives the organization as the system's
+     * record of the delete. The organization's GitHub account keeps the Kinotic
      * GitHub App installed.
      * <p>
      * The system's customer insights keep the organization's activity, sign-up and daily snapshots under an id that
@@ -260,59 +269,97 @@ public class DeleteJobRunner {
                 .task(task("Delete feature flags", "toggle-right", participant,
                            () -> featureFlagRepository.deleteAllForOrganization(organizationId)))
                 .task(task("Delete User Specific Experience data", "sparkles", participant,
-                           () -> useConversationRepository.deleteAllForOrganization(organizationId)
-                                                          .compose(v -> useConversationReviewRepository.deleteAllForOrganization(organizationId))
-                                                          .compose(v -> useTurnTranscriptRepository.deleteAllForOrganization(organizationId))
-                                                          .compose(v -> usePreferenceRepository.deleteAllForOrganization(organizationId))
-                                                          .compose(v -> useMessageCountRepository.deleteAllForOrganization(organizationId))
-                                                          .compose(v -> useBuildSpendRepository.deleteAllForOrganization(organizationId))))
+                           () -> deleteOrganizationUseData(organizationId)))
+                .task(task("Delete the Meta sign-up attribution", "megaphone", participant,
+                           () -> metaSignUpAttributionRepository.deleteByIdSync(organizationId)))
                 .task(task("Delete the GitHub link", "link", participant, gitHubAppInstallationService::unlink))
                 .task(task("Delete alerts", "bell", participant,
                            () -> alertRepository.deleteAllForOrganization(organizationId)));
         // the projects' jobs above deleted the repositories it held
         giteaProjectRepoService.ifPresent(gitea -> ret.task(task("Delete the Gitea organization", "git-branch", participant,
                                                                  () -> gitea.deleteOrganization(organizationId))));
-        return ret.task(task("Delete earlier job runs", "history", participant,
+        return ret.task(task("Delete the sites' DNS records", "globe", participant,
+                             () -> dnsRecordProvisioner.remove(organizationId)))
+                  .task(task("Delete the deployment history", "history", participant,
+                             () -> watchEventRepository.deleteAllUnder(organizationId)))
+                  .task(task("Delete earlier job runs", "history", participant,
                              () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId))))
                   // before the organization is deleted, so a failed run can be started again to finish it
                   .task(task("Anonymize the customer insights", "user-x", participant,
                              () -> anonymizeInsights(organizationId)))
                   .task(task("Delete the organization", "trash-2", participant,
-                             () -> organizationService.deleteByIdSync(organizationId)));
+                             () -> organizationService.deleteByIdSync(organizationId)))
+                  // a write that another server, an invitation's acceptance or the activity rollup started before the
+                  // organization was deleted can land after the steps above; the rollup removes its own write that
+                  // lands after this step
+                  .task(task("Delete what was written during the delete", "eraser", participant,
+                             () -> inviteService.deletePendingInvites(organizationId)
+                                     .compose(v -> identityService.deleteAllForOrganization(organizationId))
+                                     .compose(v -> deleteOrganizationUseData(organizationId))
+                                     .compose(v -> organizationActivityRepository.deleteByIdSync(organizationId))
+                                     .compose(v -> snapshotRepository.deleteAllForOrganization(organizationId))
+                                     .compose(v -> watchEventRepository.deleteAllUnder(organizationId))
+                                     .compose(v -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId)))));
     }
 
-    // An organization's id is the slug of its name, so what the insights keep moves to an id that names nothing,
-    // which also leaves the id free for a new organization. Each record is deleted once its copy is saved, so a run
-    // started again after a failure moves only what is left.
+    private Future<Void> deleteOrganizationUseData(String organizationId) {
+        return useConversationRepository.deleteAllForOrganization(organizationId)
+                                        .compose(v -> useConversationReviewRepository.deleteAllForOrganization(organizationId))
+                                        .compose(v -> useTurnTranscriptRepository.deleteAllForOrganization(organizationId))
+                                        .compose(v -> usePreferenceRepository.deleteAllForOrganization(organizationId))
+                                        .compose(v -> useMessageCountRepository.deleteAllForOrganization(organizationId))
+                                        .compose(v -> useBuildSpendRepository.deleteAllForOrganization(organizationId));
+    }
+
+    // The oldest organizations' ids are the slug of their name, and the system's run of the delete names the
+    // organization under its id, so what the insights keep moves to an id that names nothing. The organization's own
+    // records are marked with that id and stripped first, then copied and deleted, the snapshots before the records
+    // that carry the mark, so a run started again after a failure moves what is left under the same id.
     private Future<Void> anonymizeInsights(String organizationId) {
-        String anonymousId = "deleted-" + UUID.randomUUID();
         Date deleted = new Date();
-        return organizationActivityRepository.findById(organizationId)
-                .compose(activity -> activity != null
-                        ? organizationActivityRepository.saveSync(activity.setId(anonymousId)
-                                                                          .setOrganizationName(null)
-                                                                          .setFounderEmail(null)
-                                                                          .setFounderName(null)
-                                                                          .setMetaAdClick(withoutClickId(activity.getMetaAdClick()))
-                                                                          .setActive(false)
-                                                                          .setDeleted(deleted))
-                                                        .compose(saved -> organizationActivityRepository.deleteByIdSync(organizationId))
-                        : Future.<Void>succeededFuture())
-                .compose(v -> organizationSignUpRepository.findById(organizationId))
-                .compose(signUp -> signUp != null
-                        ? organizationSignUpRepository.saveSync(signUp.setId(anonymousId)
-                                                                      .setMetaAdClick(withoutClickId(signUp.getMetaAdClick())))
-                                                      .compose(saved -> organizationSignUpRepository.deleteByIdSync(organizationId))
-                        : Future.<Void>succeededFuture())
-                .compose(v -> forEachPage(pageable -> snapshotRepository.findSince(organizationId, new Date(0), pageable),
-                                          snapshots -> Future.all(snapshots.stream()
-                                                                           .map(snapshot -> snapshotRepository.record(
-                                                                                   // an id is <organization id>:<day>
-                                                                                   snapshot.setId(anonymousId + snapshot.getId().substring(organizationId.length()))
-                                                                                           .setOrganizationId(anonymousId)))
-                                                                           .toList())
-                                                             .mapEmpty()))
-                .compose(v -> snapshotRepository.deleteAllForOrganization(organizationId));
+        Future<OrganizationActivity> activityRead = organizationActivityRepository.findById(organizationId);
+        Future<OrganizationSignUp> signUpRead = organizationSignUpRepository.findById(organizationId);
+        return Future.all(activityRead, signUpRead).compose(read -> {
+            OrganizationActivity activity = activityRead.result();
+            OrganizationSignUp signUp = signUpRead.result();
+            String marked = activity != null && activity.getAnonymizedAs() != null ? activity.getAnonymizedAs()
+                    : signUp != null ? signUp.getAnonymizedAs() : null;
+            String anonymousId = marked != null ? marked : "deleted-" + UUID.randomUUID();
+            Future<Void> ret = Future.succeededFuture();
+            if (activity != null) {
+                ret = ret.compose(v -> organizationActivityRepository.saveSync(activity.setOrganizationName(null)
+                                                                                       .setFounderEmail(null)
+                                                                                       .setFounderName(null)
+                                                                                       .setMetaAdClick(withoutClickId(activity.getMetaAdClick()))
+                                                                                       .setActive(false)
+                                                                                       .setDeleted(activity.getDeleted() != null ? activity.getDeleted() : deleted)
+                                                                                       .setAnonymizedAs(anonymousId))
+                                                                         .mapEmpty());
+            }
+            if (signUp != null) {
+                ret = ret.compose(v -> organizationSignUpRepository.saveSync(signUp.setMetaAdClick(withoutClickId(signUp.getMetaAdClick()))
+                                                                                   .setAnonymizedAs(anonymousId))
+                                                                     .mapEmpty());
+            }
+            ret = ret.compose(v -> forEachPage(pageable -> snapshotRepository.findSince(organizationId, new Date(0), pageable),
+                                               snapshots -> Future.all(snapshots.stream()
+                                                                                .map(snapshot -> snapshotRepository.record(
+                                                                                        // an id is <organization id>:<day>
+                                                                                        snapshot.setId(anonymousId + snapshot.getId().substring(organizationId.length()))
+                                                                                                .setOrganizationId(anonymousId)))
+                                                                                .toList())
+                                                                  .mapEmpty()))
+                     .compose(v -> snapshotRepository.deleteAllForOrganization(organizationId));
+            if (activity != null) {
+                ret = ret.compose(v -> organizationActivityRepository.saveSync(activity.setId(anonymousId).setAnonymizedAs(null)))
+                         .compose(saved -> organizationActivityRepository.deleteByIdSync(organizationId));
+            }
+            if (signUp != null) {
+                ret = ret.compose(v -> organizationSignUpRepository.saveSync(signUp.setId(anonymousId).setAnonymizedAs(null)))
+                         .compose(saved -> organizationSignUpRepository.deleteByIdSync(organizationId));
+            }
+            return ret;
+        });
     }
 
     // the ad ids stay, so the organization is still counted under the ad that brought it

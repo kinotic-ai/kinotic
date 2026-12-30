@@ -9,6 +9,7 @@ import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.Watched;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.domain.api.repositories.WatchedRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 

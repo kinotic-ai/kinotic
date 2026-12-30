@@ -28,7 +28,6 @@ import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.CursorPaging;
-import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -231,15 +230,27 @@ public class OrganizationActivityRollupJob {
                                  .compose(deleting -> deleting
                                          ? Future.<OrganizationActivity>succeededFuture()
                                          : activityRepository.save(activity)
-                                                             .compose(saved -> snapshotRepository.record(snapshotOf(saved)).map(saved)));
+                                                             .compose(saved -> snapshotRepository.record(snapshotOf(saved)).map(saved))
+                                                             .compose(saved -> removeIfDeleted(organizationId, saved)));
                      });
     }
 
-    // the organization is deleted by the last task of its delete, so a completed run is of an organization that
-    // is gone or of an earlier one whose id a new organization took
+    // The delete's last step removes what is kept under the id of the organization it deleted, so a save that lands
+    // after that step is removed here: its organization is gone by then. A save that lands before it is the step's.
+    private Future<OrganizationActivity> removeIfDeleted(String organizationId, OrganizationActivity saved) {
+        return organizationService.findById(organizationId)
+                                  .compose(organization -> organization == null
+                                          ? activityRepository.deleteByIdSync(organizationId)
+                                                              .compose(v -> snapshotRepository.deleteAllForOrganization(organizationId))
+                                                              .<OrganizationActivity>map((OrganizationActivity) null)
+                                          : Future.succeededFuture(saved));
+    }
+
+    // no organization is given an id another has had, so an organization with a delete run, whatever its state,
+    // is being deleted or is gone
     private Future<Boolean> isBeingDeleted(String organizationId) {
         return jobRunRepository.findLatestRun(OrganizationDeleteService.jobNameOf(organizationId), null)
-                               .compose(run -> run != null && run.getStatus() != ExecutionStatus.COMPLETED
+                               .compose(run -> run != null
                                        ? Future.succeededFuture(true)
                                        : organizationService.findById(organizationId).map(Objects::isNull));
     }
