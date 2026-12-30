@@ -129,7 +129,7 @@ locals {
       severity  = "urgent"
       expr      = "(time() - max by (name) (kinotic_container_restarted_timestamp_seconds{name!~\"stage-.*\"})) / 60"
       breach    = "lt"
-      threshold = 30
+      threshold = 10
       for       = "0s"
       summary   = "kinotic-keepalive restarted {{ $labels.name }}. Its log is /var/log/kinotic/{{ $labels.name }}.log on the host."
     }
