@@ -11,6 +11,8 @@ import org.kinotic.domain.api.ee.services.use.UseTurn;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnIssue;
 import org.kinotic.domain.api.model.ReconcileState;
+import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepoHostType;
@@ -326,6 +328,7 @@ public class UseBuilderTools {
     }
 
     // the project's deployment once it has finished deploying the commit, or null when it has not by the deadline;
+    // one waiting for room on its node deploys the commit by itself, so it is waited for, and returned at the deadline;
     // fails when no deployment of the commit has started DEPLOYMENT_START_TIMEOUT into the wait
     private Future<ProjectDeployment> awaitDeployment(Project project, String commitSha, long deadline, UseTurn turn,
                                                       DeploymentStatusType reported) {
@@ -333,14 +336,16 @@ public class UseBuilderTools {
             ReconcileState<DeploymentState> state = deployment != null ? deployment.getState() : null;
             boolean intended = state != null && state.getDesired() != null && commitSha.equals(state.getDesired().commitSha());
             DeploymentStatusType phase = intended && state.getObserved() != null ? state.getObserved().phase() : reported;
+            boolean waitingForRoom = intended && phase == DeploymentStatusType.FAILED
+                                     && StatusConditions.has(state.getConditions(), StatusConditionType.NO_ROOM);
             if (phase != reported) {
-                turn.reportProgress("Deploying: " + phase.name().toLowerCase());
+                turn.reportProgress("Deploying: " + (waitingForRoom ? "waiting for room" : phase.name().toLowerCase()));
             }
             Future<ProjectDeployment> ret;
             // the observation answers this commit's push once the deployment has seen that intent and stopped
             // deploying; a FAILED observation names the commit still served, not the one that failed
             if (intended && state.isIntentAnswered() && state.getObserved() != null
-                && state.getObserved().phase() != DeploymentStatusType.DEPLOYING) {
+                && state.getObserved().phase() != DeploymentStatusType.DEPLOYING && !waitingForRoom) {
                 ret = Future.succeededFuture(deployment);
             } else if (!intended && reported != null) {
                 ret = Future.failedFuture(new IllegalStateException(
@@ -349,7 +354,7 @@ public class UseBuilderTools {
             } else if (!intended && System.nanoTime() >= deadline - DEPLOYMENT_TIMEOUT.minus(DEPLOYMENT_START_TIMEOUT).toNanos()) {
                 ret = Future.failedFuture(new IllegalStateException(notStarted(commitSha, state)));
             } else if (System.nanoTime() >= deadline) {
-                ret = Future.succeededFuture(null);
+                ret = Future.succeededFuture(waitingForRoom ? deployment : null);
             } else {
                 ret = vertx.timer(DEPLOYMENT_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)
                            .compose(waited -> awaitDeployment(project, commitSha, deadline, turn, phase));

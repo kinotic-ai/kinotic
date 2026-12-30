@@ -7,7 +7,9 @@ import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
 /**
  * Long-lived entrypoint of the runtime workload: runs the project's microservice process
  * with the telemetry preload of instrumentation.ts and restarts it whenever the reload
- * sentinel changes or the process dies.
+ * sentinel changes or the process ends. A process that keeps ending as soon as it is started,
+ * whatever its exit code, ends the workload with CRASH_LOOP_EXIT_CODE, which tells the node
+ * and the system server that the microservice itself is what fails.
  *
  * The sentinel is polled with fs.watchFile rather than watched: the sync workload writes
  * it from another VM sharing the checkout mount, and inotify events do not cross the VM
@@ -34,9 +36,20 @@ const INITIAL_BACKOFF_MS = 1_000
 const MAX_BACKOFF_MS = 30_000
 const STABLE_RUN_MS = 30_000
 
+// With the backoff above, fifteen short runs in a row take at least five minutes, so a dependency that
+// is briefly down while the microservice starts does not end the workload. MicroserviceDeployOrchestrator
+// relies on those five minutes, and on the twelve and a half that runs of just under 30s take
+const MAX_SHORT_RUNS = 15
+// The vm-manager waits an hour to start a VM that ended with this code again, and
+// MicroserviceDeployOrchestrator reports it as a failure of the microservice, not of its node
+const CRASH_LOOP_EXIT_CODE = 70
+// The end of the last run's output may still be in the pipes when the process is reported dead
+const OUTPUT_DRAIN_MS = 1_000
+
 let child: ChildProcess | null = null
 let startedAt = 0
 let backoffMs = INITIAL_BACKOFF_MS
+let shortRuns = 0
 let pendingRespawn: Timer | null = null
 let reloading = false
 let shuttingDown = false
@@ -58,17 +71,25 @@ function startChild(): void {
         } else {
             if (Date.now() - startedAt >= STABLE_RUN_MS) {
                 backoffMs = INITIAL_BACKOFF_MS
+                shortRuns = 0
             }
-            logError(`[workload-runner] microservice exited (code ${code}, signal ${signal}); `
-                     + `restarting in ${backoffMs / 1000}s`)
-            pendingRespawn = setTimeout(startChild, backoffMs)
-            backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
+            shortRuns++
+            const exited = `[workload-runner] microservice exited (code ${code}, signal ${signal})`
+            if (shortRuns < MAX_SHORT_RUNS) {
+                logError(`${exited}; restarting in ${backoffMs / 1000}s`)
+                pendingRespawn = setTimeout(startChild, backoffMs)
+                backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
+            } else {
+                logError(`${exited}; it ended right after starting ${shortRuns} times in a row and is not restarted again`)
+                pendingRespawn = setTimeout(() => process.exit(CRASH_LOOP_EXIT_CODE), OUTPUT_DRAIN_MS)
+            }
         }
     })
 }
 
 function reload(): void {
     backoffMs = INITIAL_BACKOFF_MS
+    shortRuns = 0
     if (child !== null) {
         reloading = true
         child.kill('SIGTERM')

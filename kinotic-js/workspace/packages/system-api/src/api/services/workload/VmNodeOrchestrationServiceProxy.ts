@@ -66,7 +66,9 @@ export class VmNodeOrchestrationServiceProxy {
     }
 
     /**
-     * Asks for a node's removal from the orchestrator.
+     * Asks for a node's removal from the orchestrator. Every run still open on an unreachable node is
+     * recorded failed; any other node must have no running workloads. The node's projects are deployed
+     * again on another node.
      * @param nodeId the id of the node
      */
     public deregisterNode(nodeId: string): Promise<void> {

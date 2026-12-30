@@ -92,7 +92,8 @@ public interface VmNodeOrchestrationService {
     /**
      * Asks for a node's removal. A node marked {@code NODE_UNREACHABLE} is taken as not coming back:
      * every run still open on it is recorded {@code FAILED} and the node is removed with its capacity
-     * ledger. Any other node must have no running workloads. The removal is intent: the node's worker
+     * ledger. Any other node must have no running workloads. Each project whose checkout is on the node
+     * is deployed again on another, at the commit it was last asked to run, once one has room. The removal is intent: the node's worker
      * carries it out once the request is recorded. A node's machine may ask for its own node's removal and no
      * other's.
      *

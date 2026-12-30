@@ -93,6 +93,18 @@ public interface ProjectService extends ApplicationScopedCrudService<Project, St
     Future<ProjectDeployment> findDeployment(String projectId);
 
     /**
+     * Deploys the last commit pushed to the project's default branch again, without a new push: for a
+     * deployment that failed for a reason outside the commit. The deployment runs in the background, as
+     * a push's does, after the one already running when there is one; the project's deployment record
+     * says how it went.
+     *
+     * @param projectId id of the project to deploy again
+     * @return a {@link Future} that completes once the deployment is asked for
+     * @throws IllegalStateException when the project has never been deployed, or is being deleted
+     */
+    Future<Void> redeploy(String projectId);
+
+    /**
      * Lists what happened to the deployment of the given project in the current participant's
      * organization and to the records it made, the deployment jobs, build VMs, microservice
      * deployments and UI deployments, newest first, with what caused each.

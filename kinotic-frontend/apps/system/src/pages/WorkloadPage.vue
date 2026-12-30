@@ -190,7 +190,7 @@ const tab = computed<string>({
 })
 
 const canStop = computed(() => workload.value !== null && canStopRun(workload.value.status))
-// A run holding a VM is destroyed; an ended one is deleted with its logs
+// Only a workload that has ended is deleted, with its logs
 const canDelete = computed(() => workload.value === null || !runOpen(workload.value.status))
 const unreachable = computed(() => workload.value ? nodeUnreachable(workload.value) : undefined)
 

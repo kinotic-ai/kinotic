@@ -21,6 +21,7 @@ import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.alert.PlacementRefusedAlert;
 import org.kinotic.management.api.repositories.SystemAlertRepository;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
@@ -51,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -328,7 +330,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void capacityRebuildFromAReadAReservationOvertookIsDeclined() throws Exception {
         VmNode asRead = node();
         // a deploy took room between the registration's reads and its write
-        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload())));
+        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload(), new PlacementRequest())));
         VmNode inventory = new VmNode(NODE_ID, NODE_ID, "host-" + NODE_ID)
                 .setTotalCpus(8).setTotalMemoryMb(4096).setTotalDiskMb(10240)
                 .setFreeCpus(8).setFreeMemoryMb(4096).setFreeDiskMb(10240)
@@ -474,6 +476,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.FAILED, ended.getStatus());
         assertEquals(WorkloadFailureType.NODE_LOST, ended.getFailure().type(), "the run ended with its node, not on its own");
         assertNull(ended.getExitCode());
+        assertFalse(unreachable(deployed.getId()), "the run has ended, so what it belongs to starts another");
     }
 
     @Test
@@ -685,16 +688,31 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
+    public void concurrentDeploysLeaveTheRoomTheNodeIsToKeep() throws Exception {
+        registered(NODE_ID, 2, 4096, 10240);
+        PlacementRequest kept = new PlacementRequest().setCpus(1);
+
+        // each finds room when it is asked for, and two of them take all there is beside the room to keep
+        List<Future<Workload>> deploys = IntStream.range(0, 4)
+                .mapToObj(i -> runAsOrganization(() -> orchestration.deployWorkloadKeepingRoom(newWorkload().setCpus(0.5).setNodeId(NODE_ID), kept)))
+                .toList();
+        Future.join(deploys).toCompletionStage().toCompletableFuture().handle((v, t) -> null).get(30, TimeUnit.SECONDS);
+
+        assertEquals(2, deploys.stream().filter(Future::succeeded).count());
+        assertEquals(1, node().getFreeCpus(), "the room to keep is still free");
+    }
+
+    @Test
     public void reservationDeclinesANodeThatLeftItsDesiredStateSinceItWasPicked() throws Exception {
         // placement read the node taking workloads; it reported a problem before the reservation was written
         await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of("disk limits unenforced"))));
 
-        assertFalse(await(nodes.reserveSync(NODE_ID, newWorkload())));
+        assertFalse(await(nodes.reserveSync(NODE_ID, newWorkload(), new PlacementRequest())));
         assertEquals(4, node().getFreeCpus(), "a node not in its desired state grants no room");
 
         await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
 
-        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload())));
+        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload(), new PlacementRequest())));
         assertEquals(3, node().getFreeCpus());
     }
 

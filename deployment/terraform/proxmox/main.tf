@@ -70,6 +70,7 @@ locals {
       second_copies   = true
       sizing = {
         es_cores         = var.es_cores
+        es_heap_mb       = var.es_heap_mb
         es_memory_mb     = var.es_memory_mb
         server_cores     = var.server_cores
         server_memory_mb = var.server_memory_mb
@@ -96,6 +97,7 @@ locals {
       second_copies   = false
       sizing = {
         es_cores         = 2
+        es_heap_mb       = 768
         es_memory_mb     = 1536
         server_cores     = 2
         server_memory_mb = 2048
@@ -226,7 +228,7 @@ locals {
     terminated = { license-key-server = merge(local.license_server, { cert = "/usr/local/etc/haproxy-certs/licenses.pem" }) }
   })
 
-  containers = merge(local.stack_containers, {
+  containers = merge(local.stack_containers, local.monitoring_containers, {
     licenses-db = {
       vm_id         = 126
       description   = "Postgres: the license key server's database"

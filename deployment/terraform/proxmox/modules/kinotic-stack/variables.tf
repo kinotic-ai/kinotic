@@ -58,9 +58,10 @@ variable "second_copies" {
 }
 
 variable "sizing" {
-  description = "Memory in MiB per container, and cores per server and Elasticsearch node; Elasticsearch's heap is half its memory"
+  description = "Memory in MiB per container, and cores per server and Elasticsearch node"
   type = object({
     es_cores         = number
+    es_heap_mb       = number
     es_memory_mb     = number
     server_cores     = number
     server_memory_mb = number

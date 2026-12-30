@@ -183,11 +183,10 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
-     * Counts the workloads on a node whose run has not ended: the ones still holding a VM there.
+     * Counts the workloads {@link #findOpenForNode} lists.
      */
-    public Future<Long> countRunningForNode(String nodeId) {
-        return count(b -> b.query(composeFilter(termFilter("nodeId", nodeId),
-                                                statusIn(status -> status.isOpen()))));
+    public Future<Long> countOpenForNode(String nodeId) {
+        return count(b -> b.query(openOn(nodeId)));
     }
 
     /**
@@ -195,7 +194,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      */
     public Future<List<Workload>> findOpenForNode(String nodeId) {
         return findAll(Pageable.create(0, OPEN_PAGE_SIZE, null),
-                       b -> b.query(composeFilter(termFilter("nodeId", nodeId), statusIn(WorkloadStatus::isOpen))))
+                       b -> b.query(openOn(nodeId)))
                 .map(Page::getContent);
     }
 
@@ -236,6 +235,10 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
         return findAll(pageable, b -> b.query(composeFilter(termFilter("organizationId", organizationId),
                                                             termFilter("applicationId", applicationId),
                                                             statusIn(WorkloadStatus::isComplete))));
+    }
+
+    private Query openOn(String nodeId) {
+        return composeFilter(termFilter("nodeId", nodeId), statusIn(WorkloadStatus::isOpen));
     }
 
     private static Query statusIn(Predicate<WorkloadStatus> which) {

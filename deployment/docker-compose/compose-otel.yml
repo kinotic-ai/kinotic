@@ -17,7 +17,7 @@ services:
 
   tempo:
     # Canonical Tempo version: helm/observability/values-tempo.yaml pins the same tag
-    image: grafana/tempo:2.6.1
+    image: grafana/tempo:2.10.11
     command: ["-config.file=/etc/tempo/tempo.yml"]
     volumes:
       - ./tempo.yml:/etc/tempo/tempo.yml
@@ -28,7 +28,7 @@ services:
   loki:
     # Canonical Loki version: helm/observability/values-loki.yaml pins the same tag, and
     # LokiClientIntegrationTest parses this file so it always tests the deployed version.
-    image: grafana/loki:3.4.2
+    image: grafana/loki:3.7.11
     ports:
       - "127.0.0.1:3100:3100"  # Loki API (logs) — also serves /otlp for OTLP ingestion
     # Multi-tenant: X-Scope-OrgID routes each org's workload logs to its own tenant;
@@ -40,7 +40,7 @@ services:
 
   mimir:
     # Canonical Mimir version: helm/mimir/values.yaml pins the same tag
-    image: grafana/mimir:2.14.3
+    image: grafana/mimir:2.17.12
     command: ["-target=all", "-config.file=/etc/mimir/mimir.yml"]
     volumes:
       - ./mimir.yml:/etc/mimir/mimir.yml

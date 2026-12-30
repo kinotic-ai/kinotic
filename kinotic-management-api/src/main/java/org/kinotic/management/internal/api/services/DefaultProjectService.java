@@ -311,6 +311,27 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     }
 
     @Override
+    public Future<Void> redeploy(String projectId) {
+        Validate.notBlank(projectId, "projectId must not be blank");
+        return Future.all(findById(projectId), findDeployment(projectId)).compose(found -> {
+            Project project = found.resultAt(0);
+            ProjectDeployment deployment = found.resultAt(1);
+            Future<Void> ret;
+            if (project == null) {
+                ret = Future.failedFuture(new IllegalArgumentException("Project for id " + projectId + " does not exist"));
+            } else if (project.isDeleting()) {
+                ret = Future.failedFuture(new IllegalStateException("Project " + projectId + " is being deleted"));
+            } else if (deployment == null || deployment.getState().getDesired() == null) {
+                ret = Future.failedFuture(new IllegalStateException("Project " + projectId
+                        + " has never been deployed; push a commit to its default branch first"));
+            } else {
+                ret = projectDeploymentRepository.renewDesired(projectId, project.getOrganizationId(), "redeploy");
+            }
+            return ret;
+        });
+    }
+
+    @Override
     public Future<Page<WatchEvent>> findDeploymentHistory(String projectId, Pageable pageable) {
         Validate.notBlank(projectId, "projectId must not be blank");
         Validate.notNull(pageable, "pageable must not be null");

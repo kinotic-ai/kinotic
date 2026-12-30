@@ -11,6 +11,10 @@ const CRASH_BACKOFF_MAX_MS = 5 * 60_000
 // A run lost with the node is no fault of the workload's, so the first loss starts it again at once
 const LOSS_BACKOFF_INITIAL_MS = 5_000
 const LOSS_BACKOFF_MAX_MS = 30_000
+// The workload runner's supervise.ts exits with this code once its microservice has ended right after
+// every start; it would do so again, unless what it depends on was down, so it is tried once an hour
+const CRASH_LOOP_EXIT_CODE = 70
+const CRASH_LOOP_DELAY_MS = 60 * 60_000
 // A run that stayed up this long ends the streak of failures its backoff counts
 const BACKOFF_RESET_AFTER_MS = 10 * 60_000
 
@@ -36,7 +40,8 @@ interface Streak {
  * and its end reported, and an assigned workload with no VM is started with secrets the server
  * issues for that start. A detached workload is started again whenever its run ends, after a
  * backoff that grows with the failures in a row: Kubernetes' CrashLoopBackOff for a run that
- * ended on its own or could not start, and a short one for a run lost with the node.
+ * ended on its own or could not start, a short one for a run lost with the node, and an hour for
+ * a microservice its runner gave up on.
  *
  * The {@link Scope} getter registers this service under the node's id, which is where the
  * orchestrator's nudge is addressed.
@@ -331,9 +336,7 @@ export class DefaultVmManager implements IVmManager {
         streak.runningSince = 0
         this.streaks.set(id, streak)
 
-        const delayMs = ended.failure?.type === WorkloadFailureType.NODE_LOST
-                ? (streak.failures === 1 ? 0 : Math.min(LOSS_BACKOFF_INITIAL_MS * 2 ** (streak.failures - 2), LOSS_BACKOFF_MAX_MS))
-                : Math.min(CRASH_BACKOFF_INITIAL_MS * 2 ** (streak.failures - 1), CRASH_BACKOFF_MAX_MS)
+        const delayMs = DefaultVmManager.restartDelayMs(ended, streak.failures)
         const pending: PendingRestart = {
             restartAt: Date.now() + delayMs,
             due: false,
@@ -345,6 +348,18 @@ export class DefaultVmManager implements IVmManager {
         this.restarts.set(id, pending)
         console.log(`[vm-manager] workload ${id} ended ${ended.status}; restart ${ended.restartCount + 1} in ${delayMs / 1000}s`)
         this.report([this.reportOf(ended)])
+    }
+
+    private static restartDelayMs(ended: Workload, failures: number): number {
+        let ret: number
+        if (ended.failure?.type === WorkloadFailureType.NODE_LOST) {
+            ret = failures === 1 ? 0 : Math.min(LOSS_BACKOFF_INITIAL_MS * 2 ** (failures - 2), LOSS_BACKOFF_MAX_MS)
+        } else if (ended.exitCode === CRASH_LOOP_EXIT_CODE) {
+            ret = CRASH_LOOP_DELAY_MS
+        } else {
+            ret = Math.min(CRASH_BACKOFF_INITIAL_MS * 2 ** (failures - 1), CRASH_BACKOFF_MAX_MS)
+        }
+        return ret
     }
 
     // Whether a pending restart was cancelled

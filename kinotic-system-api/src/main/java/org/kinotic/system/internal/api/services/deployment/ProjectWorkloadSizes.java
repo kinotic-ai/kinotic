@@ -1,5 +1,7 @@
 package org.kinotic.system.internal.api.services.deployment;
 
+import org.kinotic.management.api.model.alert.PlacementRequest;
+
 /**
  * How large the VMs of a project deployment are. The same in every environment: what differs
  * between a development node and a production one is how many of them fit, which the node's
@@ -48,6 +50,39 @@ public final class ProjectWorkloadSizes {
      * writes.
      */
     public static final int RUNTIME_DISK_SIZE_MB = 512;
+
+    /**
+     * How many deployments at a time every node keeps room for. A deployment runs its VMs beside the
+     * project's running microservices, on the project's own node, so a node filled with microservices
+     * could deploy none of its projects again.
+     */
+    private static final int DEPLOYMENTS_KEPT_ROOM_FOR = 2;
+
+    /**
+     * @return the room every node keeps for deployments, which nothing new on it takes
+     */
+    public static PlacementRequest keptForDeployments() {
+        return new PlacementRequest().setCpus(DEPLOYMENTS_KEPT_ROOM_FOR * SYNC_CPUS)
+                                     .setMemoryMb(DEPLOYMENTS_KEPT_ROOM_FOR * SYNC_MEMORY_MB)
+                                     .setDiskMb(DEPLOYMENTS_KEPT_ROOM_FOR * SYNC_DISK_SIZE_MB);
+    }
+
+    /**
+     * @return the room a node needs to be given a new project: the sync VM's, beside the room it keeps
+     */
+    public static PlacementRequest newProjectRoom() {
+        PlacementRequest kept = keptForDeployments();
+        return new PlacementRequest().setCpus(kept.getCpus() + SYNC_CPUS)
+                                     .setMemoryMb(kept.getMemoryMb() + SYNC_MEMORY_MB)
+                                     .setDiskMb(kept.getDiskMb() + SYNC_DISK_SIZE_MB);
+    }
+
+    /**
+     * @return the room the sync VM needs, the most any VM of a deployment asks for
+     */
+    public static PlacementRequest syncRoom() {
+        return new PlacementRequest().setCpus(SYNC_CPUS).setMemoryMb(SYNC_MEMORY_MB).setDiskMb(SYNC_DISK_SIZE_MB);
+    }
 
     private ProjectWorkloadSizes() {
     }

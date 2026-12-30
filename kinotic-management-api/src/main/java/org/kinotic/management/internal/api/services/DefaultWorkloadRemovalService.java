@@ -50,7 +50,7 @@ public class DefaultWorkloadRemovalService implements WorkloadRemovalService {
                             ret = Future.failedFuture(new IllegalArgumentException("Workload not found: " + workloadIds.get(i)));
                         } else if (workload.getStatus().isOpen()) {
                             ret = Future.failedFuture(new IllegalStateException("Workload " + workload.getId() + " is " + workload.getStatus()
-                                    + "; stop or destroy it before deleting it"));
+                                    + "; stop it before deleting it"));
                         }
                     }
                     if (ret.succeeded()) {

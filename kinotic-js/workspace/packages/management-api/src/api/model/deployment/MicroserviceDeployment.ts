@@ -56,14 +56,16 @@ export class MicroserviceDeployment implements Reconcilable<DeploymentState> {
 
     /**
      * Why the microservice is not running as it should, or null when it is: the failure of its
-     * last deployment, or the exit of a VM that is being started again.
+     * last deployment, or why the VM being started again failed, in the words of the node or the
+     * server that met it, or that it ends every time it is started.
      */
     public failureMessage: string | null = null
 
     /**
-     * When a VM that exited is started again, as an ISO-8601 timestamp, or null while none is waiting:
-     * each failure since the last deployment doubles the wait, from thirty seconds to ten minutes,
-     * and a new deployment or a restart starts it at once.
+     * When a VM that failed is started again, as an ISO-8601 timestamp, or null while none is waiting.
+     * A VM that failed on its own account waits ten seconds, doubling with each failure in a row to
+     * five minutes; one its node lost waits at most thirty seconds; a microservice that ends every time
+     * it is started waits an hour. A new deployment or a restart starts it at once.
      */
     public restartAt: string | null = null
 

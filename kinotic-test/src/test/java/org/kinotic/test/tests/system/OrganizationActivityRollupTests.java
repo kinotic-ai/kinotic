@@ -279,6 +279,60 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(1, history.getFirst().getFlaggedBuilderTurnsLast7Days());
     }
 
+    @Test
+    public void onlyABuilderWithALaterSessionIsCountedAsReturning() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        Instant first = Instant.now().minus(Duration.ofDays(40));
+        // this builder pauses for a few hours and goes on in another conversation, all in one session
+        UseConversation oneSession = builderConversation("once");
+        await(reviews.recordTurn(oneSession, turn(first, 1), List.of()));
+        await(reviews.recordTurn(builderConversation("once"), turn(first.plus(Duration.ofHours(7)), 1), List.of()));
+        await(reviews.recordTurn(oneSession, turn(first.plus(Duration.ofHours(14)), 1), List.of()));
+        await(crudServiceTemplate.syncIndex(REVIEW_INDEX));
+
+        runRollup();
+
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        assertEquals(1, activity.getBuilderCount());
+        assertEquals(0, activity.getReturningBuilderCount(), "breaks shorter than eight hours are part of the session");
+        assertFalse(reached(ActivityFunnelStepType.RETURNED_TO_BUILD));
+
+        // this one comes back the next day, to build in another conversation
+        await(reviews.recordTurn(builderConversation("back"), turn(first, 1), List.of()));
+        await(reviews.recordTurn(builderConversation("back"), turn(first.plus(Duration.ofHours(20)), 1), List.of()));
+        await(crudServiceTemplate.syncIndex(REVIEW_INDEX));
+
+        runRollup();
+
+        activity = await(activityRepository.findById(organization.getId()));
+        assertEquals(2, activity.getBuilderCount(), "a builder is counted once however many conversations they hold");
+        assertEquals(1, activity.getReturningBuilderCount());
+        assertTrue(reached(ActivityFunnelStepType.RETURNED_TO_BUILD), "the organization is listed among those with a returning builder");
+        // a sign-up after every other organization's makes this the period's only organization
+        Date signedUp = Date.from(Instant.now().plus(Duration.ofDays(3650)));
+        await(activityRepository.saveSync(activity.setCreated(signedUp)));
+        OrganizationActivitySummary summary = await(organizationActivities.findSummary(signedUp, "UTC"));
+        assertEquals(2, summary.getBuilderCount());
+        assertEquals(1, summary.getReturningBuilderCount());
+
+        // the conversations are deleted
+        await(crudServiceTemplate.deleteByQuerySync(REVIEW_INDEX,
+                                                    b -> b.query(crudServiceTemplate.termFilter("organizationId", organization.getId()))));
+        runRollup();
+
+        activity = await(activityRepository.findById(organization.getId()));
+        assertEquals(2, activity.getBuilderCount());
+        assertEquals(1, activity.getReturningBuilderCount(), "a recorded return outlives its conversations");
+    }
+
+    private UseConversation builderConversation(String ownerId) {
+        return new UseConversation().setId("built-" + suffix())
+                                    .setOrganizationId(organization.getId())
+                                    .setApplicationId("built")
+                                    .setOwnerId(ownerId)
+                                    .setTitle("Build it");
+    }
+
     // whether the list of the organizations that reached the step names the fixture's organization
     private boolean reached(ActivityFunnelStepType step) throws Exception {
         return await(organizationActivities.search(organization.getName(), null, step, Pageable.create(0, 100, null)))
