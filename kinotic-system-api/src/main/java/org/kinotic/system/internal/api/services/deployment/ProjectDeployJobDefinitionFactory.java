@@ -48,10 +48,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -335,25 +333,37 @@ public class ProjectDeployJobDefinitionFactory {
                     .compose(deployments -> {
                         // this project's microservices are the commit's, since the ones it drops are orphaned
                         // and an orphaned microservice's VM is stopped
-                        Set<String> running = new HashSet<>();
-                        deployments.stream()
-                                   .filter(deployment -> !project.getId().equals(deployment.getProjectId()))
-                                   .filter(deployment -> deployment.getState().getDeletionRequested() == null)
-                                   .filter(deployment -> deployment.getState().getDesired() == null
-                                           || deployment.getState().getDesired().phase() != DeploymentStatusType.ORPHANED)
-                                   .forEach(deployment -> running.add(deployment.getId()));
-                        artifacts.microservices().forEach(artifact -> running.add(deploymentId(project, artifact)));
-                        int total = running.size();
-                        return total > max
-                                ? Future.failedFuture(new BetaLimitException(
-                                        "The application " + project.getApplicationId() + " can have at most " + max
-                                                + " microservices, and deploying this commit would give it " + total + "."
-                                                + " Put new services into the application's existing microservice instead of"
-                                                + " adding another package under packages/microservices."))
+                        int elsewhere = (int) deployments.stream()
+                                                         .filter(deployment -> !project.getId().equals(deployment.getProjectId()))
+                                                         .filter(deployment -> deployment.getState().getDeletionRequested() == null)
+                                                         .filter(deployment -> deployment.getState().getDesired() == null
+                                                                 || deployment.getState().getDesired().phase() != DeploymentStatusType.ORPHANED)
+                                                         .count();
+                        return elsewhere + artifacts.microservices().size() > max
+                                ? Future.failedFuture(microserviceLimitReached(project, artifacts, elsewhere, max))
                                 : Future.succeededFuture(artifacts);
                     });
         }
         return ret;
+    }
+
+    private static BetaLimitException microserviceLimitReached(Project project, ProjectArtifacts artifacts, int elsewhere, int max) {
+        String names = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.joining(", "));
+        // whoever reads this project's failure may have no access to the other projects, so theirs are only counted
+        String others = elsewhere == 0 ? "" : ", and " + microservices(elsewhere) + " in "
+                + (elsewhere == 1 ? "another project" : "other projects") + " of this application";
+        int room = max - elsewhere;
+        String advice = room > 0
+                ? "Put the services of this commit into " + microservices(room) + " under packages/microservices."
+                : "Put the services of this commit into a microservice the application already runs, in the project it is in,"
+                        + " and remove their packages under packages/microservices from this commit.";
+        return new BetaLimitException("The application " + project.getApplicationId() + " can have at most " + microservices(max)
+                                              + ", and deploying this commit would give it " + (elsewhere + artifacts.microservices().size())
+                                              + ": " + names + " in this commit" + others + ". " + advice);
+    }
+
+    private static String microservices(int count) {
+        return count == 1 ? "1 microservice" : count + " microservices";
     }
 
     /**
