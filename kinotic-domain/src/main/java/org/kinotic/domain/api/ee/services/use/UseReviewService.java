@@ -140,6 +140,17 @@ public class UseReviewService {
     }
 
     /**
+     * The reviews of the conversations whose user left after one message: the assistant made no commit in answer to
+     * it, and the user has taken no other turn for eight hours. A turn recorded before commits were counted is taken
+     * to have made none. The most recently continued comes first, and each comes as from {@link #findReviews}.
+     *
+     * @param organizationId the organization whose conversations to return, or null for every organization's
+     */
+    public Future<Page<UseConversationReview>> findAbandonedReviews(String organizationId, Pageable pageable) {
+        return reviewRepository.findAbandonedAcrossOrganizations(organizationId, Date.from(Instant.now().minus(SESSION_BREAK)), pageable);
+    }
+
+    /**
      * Adds up the turns of an organization's reviewed conversations that started at or after a time.
      *
      * @param organizationId the organization whose conversations to add up

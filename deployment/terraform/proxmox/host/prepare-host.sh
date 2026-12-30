@@ -90,7 +90,10 @@ for marker in /var/lib/kinotic/state/keepalive/*; do
     [ -e "$marker" ] || continue
     vmid="${marker##*/}"
     case "$(pct status "$vmid" 2>/dev/null)" in
-        "status: stopped") [ -e "$marker" ] && pct start "$vmid" && restarted "$vmid" ;;
+        # A container Terraform has only just created is kinotic-apply-container.py's to start, which first
+        # gives it its log
+        "status: stopped") [ -e "$marker" ] && grep -q '^lxc.console.logfile:' "/etc/pve/lxc/$vmid.conf" \
+            && pct start "$vmid" && restarted "$vmid" ;;
         "") rm -f "$marker" ;;
     esac
 done

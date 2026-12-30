@@ -418,7 +418,8 @@ Grafana's pages does not last: edit `monitoring.tf` or `dashboards/server.json` 
 **Kinotic's look.** Grafana's own Teams type takes no logo, so the card is posted by a webhook contact point with
 the payload in `grafana/teams-card.tmpl`. Teams names the sender and picks the exact red and green itself. For the
 email, `grafana/start.sh` runs before Grafana at every start and rewrites the logo, colors and footer of the
-installed version's own template, which Grafana calls internal and may change in any release. When a version's
+installed version's own template, which Grafana calls internal and may change in any release. Both leave out the
+raw values of the alert's queries, which the alert's summary puts in words. When a version's
 template no longer holds something the script rewrites, the email is sent with Grafana's look and
 `/var/log/kinotic/grafana.log` has a line starting `kinotic:` that names it.
 

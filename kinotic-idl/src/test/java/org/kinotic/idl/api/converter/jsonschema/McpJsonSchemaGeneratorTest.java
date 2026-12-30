@@ -134,6 +134,8 @@ public class McpJsonSchemaGeneratorTest {
 
         assertEquals("#/$defs/Person", schema.path("properties").path("person").path("$ref").asString());
 
+        assertEquals("object", schema.path("properties").path("person").path("type").asString());
+
         JsonNode defs = schema.path("$defs");
         assertTrue(defs.has("Person"));
         assertTrue(defs.has("Address"));
@@ -158,6 +160,7 @@ public class McpJsonSchemaGeneratorTest {
 
         JsonNode schema = generator.generateInputSchema(function, Map.of());
 
+        assertEquals("object", schema.path("properties").path("pet").path("type").asString());
         JsonNode oneOf = schema.path("properties").path("pet").path("oneOf");
         assertTrue(oneOf.isArray());
         assertEquals(2, oneOf.size());
