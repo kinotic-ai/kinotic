@@ -19,9 +19,10 @@ describe('supervise entrypoint', () => {
     afterEach(async () => {
         // SIGTERM lets the supervisor stop its microservice; a SIGKILL would orphan it
         if (supervisor) {
-            const exited = new Promise<void>(resolve => supervisor!.once('exit', () => resolve()))
-            supervisor.kill('SIGTERM')
-            await Promise.race([exited, Bun.sleep(5_000).then(() => supervisor?.kill('SIGKILL'))])
+            const stopping = supervisor
+            const exited = new Promise<void>(resolve => stopping.once('exit', () => resolve()))
+            stopping.kill('SIGTERM')
+            await Promise.race([exited, Bun.sleep(5_000).then(() => stopping.kill('SIGKILL'))])
         }
         supervisor = null
         rmSync(appDir, { recursive: true, force: true })
@@ -121,24 +122,77 @@ describe('supervise entrypoint', () => {
         await waitForStarts(2, 10_000)
     }, 40_000)
 
-    it('ends the workload when the microservice ends every time it is started, whatever its exit code', async () => {
-        // The backoffs add up to five minutes, so the supervisor's own timers run a thousand times faster
-        const preload = join(appDir, 'fast-timers.ts')
-        writeFileSync(preload,
-                      `const setTimer = globalThis.setTimeout
-                       globalThis.setTimeout = ((callback: () => void, ms: number) => setTimer(callback, ms / 1000)) as typeof setTimeout`)
-        writeFileSync(join(appDir, 'service.ts'),
-                      `import { appendFileSync } from 'node:fs'
-                       appendFileSync('starts.log', 'start\\n')
-                       process.exit(0)`)
-        startSupervisor({}, ['--preload', preload])
+    describe('process report', () => {
 
-        const exitCode = await new Promise<number | null>(resolve => supervisor!.once('exit', code => resolve(code)))
-        supervisor = null
+        interface ProcessReport {
+            commitSha: string | null
+            up: boolean
+            exitCode: number | null
+            crashCount: number
+        }
 
-        expect(exitCode).toBe(70)
-        expect(startCount()).toBe(15)
-    }, 60_000)
+        let statusFile: string
+
+        beforeEach(() => {
+            statusFile = join(appDir, 'status.json')
+        })
+
+        async function waitForReport(what: string, matches: (report: ProcessReport) => boolean): Promise<ProcessReport> {
+            const deadline = Date.now() + 20_000
+            let last: ProcessReport | null = null
+            while (last === null || !matches(last)) {
+                if (Date.now() > deadline) {
+                    throw new Error(`never reported ${what}; last: ${JSON.stringify(last)}`)
+                }
+                await Bun.sleep(20)
+                last = existsSync(statusFile) ? JSON.parse(readFileSync(statusFile, 'utf-8')) : null
+            }
+            return last
+        }
+
+        it('reports the commit that is up, and the next one once it is loaded', async () => {
+            writeFileSync(join(appDir, 'service.ts'), 'setInterval(() => {}, 1000)')
+            writeSentinel('sha-1')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
+
+            expect(await waitForReport('sha-1 starting', report => !report.up))
+                .toEqual({ commitSha: 'sha-1', up: false, exitCode: null, crashCount: 0 })
+            await waitForReport('sha-1 up', report => report.up && report.commitSha === 'sha-1')
+
+            writeSentinel('sha-2')
+            await waitForReport('sha-2 starting', report => !report.up && report.commitSha === 'sha-2')
+            await waitForReport('sha-2 up', report => report.up && report.commitSha === 'sha-2')
+        }, 40_000)
+
+        it('keeps restarting a microservice that ends every time, and reports how often and how it ended', async () => {
+            // The backoffs add up to minutes, so the supervisor waits a thousandth of each
+            const preload = join(appDir, 'fast-respawn.ts')
+            writeFileSync(preload,
+                          `const setTimer = globalThis.setTimeout
+                           globalThis.setTimeout = ((callback: () => void, ms: number) =>
+                               setTimer(callback, callback.name === 'startChild' ? ms / 1000 : ms)) as typeof setTimeout`)
+            writeFileSync(join(appDir, 'service.ts'), 'process.exit(3)')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile }, ['--preload', preload])
+
+            const crashed = await waitForReport('many crashes', report => report.crashCount >= 20)
+            expect(crashed.up).toBe(false)
+            expect(crashed.exitCode).toBe(3)
+            expect(supervisor!.exitCode).toBeNull()
+        }, 40_000)
+
+        it('counts the crashes of a commit from its own first start', async () => {
+            writeFileSync(join(appDir, 'service.ts'), 'process.exit(1)')
+            writeSentinel('sha-1')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
+            expect((await waitForReport('two crashes', report => report.crashCount === 2)).up).toBe(false)
+
+            writeFileSync(join(appDir, 'service.ts'), 'process.kill(process.pid, "SIGKILL")')
+            writeSentinel('sha-2')
+            const killed = await waitForReport('a crash of sha-2', report => report.commitSha === 'sha-2' && report.crashCount > 0)
+            expect(killed.crashCount).toBe(1)
+            expect(killed.exitCode).toBe(137)
+        }, 40_000)
+    })
 
     it('reports a project whose OpenTelemetry API is newer than the one its SDK is registered with', async () => {
         const logDir = join(appDir, 'logs')

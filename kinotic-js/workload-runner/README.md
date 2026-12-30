@@ -152,13 +152,23 @@ with code 1 either way.
 | `KINOTIC_APP_DIR` | the read-only checkout mount | `/app` |
 | `KINOTIC_APP_ENTRY` | entry file relative to the checkout | `packages/microservices/main/src/main.ts` |
 | `KINOTIC_RELOAD_POLL_MS` | sentinel poll interval | `1000` |
+| `KINOTIC_STATUS_FILE` | file the state of the process is reported in | set by the node; unset: nothing is reported |
 | `KINOTIC_ORGANIZATION_ID`, `KINOTIC_APPLICATION_ID` | the application the microservice belongs to, passed through to it and read with `deployedApplication()` from `@kinotic-ai/app-api` | set by the deployment |
 
-A microservice process that dies is respawned with a backoff doubling from 1s to 30s; a
-sentinel change restarts it immediately. One that ends within 30s of starting fifteen times in a
-row, whatever its exit code, ends the workload with exit code 70, which the system server reads as a
-failure of the microservice itself: it starts another VM after an hour, or at once for a new
-deployment or a restart.
+A microservice process that dies is respawned with a backoff doubling from 1s to 30s, for as long
+as the VM runs; a sentinel change restarts it immediately. A run that stays up 30s starts the backoff
+and the count of crashes over.
+
+The supervisor reports what the process does and decides nothing from it. It writes each change to
+`KINOTIC_STATUS_FILE`, as JSON, for the node to pass on to the system server, which stops a
+microservice that keeps crashing:
+
+| Field | Meaning |
+|---|---|
+| `commitSha` | the commit the process was started from, read from the sentinel |
+| `up` | whether the process has stayed up for 3s since it was started |
+| `exitCode` | how the last crash ended, 128 plus the signal number for a signal |
+| `crashCount` | how many times in a row the process has ended within 30s of starting; a new commit starts it over |
 
 The process runs with `src/instrumentation.ts` preloaded (`bun --preload`), which starts the
 OpenTelemetry Node SDK when `OTEL_EXPORTER_OTLP_ENDPOINT` is set — the node sets it, with the

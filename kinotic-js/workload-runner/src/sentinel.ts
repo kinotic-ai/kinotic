@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /**
@@ -22,4 +22,10 @@ export function writeSentinel(checkoutDir: string, commitSha: string): void {
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(`${file}.tmp`, commitSha)
     renameSync(`${file}.tmp`, file)
+}
+
+/** The commit the sentinel names, or null for a checkout no sync has finished. */
+export function readSentinel(checkoutDir: string): string | null {
+    const file = sentinelPath(checkoutDir)
+    return existsSync(file) ? readFileSync(file, 'utf-8').trim() : null
 }
