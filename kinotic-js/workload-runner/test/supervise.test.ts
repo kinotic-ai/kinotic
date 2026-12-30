@@ -118,7 +118,7 @@ describe('supervise entrypoint', () => {
                        process.exit(1)`)
         startSupervisor()
 
-        // Two starts prove the crash respawn; the first backoff is one second
+        // Two starts prove the crash respawn; the first comes at once
         await waitForStarts(2, 10_000)
     }, 40_000)
 
@@ -165,12 +165,18 @@ describe('supervise entrypoint', () => {
         }, 40_000)
 
         it('keeps restarting a microservice that ends every time, and reports how often and how it ended', async () => {
-            // The backoffs add up to minutes, so the supervisor waits a thousandth of each
+            // The backoffs add up to an hour, so the supervisor waits a thousandth of each and notes it
             const preload = join(appDir, 'fast-respawn.ts')
             writeFileSync(preload,
-                          `const setTimer = globalThis.setTimeout
-                           globalThis.setTimeout = ((callback: () => void, ms: number) =>
-                               setTimer(callback, callback.name === 'startChild' ? ms / 1000 : ms)) as typeof setTimeout`)
+                          `import { appendFileSync } from 'node:fs'
+                           const setTimer = globalThis.setTimeout
+                           globalThis.setTimeout = ((callback: () => void, ms: number) => {
+                               const respawn = callback.name === 'startChild'
+                               if (respawn) {
+                                   appendFileSync(${JSON.stringify(join(appDir, 'backoffs.log'))}, ms / 1000 + ' ')
+                               }
+                               return setTimer(callback, respawn ? ms / 1000 : ms)
+                           }) as typeof setTimeout`)
             writeFileSync(join(appDir, 'service.ts'), 'process.exit(3)')
             startSupervisor({ KINOTIC_STATUS_FILE: statusFile }, ['--preload', preload])
 
@@ -178,6 +184,30 @@ describe('supervise entrypoint', () => {
             expect(crashed.up).toBe(false)
             expect(crashed.lastEnd).toEqual({ type: 'EXITED', exitCode: 3, message: null })
             expect(supervisor!.exitCode).toBeNull()
+            expect(readFileSync(join(appDir, 'backoffs.log'), 'utf-8')).toStartWith('0 10 20 40 80 160 300 300 300 ')
+        }, 40_000)
+
+        it('reports a microservice that recovered as up, and starts its count over once it has stayed up', async () => {
+            // a hundredth of the backoff, and of the waits for a process that has crashed to be up and to be stable
+            const preload = join(appDir, 'fast-recovery.ts')
+            writeFileSync(preload,
+                          `const setTimer = globalThis.setTimeout
+                           globalThis.setTimeout = ((callback: () => void, ms: number) =>
+                               setTimer(callback, ms >= 10_000 ? ms / 100 : ms)) as typeof setTimeout`)
+            writeFileSync(join(appDir, 'service.ts'),
+                          `import { appendFileSync, readFileSync } from 'node:fs'
+                           appendFileSync('starts.log', 'start\\n')
+                           if (readFileSync('starts.log', 'utf-8').split('\\n').length < 4) {
+                               throw new Error('no database yet')
+                           }
+                           setInterval(() => {}, 1000)`)
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile }, ['--preload', preload])
+
+            const recovered = await waitForReport('the recovery', report => report.up)
+            expect(recovered.crashCount).toBe(2)
+            expect(recovered.lastEnd!.message).toBe('error: no database yet')
+            expect(await waitForReport('a count started over', report => report.crashCount === 0 && report.up))
+                .toEqual({ commitSha: null, up: true, lastEnd: null, crashCount: 0 })
         }, 40_000)
 
         it('counts the crashes of a commit from its own first start', async () => {

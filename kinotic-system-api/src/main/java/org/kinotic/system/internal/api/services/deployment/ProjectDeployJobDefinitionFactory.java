@@ -611,7 +611,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
     // the deployment that asked for it did not succeed
     private static boolean failed(MicroserviceDeployment deployment) {
         return switch (deployment.getState().getObserved().phase()) {
-            case FAILED, RESTARTING, WAITING_FOR_ROOM -> true;
+            case FAILED, RESTARTING, CRASH_LOOPING, WAITING_FOR_ROOM -> true;
             default -> false;
         };
     }

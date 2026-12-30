@@ -732,7 +732,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void aMicroserviceThatKeepsEndingIsRestartingAndThenStoppedUntilANewCommit() throws Exception {
+    public void aMicroserviceThatKeepsEndingIsCrashLoopingAndIsStartedAgainForAsLongAsItTakes() throws Exception {
         String projectId = "worker-crash-loop";
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
@@ -744,48 +744,49 @@ public class DeployWorkerTests extends KinoticTestBase {
         assertTrue(restarting.getFailureMessage().contains("(exit code 3): error: the database refused the connection"), restarting.getFailureMessage());
         assertNull(await(alerts.findById(alertId, TEST_ORG_ID)), "one end is no failing microservice");
 
-        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, true, ended(3), 5)));
-        awaitUntil(() -> alerts.findById(alertId, TEST_ORG_ID), Objects::nonNull);
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(3), 3)));
+        MicroserviceDeployment looping = awaitPhase(deployment.getId(), DeploymentStatusType.CRASH_LOOPING);
+        assertTrue(looping.getFailureMessage().contains("3 times in a row"), looping.getFailureMessage());
         assertNotNull(await(alerts.findById(alertId, TEST_ORG_ID)));
-        assertEquals(DeploymentStatusType.RESTARTING, await(microservices.findById(deployment.getId())).getState().getObserved().phase(),
-                     "a process up for a moment between two ends is not deployed");
-        assertTrue(vmManager.stopped.isEmpty());
 
-        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(3), 15)));
-        MicroserviceDeployment failed = awaitPhase(deployment.getId(), DeploymentStatusType.FAILED);
-        assertTrue(failed.getFailureMessage().contains("15 times in a row"), failed.getFailureMessage());
-        assertNull(failed.getRestartAt(), "nothing starts it again on its own");
-        awaitUntil(() -> workloads.findById(crashing), workload -> workload.getStatus() == WorkloadStatus.STOPPED);
-        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(crashing)).getStatus());
-        assertEquals(Requeue.NONE, await(microserviceWorker.reconcile(await(microservices.findById(deployment.getId())))));
-        assertEquals(1, vmManager.started.size(), "the VM it was stopped in is not replaced");
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(3), 200)));
+        MicroserviceDeployment still = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                  found -> found.getFailureMessage().contains("200 times in a row"));
+        assertTrue(still.getFailureMessage().contains("200 times in a row"), still.getFailureMessage());
+        assertEquals(DeploymentStatusType.CRASH_LOOPING, still.getState().getObserved().phase());
+        assertTrue(vmManager.stopped.isEmpty(), "its VM goes on starting it");
 
-        recordApi(projectId, NEXT_COMMIT, List.of());
-        microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+        // what it depends on is back, though it may still end again
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, true, ended(3), 200)));
+        MicroserviceDeployment recovered = awaitPhase(deployment.getId(), DeploymentStatusType.DEPLOYED);
+        assertEquals(crashing, recovered.getWorkloadId());
+        assertNull(recovered.getFailureMessage());
+        assertNotNull(await(alerts.findById(alertId, TEST_ORG_ID)));
 
-        MicroserviceDeployment fixed = awaitDeployed(deployment.getId(), crashing);
-        assertEquals(NEXT_COMMIT, fixed.getState().getObserved().commitSha());
-        assertNull(fixed.getFailureMessage());
+        // it stayed up, so its count starts over
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, true, null, 0)));
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (await(alerts.findById(alertId, TEST_ORG_ID)) != null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(250);
+        }
         assertNull(await(alerts.findById(alertId, TEST_ORG_ID)));
-        assertEquals(2, vmManager.started.size(), "the new commit is started at once");
+        assertEquals(1, vmManager.started.size());
     }
 
     @Test
-    public void aRestartStartsAMicroserviceThatWasStoppedForEnding() throws Exception {
+    public void aRestartStartsACrashLoopingMicroserviceInAFreshVm() throws Exception {
         String projectId = "worker-crash-loop-restart";
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String crashing = awaitDeployed(deployment.getId(), null).getWorkloadId();
-
-        // the restart is asked for while the node still stops the VM
-        vmManager.holdStops = true;
         await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(1), 15)));
-        awaitUntil(() -> workloads.findById(crashing), workload -> workload.getStatus() == WorkloadStatus.STOPPING);
-        await(runAsOrganization(() -> deploymentOperations.restartMicroservice(deployment.getId())));
-        vmManager.holdStops = false;
-        await(vmManager.pass());
+        awaitPhase(deployment.getId(), DeploymentStatusType.CRASH_LOOPING);
 
-        awaitDeployed(deployment.getId(), crashing);
+        await(runAsOrganization(() -> deploymentOperations.restartMicroservice(deployment.getId())));
+
+        MicroserviceDeployment restarted = awaitDeployed(deployment.getId(), crashing);
+        assertNull(restarted.getFailureMessage());
+        assertEquals(List.of(crashing), vmManager.stopped);
         assertEquals(2, vmManager.started.size());
     }
 
@@ -796,7 +797,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String workloadId = awaitDeployed(deployment.getId(), null).getWorkloadId();
         await(vmManager.reportProcess(workloadId, new WorkloadProcess(COMMIT, false, ended(1), 8)));
-        awaitPhase(deployment.getId(), DeploymentStatusType.RESTARTING);
+        awaitPhase(deployment.getId(), DeploymentStatusType.CRASH_LOOPING);
 
         // what a redeploy of the same commit writes, once its sync has the VM load the commit again
         await(microservices.renewDesired(deployment.getId(), "test"));
@@ -810,7 +811,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void aMicroserviceThatEndsAfterALaterDeploymentFailedIsReportedFailed() throws Exception {
+    public void aMicroserviceThatEndsAfterALaterDeploymentFailedIsReported() throws Exception {
         String projectId = "worker-partial-deploy";
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
@@ -823,8 +824,8 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                 project.getState().getGeneration(), "test"));
         await(vmManager.reportProcess(running, new WorkloadProcess(NEXT_COMMIT, false, ended(1), 15)));
 
-        MicroserviceDeployment failed = awaitPhase(deployment.getId(), DeploymentStatusType.FAILED);
-        assertTrue(failed.getFailureMessage().contains("15 times in a row"), failed.getFailureMessage());
+        MicroserviceDeployment looping = awaitPhase(deployment.getId(), DeploymentStatusType.CRASH_LOOPING);
+        assertTrue(looping.getFailureMessage().contains("15 times in a row"), looping.getFailureMessage());
         assertNotNull(await(alerts.findById(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()), TEST_ORG_ID)));
 
         // once its VM is gone there is no commit to start another from
@@ -837,23 +838,19 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void aMicroserviceWhoseCodeCannotBeLoadedIsStoppedAsSoonAsItCountsAsFailing() throws Exception {
+    public void aCrashLoopingMicroserviceSaysWhyItsProcessEnded() throws Exception {
         String projectId = "worker-not-loaded";
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
         WorkloadProcessEnd missing = new WorkloadProcessEnd(WorkloadProcessEndType.NOT_LOADED, 1, "error: Cannot find package 'stripe'");
 
-        await(vmManager.reportProcess(running, new WorkloadProcess(COMMIT, false, missing, 4)));
-        MicroserviceDeployment restarting = awaitPhase(deployment.getId(), DeploymentStatusType.RESTARTING);
-        assertTrue(restarting.getFailureMessage().contains("could not be loaded"), restarting.getFailureMessage());
+        await(vmManager.reportProcess(running, new WorkloadProcess(COMMIT, false, missing, 3)));
 
-        await(vmManager.reportProcess(running, new WorkloadProcess(COMMIT, false, missing, 5)));
-        MicroserviceDeployment failed = awaitPhase(deployment.getId(), DeploymentStatusType.FAILED);
-        assertTrue(failed.getFailureMessage().contains("Cannot find package 'stripe'"), failed.getFailureMessage());
-        Workload stopped = awaitUntil(() -> workloads.findById(running), found -> found.getStatus() == WorkloadStatus.STOPPED);
-        assertEquals(WorkloadStatus.STOPPED, stopped.getStatus());
-        assertEquals(missing, stopped.getProcess().lastEnd(), "the record keeps why");
+        MicroserviceDeployment looping = awaitPhase(deployment.getId(), DeploymentStatusType.CRASH_LOOPING);
+        assertTrue(looping.getFailureMessage().contains("could not be loaded"), looping.getFailureMessage());
+        assertTrue(looping.getFailureMessage().contains("Cannot find package 'stripe'"), looping.getFailureMessage());
+        assertEquals(missing, await(workloads.findById(running)).getProcess().lastEnd());
     }
 
     @Test

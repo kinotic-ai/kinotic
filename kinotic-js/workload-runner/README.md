@@ -155,20 +155,21 @@ with code 1 either way.
 | `KINOTIC_STATUS_FILE` | file the state of the process is reported in | set by the node; unset: nothing is reported |
 | `KINOTIC_ORGANIZATION_ID`, `KINOTIC_APPLICATION_ID` | the application the microservice belongs to, passed through to it and read with `deployedApplication()` from `@kinotic-ai/app-api` | set by the deployment |
 
-A microservice process that dies is respawned with a backoff doubling from 1s to 30s, for as long
-as the VM runs; a sentinel change restarts it immediately. A run that stays up 30s starts the backoff
-and the count of crashes over.
+A microservice process that dies is respawned with the backoff Kubernetes gives a pod's container, for as
+long as the VM runs: at once after the first crash, then after 10s doubled by each crash in a row, up to 5
+minutes. A sentinel change restarts it immediately. A run that stays up 10 minutes starts the backoff and
+the count of crashes over.
 
 The supervisor reports what the process does and decides nothing from it. It writes each change to
-`KINOTIC_STATUS_FILE`, as JSON, for the node to pass on to the system server, which stops a
-microservice that keeps crashing:
+`KINOTIC_STATUS_FILE`, as JSON, for the node to pass on to the system server, which reports a
+microservice that keeps crashing as crash looping:
 
 | Field | Meaning |
 |---|---|
 | `commitSha` | the commit the process was started from, read from the sentinel |
-| `up` | whether the process has stayed up for 3s since it was started |
+| `up` | whether the process has stayed up since it was started, for 3s, or for 30s after a crash |
 | `lastEnd` | how the process last ended: its `type`, its `exitCode`, 128 plus the signal number for a signal, and as `message` the last error it printed, without the credentials the VM holds |
-| `crashCount` | how many times in a row the process has ended within 30s of starting; a new commit starts it over |
+| `crashCount` | how many times in a row the process has ended without staying up for 10 minutes; a new commit starts it over |
 
 `lastEnd.type` is what the supervisor makes of the exit and of the end of the output: `NOT_LOADED` when bun
 could not load the entry file or a module, `OUT_OF_MEMORY` when the kernel killed the process for want of

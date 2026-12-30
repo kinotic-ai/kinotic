@@ -12,9 +12,9 @@ export interface WorkloadProcess {
     /** Whether the process is up; false while it starts and while it waits to be started again. */
     up: boolean
 
-    /** How the process last ended on its own, or null when it has not since it was last stable. */
+    /** How the process last ended on its own, or null when it has not since it last stayed up for ten minutes. */
     lastEnd: WorkloadProcessEnd | null
 
-    /** How many times in a row the process has ended soon after it was started. */
+    /** How many times in a row the process has ended without staying up for ten minutes. */
     crashCount: number
 }

@@ -131,14 +131,13 @@ Consequences worth stating to a user:
   collapse to the newest commit; intermediate commits are skipped, not queued.
 - Redelivering the same push is harmless — syncing a commit twice converges.
 - The runtime restarts your services as whole processes. There is no hot reload of a
-  single class. A process that exits is started again: inside the VM with a backoff from one
-  second to thirty, and when the VM's run itself ends, its node starts the VM again after a
+  single class. A process that exits is started again: inside the VM at once the first time,
+  then after ten seconds doubled by each end in a row up to five minutes, and when the VM's run itself ends, its node starts the VM again after a
   wait that doubles with each failure in a row, from ten seconds to five minutes (`restartAt`
   on the microservice's deployment says when, and `failureMessage` why it ended). A run that
-  stays up ten minutes starts the count again. A microservice that ends within thirty seconds of
-  starting is `RESTARTING`; after fifteen times in a row, or five when its code cannot be loaded
-  (a missing file or package, or code that does not parse), its VM is stopped and it is `FAILED` until
-  the next push or a restart. `failureMessage` carries the last error it printed: read it, and the
+  stays up ten minutes starts the count again. A microservice whose process ended is
+  `RESTARTING`, and `CRASH_LOOPING` from the third time in a row; it is started again for as long
+  as it takes, and a push or a restart starts it at once. `failureMessage` carries the last error it printed: read it, and the
   log when that is not enough, then push a fix.
 - **A microservice that disappears from a commit is removed by that commit's deployment**: its
   VM is stopped and its machine identity, deployment and logs are deleted. A commit that brings
@@ -205,6 +204,7 @@ Each microservice and each UI has a deployment record of its own, in the same `s
   `allowedHosts` (the hosts its running VM was started with), `failureMessage` and
   `restartAt`. `state.observed.phase` is `STARTING`, `DEPLOYED` (the microservice is up at
   `observed.commitSha`), `RESTARTING` (it ended or could not be started, and is started again),
+  `CRASH_LOOPING` (its process keeps ending, and is still started again),
   `WAITING_FOR_ROOM` (it is started once its node has room) or `FAILED` (nothing starts it again
   until a push or a restart); `failureMessage` says why it is not up.
   `state.conditions` carries

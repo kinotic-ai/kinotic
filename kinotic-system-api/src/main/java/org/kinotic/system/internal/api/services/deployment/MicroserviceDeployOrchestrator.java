@@ -26,7 +26,6 @@ import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadProcess;
-import org.kinotic.management.api.model.workload.WorkloadProcessEndType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.AlertRepository;
@@ -51,31 +50,31 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
- * Keeps each microservice of a deployed project running as its deployment says it should: the worker
- * the reconcile master calls for a {@link MicroserviceDeployment} when its intent changes, when its
- * workload changes, and when it is found not in its desired state. The microservice runs as one detached
- * workload on the project's node, which starts its VM again whenever it ends, and the runner in the VM
- * starts the microservice's process again whenever that ends; both report what happened, and whether to
- * go on is decided here. The worker keeps one workload with the module and network policy the commit
- * names: a workload started with them is kept, and picks the commit up through the reload sentinel the
- * sync workload wrote; one whose module or policy moved, or whose VM an earlier commit left waiting to be
- * started again, is stopped and, once it has ended, replaced; one that ended, which only a stop or the
- * loss of its node does, is replaced at once.
+ * Keeps each microservice of a deployed project running as its deployment says it should: the worker the
+ * reconcile master calls for a {@link MicroserviceDeployment} when its intent changes, when its workload
+ * changes, and when it is found not in its desired state. The microservice runs as one detached workload
+ * on the project's node, which starts its VM again whenever it ends, and the runner in the VM starts the
+ * microservice's process again whenever that ends; both report what happened, and what that makes of the
+ * microservice is decided here. The worker keeps one workload with the module and network policy the
+ * commit names: a workload started with them is kept, and picks the commit up through the reload sentinel
+ * the sync workload wrote; one whose module or policy moved, or whose VM an earlier commit left waiting
+ * to be started again, is stopped and, once it has ended, replaced; one that ended, which only a stop or
+ * the loss of its node does, is replaced at once.
  * <p>
  * The deployment says which of these the microservice is in: {@link DeploymentStatusType#STARTING} until
- * its process is up from the commit, {@link DeploymentStatusType#DEPLOYED} once it is,
- * {@link DeploymentStatusType#RESTARTING} with the reason while its process or its VM is started again,
- * {@link DeploymentStatusType#WAITING_FOR_ROOM} while its node takes no workloads or has no room for it,
- * marked {@link StatusConditionType#NO_ROOM} until it has, and {@link DeploymentStatusType#FAILED} once
- * nothing starts it again but a new intent: its process kept ending, which only a change of its code or
- * of what it depends on ends, so its workload is stopped, or there is nothing to start it from. A VM that
- * cannot be started is tried for as long as it takes. A workload on a node the system cannot reach is left
- * as it is, since it may well be running, and the deployment says so.
+ * its process is up from the commit, {@link DeploymentStatusType#DEPLOYED} once it is, {@link
+ * DeploymentStatusType#RESTARTING} with the reason while its process or its VM is started again, {@link
+ * DeploymentStatusType#CRASH_LOOPING} while its process keeps ending and waits longer each time to be
+ * started again, {@link DeploymentStatusType#WAITING_FOR_ROOM} while its node takes no workloads or has
+ * no room for it, marked {@link StatusConditionType#NO_ROOM} until it has, and {@link
+ * DeploymentStatusType#FAILED} once nothing starts it again but a new intent, since there is nothing to
+ * start it from. A process that keeps ending and a VM that cannot be started are tried for as long as it
+ * takes. A workload on a node the system cannot reach is left as it is, since it may well be running, and
+ * the deployment says so.
  * <p>
- * A deployment whose removal was asked
- * for, or whose recorded intent says the commit dropped the microservice, is finalized: its workload
- * stopped and ended, the records and logs of its workloads deleted, its machine identity removed, its
- * record deleted.
+ * A deployment whose removal was asked for, or whose recorded intent says the commit dropped the
+ * microservice, is finalized: its workload stopped and ended, the records and logs of its workloads
+ * deleted, its machine identity removed, its record deleted.
  * <p>
  * It also issues the secrets of each start of a microservice's VM: the credentials of the microservice's
  * machine, rotated by every start.
@@ -100,13 +99,12 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private static final Duration STOP_WAIT = Duration.ofSeconds(5);
 
     // How long a VM its node started again must stay up before the microservice's failing alert clears:
-    // the run after which the node counts its failures afresh
+    // the run after which the node counts its failures afresh, as the runner does those of the process
     private static final Duration FAILING_SETTLE = Duration.ofMinutes(10);
 
-    // Ends in a row, with the runner's growing delay between them, after which a process is failing
-    // rather than recovering, about fifteen seconds, and after which it is stopped, about five minutes
-    private static final int FAILING_CRASHES = 5;
-    private static final int MAX_CRASHES = 15;
+    // Ends in a row after which a process is crash looping: the runner starts it again at once after the
+    // first and ten seconds after the second
+    private static final int LOOPING_CRASHES = 3;
 
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final ProjectRepository projectRepository;
@@ -204,7 +202,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             // the replacement waits for the VM it replaces to stop; its end brings the record back here
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (stoppedTrying(current)) {
-            // a pass that recorded the failure and could not stop the workload leaves it to this one
+            // there is nothing to run, so a workload an earlier intent left up is stopped
             ret = workload != null && workload.getStatus().isOpen()
                     ? workloadOrchestrationService.stopWorkload(workload.getId()).map(Requeue.NONE)
                     : Future.succeededFuture(Requeue.NONE);
@@ -267,8 +265,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     /**
      * Reports what the workload's node and the runner in its VM say of the microservice, and decides
      * whether that answers the intent. The microservice's failing alert is raised once its VM waits to be
-     * started again or its process has ended {@link #FAILING_CRASHES} times in a row, and cleared once it
-     * is up, or, for a VM its node started again, once that VM has stayed up {@link #FAILING_SETTLE}.
+     * started again or its process has ended {@link #LOOPING_CRASHES} times in a row, and cleared once it
+     * is up, or, when its VM or its process was started again, once that has stayed up {@link #FAILING_SETTLE}.
      */
     private Future<Requeue> answerFrom(MicroserviceDeployment current, DeploymentState desired, Workload workload) {
         Future<Requeue> ret;
@@ -300,19 +298,12 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             ret = answerUp(current, desired, workload);
         } else if (process == null || !speaksFor(current, desired, workload)) {
             ret = reportUnanswered(current, DeploymentStatusType.STARTING, null, null);
-        } else if (process.crashCount() >= crashesAllowed(process)) {
-            // reported first: a workload that ended with the deployment not failed would be replaced
-            ret = fail(current, describeCrashes(process) + "; push a fix, or restart it once the cause is gone")
-                    .compose(reported -> workloadOrchestrationService.stopWorkload(workload.getId()))
-                    .map(Requeue.NONE);
-        } else if (process.crashCount() >= FAILING_CRASHES) {
-            ret = answerFailing(current, DeploymentStatusType.RESTARTING, describeCrashes(process), null);
-        } else if (process.crashCount() > 0) {
-            // the count returns to zero once the process has stayed up, so one that ends moments after each
-            // start is restarting throughout
-            ret = reportUnanswered(current, DeploymentStatusType.RESTARTING, describeCrashes(process), null);
         } else if (process.up()) {
             ret = answerUp(current, desired, workload);
+        } else if (process.crashCount() >= LOOPING_CRASHES) {
+            ret = answerFailing(current, DeploymentStatusType.CRASH_LOOPING, describeCrashes(process), null);
+        } else if (process.crashCount() > 0) {
+            ret = reportUnanswered(current, DeploymentStatusType.RESTARTING, describeCrashes(process), null);
         } else {
             ret = reportUnanswered(current, DeploymentStatusType.STARTING, null, null);
         }
@@ -336,26 +327,20 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         // updated is when the run reached RUNNING
         Duration settling = workload.getRestartCount() == 0 || workload.getUpdated() == null ? Duration.ZERO
                 : FAILING_SETTLE.minus(Duration.ofMillis(System.currentTimeMillis() - workload.getUpdated().getTime()));
+        // the runner's report of the count starting over brings the record back here
+        boolean settled = !settling.isPositive() && (workload.getProcess() == null || workload.getProcess().crashCount() == 0);
         // the alert is settled before the intent is reported answered: a pass that could not settle it fails
         // and is retried, where an answered intent is not looked at again
-        return (settling.isPositive() && current.getState().isIntentAnswered() ? Future.<Void>succeededFuture() : clearFailing(current))
+        return (!settled && current.getState().isIntentAnswered() ? Future.<Void>succeededFuture() : clearFailing(current))
                 .compose(v -> clearRefusal(current))
                 .compose(v -> report(current, new DeploymentState(DeploymentStatusType.DEPLOYED, desired.commitSha()), true, null, null))
                 .map(settling.isPositive() ? Requeue.after(settling) : Requeue.NONE);
     }
 
-    // Code that cannot be loaded stays so until a push, and is stopped as soon as it counts as failing. Any
-    // other end may be of something that passes, such as a dependency that is down
-    private static int crashesAllowed(WorkloadProcess process) {
-        return process.lastEnd() != null && process.lastEnd().type() == WorkloadProcessEndType.NOT_LOADED
-                ? FAILING_CRASHES
-                : MAX_CRASHES;
-    }
-
     // What a person reads about a process that keeps ending
     private static String describeCrashes(WorkloadProcess process) {
         return (process.lastEnd() == null ? "The process ended" : process.lastEnd().describe())
-                + (process.crashCount() == 1 ? "; it is started again" : "; it ended " + process.crashCount() + " times in a row");
+                + (process.crashCount() == 1 ? "; it is started again" : "; it ended " + process.crashCount() + " times in a row and is started again");
     }
 
     // What a person reads about why a VM ended: its exit code, or the failure its node recorded

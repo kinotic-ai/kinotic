@@ -9,11 +9,11 @@ import type { ProcessEnd } from './processEnd.ts'
 export interface ProcessReport {
     /** The commit the process was started from, or null when the checkout names none. */
     commitSha: string | null
-    /** Whether the process is up: started, and past the moments in which one that cannot start ends. */
+    /** Whether the process is up: started, and past the time in which one that cannot run ends. */
     up: boolean
-    /** How the process last ended on its own; null when it has not since it was last stable. */
+    /** How the process last ended on its own; null when it has not since it last stayed up for 10 minutes. */
     lastEnd: ProcessEnd | null
-    /** How many times in a row the process has ended soon after it started. */
+    /** How many times in a row the process has ended without staying up for 10 minutes. */
     crashCount: number
 }
 

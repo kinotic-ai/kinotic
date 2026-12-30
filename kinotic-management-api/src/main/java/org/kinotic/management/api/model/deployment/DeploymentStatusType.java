@@ -34,6 +34,12 @@ public enum DeploymentStatusType {
     RESTARTING,
 
     /**
+     * A microservice's process keeps ending. It is started again for as long as its VM runs, waiting longer
+     * each time, and the failure message says why it ended.
+     */
+    CRASH_LOOPING,
+
+    /**
      * A microservice has no VM until its node takes workloads and has room for it, and is started
      * once it does.
      */

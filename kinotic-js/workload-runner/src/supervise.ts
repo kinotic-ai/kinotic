@@ -34,21 +34,22 @@ const pollMs = Number(process.env.KINOTIC_RELOAD_POLL_MS ?? '1000')
 // Absolute so bun resolves it, and its SDK imports, from this install rather than the checkout
 const instrumentation = fileURLToPath(new URL('./instrumentation.ts', import.meta.url))
 
-// Crash respawns back off doubling from 1s to 30s; a run that survives 30s resets it, and the count of
-// crashes in a row
-const INITIAL_BACKOFF_MS = 1_000
-const MAX_BACKOFF_MS = 30_000
-const STABLE_RUN_MS = 30_000
+// The backoff of Kubernetes' kubelet: the first crash is respawned at once, later ones after 10s doubled
+// by each crash in a row up to 5 minutes, and a run of 10 minutes starts the count over
+const INITIAL_BACKOFF_MS = 10_000
+const MAX_BACKOFF_MS = 300_000
+const STABLE_RUN_MS = 600_000
 
-// A process that fails while it loads or connects ends within this, so one that outlives it is up
+// A process that fails while it loads or connects ends within this, so one that outlives it is up. One
+// that has crashed is given longer, so that it is not up between two crashes soon after each start
 const UP_AFTER_MS = 3_000
+const UP_AFTER_CRASH_MS = 30_000
 
-// What a process printed last can arrive just after its exit, well within the shortest backoff
+// What a process printed last can arrive just after its exit
 const OUTPUT_DRAIN_MS = 200
 
 let child: ChildProcess | null = null
 let commitSha: string | null = null
-let backoffMs = INITIAL_BACKOFF_MS
 let crashCount = 0
 let lastEnd: ProcessEnd | null = null
 let pendingRespawn: Timer | null = null
@@ -66,9 +67,8 @@ function startChild(): void {
                   { cwd: appDir, env: { ...FORCED_COLOR_ENV, ...process.env }, stdio: ['inherit', 'pipe', 'pipe'] })
     const output = forwardOutput(started)
     const drained = new Promise<void>(resolve => started.once('close', () => resolve()))
-    const up = setTimeout(() => report(true), UP_AFTER_MS)
+    const up = setTimeout(() => report(true), crashCount === 0 ? UP_AFTER_MS : UP_AFTER_CRASH_MS)
     const stable = setTimeout(() => {
-        backoffMs = INITIAL_BACKOFF_MS
         crashCount = 0
         lastEnd = null
         report(true)
@@ -83,9 +83,9 @@ function startChild(): void {
             startChild()
         } else {
             crashCount++
+            const backoffMs = crashCount === 1 ? 0 : Math.min(INITIAL_BACKOFF_MS * 2 ** (crashCount - 2), MAX_BACKOFF_MS)
             logError(`[workload-runner] microservice exited (code ${code}, signal ${signal}); restarting in ${backoffMs / 1000}s`)
             pendingRespawn = setTimeout(startChild, backoffMs)
-            backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
             const crash = crashCount
             const killed = countMemoryKills() - memoryKills
             void Promise.race([drained, Bun.sleep(OUTPUT_DRAIN_MS)]).then(() => {
@@ -104,7 +104,6 @@ function report(up: boolean): void {
 }
 
 function reload(): void {
-    backoffMs = INITIAL_BACKOFF_MS
     crashCount = 0
     lastEnd = null
     if (child !== null) {
