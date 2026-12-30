@@ -2,6 +2,7 @@ package org.kinotic.system.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
+import org.kinotic.domain.api.model.OrganizationActivity;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;

@@ -103,9 +103,9 @@
     >
       <template #item.organizationName="{ item, index }">
         <span class="flex min-w-0 items-center gap-2.5">
-          <InitialsTile :name="item.organizationName || item.id" :index="index" />
+          <InitialsTile :name="organizationLabel(item)" :index="index" />
           <span class="min-w-0">
-            <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0">{{ item.organizationName }}</span>
+            <span class="block truncate font-sans text-sm font-semibold text-surface-950 dark:text-surface-0">{{ organizationLabel(item) }}</span>
             <span class="block truncate text-xs text-muted-color">{{ item.founderEmail ?? place(item) }}</span>
           </span>
         </span>
@@ -203,7 +203,7 @@ import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
 import SignUpsChart from '@/components/SignUpsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
 import { builderReviewsPath, flaggedBuilderReviewsPath } from '@/util/builderReview'
-import { formatDollars, formatTokens } from '@/util/formats'
+import { formatDollars, formatTokens, organizationLabel } from '@/util/formats'
 import { milestonesReached } from '@/util/organizationMilestones'
 import { organizationPath } from '@/util/scope'
 

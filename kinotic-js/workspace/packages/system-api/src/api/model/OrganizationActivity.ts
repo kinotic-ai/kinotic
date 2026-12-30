@@ -5,23 +5,24 @@ import type { UtmTags } from '@/api/model/UtmTags'
 
 /**
  * How far one organization has come with Kinotic and how active it is, as of the last rollup.
- * Keyed by the organization's id.
+ * Keyed by the organization's id. The activity of a deleted organization keeps the counts and dates of its last
+ * rollup, without what identifies a person: its name, its founder's name and email, and Meta's id of the click.
  */
 export interface OrganizationActivity extends Identifiable<string> {
 
     /** The organization's id. */
     id: string
 
-    /** The organization's name when the rollup ran. */
-    organizationName: string
+    /** The organization's name when the rollup ran, or null once the organization is deleted. */
+    organizationName: string | null
 
     /** When the organization was created. */
     created: string
 
-    /** The email of the user who founded the organization, or null when that is not known. */
+    /** The email of the user who founded the organization, or null when that is not known or the organization is deleted. */
     founderEmail: string | null
 
-    /** The display name of the user who founded the organization, or null when that is not known. */
+    /** The display name of the user who founded the organization, or null when that is not known or the organization is deleted. */
     founderName: string | null
 
     /** The country its founder signed up from, or null when that is not known. */
@@ -140,5 +141,8 @@ export interface OrganizationActivity extends Identifiable<string> {
 
     /** When the rollup that wrote this ran. */
     rolledUp: string
+
+    /** When the organization was deleted, or null while it exists. */
+    deleted: string | null
 
 }

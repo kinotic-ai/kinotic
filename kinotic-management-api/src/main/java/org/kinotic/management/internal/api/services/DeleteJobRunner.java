@@ -12,12 +12,15 @@ import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.model.MetaAdClick;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.NamedQueriesDefinition;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.FeatureFlagRepository;
+import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
+import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
@@ -61,6 +64,7 @@ import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoServic
 import org.kinotic.sql.executor.MigrationExecutor;
 import org.springframework.stereotype.Component;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -85,6 +89,8 @@ public class DeleteJobRunner {
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
     private final AlertRepository alertRepository;
+    private final OrganizationActivityRepository organizationActivityRepository;
+    private final OrganizationSignUpRepository organizationSignUpRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
@@ -161,6 +167,9 @@ public class DeleteJobRunner {
      * organization the system's Gitea keeps for its repositories, when the system hosts repositories there; its
      * earlier job runs that have ended; and the organization itself. The run is the record of the delete and
      * outlives the organization. The organization's GitHub account keeps the Kinotic GitHub App installed.
+     * <p>
+     * The system's customer insights keep the organization's activity and sign-up, marked as deleted and without the
+     * organization's name, its founder's name and email, or Meta's id of the click that brought the founder.
      *
      * @param organization the organization to delete
      * @param participant  the participant of the organization every task acts as
@@ -259,8 +268,34 @@ public class DeleteJobRunner {
                                                                  () -> gitea.deleteOrganization(organizationId))));
         return ret.task(task("Delete earlier job runs", "history", participant,
                              () -> deleteEndedJobRuns(new JobRunFilter().setOrganizationId(organizationId))))
+                  // before the organization is deleted, so a failed run can be started again to finish it
+                  .task(task("Anonymize the customer insights", "user-x", participant,
+                             () -> anonymizeInsights(organizationId)))
                   .task(task("Delete the organization", "trash-2", participant,
                              () -> organizationService.deleteByIdSync(organizationId)));
+    }
+
+    private Future<Void> anonymizeInsights(String organizationId) {
+        Date deleted = new Date();
+        return organizationActivityRepository.findById(organizationId)
+                .compose(activity -> activity != null
+                        ? organizationActivityRepository.save(activity.setOrganizationName(null)
+                                                                      .setFounderEmail(null)
+                                                                      .setFounderName(null)
+                                                                      .setMetaAdClick(withoutClickId(activity.getMetaAdClick()))
+                                                                      .setActive(false)
+                                                                      .setDeleted(deleted))
+                                                        .mapEmpty()
+                        : Future.<Void>succeededFuture())
+                .compose(v -> organizationSignUpRepository.findById(organizationId))
+                .compose(signUp -> signUp != null && signUp.getMetaAdClick() != null
+                        ? organizationSignUpRepository.save(signUp.setMetaAdClick(withoutClickId(signUp.getMetaAdClick()))).mapEmpty()
+                        : Future.succeededFuture());
+    }
+
+    // the ad ids stay, so the organization is still counted under the ad that brought it
+    private static MetaAdClick withoutClickId(MetaAdClick click) {
+        return click != null ? click.setClickId(null) : null;
     }
 
     private JobDefinition applicationDeleteJob(Application application, OrganizationParticipant participant) {

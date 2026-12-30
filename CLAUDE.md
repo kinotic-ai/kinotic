@@ -185,8 +185,11 @@ where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositor
 `api/ee/repositories` when the data is an Enterprise Feature's, never in the `internal` tree of a module
 the job's server does not run.
 
-Two things outlive a delete: the run of the delete job itself, which is the organization's record of
-it, and a project's GitHub repository, which is the organization's own. A repository the system's Gitea
+Three things outlive a delete: the run of the delete job itself, which is the organization's record of
+it; a project's GitHub repository, which is the organization's own; and the system's customer insights
+about a deleted organization (`OrganizationActivity`, `OrganizationSignUp`), which the organization delete
+keeps for Kinotic's own use after removing every field that identifies a person. Data kept for Kinotic
+holds no personal data once its organization is deleted. A repository the system's Gitea
 hosts for a project is deleted with it.
 
 ## Keep docs in sync with code

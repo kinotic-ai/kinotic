@@ -12,6 +12,9 @@ import org.kinotic.domain.api.ee.repositories.UseBuildSpendRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.FeatureFlag;
+import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.OrganizationActivity;
+import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.security.OrganizationOidcConfiguration;
@@ -20,6 +23,8 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
+import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
@@ -48,6 +53,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -112,6 +118,12 @@ public class OrganizationDeleteTests extends KinoticTestBase {
     private UseBuildSpendRepository useBuildSpends;
 
     @Autowired
+    private OrganizationActivityRepository activities;
+
+    @Autowired
+    private OrganizationSignUpRepository signUps;
+
+    @Autowired
     private JobMonitoringService jobMonitoring;
 
     @Autowired
@@ -158,6 +170,20 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertEquals(1L, await(useMessageCounts.count(orgId)));
         await(useBuildSpends.addSpend(orgId, "2026-W51", 1_500_000L));
         assertEquals(1_500_000L, await(useBuildSpends.findSpend(orgId, "2026-W51")));
+        await(signUps.saveSync(new OrganizationSignUp().setId(orgId)
+                                                       .setCreated(new Date())
+                                                       .setCountry("US")
+                                                       .setMetaAdClick(metaAdClick())));
+        await(activities.saveSync(new OrganizationActivity().setId(orgId)
+                                                            .setOrganizationName(organization.getName())
+                                                            .setCreated(new Date())
+                                                            .setFounderEmail("founder-" + suffix() + "@example.test")
+                                                            .setFounderName("Doomed Founder")
+                                                            .setCountry("US")
+                                                            .setMetaAdClick(metaAdClick())
+                                                            .setApplicationCount(1)
+                                                            .setActive(true)
+                                                            .setRolledUp(new Date())));
 
         await(jobService.run(JobDefinition.create("Earlier work").name("earlier-work-" + suffix())
                                           .task(Tasks.fromCallable("Do nothing", () -> null)),
@@ -191,6 +217,23 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(useMessageCounts.count(orgId)));
         assertEquals(0L, await(useBuildSpends.findSpend(orgId, "2026-W51")));
 
+        // the customer insights keep the organization's activity and sign-up without what identifies a person
+        OrganizationActivity activity = await(activities.findById(orgId));
+        assertNotNull(activity);
+        assertNotNull(activity.getDeleted());
+        assertNull(activity.getOrganizationName());
+        assertNull(activity.getFounderEmail());
+        assertNull(activity.getFounderName());
+        assertNull(activity.getMetaAdClick().getClickId());
+        assertEquals("120200000000001", activity.getMetaAdClick().getCampaignId());
+        assertEquals("US", activity.getCountry());
+        assertEquals(1L, activity.getApplicationCount());
+        assertFalse(activity.isActive());
+        OrganizationSignUp signUp = await(signUps.findById(orgId));
+        assertNull(signUp.getMetaAdClick().getClickId());
+        assertEquals("120200000000001", signUp.getMetaAdClick().getCampaignId());
+        assertEquals("US", signUp.getCountry());
+
         // the run made earlier is deleted by the delete's run, which outlives the organization as its only one
         Page<JobRun> runs = await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setOrganizationId(orgId), Pageable.ofSize(10))));
         assertEquals(List.of(run.getId()), runs.getContent().stream().map(JobRun::getId).toList());
@@ -207,6 +250,12 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertNotNull(await(organizations.findById(organization.getId())));
         JobRun cleanup = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(organization.getId())));
         jobService.watchRun(cleanup.getId()).blockLast(Duration.ofMinutes(3));
+    }
+
+    private static MetaAdClick metaAdClick() {
+        return new MetaAdClick().setClickId("IwAR-" + suffix())
+                                .setCampaignId("120200000000001")
+                                .setAdId("120200000000003");
     }
 
     private static long totalOf(Future<? extends Page<?>> page) throws Exception {

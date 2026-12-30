@@ -1,19 +1,17 @@
-package org.kinotic.system.api.model;
+package org.kinotic.domain.api.model;
 
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import org.kinotic.core.api.crud.Identifiable;
-import org.kinotic.domain.api.model.DeviceType;
-import org.kinotic.domain.api.model.MetaAdClick;
-import org.kinotic.domain.api.model.UtmTags;
 
 import java.util.Date;
 
 /**
  * How far one organization has come with Kinotic and how active it is, as of the last rollup.
- * Keyed by the organization's id.
+ * Keyed by the organization's id. The activity of a deleted organization keeps the counts and dates of its last
+ * rollup, without what identifies a person: its name, its founder's name and email, and Meta's id of the click.
  */
 @Getter
 @Setter
@@ -24,16 +22,16 @@ public class OrganizationActivity implements Identifiable<String> {
     /** The organization's id. */
     private String id;
 
-    /** The organization's name when the rollup ran. */
+    /** The organization's name when the rollup ran, or {@code null} once the organization is deleted. */
     private String organizationName;
 
     /** When the organization was created. */
     private Date created;
 
-    /** The email of the user who founded the organization, or {@code null} when that is not known. */
+    /** The email of the user who founded the organization, or {@code null} when that is not known or the organization is deleted. */
     private String founderEmail;
 
-    /** The display name of the user who founded the organization, or {@code null} when that is not known. */
+    /** The display name of the user who founded the organization, or {@code null} when that is not known or the organization is deleted. */
     private String founderName;
 
     /** The country its founder signed up from, or {@code null} when that is not known. */
@@ -151,5 +149,8 @@ public class OrganizationActivity implements Identifiable<String> {
 
     /** When the rollup that wrote this ran. */
     private Date rolledUp;
+
+    /** When the organization was deleted, or {@code null} while it exists. */
+    private Date deleted;
 
 }

@@ -1,4 +1,4 @@
-package org.kinotic.system.api.model;
+package org.kinotic.domain.api.model;
 
 /**
  * A step an organization reaches after it signs up, told from the organization's {@link OrganizationActivity}.

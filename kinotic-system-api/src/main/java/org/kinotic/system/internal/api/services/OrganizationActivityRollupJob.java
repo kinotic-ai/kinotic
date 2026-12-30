@@ -36,9 +36,9 @@ import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.telemetry.MimirClient;
-import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.domain.api.model.OrganizationActivity;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
-import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
@@ -163,6 +163,10 @@ public class OrganizationActivityRollupJob {
         return Future.all(List.of(previous, signUp, founder, applications, projects, firstApplication, firstProject,
                                   entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, builders, buildSpend))
                      .compose(v -> {
+                         // the organization delete anonymized it and deletes the organization next
+                         if (previous.result() != null && previous.result().getDeleted() != null) {
+                             return Future.succeededFuture(previous.result());
+                         }
                          OrganizationIdentitySummary identitySummary = identities.result();
                          // an organization rolled up for the first time has recorded none of its firsts
                          OrganizationActivity before = previous.result() != null ? previous.result() : new OrganizationActivity();
