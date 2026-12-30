@@ -422,8 +422,10 @@ public class DeployWorkerTests extends KinoticTestBase {
         deployable(projectId, 2048);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
+        // the answer is written after the mark
         MicroserviceDeployment refused = awaitUntil(() -> microservices.findById(deployment.getId()),
-                                                    found -> StatusConditions.has(found.getState().getConditions(), StatusConditionType.NO_ROOM));
+                                                    found -> found.getState().isIntentAnswered()
+                                                            && StatusConditions.has(found.getState().getConditions(), StatusConditionType.NO_ROOM));
         assertEquals(DeploymentStatusType.FAILED, refused.getState().getObserved().phase(), describe(refused));
         assertTrue(vmManager.started.isEmpty(), "the room is kept for deployments");
         assertTrue(StatusConditions.has(refused.getState().getConditions(), StatusConditionType.NO_ROOM), describe(refused));
@@ -634,8 +636,10 @@ public class DeployWorkerTests extends KinoticTestBase {
 
         long restartAt = reportGaveUp(crashed);
 
+        // the answer is written after the restart time
         MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
-                                                   found -> found.getRestartAt() != null);
+                                                   found -> found.getRestartAt() != null
+                                                           && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
         assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), describe(failed));
         assertTrue(failed.getFailureMessage().contains("ends every time"), failed.getFailureMessage());
         assertEquals(restartAt, failed.getRestartAt().getTime(), "its node tries it again in an hour");
@@ -818,8 +822,10 @@ public class DeployWorkerTests extends KinoticTestBase {
         long restartAt = System.currentTimeMillis() + 10_000;
         reportRestarting(crashed, 1, new WorkloadFailure(WorkloadFailureType.EXITED, null), restartAt);
 
+        // the answer is written after the restart time
         MicroserviceDeployment waiting = awaitUntil(() -> microservices.findById(deployment.getId()),
-                                                    found -> found.getRestartAt() != null);
+                                                    found -> found.getRestartAt() != null
+                                                            && found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
         assertEquals(restartAt, waiting.getRestartAt().getTime(), "the node's restart time: " + describe(waiting));
         assertEquals(DeploymentStatusType.FAILED, waiting.getState().getObserved().phase());
         assertTrue(waiting.getFailureMessage().contains("exited with code 1"), waiting.getFailureMessage());
