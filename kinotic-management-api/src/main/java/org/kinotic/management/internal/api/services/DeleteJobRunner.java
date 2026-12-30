@@ -169,8 +169,8 @@ public class DeleteJobRunner {
      * and turn transcripts, the preferences, the message counts and the build spend the User Specific Experience
      * kept for its members; its GitHub link; its alerts; the
      * organization the system's Gitea keeps for its repositories, when the system hosts repositories there; its
-     * earlier job runs that have ended; and the organization itself. The run is deleted once it completes; a run
-     * that fails stays, for the delete to be started again. The organization's GitHub account keeps the Kinotic
+     * earlier job runs that have ended; and the organization itself. The run is owned by the system and outlives
+     * the organization as the system's record of the delete. The organization's GitHub account keeps the Kinotic
      * GitHub App installed.
      * <p>
      * The system's customer insights keep the organization's activity, sign-up and daily snapshots under an id that
@@ -183,14 +183,9 @@ public class DeleteJobRunner {
      *         is deleting the organization
      */
     public Future<JobRun> startOrganizationDelete(Organization organization, OrganizationParticipant participant) {
-        JobRunHandle handle = jobService.run(organizationDeleteJob(organization, participant),
-                                             JobOwner.ofOrganization(organization.getId(), null));
-        String jobRunId = handle.getJobRunId();
-        // the run names the organization and its applications, and its owner's id is free for a new organization
-        handle.completion().onSuccess(v -> jobRunRepository.deleteRuns(List.of(jobRunId))
-                                                           .onFailure(error -> log.warn("Run {} deleted organization {} and was not deleted",
-                                                                                        jobRunId, organization.getId(), error)));
-        return start(handle, "organization " + organization.getId());
+        // owned by the system, so a new organization that takes the id sees nothing of the run
+        return start(jobService.run(organizationDeleteJob(organization, participant), JobOwner.system()),
+                     "organization " + organization.getId());
     }
 
     /**
@@ -240,8 +235,8 @@ public class DeleteJobRunner {
     private JobDefinition organizationDeleteJob(Organization organization, OrganizationParticipant participant) {
         String organizationId = organization.getId();
         JobDefinition ret = JobDefinition.create("Delete organization " + organization.getName())
-                // one name for every organization, as for applications
-                .name(OrganizationDeleteService.JOB_NAME)
+                // a name of each organization's own, as the run is the system's and exclusive by its name
+                .name(OrganizationDeleteService.jobNameOf(organizationId))
                 .version("1")
                 .exclusive()
                 // the invitations and identities go first, so nobody is left to accept an invitation, sign in or

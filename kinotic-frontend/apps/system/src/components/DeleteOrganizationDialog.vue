@@ -30,8 +30,8 @@ export interface OrganizationToDelete {
 /**
  * Confirms deleting an organization, listing what the delete removes: its members, its applications
  * and their projects, and its sign-in data, and what it keeps: the projects' repositories on GitHub.
- * Confirming starts the server's delete job and closes once its run is recorded, or emits deleted
- * when the organization is already gone.
+ * Confirming starts the server's delete job and emits started with the id of its run once the run
+ * is recorded, or deleted when the organization is already gone.
  */
 const props = defineProps<{
   /** The organization to delete; the dialog is open while this is set. */
@@ -39,6 +39,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'started', organization: OrganizationToDelete, jobRunId: string): void
   (e: 'deleted', organization: OrganizationToDelete): void
   (e: 'close'): void
 }>()
@@ -49,7 +50,7 @@ const toast = useToast()
 /** How many applications are named in the impact. */
 const APPLICATION_PAGE_SIZE = 100
 
-const JOB_NOTE = 'The delete runs as a job, listed under Jobs while it runs and deleted with the organization once it completes; a delete that fails stays there. Deployments are torn down in the background.'
+const JOB_NOTE = 'The delete runs as a job, which opens under Jobs once it starts and stays there after the organization is gone. Deployments are torn down in the background.'
 
 const loading = ref(false)
 const deleting = ref(false)
@@ -122,9 +123,7 @@ async function deleteOrganization(): Promise<void> {
     // resolves once the run is recorded, while the job executes
     const run = await Kinotic.systemOrganizations.startOrganizationDelete(organization.id)
     if (run?.id) {
-      toast.add({ severity: 'info', summary: `Deleting ${organization.name}`,
-                  detail: 'It leaves this list once the delete completes. A delete that fails stays under Jobs.', life: 8000 })
-      emit('close')
+      emit('started', organization, run.id)
     } else {
       toast.add({ severity: 'success', summary: 'Organization deleted', life: 4000 })
       emit('deleted', organization)

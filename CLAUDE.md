@@ -185,14 +185,14 @@ where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositor
 `api/ee/repositories` when the data is an Enterprise Feature's, never in the `internal` tree of a module
 the job's server does not run.
 
-Three things outlive a delete: the run of an application or project delete job, which is the
-organization's record of it; a project's GitHub repository, which is the organization's own; and the
+Three things outlive a delete: the run of the delete job itself, which is the organization's record of
+an application or project delete and the system's record of an organization delete; a project's GitHub repository, which is the organization's own; and the
 system's customer insights about a deleted organization (`OrganizationActivity`, `OrganizationSignUp`,
 `OrganizationActivitySnapshot`), which the organization delete keeps for Kinotic's own use under an id
 that names nothing, after removing every field that identifies a person. Data kept for Kinotic holds no
-personal data once its organization is deleted. An organization's id is the slug of its name, so nothing
-kept after an organization delete is keyed by it: the organization delete's own run is deleted once it
-completes. A repository the system's Gitea
+personal data once its organization is deleted. An organization's id is the slug of its name, and a new
+organization can take it, so nothing kept after an organization delete is owned by or filed under that
+id: the organization delete's run is owned by the system. A repository the system's Gitea
 hosts for a project is deleted with it.
 
 ## Keep docs in sync with code

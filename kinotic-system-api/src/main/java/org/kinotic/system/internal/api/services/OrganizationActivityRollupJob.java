@@ -28,6 +28,7 @@ import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -234,10 +235,11 @@ public class OrganizationActivityRollupJob {
                      });
     }
 
-    // a delete run is deleted once it completes, so one that is kept is executing or failed part way
+    // the organization is deleted by the last task of its delete, so a completed run is of an organization that
+    // is gone or of an earlier one whose id a new organization took
     private Future<Boolean> isBeingDeleted(String organizationId) {
-        return jobRunRepository.findLatestRun(OrganizationDeleteService.JOB_NAME, organizationId)
-                               .compose(run -> run != null
+        return jobRunRepository.findLatestRun(OrganizationDeleteService.jobNameOf(organizationId), null)
+                               .compose(run -> run != null && run.getStatus() != ExecutionStatus.COMPLETED
                                        ? Future.succeededFuture(true)
                                        : organizationService.findById(organizationId).map(Objects::isNull));
     }

@@ -49,8 +49,8 @@ export interface ISystemOrganizationService {
      * Starts the job that deletes the organization with everything kept for it: its members, its applications
      * with their projects, users and data, its sign-in providers, feature flags, GitHub link and alerts, and its
      * earlier job runs. Resolves with the run once it is recorded, while it executes, or null when no organization
-     * has the id; rejects while a run is deleting the organization. The run is listed among the system's job runs
-     * while it executes and is deleted once it completes; a run that fails stays.
+     * has the id; rejects while a run is deleting the organization. The run is owned by the system and outlives
+     * the organization as the system's record of the delete.
      * @param organizationId the organization to delete
      */
     startOrganizationDelete(organizationId: string): Promise<JobRun | null>

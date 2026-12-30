@@ -32,6 +32,7 @@ import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.InviteService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
+import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRun;
@@ -210,8 +211,8 @@ public class OrganizationDeleteTests extends KinoticTestBase {
                         .completion());
 
         JobRun run = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId)));
-        assertEquals("organization-delete", run.getName());
-        assertEquals(orgId, run.getOrganizationId());
+        assertEquals("organization-delete:" + orgId, run.getName());
+        assertNull(run.getOrganizationId());
         // a watch attaches to the run while it executes, replays its events from the start and ends with it; the
         // task records are read from the replay because a search sees them only once the index refreshes
         List<JobRunEvent> events = jobService.watchRun(run.getId()).collectList().block(Duration.ofMinutes(3));
@@ -265,14 +266,18 @@ public class OrganizationDeleteTests extends KinoticTestBase {
         assertEquals(anonymousId + ":2026-12-01", snapshot.getId());
         assertEquals(day, snapshot.getDay());
 
-        // the run made earlier goes with the organization, and the delete's own run once it completes
-        eventually(() -> await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setOrganizationId(orgId), Pageable.ofSize(10)))).getContent(),
-                   List::isEmpty);
+        // the run made earlier goes with the organization, and the delete's run outlives it as the system's
+        assertTrue(await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter().setOrganizationId(orgId), Pageable.ofSize(10))))
+                           .getContent().isEmpty());
+        JobRun deleteRun = await(runAs(systemUser, () -> jobMonitoring.findJobRun(run.getId())));
+        assertEquals(ExecutionStatus.COMPLETED, deleteRun.getStatus());
         assertNull(await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId))));
 
         // the id is free for a new organization of the same name, which sees nothing of the one deleted
         Organization recreated = await(organizations.create(new Organization().setName(organization.getName())));
         assertEquals(orgId, recreated.getId());
+        assertTrue(await(asAdministrator(() -> jobMonitoring.findJobRuns(new JobRunFilter(), Pageable.ofSize(10))))
+                           .getContent().stream().noneMatch(found -> found.getId().equals(run.getId())));
         JobRun cleanup = await(runAs(systemUser, () -> systemOrganizations.startOrganizationDelete(orgId)));
         jobService.watchRun(cleanup.getId()).blockLast(Duration.ofMinutes(3));
     }
