@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { Workload, WorkloadFailureType, WorkloadStatus, type WorkloadFailure } from '@kinotic-ai/management-api'
+import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
+import { DefaultVmManager } from '@/internal/api/DefaultVmManager'
+import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
+
+// A provider whose VMs are records alone, which passes on every status it records as the real ones do
+class RecordingProvider {
+    readonly held = new Map<string, Workload>()
+    readonly starts: string[] = []
+    readonly stops: string[] = []
+    failStop = false
+    onStatusChanged: (workload: Workload) => void = () => {}
+
+    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
+        this.held.set(workload.id!, workload)
+        this.record(workload, WorkloadStatus.STARTING, null, null)
+        await issueSecrets()
+        this.starts.push(workload.id!)
+        this.record(workload, WorkloadStatus.RUNNING, null, null)
+        return workload
+    }
+
+    end(id: string, status: WorkloadStatus, exitCode: number | null, failure: WorkloadFailure | null): void {
+        this.record(this.held.get(id)!, status, exitCode, failure)
+    }
+
+    async stop(id: string): Promise<void> {
+        this.stops.push(id)
+        if (this.failStop) {
+            throw new Error('the runtime is not answering')
+        }
+        const workload = this.held.get(id)!
+        if (workload.status !== WorkloadStatus.STOPPED && workload.status !== WorkloadStatus.FAILED) {
+            this.record(workload, WorkloadStatus.STOPPED, 0, null)
+        }
+    }
+
+    async destroy(id: string): Promise<void> {
+        this.held.delete(id)
+    }
+
+    async awaitExit(id: string): Promise<Workload> {
+        return this.held.get(id)!
+    }
+
+    async getWorkload(id: string): Promise<Workload> {
+        return this.held.get(id)!
+    }
+
+    async listWorkloads(): Promise<Workload[]> {
+        return [...this.held.values()]
+    }
+
+    async listTelemetryTargets(): Promise<[]> {
+        return []
+    }
+
+    private record(workload: Workload, status: WorkloadStatus, exitCode: number | null, failure: WorkloadFailure | null): void {
+        Object.assign(workload, { status, exitCode, failure, updated: new Date().toISOString() })
+        this.onStatusChanged(workload)
+    }
+}
+
+describe('DefaultVmManager', () => {
+
+    const exited: WorkloadFailure = { type: WorkloadFailureType.EXITED, message: null }
+    let provider: RecordingProvider
+    let assigned: Workload[]
+    let reports: WorkloadStatusReport[]
+    let rejectReports: boolean
+    let manager: DefaultVmManager
+
+    beforeEach(() => {
+        provider = new RecordingProvider()
+        assigned = []
+        reports = []
+        rejectReports = false
+        const server = {
+            findAssignedWorkloads: async () => structuredClone(assigned),
+            issueWorkloadSecrets: async () => ({}),
+            reportWorkloadStatus: async (reported: WorkloadStatusReport[]) => {
+                if (rejectReports) {
+                    throw new Error('the server is gone')
+                }
+                reports.push(...reported)
+            },
+        } as unknown as VmNodeOrchestrationServiceProxy
+        manager = new DefaultVmManager('node-1', provider as unknown as IVmProvider, server)
+        provider.onStatusChanged = workload => manager.onStatusChanged(workload)
+    })
+
+    // clears the restart timers a test leaves behind
+    afterEach(() => manager.endAll(10))
+
+    function assign(id: string, detached = true): Workload {
+        const workload = new Workload('api', 'acme/api:1.0')
+        Object.assign(workload, { id, detached, status: WorkloadStatus.STARTING })
+        assigned.push(workload)
+        return workload
+    }
+
+    async function running(id: string, detached = true): Promise<Workload> {
+        const workload = assign(id, detached)
+        await manager.requestPass()
+        await until(() => reports.some(report => report.workloadId === id && report.status === WorkloadStatus.RUNNING))
+        workload.status = WorkloadStatus.RUNNING
+        reports.length = 0
+        return workload
+    }
+
+    async function until(condition: () => boolean): Promise<void> {
+        const deadline = Date.now() + 2_000
+        while (!condition() && Date.now() < deadline) {
+            await Bun.sleep(5)
+        }
+        expect(condition()).toBe(true)
+    }
+
+    async function restartWaitOf(id: string): Promise<number> {
+        await until(() => reports.some(report => report.status === WorkloadStatus.RESTARTING))
+        const report = reports.find(candidate => candidate.workloadId === id && candidate.status === WorkloadStatus.RESTARTING)!
+        return report.restartAt! - report.updated
+    }
+
+    it('runs what is assigned to the node and removes what no longer is', async () => {
+        await running('wl-1')
+        expect(provider.starts).toEqual(['wl-1'])
+
+        assigned = []
+        await manager.requestPass()
+
+        expect(provider.stops).toEqual(['wl-1'])
+        expect(provider.held.size).toBe(0)
+    })
+
+    it('waits ten seconds to start a run that exited again', async () => {
+        await running('wl-1')
+
+        provider.end('wl-1', WorkloadStatus.FAILED, 1, exited)
+
+        expect(await restartWaitOf('wl-1')).toBeWithin(9_900, 10_100)
+        await manager.requestPass()
+        expect(provider.starts).toEqual(['wl-1'])
+    })
+
+    it('waits an hour to start a microservice its runner gave up on again', async () => {
+        await running('wl-1')
+
+        provider.end('wl-1', WorkloadStatus.FAILED, 70, exited)
+
+        expect(await restartWaitOf('wl-1')).toBeWithin(3_599_900, 3_600_100)
+    })
+
+    it('starts a run lost with the node again at once, counting from a state file without a count', async () => {
+        await running('wl-1')
+        delete (provider.held.get('wl-1') as Partial<Workload>).restartCount
+
+        provider.end('wl-1', WorkloadStatus.FAILED, null, { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' })
+
+        await until(() => provider.starts.length === 2)
+        await until(() => reports.some(report => report.status === WorkloadStatus.RUNNING))
+        expect(reports.find(report => report.status === WorkloadStatus.RUNNING)!.restartCount).toBe(1)
+    })
+
+    it('reports the end of a foreground run and does not start it again', async () => {
+        await running('wl-1', false)
+
+        provider.end('wl-1', WorkloadStatus.FAILED, 1, exited)
+        await manager.requestPass()
+
+        expect(reports.map(report => report.status)).toEqual([WorkloadStatus.FAILED])
+        expect(provider.starts).toEqual(['wl-1'])
+    })
+
+    it('reports a waiting workload stopped only once its guest is', async () => {
+        const workload = await running('wl-1')
+        provider.end('wl-1', WorkloadStatus.FAILED, null, { type: WorkloadFailureType.START_REFUSED, message: 'inspect timed out' })
+        await restartWaitOf('wl-1')
+        reports.length = 0
+
+        workload.status = WorkloadStatus.STOPPING
+        provider.failStop = true
+        await manager.requestPass()
+        expect(provider.stops).toEqual(['wl-1'])
+        expect(reports).toEqual([])
+        expect(await manager.statusReports()).toEqual([])
+
+        provider.failStop = false
+        await manager.requestPass()
+        expect(provider.stops).toEqual(['wl-1', 'wl-1'])
+        expect(reports.map(report => report.status)).toEqual([WorkloadStatus.STOPPED])
+    })
+
+    it('leaves nothing on the node at shutdown when the server is gone, and starts nothing after it', async () => {
+        await running('wl-1')
+        rejectReports = true
+
+        await manager.endAll(1_000)
+
+        expect(provider.stops).toEqual(['wl-1'])
+        expect(provider.held.size).toBe(0)
+        await manager.requestPass()
+        expect(provider.starts).toEqual(['wl-1'])
+    })
+})

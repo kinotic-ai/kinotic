@@ -132,9 +132,11 @@ export class DefaultVmManager implements IVmManager {
      */
     async statusReports(): Promise<WorkloadStatusReport[]> {
         return (await this.provider.listWorkloads())
-            // an ended run not yet given its restart is reported by the pass that schedules it
+            // an ended run is reported by the pass that schedules its restart, and that of a workload being
+            // stopped by the pass that made sure no guest is left
             .filter(workload => this.restarts.has(workload.id!)
-                                || !(this.restartsWhenEnded(workload) && DefaultVmManager.ended(workload.status)))
+                                || !DefaultVmManager.ended(workload.status)
+                                || !(this.restartsWhenEnded(workload) || this.stopping.has(workload.id!)))
             .map(workload => this.reportOf(workload))
     }
 
@@ -161,8 +163,9 @@ export class DefaultVmManager implements IVmManager {
                 if (!DefaultVmManager.ended(workload.status)) {
                     await this.provider.stop(id)
                 }
-                await Promise.race([this.nodeOrchestrator.reportWorkloadStatus([this.reportOf(await this.provider.getWorkload(id))]),
-                                    Bun.sleep(reportTimeoutMs)])
+                const reported = this.nodeOrchestrator.reportWorkloadStatus([this.reportOf(await this.provider.getWorkload(id))])
+                    .catch(error => console.error(`Failed to report the end of workload ${id}:`, error))
+                await Promise.race([reported, Bun.sleep(reportTimeoutMs)])
                 await this.destroy(id)
             } catch (error) {
                 console.error(`Failed to end workload ${id}:`, error)
@@ -239,19 +242,27 @@ export class DefaultVmManager implements IVmManager {
 
     private async stopAssigned(assigned: Workload, held: Workload | undefined): Promise<void> {
         const id = assigned.id!
-        const restartPending = this.cancelRestart(id)
+        this.cancelRestart(id)
         this.stopping.add(id)
-        if (held !== undefined && !DefaultVmManager.ended(held.status)) {
+        const wasEnded = held === undefined || DefaultVmManager.ended(held.status)
+        if (held !== undefined) {
             try {
-                // the provider records STOPPED, which onStatusChanged reports
+                // asked of an ended run too: a start that failed can leave its guest running
                 await this.provider.stop(id)
             } catch (error) {
+                // nothing is reported, so the workload stays assigned and the next pass stops it again
                 console.error(`Failed to stop workload ${id}:`, error)
+                return
             }
-        } else if (held !== undefined && !restartPending) {
+        }
+        if (!wasEnded) {
+            // the provider recorded STOPPED, which onStatusChanged has reported
+            return
+        }
+        if (held !== undefined && !(held.detached ?? true)) {
             this.report([this.reportOf(held)])
         } else {
-            // a VM waiting on its restart, or one this node no longer has, is stopped already
+            // a detached VM between two runs, or one this node no longer has, is stopped already
             this.report([{
                 workloadId: id,
                 status: WorkloadStatus.STOPPED,
@@ -292,7 +303,7 @@ export class DefaultVmManager implements IVmManager {
                 this.restarts.delete(id)
                 // destroy ships what the ended run's logs still hold before they are removed
                 await this.destroy(id)
-                this.start(assigned, held.restartCount + 1)
+                this.start(assigned, DefaultVmManager.nextRestart(held))
             }
         }
     }
@@ -320,6 +331,8 @@ export class DefaultVmManager implements IVmManager {
                 // a foreground run's end is reported the moment its guest exits
                 this.provider.awaitExit(id).catch(error => console.error(`Failed to watch workload ${id} exit:`, error))
             }
+            // the pass that made this start has moved on, and a run that ends before the next one still has its logs shipped
+            await this.refreshShipping()
         } catch (error) {
             // the provider recorded the failed start, which onStatusChanged has passed on
             console.error(`Failed to start workload ${id}:`, error)
@@ -329,14 +342,16 @@ export class DefaultVmManager implements IVmManager {
     private scheduleRestart(ended: Workload): void {
         const id = ended.id!
         const streak = this.streaks.get(id) ?? { failures: 0, runningSince: 0 }
-        if (streak.runningSince > 0 && Date.now() - streak.runningSince >= BACKOFF_RESET_AFTER_MS) {
+        // measured to the run's end, which this may follow by as long as the server was away
+        const endedAt = ended.updated ? new Date(ended.updated).getTime() : Date.now()
+        if (streak.runningSince > 0 && endedAt - streak.runningSince >= BACKOFF_RESET_AFTER_MS) {
             streak.failures = 0
         }
         streak.failures++
         streak.runningSince = 0
         this.streaks.set(id, streak)
 
-        const delayMs = DefaultVmManager.restartDelayMs(ended, streak.failures)
+        const delayMs = Math.max(0, endedAt + DefaultVmManager.restartDelayMs(ended, streak.failures) - Date.now())
         const pending: PendingRestart = {
             restartAt: Date.now() + delayMs,
             due: false,
@@ -346,7 +361,7 @@ export class DefaultVmManager implements IVmManager {
             }, delayMs),
         }
         this.restarts.set(id, pending)
-        console.log(`[vm-manager] workload ${id} ended ${ended.status}; restart ${ended.restartCount + 1} in ${delayMs / 1000}s`)
+        console.log(`[vm-manager] workload ${id} ended ${ended.status}; restart ${DefaultVmManager.nextRestart(ended)} in ${Math.round(delayMs / 1000)}s`)
         this.report([this.reportOf(ended)])
     }
 
@@ -405,6 +420,11 @@ export class DefaultVmManager implements IVmManager {
     private report(reports: WorkloadStatusReport[]): void {
         this.nodeOrchestrator.reportWorkloadStatus(reports)
             .catch(error => console.error('Failed to report workload status:', error))
+    }
+
+    // A state file of an earlier vm-manager version carries no count
+    private static nextRestart(held: Workload): number {
+        return (held.restartCount ?? 0) + 1
     }
 
     private static ended(status: WorkloadStatus): boolean {

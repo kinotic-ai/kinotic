@@ -7,10 +7,12 @@ import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.internal.api.repositories.AbstractWatchedRepository;
 import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
 import org.kinotic.domain.internal.api.repositories.WatchedChange;
@@ -39,14 +41,14 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     private static final WatchedIndex WATCHED = new WatchedIndex(WatchedType.WORKLOAD, "kinotic_workload");
 
     // The run's fields are the node's; the state the platform keeps is touched the way every other
-    // write touches it, in the same shard operation. A write that keeps the status only adds detail to
-    // it, an exit code or the node's account of a failure, so updated stays the time the status was
-    // reached. A later run starts with no outcome, so its first write replaces the exit code and failure
-    // of the run before it, absent ones included
+    // write touches it, in the same shard operation. A write that keeps the run and its status only adds
+    // detail to it, an exit code or the node's account of a failure, so updated stays the time the run
+    // reached the status. A later run starts with no outcome, so its first write replaces the exit code
+    // and failure of the run before it, absent ones included
     private static final String RECORD_RUN = """
             boolean laterRun = params.restartCount != null
                     && params.restartCount > (ctx._source.restartCount == null ? 0 : ctx._source.restartCount);
-            if (ctx._source.status != params.status) {
+            if (laterRun || ctx._source.status != params.status) {
                 ctx._source.updated = params.updated;
             }
             ctx._source.status = params.status;
@@ -65,12 +67,14 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
 
     // A workload only moves forward: a later run, or a later status of the recorded run, and the same
     // status adds detail. Anything else is a write made from a read that a later write overtook, and
-    // the script declines it in the shard operation that would have applied it. A workload asked to
-    // stop takes nothing but its end, so a restart the node made before it saw the stop never undoes it.
+    // the script declines it in the shard operation that would have applied it. A workload that has ended
+    // takes no later run either, for its room is returned. One asked to stop takes nothing but its end,
+    // so a restart the node made before it saw the stop never undoes it.
     private static final String UPDATE_RUN = WatchedStateRepository.STATE_FUNCTIONS + """
             int recorded = ctx._source.restartCount == null ? 0 : ctx._source.restartCount;
             int run = params.restartCount == null ? recorded : params.restartCount;
-            if (ctx._source.status == 'STOPPING' && !params.terminal.contains(params.status)) {
+            if (params.terminal.contains(ctx._source.status)
+                    || (ctx._source.status == 'STOPPING' && !params.terminal.contains(params.status))) {
                 ctx.op = 'noop';
             } else if (run < recorded || (run == recorded && params.rank[params.status] < params.rank[ctx._source.status])) {
                 ctx.op = 'noop';
@@ -111,8 +115,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
                                                                 .map(Enum::name)
                                                                 .toList();
 
-    // What a node can host is far below this
-    private static final int OPEN_PAGE_SIZE = 1000;
+    private static final int OPEN_PAGE_SIZE = 500;
 
     private static final Map<String, Integer> RANKS = Stream.of(WorkloadStatus.values())
                                                             .collect(Collectors.toMap(Enum::name, WorkloadStatus::getRank));
@@ -193,9 +196,8 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      * The workloads on a node that have not ended: the ones assigned to it, holding room there.
      */
     public Future<List<Workload>> findOpenForNode(String nodeId) {
-        return findAll(Pageable.create(0, OPEN_PAGE_SIZE, null),
-                       b -> b.query(openOn(nodeId)))
-                .map(Page::getContent);
+        // read to the end: the node stops every VM the list leaves out
+        return CursorPaging.readAll(pageable -> findAll(pageable, b -> b.query(openOn(nodeId))), OPEN_PAGE_SIZE, Sort.by("id"));
     }
 
     /**

@@ -117,7 +117,7 @@
 <script setup lang="ts">
 import { Building2, CalendarClock, CalendarPlus, Clock, Cpu, FileText, HardDrive, History, KeyRound, LayoutDashboard, LayoutGrid,
          Network, Package, Radio, Repeat, ScrollText, Server, Shield, Terminal } from '@lucide/vue'
-import { computed, getCurrentInstance, markRaw, ref, watch, type Component } from 'vue'
+import { computed, getCurrentInstance, markRaw, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
@@ -161,6 +161,7 @@ const emit = defineEmits<{
 const embedded = !!getCurrentInstance()?.vnode.props?.onDeleted
 
 const HISTORY_PAGE_SIZE = 50
+const STOP_POLL_MS = 2000
 
 const route = useRoute()
 const router = useRouter()
@@ -357,4 +358,14 @@ function confirmDelete() {
 }
 
 watch(() => props.workloadId, load, { immediate: true })
+
+// A stop is only asked for, so the page looks again until the node has carried it out
+let stopPoll: ReturnType<typeof setTimeout> | undefined
+watch(workload, current => {
+  clearTimeout(stopPoll)
+  if (current?.status === WorkloadStatus.STOPPING) {
+    stopPoll = setTimeout(load, STOP_POLL_MS)
+  }
+})
+onUnmounted(() => clearTimeout(stopPoll))
 </script>

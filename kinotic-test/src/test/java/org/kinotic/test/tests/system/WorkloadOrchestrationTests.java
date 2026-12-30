@@ -805,7 +805,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void secretsAreIssuedOnlyToTheNodeOfAWorkloadThatShouldRun() throws Exception {
         registered(OTHER_NODE_ID, 4, 4096, 10240);
-        Workload deployed = deployAndPass(newWorkload().setEnvironment(new LinkedHashMap<>(Map.of("LOG_LEVEL", "debug"))));
+        Workload deployed = deployAndPass(newWorkload().setNodeId(NODE_ID).setEnvironment(new LinkedHashMap<>(Map.of("LOG_LEVEL", "debug"))));
 
         // a workload of no type has nothing to issue, and its environment is persisted verbatim
         assertEquals(Map.of(), vmManager.issuedSecrets.get(deployed.getId()));
@@ -823,8 +823,8 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void aNodeIsAssignedItsOwnOpenWorkloadsAlone() throws Exception {
         registered(OTHER_NODE_ID, 4, 4096, 10240);
-        Workload open = deployAndPass(newWorkload());
-        Workload ended = deployAndPass(newWorkload());
+        Workload open = deployAndPass(newWorkload().setNodeId(NODE_ID));
+        Workload ended = deployAndPass(newWorkload().setNodeId(NODE_ID));
         report(ended.getId(), WorkloadStatus.STOPPED, 0);
         Workload elsewhere = call(() -> orchestration.deployWorkload(newWorkload().setNodeId(OTHER_NODE_ID)));
 
@@ -995,9 +995,11 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
      */
     private Workload awaitStarted(StubVmManager stub) throws Exception {
         long deadline = System.currentTimeMillis() + 10_000;
+        // at least one pass, which waits for the report of a start a nudge made before this was called
+        await(stub.pass());
         while (stub.lastStarted == null && System.currentTimeMillis() < deadline) {
-            await(stub.pass());
             Thread.sleep(100);
+            await(stub.pass());
         }
         assertNotNull(stub.lastStarted, "the node was never assigned the workload");
         return stub.lastStarted;
