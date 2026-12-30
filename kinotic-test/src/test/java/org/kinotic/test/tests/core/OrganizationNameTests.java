@@ -35,7 +35,6 @@ public class OrganizationNameTests extends KinoticTestBase {
         Organization organization = await(organizations.create(new Organization().setName(name)));
 
         assertTrue(organization.getId().matches("[a-z][a-z0-9]{11}"), organization.getId());
-        assertEquals("name-tests-" + name.substring("Name Tests ".length()), organization.getSlug());
         assertEquals(organization.getId(), await(organizations.findByName(name.toLowerCase())).getId());
         assertEquals(organization.getId(), await(organizations.findByName(name.toUpperCase().replace(' ', '-'))).getId());
 
@@ -54,7 +53,7 @@ public class OrganizationNameTests extends KinoticTestBase {
 
     @Test
     public void anOrganizationFromBeforeRandomIdsHoldsItsName() throws Exception {
-        // the fixture organization predates random ids: the migration gave it its slug and its claim
+        // the fixture organization predates random ids: the migration gave it the claim on its name
         assertEquals(TEST_ORG_ID, await(organizations.findByName("Test Org")).getId());
 
         ExecutionException taken = assertThrows(ExecutionException.class,

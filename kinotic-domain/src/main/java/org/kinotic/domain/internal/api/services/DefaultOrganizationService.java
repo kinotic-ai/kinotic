@@ -38,9 +38,8 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
 
         if (entity.getId() == null) {
             entity.setId(DomainUtil.newOrganizationId());
-            entity.setSlug(DomainUtil.slugifyId(entity.getName()));
             // the slug names the organization where a person types its name, so it is held to the rules of an id
-            DomainUtil.validateOrganizationId(entity.getSlug());
+            DomainUtil.validateOrganizationId(DomainUtil.slugifyId(entity.getName()));
             entity.setCreated(new Date());
         }
         // Validate only; re-minting an update's id would silently write a new document
@@ -59,13 +58,12 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
         Validate.notBlank(entity.getName(), "Organization name cannot be null");
         entity.setId(null);
         return beforeSave(entity)
-                .compose(v -> organizationRepository.claimSlug(entity.getSlug(), entity.getId())
+                .compose(v -> organizationRepository.claimSlug(DomainUtil.slugifyId(entity.getName()), entity.getId())
                                                     .recover(err -> Future.failedFuture(err instanceof AlreadyExistsException
                                                             ? new AlreadyExistsException("An organization named '" + entity.getName() + "' already exists")
                                                             : err)))
-                // createSync, so a person who signs up and types the name at the login finds the organization at once
-                .compose(v -> repository.createSync(entity)
-                                        .recover(err -> organizationRepository.releaseSlug(entity.getSlug(), entity.getId())
+                .compose(v -> repository.create(entity)
+                                        .recover(err -> organizationRepository.releaseSlugs(entity.getId())
                                                                               .transform(released -> Future.failedFuture(err))));
     }
 
@@ -81,13 +79,9 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
         return slug == null ? Future.succeededFuture() : organizationRepository.findBySlug(slug);
     }
 
-    // Releases the organization's slug before the organization is deleted, so a delete that fails part way and is
-    // retried still finds the slug to release
     @Override
     protected Future<Void> beforeDelete(String id) {
-        return findById(id).compose(organization -> organization != null && organization.getSlug() != null
-                ? organizationRepository.releaseSlug(organization.getSlug(), id)
-                : Future.succeededFuture());
+        return organizationRepository.releaseSlugs(id);
     }
 
     @Override

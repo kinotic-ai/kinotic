@@ -6,14 +6,13 @@ import org.kinotic.domain.api.model.Organization;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Covers {@link DefaultOrganizationService#beforeSave}: random ids and slugs, and the names and ids it refuses for the
+ * Covers {@link DefaultOrganizationService#beforeSave}: random ids, and the names and ids it refuses for the
  * reserved platform prefix and the reserved labels. The repositories and the email service are unused by
  * beforeSave, so none are given.
  */
@@ -31,17 +30,12 @@ class DefaultOrganizationServiceTest {
 
         assertTrue(first.getId().matches("[a-z][a-z0-9]{11}"), first.getId());
         assertNotEquals(first.getId(), second.getId());
-        assertEquals("acme-rockets", first.getSlug());
         assertNotNull(first.getCreated());
     }
 
     @Test
-    void slugsPunctuatedNames() {
-        Organization organization = new Organization().setName("Acme Inc.");
-
-        service.beforeSave(organization).await();
-
-        assertEquals("acme-inc", organization.getSlug());
+    void allowsPunctuatedNames() {
+        assertDoesNotThrow(() -> service.beforeSave(new Organization().setName("Acme Inc.")));
     }
 
     @Test

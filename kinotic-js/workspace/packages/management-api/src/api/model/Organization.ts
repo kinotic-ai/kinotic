@@ -14,8 +14,6 @@ export class Organization implements Identifiable<string> {
      */
     public id: string | null = null
     public name: string = ''
-    /** The slug of {@link name}, which no other organization's name has. */
-    public slug: string | null = null
     public description: string | null = null
     public createdBy: string | null = null
     public created: string | null = null

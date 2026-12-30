@@ -30,8 +30,12 @@ public class OrganizationRepository extends AbstractRepository<Organization> {
     }
 
     /** The organization whose name has the slug, or {@code null} when none does. */
+    @SuppressWarnings("rawtypes")
     public Future<Organization> findBySlug(String slug) {
-        return findFirst(b -> b.query(termFilter("slug", slug)));
+        return crudServiceTemplate.findById(SLUG_INDEX, slug, Map.class, null)
+                                  .compose(claim -> claim != null
+                                          ? findById((String) claim.get(ORGANIZATION_ID))
+                                          : Future.<Organization>succeededFuture());
     }
 
     /**
@@ -43,12 +47,8 @@ public class OrganizationRepository extends AbstractRepository<Organization> {
                                   .mapEmpty();
     }
 
-    /** Releases the organization's claim on the slug, when the claim is the organization's. */
-    @SuppressWarnings("rawtypes")
-    public Future<Void> releaseSlug(String slug, String organizationId) {
-        return crudServiceTemplate.findById(SLUG_INDEX, slug, Map.class, null)
-                                  .compose(claim -> claim != null && organizationId.equals(claim.get(ORGANIZATION_ID))
-                                          ? crudServiceTemplate.deleteByIdSync(SLUG_INDEX, slug, null).<Void>mapEmpty()
-                                          : Future.<Void>succeededFuture());
+    /** Releases every claim the organization holds. */
+    public Future<Void> releaseSlugs(String organizationId) {
+        return crudServiceTemplate.deleteByQuerySync(SLUG_INDEX, b -> b.query(termFilter(ORGANIZATION_ID, organizationId)));
     }
 }

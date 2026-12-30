@@ -31,12 +31,6 @@ public class Organization implements Identifiable<String> {
 
     private String name;
 
-    /**
-     * The slug of {@link #name}, set when the organization is created: lowercase letters, digits and dashes. No two
-     * organizations have the same slug, so a person names the organization by typing its name.
-     */
-    private String slug;
-
     private String description;
 
     /**
