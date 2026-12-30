@@ -107,20 +107,24 @@ public class ParallelTest extends AbstractGrindTest {
 
     @Test
     public void aValueIsFoundWhileASiblingReplacesIt() throws Exception {
-        AtomicBoolean replaced = new AtomicBoolean();
+        CountDownLatch replacing = new CountDownLatch(1);
+        AtomicBoolean lookedUp = new AtomicBoolean();
         JobDefinition job = JobDefinition.create("replacing").name("replacing").version("1")
                 .task(Tasks.fromCallable("before", () -> new Widget("before")).store(Store.result("widget")))
                 .jobDefinition(JobDefinition.create("fan", JobScope.PARENT, true)
                                             .task(inContext("replace", context -> {
-                                                for (int i = 0; i < 20_000; i++) {
-                                                    context.storeBean("widget", new Widget("replacement " + i));
+                                                // goes on until the last lookup, so each is made during a replacement
+                                                while (!lookedUp.get() && !Thread.currentThread().isInterrupted()) {
+                                                    context.storeBean("widget", new Widget("replacement"));
+                                                    replacing.countDown();
                                                 }
-                                                replaced.set(true);
                                             }))
                                             .task(inContext("look up", context -> {
-                                                while (!replaced.get() && !Thread.currentThread().isInterrupted()) {
+                                                assertTrue(awaitLatch(replacing), "the replacement did not start");
+                                                for (int i = 0; i < 20_000; i++) {
                                                     context.getBean(Widget.class);
                                                 }
+                                                lookedUp.set(true);
                                             })));
 
         assertNull(await(jobService.run(job, JobOwner.system())).error());
@@ -148,6 +152,14 @@ public class ParallelTest extends AbstractGrindTest {
         await(handle);
 
         assertEquals(ExecutionStatus.CANCELLED, seen.get());
+    }
+
+    private static boolean awaitLatch(CountDownLatch latch) {
+        try {
+            return latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Task<Void> inContext(String description, Consumer<JobContext> work) {

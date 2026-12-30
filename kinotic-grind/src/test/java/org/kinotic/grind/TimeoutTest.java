@@ -106,6 +106,26 @@ public class TimeoutTest extends AbstractGrindTest {
     }
 
     @Test
+    public void aLastTaskThatReturnsInSpiteOfItsInterruptStillFailsTheDefinition() throws Exception {
+        JobDefinition job = JobDefinition.create("Overruns").name("overruns").version("1")
+                                         .timeout(LIMIT)
+                                         .task(Tasks.fromRunnable("deaf", () -> {
+                                             try {
+                                                 Thread.sleep(60_000);
+                                             } catch (InterruptedException e) {
+                                                 // returns as if it had finished
+                                             }
+                                         }));
+
+        JobRunHandle handle = jobService.run(job, JobOwner.system());
+
+        assertInstanceOf(TimeoutException.class, await(handle).error());
+        assertEquals(ExecutionStatus.FAILED, repository.savedRuns.get(handle.getJobRunId()).getStatus());
+        assertEquals(ExecutionStatus.FAILED, repository.taskAt(handle.getJobRunId(), "0").getStatus());
+        assertEquals(ExecutionStatus.COMPLETED, repository.taskAt(handle.getJobRunId(), "0/1").getStatus());
+    }
+
+    @Test
     public void everyTaskOfAParallelDefinitionIsCancelledWhenItsLimitPasses() throws Exception {
         JobDefinition job = JobDefinition.create("Hangs", JobScope.CHILD, true).name("hangs").version("1")
                                          .timeout(LIMIT)

@@ -185,7 +185,8 @@ public class JobInterpreter {
         joinAll(List.of(thread));
 
         Throwable failure = error.get();
-        if (timedOut && failure instanceof RunCancelledException) {
+        // a task may return in spite of its interrupt, so the last one can end without a failure
+        if (timedOut && (failure == null || failure instanceof RunCancelledException)) {
             failure = new TimeoutException("\"" + definition.getDescription() + "\" did not finish within "
                     + DurationFormatUtils.formatDurationWords(definition.getTimeout().toMillis(), true, true));
         }

@@ -123,10 +123,11 @@ public interface JobDefinition {
      * Fails this definition with a {@link java.util.concurrent.TimeoutException} once it has
      * executed for the given time. Its tasks in flight are cancelled the way
      * {@link JobRunHandle#cancel()} cancels them, and the definition fails when they have
-     * stopped, so a task that does not react to being interrupted holds it for longer. Work a
-     * task started elsewhere, such as a workload, is not stopped. A definition nested in
-     * another has its own limit, counted from its own start, and executes on a Vert.x context
-     * of its own, so its tasks do not see a participant an earlier task of the parent bound.
+     * stopped, so a task that does not react to being interrupted holds it for longer, and it
+     * fails even when that task completed. Work a task started elsewhere, such as a workload, is
+     * not stopped. A definition nested in another has its own limit, counted from its own start,
+     * and executes on a Vert.x context of its own, so its tasks do not see a participant an
+     * earlier task of the parent bound.
      * @param timeout how long the definition may execute, more than zero
      * @return this for fluent use
      */
@@ -141,7 +142,8 @@ public interface JobDefinition {
      * @throws IllegalStateException if the definition's scope is {@link JobScope#PARENT}, whose
      *         values are its parent's
      * @throws IllegalArgumentException if two values are of the same class, since a task could
-     *         not tell them apart
+     *         not tell them apart, or of classes with the same simple name, which they are stored
+     *         under
      */
     JobDefinition input(Object... values);
 

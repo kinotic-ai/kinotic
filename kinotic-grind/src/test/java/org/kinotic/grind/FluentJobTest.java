@@ -214,6 +214,15 @@ public class FluentJobTest extends AbstractGrindTest {
     }
 
     @Test
+    public void twoInputsWhoseClassesShareANameAreRefused() {
+        JobDefinition job = JobDefinition.create("inputs").input(new Widget("first"));
+        class Widget {
+        }
+
+        assertThrows(IllegalArgumentException.class, () -> job.input(new Widget()));
+    }
+
+    @Test
     public void anUnnamedResultReplacesTheEarlierOneOfItsType() throws Exception {
         AtomicReference<Widget> seen = new AtomicReference<>();
         JobDefinition job = JobDefinition.create("replacing")

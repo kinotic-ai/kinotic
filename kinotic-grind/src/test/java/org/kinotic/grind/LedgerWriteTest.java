@@ -196,6 +196,34 @@ public class LedgerWriteTest extends AbstractGrindTest {
     }
 
     @Test
+    public void theWritesOfARunGrowWithItsTasksWhileTheStoreTakesNone() throws Exception {
+        int tasks = 200;
+        AtomicInteger writes = new AtomicInteger();
+        AtomicBoolean down = new AtomicBoolean(true);
+        InMemoryJobRunRepository unavailable = new InMemoryJobRunRepository() {
+            @Override
+            public synchronized Future<TaskRecord> saveTask(TaskRecord taskRecord) {
+                writes.incrementAndGet();
+                return down.get() ? Future.failedFuture(new IllegalStateException(STORE_DOWN)) : super.saveTask(taskRecord);
+            }
+        };
+        JobDefinition job = JobDefinition.create("outage").name("outage").version("1");
+        for (int i = 1; i < tasks; i++) {
+            job.task(Tasks.fromRunnable("work " + i, () -> { }));
+        }
+        // the store answers again as the last task executes
+        job.task(Tasks.fromRunnable("last", () -> down.set(false)));
+
+        JobRunHandle handle = jobServiceOn(unavailable).run(job, JobOwner.system());
+        assertNull(await(handle).error());
+
+        // discovery, then a start and an end for each task, each with a share of what is unsaved
+        assertTrue(writes.get() < tasks * 50, writes + " writes for " + tasks + " tasks");
+        assertEquals(tasks + 1, unavailable.tasksOf(handle.getJobRunId()).size());
+        assertTrue(unavailable.tasksOf(handle.getJobRunId()).stream().allMatch(task -> task.getStatus() == ExecutionStatus.COMPLETED));
+    }
+
+    @Test
     public void aFailureIsLoggedOnceWithItsStackTrace() throws Exception {
         IllegalStateException failure = new IllegalStateException("broken");
         Logger recorderLog = (Logger) LoggerFactory.getLogger(RunRecorder.class);

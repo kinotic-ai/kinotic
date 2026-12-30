@@ -106,9 +106,11 @@ public class DefaultJobDefinition implements JobDefinition {
         Validate.validState(scope == JobScope.CHILD, "a definition that executes in its parent's scope takes no inputs");
         for (Object value : values) {
             Validate.notNull(value, "input values cannot be null");
-            // each element of a collection is a bean of its own, so two of them do not collide
-            Validate.isTrue(value instanceof Collection<?> || inputs.stream().noneMatch(input -> input.getClass() == value.getClass()),
-                            "input already holds a %s, and tasks inject inputs by type", value.getClass().getSimpleName());
+            // an input is stored under the simple name of its class; each element of a collection is a
+            // bean of its own, so two of them do not collide
+            String className = value.getClass().getSimpleName();
+            Validate.isTrue(value instanceof Collection<?> || inputs.stream().noneMatch(input -> input.getClass().getSimpleName().equals(className)),
+                            "input already holds a %s, and inputs are told apart by the name of their class", className);
             inputs.add(value);
         }
         return this;

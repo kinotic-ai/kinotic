@@ -20,8 +20,10 @@ import org.kinotic.grind.api.model.StoreType;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +41,7 @@ import java.util.function.Supplier;
  * body executes, and every terminal record before the run's event stream terminates. A run whose
  * record cannot be written is not started: {@link #runStarted()} fails it, and ends the record
  * when the write landed after all. A task record that cannot be written is written again with the
- * records after it, and once more before the run's outcome. A run's outcome that cannot be written
+ * records after it, and before the run's outcome. A run's outcome that cannot be written
  * is written again until it is. Each failure is logged once, with its stack trace.
  */
 @Slf4j
@@ -52,6 +54,9 @@ public class RunRecorder implements RunListener {
     // failure, and the longest two attempts at the outcome are apart
     private static final long FINAL_RETRY_MS = 1_000;
     private static final long OUTCOME_RETRY_MAX_MS = 300_000;
+    // How many of the records the store has yet to take are written again with a change, so what a run
+    // writes grows with its tasks, not with their square, while the store takes nothing
+    private static final int UNSAVED_WRITTEN_PER_CHANGE = 20;
 
     private final String jobRunId;
     private final JobRun jobRun;
@@ -317,13 +322,21 @@ public class RunRecorder implements RunListener {
     }
 
     /**
-     * Writes the given records, and with them every record whose own write the store has yet to
-     * acknowledge, so the ledger catches up with the run as soon as the store takes writes again.
+     * Writes the given records, and with them some of those whose own write the store has yet to
+     * acknowledge, so the ledger catches up with the run once the store takes writes again.
      */
     private void writeTasks(List<TaskRecord> changed) {
+        Map<String, TaskRecord> records = new HashMap<>();
+        unsaved.values().stream()
+               .limit(UNSAVED_WRITTEN_PER_CHANGE)
+               .forEach(record -> records.put(record.getTaskPath(), record));
+        changed.forEach(record -> records.put(record.getTaskPath(), record));
         changed.forEach(record -> unsaved.put(record.getTaskPath(), record));
-        List<TaskRecord> records = List.copyOf(unsaved.values());
-        // distinct documents, so the writes go out together and the wait is one round trip
+        saveTasks(records.values());
+    }
+
+    // distinct documents, so the writes go out together and the wait is one round trip
+    private void saveTasks(Collection<TaskRecord> records) {
         awaitWrite(() -> Future.join(records.stream().map(this::saveTask).toList()));
     }
 
@@ -331,7 +344,7 @@ public class RunRecorder implements RunListener {
     private void writeUnsavedTasks() {
         for (int attempt = 1; attempt < FINAL_ATTEMPTS_AWAITED && !unsaved.isEmpty(); attempt++) {
             awaitWrite(() -> writeContext.owner().timer(FINAL_RETRY_MS, TimeUnit.MILLISECONDS));
-            writeTasks(List.of());
+            saveTasks(List.copyOf(unsaved.values()));
         }
         if (!unsaved.isEmpty()) {
             log.error("Run {} of job {} ends with the records of tasks {} out of date in the store",
