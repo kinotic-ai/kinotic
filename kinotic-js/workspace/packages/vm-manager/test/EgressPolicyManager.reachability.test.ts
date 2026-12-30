@@ -260,6 +260,14 @@ describe.skipIf(!resolvesNames)('a workload allowed a hostname reaches what the 
         egress.reconcile(new Set())
     })
 
+    it('starts a stopped resolver again, so a workload allowed a hostname can start', () => {
+        execSync('systemctl stop dnsmasq')
+        expect(spawnSync('systemctl', ['is-active', '--quiet', 'dnsmasq']).status).not.toBe(0)
+
+        expect(egress.restoreResolver()).toBe(true)
+        expect(spawnSync('systemctl', ['is-active', '--quiet', 'dnsmasq']).status).toBe(0)
+    }, 60_000)
+
     it('reaches the name, and not an address it never resolved', () => {
         const [named, unnamed] = launchAll(egress, started, [
             { name: 'named', allowed: ['example.com'] },

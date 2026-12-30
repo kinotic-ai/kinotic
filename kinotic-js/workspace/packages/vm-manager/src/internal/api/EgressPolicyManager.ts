@@ -170,6 +170,27 @@ export class EgressPolicyManager {
     }
 
     /**
+     * Starts dnsmasq again when this node pins hostnames for its guests and dnsmasq is not
+     * answering where they are sent, so a resolver that stopped is brought back without anyone
+     * asking. A node that does not pin hostnames needs no resolver.
+     *
+     * @return whether a workload allowed a hostname can start on this node
+     */
+    public restoreResolver(): boolean {
+        let ret = true
+        if (this.resolver !== null && this.hasIpset && !this.dnsmasqListensOn(this.resolver)) {
+            console.warn(`dnsmasq is not listening on ${this.resolver}; starting it again`)
+            try {
+                this.restartResolver()
+            } catch (error) {
+                console.error('Could not start dnsmasq:', error)
+            }
+            ret = this.dnsmasqListensOn(this.resolver)
+        }
+        return ret
+    }
+
+    /**
      * Permits the given address to reach this workload's allowed destinations, and leaves the
      * node's default-deny to refuse the rest. Re-applying replaces the workload's rules, so a
      * recovered workload converges on the policy it should have.
@@ -461,6 +482,9 @@ export class EgressPolicyManager {
     }
 
     private restartResolver(): void {
+        // Re-applying every workload's names after a boot restarts dnsmasq several times within
+        // seconds, past systemd's start limit, which would refuse every restart after it
+        spawnSync('systemctl', ['reset-failed', RESOLVER_SERVICE], { encoding: 'utf-8' })
         const result = spawnSync('systemctl', ['restart', RESOLVER_SERVICE], { encoding: 'utf-8' })
         if (result.status !== 0) {
             const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim()

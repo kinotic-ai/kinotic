@@ -1,6 +1,7 @@
 package org.kinotic.core.internal.api;
 
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.Attributes;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
@@ -13,6 +14,7 @@ import org.kinotic.core.api.ServiceRegistry;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.event.EventBusService;
 import org.kinotic.core.api.event.TraceLogFilter;
+import org.kinotic.core.api.security.ParticipantTelemetryAttributes;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.core.api.service.ServiceDescriptor;
 import org.kinotic.core.api.service.FunctionInstanceProvider;
@@ -63,6 +65,9 @@ public class DefaultServiceRegistry implements ServiceRegistry {
     private ObjectProvider<ServiceDirectory> serviceDirectoryProvider;
     @Autowired
     private TraceLogFilter traceLogFilter;
+    // absent on a server with no participant model of its own, whose invocation spans then get no such attributes
+    @Autowired
+    private ObjectProvider<ParticipantTelemetryAttributes> participantTelemetryAttributesProvider;
     @Autowired
     private RequestLivenessWatcher requestLivenessWatcher;
     // the proxies of this cluster member: their requests go through the event bus as the calling context's
@@ -105,6 +110,7 @@ public class DefaultServiceRegistry implements ServiceRegistry {
                                                 vertx,
                                                 securityContext,
                                                 openTelemetry,
+                                                participantTelemetryAttributesProvider.getIfAvailable(() -> _ -> Attributes.empty()),
                                                 traceLogFilter);
 
                                         serviceInvocationSupervisor

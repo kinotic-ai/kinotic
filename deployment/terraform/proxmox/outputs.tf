@@ -13,11 +13,12 @@ output "edge_ip" {
 # to the edge on the LAN; the machine credentials, which are also the node's identity, go in
 # vm-manager.secrets.env beside it (deployment/vm-node/README.md)
 output "stacks" {
-  description = "Each stack by name: its servers' hostnames and images, its migration, its Elasticsearch URL, its UIs' hostnames, its nodes and their configuration, and the image tag it runs"
+  description = "Each stack by name: its servers' hostnames and images, its migration, the order a rolling deploy replaces its containers in, its Elasticsearch URL, its UIs' hostnames, its nodes and their configuration, and the image tag it runs"
   value = { for name, stack in module.stack : name => {
     server_hostnames  = stack.server_hostnames
     kinotic_images    = { for container, image in stack.kinotic_images : container => image.reference }
     migration         = stack.migration
+    rollout           = stack.rollout
     elasticsearch_url = stack.elasticsearch_url
     portal_hostname   = local.stacks[name].azure.portal_hostname
     console_hostname  = local.stacks[name].azure.console_hostname
@@ -53,7 +54,3 @@ output "license_server_version" {
   value       = var.license_server_version
 }
 
-output "summit42_image" {
-  description = "Summit 42's image on Docker Hub when production runs it, which redeploy.sh compares against what the host runs; null otherwise"
-  value       = try(module.stack["production"].kinotic_images["summit-42"].reference, null)
-}

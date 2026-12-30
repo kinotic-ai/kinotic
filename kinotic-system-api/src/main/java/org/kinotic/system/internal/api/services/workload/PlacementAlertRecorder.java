@@ -52,7 +52,7 @@ public class PlacementAlertRecorder {
                     Future<Void> ret;
                     if (alert instanceof PlacementRefusedAlert refused) {
                         PlacementRequest request = refused.getPlacementRequest();
-                        ret = hasRoom(nodeId, request)
+                        ret = vmNodeRepository.hasRoom(nodeId, request)
                                 .compose(room -> room
                                         ? systemAlertRepository.clearPlacementRefused(nodeId, request)
                                         : Future.succeededFuture(true))
@@ -71,21 +71,4 @@ public class PlacementAlertRecorder {
     public Future<Void> clearForRemovedNode(String nodeId) {
         return systemAlertRepository.clear(AlertType.PLACEMENT_REFUSED, nodeId);
     }
-
-    private Future<Boolean> hasRoom(String nodeId, PlacementRequest request) {
-        Future<Boolean> ret;
-        if (nodeId == null) {
-            ret = vmNodeRepository.findAvailableNode(request.getCpus(), request.getMemoryMb(), request.getDiskMb())
-                                  .map(node -> node != null);
-        } else {
-            ret = vmNodeRepository.findById(nodeId)
-                                  .map(node -> node != null
-                                          && node.getState().isReconciled()
-                                          && node.getFreeCpus() >= request.getCpus()
-                                          && node.getFreeMemoryMb() >= request.getMemoryMb()
-                                          && node.getFreeDiskMb() >= request.getDiskMb());
-        }
-        return ret;
-    }
-
 }

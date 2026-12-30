@@ -177,8 +177,8 @@ interface MachineRow extends MachineParticipantIdentity {
  * microservices it has ensured with their log, restart and removal, the UIs it has published
  * with their sites, retry and removal, and the machine identities its workloads connect as.
  * Polls the deployment record so a new push swaps in its job run while the page is open, the
- * microservices while a restart or a removal is in progress, and the UIs while a site is still
- * provisioning.
+ * microservices while a deployment, a restart or a removal is in progress, and the UIs while a
+ * site is still provisioning.
  */
 const props = defineProps<{
   applicationId: string
@@ -254,15 +254,17 @@ function scrollToLatestRun(): void {
 async function loadDeployment(): Promise<void> {
   try {
     const previousJobRunId = deployment.value?.lastJobRunId
+    const wasDeploying = phase.value === DeploymentStatusType.DEPLOYING
     deployment.value = await Kinotic.projects.findDeployment(props.projectId)
     error.value = null
     // a deployment ensures the microservices, publishes the UIs and provisions the machines it
-    // needs, so the listings change with a run, or with an action taken here. A restart or a
+    // needs, and removes the microservices its commit dropped, so the listings change while a run
+    // is deploying and once more as it ends, or with an action taken here. A restart or a
     // removal is answered by the microservice's worker after the call returns, and a removal
     // deletes its machine too, so everything is re-read until the microservices are reconciled;
     // a site keeps being checked after the run, so the UIs are watched the same way
     const runChanged = deployment.value !== null && deployment.value.lastJobRunId !== previousJobRunId
-    if (runChanged || microservices.value.some(microservice => !microservice.state.reconciled)) {
+    if (runChanged || wasDeploying || microservices.value.some(microservice => !microservice.state.reconciled)) {
       await loadDetails()
     } else if (uis.value.some(ui => !ui.state.reconciled)) {
       await loadUis()
@@ -332,33 +334,36 @@ function confirmRestart(microservice: MicroserviceDeployment): void {
 }
 
 function confirmRemove(microservice: MicroserviceDeployment): void {
-  confirmRemoval(microservice.name, microservice.state.observed?.phase === DeploymentStatusType.ORPHANED,
-                 'Remove microservice',
+  confirmRemoval(microservice.name, 'Remove microservice',
                  `Remove ${microservice.name}? Its VM is stopped and its machine identity deleted. The next deployment brings it back while the commit still contains it.`,
                  () => Kinotic.microserviceDeployments.remove(microservice.id!))
 }
 
 function confirmRemoveUi(ui: UiDeployment): void {
-  confirmRemoval(ui.name, ui.state.observed?.phase === DeploymentStatusType.ORPHANED, 'Remove UI',
-                 `Remove ${ui.name}? Its site is taken down and its files deleted. The next deployment publishes it again, at a new site, while the commit still contains it.`,
-                 () => Kinotic.uiDeployments.remove(ui.id!))
+  const remove = () => Kinotic.uiDeployments.remove(ui.id!)
+  // an orphaned UI is one the commit already dropped, so retiring it needs no confirmation
+  if (ui.state.observed?.phase === DeploymentStatusType.ORPHANED) {
+    void runRemoval(ui.name, remove)
+  } else {
+    confirmRemoval(ui.name, 'Remove UI',
+                   `Remove ${ui.name}? Its site is taken down and its files deleted. The next deployment publishes it again, at a new site, while the commit still contains it.`,
+                   remove)
+  }
 }
 
-function confirmRemoval(name: string, orphaned: boolean, header: string, message: string, action: () => Promise<void>): void {
-  const remove = () => run(action, `${name} removed`, `Failed to remove ${name}`)
-  // an orphaned artifact is one the commit already dropped, so retiring it needs no confirmation
-  if (orphaned) {
-    void remove()
-  } else {
-    confirm.require({
-      header,
-      message,
-      icon: 'pi pi-exclamation-triangle',
-      acceptProps: { label: 'Remove', severity: 'danger' },
-      rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
-      accept: remove
-    })
-  }
+function confirmRemoval(name: string, header: string, message: string, action: () => Promise<void>): void {
+  confirm.require({
+    header,
+    message,
+    icon: 'pi pi-exclamation-triangle',
+    acceptProps: { label: 'Remove', severity: 'danger' },
+    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
+    accept: () => runRemoval(name, action)
+  })
+}
+
+function runRemoval(name: string, action: () => Promise<void>): Promise<void> {
+  return run(action, `${name} removed`, `Failed to remove ${name}`)
 }
 
 async function run(action: () => Promise<unknown>, success: string, failure: string): Promise<void> {

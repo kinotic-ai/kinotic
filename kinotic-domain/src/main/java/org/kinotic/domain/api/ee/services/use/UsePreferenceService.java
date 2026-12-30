@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.use.UsePreference;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.core.api.crud.Pageable;

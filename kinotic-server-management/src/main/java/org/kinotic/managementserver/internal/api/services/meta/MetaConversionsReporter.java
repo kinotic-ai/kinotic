@@ -12,10 +12,13 @@ import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.annotations.KinoticConsumer;
-import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
+import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
+import org.kinotic.domain.api.model.security.participant.ParticipantScope;
+import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
+import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.managementserver.api.config.ManagementServerProperties;
 import org.kinotic.managementserver.api.config.MetaConversionsProperties;
 import org.springframework.stereotype.Component;
@@ -25,13 +28,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 /**
- * Tells Meta's Conversions API how a new organization's founder came to build on Kinotic, when
- * {@code kinotic.managementServer.metaConversions.*} turns it on and {@link MetaConversionPolicy} allows it for the
- * visitor who signed up: a {@code Lead} event when the organization is created, and a {@code CompleteRegistration}
- * event at the organization's first push to one of its projects' repositories, the push that starts its first
- * deployment. Both events carry the time, a portal page, the IP address and user agent of the browser that signed up,
- * and Meta's {@code _fbc} and {@code _fbp} cookies when that browser had them; never a name, email address or phone
- * number.
+ * Tells Meta's Conversions API how a new organization's founder came to build on Kinotic, while the system's
+ * {@link FeatureFlag#KINOTIC_CLOUD} flag is on, {@code kinotic.managementServer.metaConversions.*} names a dataset and
+ * its access token, and {@link MetaConversionPolicy} allows it for the visitor who signed up: a {@code Lead} event when
+ * the organization is created, and a {@code CompleteRegistration} event at the organization's first push of its own code
+ * to one of its projects' repositories, the push that starts its first deployment. The push of the starter template a
+ * new repository is initialized with is not one. Both events carry the time, a portal page, the
+ * IP address and user agent of the browser that signed up, and Meta's {@code _fbc} and {@code _fbp} cookies when that
+ * browser had them; never a name, email address or phone number.
  * <p>
  * Reporting never holds up or fails a sign-up or a deployment: it is sent without waiting for an answer, and a
  * failure is only logged.
@@ -50,7 +54,9 @@ public class MetaConversionsReporter {
 
     private final ManagementServerProperties properties;
     private final KinoticDomainProperties domainProperties;
+    private final FeatureFlagService featureFlagService;
     private final MetaSignUpAttributionRepository attributionRepository;
+    private final ProjectRepository projectRepository;
     private final Vertx vertx;
     private WebClient webClient;
 
@@ -58,8 +64,8 @@ public class MetaConversionsReporter {
     public void start() {
         if (isConfigured()) {
             webClient = WebClient.create(vertx, new WebClientOptions().setFollowRedirects(false));
-        } else if (properties.getMetaConversions().isEnabled()) {
-            log.warn("Meta conversions are enabled without a dataset id or access token; sign-ups will not be reported");
+        } else if (notBlank(properties.getMetaConversions().getDatasetId())) {
+            log.warn("Meta conversions name a dataset without an access token; sign-ups will not be reported");
         }
     }
 
@@ -79,10 +85,21 @@ public class MetaConversionsReporter {
      * @param body    the request's JSON body
      * @param founder the organization's first user, just created
      */
-    public void reportSignUp(RoutingContext ctx, JsonObject body, Participant founder) {
-        if (webClient == null || !(founder instanceof OrganizationParticipant organizationFounder)) {
+    public void reportSignUp(RoutingContext ctx, JsonObject body, OrganizationParticipant founder) {
+        if (webClient == null) {
             return;
         }
+        String userAgent = ctx.request().getHeader("User-Agent");
+        isKinoticCloud().onSuccess(cloud -> {
+                            if (cloud) {
+                                report(body, founder.getOrganizationId(), userAgent);
+                            }
+                        })
+                        .onFailure(err -> log.warn("Could not read the {} flag, so a sign-up is not reported to Meta: {}",
+                                                   FeatureFlag.KINOTIC_CLOUD, err.getMessage()));
+    }
+
+    private void report(JsonObject body, String organizationId, String userAgent) {
         try {
             AdAttribution attribution = AdAttribution.fromRequestBody(body);
             MetaConversionPolicy.Decision decision = MetaConversionPolicy.decide(attribution);
@@ -90,9 +107,8 @@ public class MetaConversionsReporter {
                 log.debug("Not reporting a sign-up to Meta: the visitor's choice and location do not allow it");
                 return;
             }
-            String userAgent = ctx.request().getHeader("User-Agent");
             MetaSignUpAttribution signUp = new MetaSignUpAttribution()
-                    .setId(organizationFounder.getOrganizationId())
+                    .setId(organizationId)
                     .setFbc(attribution.fbc())
                     .setFbp(attribution.fbp())
                     .setClientIp(attribution.clientIp())
@@ -119,21 +135,30 @@ public class MetaConversionsReporter {
         attributionRepository.findById(organizationId)
                              .compose(signUp -> signUp == null
                                      ? Future.<Void>succeededFuture()
-                                     : reportFirstDeployment(signUp))
+                                     : projectRepository.findById(event.getProjectId(), organizationId)
+                                                        .compose(project -> project == null || project.isStarterCommit(event.getCommitSha())
+                                                                ? Future.<Void>succeededFuture()
+                                                                : reportFirstDeployment(signUp)))
                              .onFailure(err -> log.warn("Could not report the first deployment of organization {} to Meta: {}",
                                                         organizationId, err.getMessage()));
     }
 
     private Future<Void> reportFirstDeployment(MetaSignUpAttribution signUp) {
         long eventTimeSeconds = System.currentTimeMillis() / 1000;
-        // the sign-up is spent by exactly one of the nodes that received the push, which reports it
+        // exactly one of the nodes that received the push spends the sign-up, while kinotic.cloud is off too, so only
+        // the first push of the organization's own code can be reported; the flag is read after the spend, right before the send
         return attributionRepository.consume(signUp.getId())
-                                    .map(spent -> {
-                                        if (spent) {
+                                    .compose(spent -> spent ? isKinoticCloud() : Future.succeededFuture(false))
+                                    .map(report -> {
+                                        if (report) {
                                             send(buildPayload(FIRST_DEPLOYMENT_EVENT_NAME, FIRST_DEPLOYMENT_PAGE, signUp, eventTimeSeconds));
                                         }
                                         return null;
                                     });
+    }
+
+    private Future<Boolean> isKinoticCloud() {
+        return featureFlagService.isEnabled(ParticipantScope.SYSTEM, FeatureFlag.KINOTIC_CLOUD);
     }
 
     // The Conversions API request body for one event about the organization signUp names
@@ -197,7 +222,7 @@ public class MetaConversionsReporter {
 
     private boolean isConfigured() {
         MetaConversionsProperties meta = properties.getMetaConversions();
-        return meta.isEnabled() && notBlank(meta.getDatasetId()) && notBlank(meta.getAccessToken()) && notBlank(meta.getApiVersion());
+        return notBlank(meta.getDatasetId()) && notBlank(meta.getAccessToken()) && notBlank(meta.getApiVersion());
     }
 
     // only the error's message, type and code, which carry no token

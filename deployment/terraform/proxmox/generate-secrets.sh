@@ -80,10 +80,19 @@ turnstile_yaml="  managementServer:
       # deployment/terraform/azure/dev-server
       secretKey: \"\"
     metaConversions:
-      # Reports each new organization and its first deployment to Meta's Conversions API. Set enabled to true with the Meta
-      # Pixel's id as datasetId and the access token from Events Manager (Settings, Conversions API)
-      enabled: false
+      # Reports each new organization and its first deployment to Meta's Conversions API while the
+      # system's kinotic.cloud feature flag is on. Set the Meta Pixel's id as datasetId and the access
+      # token from Events Manager (Settings, Conversions API)
       datasetId: \"\"
+      accessToken: \"\""
+system_api_yaml="  systemApi:
+    hubSpot:
+      # Sends every organization's members to HubSpot as leads while the system's kinotic.cloud feature
+      # flag is on. Set a HubSpot service key that may write contacts
+      accessToken: \"\"
+    metaAds:
+      # Reads the names of the ads that brought founders from Meta. Set a system user's access token
+      # with the ads_read permission on the ad account
       accessToken: \"\""
 
 for server in kinotic-server-management kinotic-server-system kinotic-server-app; do
@@ -91,7 +100,7 @@ for server in kinotic-server-management kinotic-server-system kinotic-server-app
     | "$FILES" put "$PREFIX$server/platform-secrets/jwt-signing-keys"
 done
 printf '%s\n' "$master_key_yaml" "$github_yaml" "$turnstile_yaml" | "$FILES" put "${PREFIX}kinotic-server-management/secrets.yml"
-printf '%s\n' "$master_key_yaml" "$github_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
+printf '%s\n' "$master_key_yaml" "$github_yaml" "$system_api_yaml" | "$FILES" put "${PREFIX}kinotic-server-system/secrets.yml"
 printf '%s\n' "$master_key_yaml" | "$FILES" put "${PREFIX}kinotic-server-app/secrets.yml"
 
 "$FILES" put "${PREFIX}kinotic-servers.env" <<ENV

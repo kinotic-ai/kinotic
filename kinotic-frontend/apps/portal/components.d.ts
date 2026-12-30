@@ -36,6 +36,8 @@ declare module 'vue' {
     MicroserviceDeploymentsTable: typeof import('./src/components/MicroserviceDeploymentsTable.vue')['default']
     NewProjectSidebar: typeof import('./src/components/NewProjectSidebar.vue')['default']
     ObjectNode: typeof import('./src/components/nodes/ObjectNode.vue')['default']
+    OnboardingAssistantSetup: typeof import('./src/components/OnboardingAssistantSetup.vue')['default']
+    OnboardingInput: typeof import('./src/components/OnboardingInput.vue')['default']
     OnboardingIntro: typeof import('./src/components/OnboardingIntro.vue')['default']
     ProjectList: typeof import('./src/components/ProjectList.vue')['default']
     PropertyType: typeof import('./src/components/entity-definitions/flow-components/PropertyType.vue')['default']

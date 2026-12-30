@@ -93,6 +93,12 @@ public class ProjectDeployment implements Reconcilable<DeploymentState>, Applica
     private String lastJobRunId;
 
     /**
+     * When the first deployment of a commit other than the project's starter template began, or {@code null} when
+     * none has.
+     */
+    private Date firstDeployed;
+
+    /**
      * Why the last deployment failed, or {@code null} when it did not.
      */
     private String failureMessage;

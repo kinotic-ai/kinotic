@@ -26,6 +26,8 @@ public class TelemetryUtil {
     public static final AttributeKey<String> RPC_SYSTEM = AttributeKey.stringKey("rpc.system");
     public static final AttributeKey<String> RPC_SERVICE = AttributeKey.stringKey("rpc.service");
     public static final AttributeKey<String> RPC_METHOD = AttributeKey.stringKey("rpc.method");
+    /** The {@link org.kinotic.core.api.security.ParticipantConstants} type of the participant making an invocation. */
+    public static final AttributeKey<String> PARTICIPANT_TYPE = AttributeKey.stringKey("kinotic.participant.type");
 
     /**
      * Reads the trace context a caller wrote into the event headers.

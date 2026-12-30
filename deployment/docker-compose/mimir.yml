@@ -43,6 +43,9 @@ blocks_storage:
     dir: /var/mimir/blocks
   bucket_store:
     sync_dir: /var/mimir/tsdb-sync
+  # The newest metrics, until they are written to the blocks above
+  tsdb:
+    dir: /var/mimir/tsdb
 
 store_gateway:
   sharding_ring:

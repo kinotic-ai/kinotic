@@ -14,18 +14,14 @@
         </span>
       </div>
 
-      <div class="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-6 pt-10 sm:pt-[72px]">
-        <div class="min-w-0 sm:ml-8">
-          <h1 class="text-[26px] font-semibold leading-[34px] tracking-[-0.3px] text-surface-950 dark:text-surface-0">
-            Welcome to Kinotic. Which AI do you build with?
-          </h1>
-          <p class="mt-1.5 text-[15px] leading-[22px] text-muted-color">I will set things up around it.</p>
-        </div>
-        <div class="grid gap-3 sm:ml-8 sm:grid-cols-3">
-          <div v-for="assistant in ASSISTANTS" :key="assistant.name"
-               class="rounded-xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900">
-            <span class="block text-[15px] font-semibold leading-5 text-surface-950 dark:text-surface-0">{{ assistant.name }}</span>
-            <span class="block text-xs leading-4 text-muted-color">{{ assistant.agent }}</span>
+      <div class="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 pt-8 sm:px-6 sm:pt-12">
+        <p v-for="text in KIN_SAYS" :key="text"
+           class="ml-8 max-w-[85%] self-start rounded-[22px] rounded-tl-md bg-surface-100 px-4 py-2.5 text-base leading-6 text-surface-950 dark:bg-surface-800 dark:text-surface-0">
+          {{ text }}
+        </p>
+        <div class="ml-8 max-w-[560px] rounded-2xl border border-surface-200 p-2 text-base leading-6 text-surface-950 shadow-sm dark:border-surface-700 dark:text-surface-0">
+          <div v-for="answer in ANSWERS" :key="answer" class="flex min-h-12 items-center gap-3 px-2 py-1.5">
+            <span class="h-8 w-8 shrink-0 rounded-lg bg-surface-100 dark:bg-surface-800" />{{ answer }}
           </div>
         </div>
       </div>
@@ -68,11 +64,8 @@ defineProps<{
 
 const vFocustrap = FocusTrap
 
-// the onboarding's choices, as OnboardingPage.vue shows them
-const ASSISTANTS = [
-  { name: 'Claude', agent: 'Claude Code' },
-  { name: 'ChatGPT', agent: 'Codex' },
-  { name: 'Grok', agent: 'Grok Build' },
-]
+// how the onboarding opens, as OnboardingPage.vue shows it on a computer
+const KIN_SAYS = ['Hi, I\'m Kin.', 'You can either build with me or your own AI. Do you use one of these?']
+const ANSWERS = ['Claude', 'ChatGPT', 'Grok', 'No, I\'ll use Kin']
 </script>
 

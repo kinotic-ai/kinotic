@@ -1,19 +1,16 @@
 package org.kinotic.testserver;
 
 import org.kinotic.core.api.annotations.EnableKinotic;
-import org.kinotic.domain_autoconfig.KinoticDomainAutoConfiguration;
-import org.kinotic.sql_autoconfig.KinoticSqlAutoConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * A gateway for the {@code @kinotic-ai/core} RPC tests: kinotic-core and the api gateway, with
- * {@link TestSecurityService} authenticating connections and {@link ITestService} to call.
+ * {@link TestSecurityService} authenticating connections, {@link TestZoneRulesResolver} deciding where they may
+ * send, and {@link ITestService} to call.
  * It needs no Elasticsearch.
  */
-// Only kinotic-domain's participant types and their zone rules (KinoticDomainZoneRulesAutoConfiguration) are used
-// here; its services, and the kinotic-sql executors it carries, need Elasticsearch
-@SpringBootApplication(exclude = {KinoticDomainAutoConfiguration.class, KinoticSqlAutoConfiguration.class})
+@SpringBootApplication
 @EnableKinotic
 public class TestServerApplication {
 

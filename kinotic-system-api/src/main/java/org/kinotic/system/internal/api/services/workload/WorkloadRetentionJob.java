@@ -13,11 +13,13 @@ import java.time.Duration;
 import java.util.Date;
 
 /**
- * The system job that deletes the records of workload runs that ended longer ago than
- * {@code kinotic.systemApi.workload.retentionDays}, with their logs. It runs hourly, and an operator can
- * run it ahead of the schedule. One sweep runs at a time across the cluster: a run started while
- * another is going is refused. A sweep deletes at most {@value #MAX_PER_SWEEP} workloads, oldest first,
- * and leaves the rest to the next; one that fails leaves what it had not deleted to the next as well.
+ * The system jobs that delete the records of ended workload runs, with their logs.
+ * {@code workload-retention-sweep} deletes the runs that ended longer ago than
+ * {@code kinotic.systemApi.workload.retentionDays}. It runs hourly, and an operator can run it ahead of
+ * the schedule. {@code failed-workload-sweep} deletes the runs that failed, however recently, when an
+ * operator starts it. One run of each executes at a time across the cluster: a run started while another
+ * is going is refused. A sweep deletes at most {@value #MAX_PER_SWEEP} workloads, oldest first, and leaves
+ * the rest to the next; one that fails leaves what it had not deleted to the next as well.
  */
 @Component
 @RequiredArgsConstructor
@@ -36,6 +38,14 @@ public class WorkloadRetentionJob {
                             .version("2")
                             .every(Duration.ofHours(1))
                             .task(Tasks.fromCallable("Delete expired workloads", this::sweep));
+    }
+
+    @Bean
+    public JobDefinition failedWorkloadSweep() {
+        return JobDefinition.create("Deletes the records and logs of every workload run that failed, however recently it ended")
+                            .name("failed-workload-sweep")
+                            .version("1")
+                            .task(Tasks.fromCallable("Delete failed workloads", () -> workloadRemovalService.deleteFailed(MAX_PER_SWEEP)));
     }
 
     private Future<Void> sweep() {

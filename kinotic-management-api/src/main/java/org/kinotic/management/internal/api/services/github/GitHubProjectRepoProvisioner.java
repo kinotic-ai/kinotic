@@ -142,8 +142,10 @@ public class GitHubProjectRepoProvisioner implements ProjectRepoProvisioner {
                                                                 "Initialize " + project.getName(), treeSha))
                      .compose(commitSha -> apiClient.updateRef(token, project.getRepoFullName(),
                                                                "heads/" + project.getRepoDefaultBranch(),
-                                                               commitSha, true))
-                     .map(v -> {
+                                                               commitSha, true)
+                                                    .map(commitSha))
+                     .map(commitSha -> {
+                         project.setStarterCommitSha(commitSha);
                          project.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
                          log.info("Initialized {} with rendered baseline for project {}",
                                   project.getRepoFullName(), project.getId());

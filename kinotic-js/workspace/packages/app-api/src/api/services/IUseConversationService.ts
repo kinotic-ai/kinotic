@@ -39,9 +39,9 @@ export interface IUseConversationService {
     /**
      * Sends the user's message and streams the assistant's turn: its reply as TEXT chunks, interleaved
      * with what it is doing. The assistant calls the functions it was given as tools, as the calling
-     * user. A function that only reads runs at once; before any other, the stream
-     * carries an APPROVAL_REQUIRED event and the turn waits, up to ten minutes, for decideApproval. The
-     * turn runs to its end whether or not the stream is still subscribed, and records its reply in the
+     * user. A function that only reads runs at once; before any other, the turn
+     * ends with an APPROVAL_REQUIRED event, and the reply waits in the conversation for decideApproval,
+     * however long the user takes. The turn runs to its end whether or not the stream is still subscribed, and records its reply in the
      * conversation. The stream completes when the turn is over, and ends with an ERROR event when the
      * turn fails or a turn of the conversation is already running.
      * @param conversationId the id of a conversation of the calling user
@@ -60,14 +60,18 @@ export interface IUseConversationService {
     followRunningTurn(conversationId: string): Observable<UseEvent>
 
     /**
-     * Approves or declines an action a running turn of the conversation waits on. A declined action is
-     * not taken, and the assistant is told the user declined it. Fails when no running turn of the
-     * conversation waits on the approval.
+     * Approves or declines the action the conversation's last reply waits on, and streams the turn that
+     * carries the reply on as chat streams a turn. An approved action is taken first; a declined one is
+     * not taken, and the assistant is told the user declined it. A message sent in place of a decision
+     * ends the wait, and the action is not taken.
      * @param conversationId the id of a conversation of the calling user
-     * @param approvalId the id of the approval, from its APPROVAL_REQUIRED event
+     * @param approvalId the id of the approval, from its APPROVAL_REQUIRED event or the conversation's
+     * last message
      * @param approved whether the assistant may take the action
+     * @return the turn's events, which end with an ERROR event when the conversation waits on no
+     * approval with the id
      */
-    decideApproval(conversationId: string, approvalId: string, approved: boolean): Promise<void>
+    decideApproval(conversationId: string, approvalId: string, approved: boolean): Observable<UseEvent>
 
     /**
      * @return what the calling user asked the assistant to remember, the oldest first
@@ -120,8 +124,8 @@ export abstract class AbstractUseConversationService implements IUseConversation
         return this.serviceProxy.invokeStream('followRunningTurn', [conversationId])
     }
 
-    public decideApproval(conversationId: string, approvalId: string, approved: boolean): Promise<void> {
-        return this.serviceProxy.invoke('decideApproval', [conversationId, approvalId, approved])
+    public decideApproval(conversationId: string, approvalId: string, approved: boolean): Observable<UseEvent> {
+        return this.serviceProxy.invokeStream('decideApproval', [conversationId, approvalId, approved])
     }
 
     public findPreferences(): Promise<UsePreference[]> {

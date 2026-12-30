@@ -7,6 +7,10 @@ export interface UseApproval {
      * Names the approval in the user's decision.
      */
     id: string
+    /**
+     * The name of the tool the action calls.
+     */
+    tool: string
 
     /**
      * The display title of the action, such as the service and function it calls.

@@ -60,7 +60,7 @@ variable "private_network" {
 }
 
 variable "private_cidr" {
-  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, Summit 42 .24, the license key server .25 and its database .26"
+  description = "Production's private network; the host takes .1, the edge .10, the ES nodes .11 to .13, the servers .20, .22 and .23, the migration .21, the second copies .28 and .29, the license key server .25 and its database .26"
   type        = string
   default     = "10.10.0.0/24"
 }
@@ -132,12 +132,6 @@ variable "kinotic_version" {
   default     = "5.0.0-SNAPSHOT"
 }
 
-variable "summit42_version" {
-  description = "Tag of Summit 42's image, which production runs (the dev-server Azure root's settings)"
-  type        = string
-  default     = "0.1.0-SNAPSHOT"
-}
-
 variable "elasticsearch_version" {
   type    = string
   default = "9.6.0"
@@ -145,23 +139,36 @@ variable "elasticsearch_version" {
 
 variable "loki_version" {
   type    = string
-  default = "3.4.2"
+  default = "3.7.11"
 }
 
 variable "tempo_version" {
   type    = string
-  default = "2.6.1"
+  default = "2.10.11"
 }
 
 variable "mimir_version" {
   type    = string
-  default = "2.14.3"
+  default = "2.17.12"
 }
 
 variable "license_server_version" {
   description = "The license key server's image tag on Docker Hub: main follows the license-key-server repository's default branch"
   type        = string
   default     = "main"
+}
+
+variable "monitoring" {
+  description = "Grafana's LAN address in CIDR notation, which turns the monitoring on, or null to run none (monitoring.tf)"
+  type = object({
+    grafana_ip = string
+  })
+  default = null
+}
+
+variable "grafana_version" {
+  type    = string
+  default = "13.4.1"
 }
 
 variable "gitea_version" {
@@ -201,10 +208,16 @@ variable "es_cores" {
   default = 2
 }
 
-variable "es_memory_mb" {
-  description = "Per node; half of it is heap"
+variable "es_heap_mb" {
+  description = "Java heap per node"
   type        = number
-  default     = 4096
+  default     = 2048
+}
+
+variable "es_memory_mb" {
+  description = "Per node: the heap, plus the memory Elasticsearch uses outside it and the page cache its indices are read through"
+  type        = number
+  default     = 6144
 }
 
 variable "azure_state_path" {

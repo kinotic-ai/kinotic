@@ -111,11 +111,6 @@ dependencyManagement {
 
         dependency "commons-io:commons-io:${commonsIoVersion}"
 
-        // JWT and OIDC dependencies
-        dependency "io.jsonwebtoken:jjwt-api:${jsonwebtokenVersion}"
-        dependency "io.jsonwebtoken:jjwt-impl:${jsonwebtokenVersion}"
-        dependency "io.jsonwebtoken:jjwt-jackson:${jsonwebtokenVersion}"
-
         dependency "io.vertx:vertx-auth-common:${vertxVersion}"
         dependency "io.vertx:vertx-auth-jwt:${vertxVersion}"
         dependency "io.vertx:vertx-auth-oauth2:${vertxVersion}"

@@ -1,5 +1,6 @@
 package org.kinotic.domain.api.config;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.Getter;
 import lombok.Setter;
@@ -25,5 +26,11 @@ public class UseProperties {
      */
     @Positive
     private Integer applicationDailyMessageLimit;
+
+    /**
+     * What the installation spends on Kin building applications in the portal.
+     */
+    @Valid
+    private UseBuildProperties build = new UseBuildProperties();
 
 }

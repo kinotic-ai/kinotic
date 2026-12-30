@@ -1,6 +1,5 @@
 package org.kinotic.test.tests.system;
 
-import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.Test;
 import org.kinotic.domain.api.model.license.EnterpriseFeature;
 import org.kinotic.domain.api.model.license.License;
@@ -45,7 +44,7 @@ public class LicenseServiceTests extends KinoticTestBase {
     public void aKeyMindsIgnitedDidNotSignIsRefused() throws Exception {
         License before = await(licenseService.install(EVALUATION_KEY));
         ExecutionException refused = assertThrows(ExecutionException.class, () -> await(licenseService.install("not-a-license-key")));
-        assertInstanceOf(JwtException.class, refused.getCause());
+        assertInstanceOf(IllegalArgumentException.class, refused.getCause());
         assertEquals(before.getLicensee(), await(licenseService.findCurrent()).getLicensee());
     }
 

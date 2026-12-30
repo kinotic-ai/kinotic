@@ -1,0 +1,22 @@
+{{ coll.Dict
+  "type" "message"
+  "summary" (tmpl.Exec "default.title" .)
+  "attachments" (coll.Slice (coll.Dict
+    "contentType" "application/vnd.microsoft.card.adaptive"
+    "content" (coll.Dict
+      "$schema" "http://adaptivecards.io/schemas/adaptive-card.json"
+      "type" "AdaptiveCard"
+      "version" "1.4"
+      "msTeams" (coll.Dict "width" "Full")
+      "body" (coll.Slice
+        (coll.Dict "type" "Image" "url" "https://kinotic.ai/favicon-96x96.png" "altText" "Kinotic" "width" "40px")
+        (coll.Dict "type" "TextBlock" "size" "large" "weight" "bolder" "wrap" true
+          "color" (tmpl.Inline `{{ if eq .Status "firing" }}attention{{ else }}good{{ end }}` .)
+          "text" (tmpl.Exec "default.title" .))
+        (coll.Dict "type" "TextBlock" "wrap" true "text" (tmpl.Exec "teams.default.message" .))
+        (coll.Dict "type" "ActionSet" "actions" (coll.Slice
+          (coll.Dict "type" "Action.OpenUrl" "title" "View URL" "url" (tmpl.Inline `{{ .ExternalURL }}alerting/list` .))))
+      )
+    )
+  ))
+| data.ToJSON }}

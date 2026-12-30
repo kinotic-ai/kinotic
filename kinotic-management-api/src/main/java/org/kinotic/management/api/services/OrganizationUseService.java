@@ -34,6 +34,14 @@ public interface OrganizationUseService {
     Future<UseConversation> createConversation();
 
     /**
+     * @param applicationId the id of an application of the organization
+     * @return the conversation the calling member most recently continued about the application, in which Kin
+     *         builds it; one is started when the member has none. Fails for an id that names no application of
+     *         the organization
+     */
+    Future<UseConversation> createApplicationConversationIfNotExist(String applicationId);
+
+    /**
      * @return the calling member's conversations, the most recently updated first
      */
     Future<Page<UseConversation>> findConversations(Pageable pageable);
@@ -55,9 +63,9 @@ public interface OrganizationUseService {
     /**
      * Sends the member's message and streams Kin's turn: its reply as {@link UseEventType#TEXT} chunks, interleaved
      * with what it is doing. Kin calls the functions the organization's members may call as MCP tools, as the
-     * calling member. A function that only reads runs at once; before any other, the stream carries an
-     * {@link UseEventType#APPROVAL_REQUIRED} event and the turn waits, up to ten minutes, for
-     * {@link #decideApproval}. The turn runs to its end whether or not the stream is still subscribed, and records
+     * calling member. A function that only reads runs at once; before any other, the turn ends with an
+     * {@link UseEventType#APPROVAL_REQUIRED} event, and the reply waits in the conversation for
+     * {@link #decideApproval}, however long the member takes. The turn runs to its end whether or not the stream is still subscribed, and records
      * its reply in the conversation. The stream completes when the turn is over, and ends with an
      * {@link UseEventType#ERROR} event when the turn fails or a turn of the conversation is already running.
      *
@@ -78,15 +86,19 @@ public interface OrganizationUseService {
     Flux<UseEvent> followRunningTurn(String conversationId);
 
     /**
-     * Approves or declines an action a running turn of the conversation waits on. A declined action is not taken,
-     * and Kin is told the member declined it.
+     * Approves or declines the action the conversation's last reply waits on, and streams the turn that carries the
+     * reply on as {@link #chat} streams a turn. An approved action is taken first; a declined one is not taken, and
+     * Kin is told the member declined it. A message sent in place of a decision ends the wait, and the action is
+     * not taken.
      *
      * @param conversationId the id of a conversation of the calling member
-     * @param approvalId     the id of the approval, from its {@link UseEventType#APPROVAL_REQUIRED} event
+     * @param approvalId     the id of the approval, from its {@link UseEventType#APPROVAL_REQUIRED} event or the
+     *                       conversation's last message
      * @param approved       whether Kin may take the action
-     * @return a future that fails when no running turn of the conversation waits on the approval
+     * @return the turn's events, which end with an {@link UseEventType#ERROR} event when the conversation waits on
+     * no approval with the id
      */
-    Future<Void> decideApproval(String conversationId, String approvalId, boolean approved);
+    Flux<UseEvent> decideApproval(String conversationId, String approvalId, boolean approved);
 
     /**
      * Lists what the calling member asked Kin to remember, which Kin follows in every turn.
