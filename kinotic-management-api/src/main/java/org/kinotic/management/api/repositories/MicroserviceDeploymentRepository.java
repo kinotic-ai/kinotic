@@ -3,12 +3,9 @@ package org.kinotic.management.api.repositories;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Pageable;
-import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.domain.api.model.WatchedType;
-import org.kinotic.domain.internal.api.repositories.AbstractReconcilableRepository;
 import org.kinotic.domain.internal.api.repositories.ReconcileStateRepository;
 import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
-import org.kinotic.domain.internal.api.repositories.WatchedDocument;
 import org.kinotic.domain.internal.api.repositories.WatchedIndex;
 import org.kinotic.domain.internal.api.repositories.WatchedStateRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
@@ -27,7 +24,7 @@ import java.util.Map;
  * platform keeps on a record is never written back from a read copy.
  */
 @Component
-public class MicroserviceDeploymentRepository extends AbstractReconcilableRepository<MicroserviceDeployment, DeploymentState> {
+public class MicroserviceDeploymentRepository extends AbstractDeploymentRepository<MicroserviceDeployment> {
 
     private static final WatchedIndex WATCHED = new WatchedIndex(WatchedType.MICROSERVICE_DEPLOYMENT, "kinotic_microservice_deployment");
 
@@ -39,11 +36,6 @@ public class MicroserviceDeploymentRepository extends AbstractReconcilableReposi
                                             WatchEventRepository watchEventRepository,
                                             ReconcileStateRepository reconcileStateRepository) {
         super(WATCHED, MicroserviceDeployment.class, crudServiceTemplate, watchedStateRepository, watchEventRepository, reconcileStateRepository);
-    }
-
-    @Override
-    public String scopeOf(MicroserviceDeployment record) {
-        return record.getOrganizationId();
     }
 
     /**

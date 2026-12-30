@@ -22,6 +22,7 @@ import { GitHubAppInstallationService, type IGitHubAppInstallationService } from
 import { JobMonitoringService, type IJobMonitoringService } from '@/api/services/IJobMonitoringService'
 import { AlertService, type IAlertService } from '@/api/services/IAlertService'
 import { type IOrganizationUseService, OrganizationUseService } from '@/api/services/IOrganizationUseService'
+import { BillingService, type IBillingService } from '@/api/services/IBillingService'
 
 export interface IManagementApiExtension {
     applications: IApplicationService
@@ -47,6 +48,7 @@ export interface IManagementApiExtension {
     githubAppInstallations: IGitHubAppInstallationService
     alerts: IAlertService
     organizationUse: IOrganizationUseService
+    billing: IBillingService
 }
 
 export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
@@ -75,6 +77,7 @@ export const ManagementApiPlugin: KinoticPlugin<IManagementApiExtension> = {
             githubAppInstallations: new GitHubAppInstallationService(kinotic),
             alerts: new AlertService(kinotic),
             organizationUse: new OrganizationUseService(kinotic),
+            billing: new BillingService(kinotic),
         }
     }
 }

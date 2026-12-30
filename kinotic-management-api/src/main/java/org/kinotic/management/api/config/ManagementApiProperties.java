@@ -30,6 +30,12 @@ public class ManagementApiProperties {
     private BetaLimitsProperties betaLimits = new BetaLimitsProperties();
 
     /**
+     * Billing of organizations for their use of Kinotic Cloud; off unless turned on.
+     */
+    @Valid
+    private BillingProperties billing = new BillingProperties();
+
+    /**
      * Base URL of the management server's API as a browser reaches it (no trailing slash): the base of the
      * management server's OIDC {@code redirect_uri}s, including the callback of each organization's own OIDC
      * configuration, and its OAuth issuer unless {@code kinotic.managementServer.issuerBaseUrl} is set.

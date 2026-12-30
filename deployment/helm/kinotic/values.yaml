@@ -33,6 +33,7 @@ servers:
         datasetId: ""
     # The Secret holding this server's certificate when tls.enabled
     tlsSecretName: kinotic-server-management-tls
+    stripeBilling: false
     # Mounts the system GitHub App's private key and webhook secret, which a server loading
     # management-api requires
     githubApp: true
@@ -74,6 +75,9 @@ servers:
     # Mounts the Meta access token with which this server's meta-ad-lookup job reads the names of the ads that
     # brought founders; requires the Key Vault secret named by systemSecrets.objects.metaAdsAccessToken to exist
     metaAds: false
+    # Mounts the Stripe secret key and webhook secret while kinotic.managementApi.billing.enabled: this
+    # server holds the Stripe integration organizations are billed through
+    stripeBilling: true
     service:
       type: ClusterIP
     resources: {}
@@ -90,6 +94,7 @@ servers:
     turnstile: false
     githubApp: false
     cloudflareDns: false
+    stripeBilling: false
     service:
       type: ClusterIP
     resources: {}
@@ -177,6 +182,12 @@ kinotic:
     # Tempo and Mimir HTTP APIs backing the TelemetryService
     tempoUrl: "http://tempo.observability.svc:3100"
     mimirUrl: "http://mimir.observability.svc:9009"
+    # kinotic.managementApi.billing.*: billing organizations through Minds Ignited's Stripe account, which
+    # only Kinotic Cloud turns on; its Stripe secrets are mounted on a server with stripeBilling set
+    billing:
+      enabled: false
+      # days of free trial a new organization starts on
+      trialDays: 30
   elastic:
     connections:
       - host: "kinotic-es-es-http.elastic.svc"
@@ -239,6 +250,10 @@ systemSecrets:
     # of ads from Meta with it. Not created by Terraform; add it to the vault by hand (az keyvault secret set)
     # before setting metaAds
     metaAdsAccessToken: kinotic-meta-ads-access-token
+    # kinotic.managementApi.billing.stripeSecretKey and stripeWebhookSecret, on a server with stripeBilling
+    # set while kinotic.managementApi.billing.enabled
+    stripeSecretKey: kinotic-stripe-secret-key
+    stripeWebhookSecret: kinotic-stripe-webhook-secret
 
 # OIDC client secrets are now resolved at runtime by SecretReferenceResolver — Azure Key
 # Vault in production (kinotic.domain.secretStorage.azure.vaultUrl) or KINOTIC_AKV_<sanitizedName>

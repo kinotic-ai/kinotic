@@ -60,6 +60,14 @@ public class AzureSiteStorageService implements SiteStorageService {
         return issue(hostname, ttl, new PathSasPermission().setListPermission(true).setDeletePermission(true));
     }
 
+    @Override
+    public Future<String> issueIndexUrl(String hostname, Duration ttl) {
+        return issue(hostname, ttl, new PathSasPermission().setReadPermission(true)
+                                                           .setCreatePermission(true)
+                                                           .setWritePermission(true)
+                                                           .setDeletePermission(true));
+    }
+
     private Future<String> issue(String directory, Duration ttl, PathSasPermission permission) {
         Validate.notBlank(directory, "directory cannot be blank");
         Validate.notNull(ttl, "ttl is required");

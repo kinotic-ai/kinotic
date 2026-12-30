@@ -12,6 +12,7 @@ import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.model.alert.MicroserviceFailingAlert;
@@ -33,11 +34,13 @@ import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.exceptions.PlacementRefusedException;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
+import org.kinotic.system.internal.api.services.billing.MicroserviceBilling;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -87,6 +90,9 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private final ProjectDeployIdentityService projectDeployIdentityService;
     private final ProjectWorkloadFactory projectWorkloadFactory;
     private final ParticipantIdentityService participantIdentityService;
+    private final OrganizationService organizationService;
+    // present where Kinotic Cloud bills organizations
+    private final Optional<MicroserviceBilling> microserviceBilling;
     private final AlertRepository alertRepository;
 
     @Override
@@ -102,8 +108,35 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
         if (state.getDeletionRequested() != null) {
             ret = finalizeRemoval(current);
         } else if (desired == null) {
-            ret = Future.succeededFuture(Requeue.NONE);
-        } else if (desired.phase() == DeploymentStatusType.ORPHANED) {
+            ret = bill(current).map(Requeue.NONE);
+        } else {
+            ret = bill(current)
+                    .compose(v -> organizationService.findById(current.getOrganizationId()))
+                    .compose(organization -> organization != null && organization.getDeactivated() != null
+                            ? suspend(current)
+                            : reconcileIntent(current, desired));
+        }
+        return ret;
+    }
+
+    // a deployment is billed from its own state each time it is reconciled, so billing that fails is caught up the next time
+    private Future<Void> bill(MicroserviceDeployment current) {
+        return microserviceBilling.map(billing -> billing.track(current).recover(error -> {
+                                      log.warn("Could not bring the billing of microservice {} of project {} up to date",
+                                               current.getName(), current.getProjectId(), error);
+                                      return Future.<Void>succeededFuture();
+                                  }))
+                                  .orElseGet(Future::succeededFuture);
+    }
+
+    // a failure fails the removal, so the record is kept and the removal retried until its runs are ended
+    private Future<Void> endBilling(MicroserviceDeployment current) {
+        return microserviceBilling.map(billing -> billing.untrack(current)).orElseGet(Future::succeededFuture);
+    }
+
+    private Future<Requeue> reconcileIntent(MicroserviceDeployment current, DeploymentState desired) {
+        Future<Requeue> ret;
+        if (desired.phase() == DeploymentStatusType.ORPHANED) {
             // a release that kept the microservices a commit dropped wrote this intent
             ret = microserviceDeploymentRepository.requestDeletion(current.getId(), "dropped by commit " + desired.commitSha())
                                                   .map(Requeue.NONE);
@@ -113,6 +146,18 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                         .compose(found -> ensureRunning(current, desired, found.resultAt(0), found.resultAt(1)));
         }
         return ret;
+    }
+
+    // a deactivated organization's VM is stopped, and a stop that fails is retried before the deployment is reported
+    // suspended; reactivating the organization renews the intent, which deploys it again
+    private Future<Requeue> suspend(MicroserviceDeployment current) {
+        return stopWorkloadOf(current)
+                .compose(v -> microserviceDeploymentRepository.reportObserved(current.getId(),
+                                                                              new DeploymentState(DeploymentStatusType.SUSPENDED,
+                                                                                                  DeploymentState.commitOf(current.getState().getObserved())),
+                                                                              current.getState().getGeneration(),
+                                                                              "organization deactivated"))
+                .map(Requeue.NONE);
     }
 
     private Future<Workload> workloadOf(MicroserviceDeployment deployment) {
@@ -429,10 +474,18 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 .compose(workload -> workload != null ? endRun(current, workload) : Future.succeededFuture())
                 // the run of a node that did not answer is still open and keeps its record and logs
                 .compose(v -> workloadRemovalService.deleteEndedMadeBy(parentOf(current)))
+                .compose(v -> endBilling(current))
                 .compose(v -> removeMachine(current))
                 .compose(v -> clearFailing(current))
                 .compose(v -> microserviceDeploymentRepository.deleteByIdSync(current.getId()))
                 .map(Requeue.NONE);
+    }
+
+    private Future<Void> stopWorkloadOf(MicroserviceDeployment current) {
+        return workloadOf(current)
+                .compose(workload -> workload != null
+                        ? workloadOrchestrationService.stopWorkload(workload.getId())
+                        : Future.succeededFuture());
     }
 
     // A node refuses to stop a VM it has lost or one that will not shut down, and destroying either

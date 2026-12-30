@@ -44,7 +44,8 @@ the properties Spring imports from the directory as a config tree, each file nam
 property it sets. The GitHub App's secrets go only to a server with githubApp set, the Turnstile
 site's secret only to one with turnstile set, the Meta Conversions API access token only to one with
 metaConversions set, the HubSpot access token only to one with hubSpot set, the Meta ads access token
-only to one with metaAds set.
+only to one with metaAds set, and the Stripe secrets only to one with stripeBilling set while billing is
+enabled.
 Takes (dict "name" <server key> "server" <server values> "root" $).
 */}}
 {{- define "kinotic.systemSecretFiles" -}}
@@ -78,6 +79,12 @@ Takes (dict "name" <server key> "server" <server values> "root" $).
 {{- if .server.metaAds }}
 - object: {{ $objects.metaAdsAccessToken }}
   path: kinotic.systemApi.metaAds.accessToken
+{{- end }}
+{{- if and .server.stripeBilling .root.Values.kinotic.managementApi.billing.enabled }}
+- object: {{ $objects.stripeSecretKey }}
+  path: kinotic.managementApi.billing.stripeSecretKey
+- object: {{ $objects.stripeWebhookSecret }}
+  path: kinotic.managementApi.billing.stripeWebhookSecret
 {{- end }}
 {{- end -}}
 
@@ -150,6 +157,10 @@ KINOTIC_MANAGEMENTAPI_APIBASEURL: "{{ $root.Values.kinotic.managementApi.apiBase
 KINOTIC_MANAGEMENTAPI_LOKIURL: "{{ $root.Values.kinotic.managementApi.lokiUrl }}"
 KINOTIC_MANAGEMENTAPI_TEMPOURL: "{{ $root.Values.kinotic.managementApi.tempoUrl }}"
 KINOTIC_MANAGEMENTAPI_MIMIRURL: "{{ $root.Values.kinotic.managementApi.mimirUrl }}"
+
+# ── Billing (Kinotic Cloud only) ──────────────────────────
+KINOTIC_MANAGEMENTAPI_BILLING_ENABLED: "{{ $root.Values.kinotic.managementApi.billing.enabled }}"
+KINOTIC_MANAGEMENTAPI_BILLING_TRIALDAYS: "{{ $root.Values.kinotic.managementApi.billing.trialDays }}"
 # The agent's service name, and the service_name label Alloy gives this server's logs from the
 # pods' app label
 OTEL_SERVICE_NAME: "{{ .name }}"
