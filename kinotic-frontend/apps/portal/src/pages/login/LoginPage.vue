@@ -111,7 +111,7 @@ import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { useTurnstile } from '@/composables/useTurnstile'
-import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath, organizationSlug, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
+import { loadOrganizationChoices, type OrganizationChoice, organizationLoginPath, organizationNamed, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
 import { emailNotVerifiedMessage, providerDisplayName } from '@kinotic-ai/frontend-common'
 
 const debug = createDebug('login')
@@ -268,16 +268,17 @@ async function loadProviders() {
 }
 
 function continueToOrganization() {
-  const slug = organizationSlug(organization.value)
-  if (!slug) {
+  const named = organizationNamed(organization.value)
+  if (!named) {
     displayError('Enter your organization.')
     return
   }
-  continueTo(slug)
+  continueTo(named)
 }
 
-function continueTo(organizationId: string) {
-  router.push({ path: organizationLoginPath(organizationId), query: route.query })
+// the organization's page resolves a name in its path to the organization's id
+function continueTo(organization: string) {
+  router.push({ path: organizationLoginPath(organization), query: route.query })
 }
 
 async function findOrganizations() {

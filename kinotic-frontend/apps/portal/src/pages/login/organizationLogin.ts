@@ -64,10 +64,28 @@ export function organizationLoginPath(organizationId: string): string {
     return '/login/' + encodeURIComponent(organizationId)
 }
 
-/** An organization offered to the page, as `GET /api/auth/org/login/choices` lists it. */
+/**
+ * An organization by its id and name, as `GET /api/auth/org/login/choices` lists those offered to the page and
+ * `GET /api/auth/org/login/:organization` answers.
+ */
 export interface OrganizationChoice {
     id: string
     name: string
+}
+
+/**
+ * The organization a person names by its id or by its name, as they typed it: "acme corp" finds the organization
+ * "Acme Corp". Null when no organization is so named.
+ */
+export async function findOrganization(named: string): Promise<OrganizationChoice | null> {
+    const res = await fetch(apiUrl(`/api/auth/org/login/${encodeURIComponent(named)}`), { credentials: 'same-origin' })
+    let ret: OrganizationChoice | null = null
+    if (res.ok) {
+        ret = await res.json()
+    } else if (res.status !== 404) {
+        throw new Error(`The organization could not be found (${res.status})`)
+    }
+    return ret
 }
 
 /**
@@ -95,11 +113,11 @@ export async function loadOrganizationChoices(): Promise<OrganizationChoice[] | 
 }
 
 /**
- * The organization id named by what a person typed: the id itself, the organization's host
- * (`acme.kinotic.io`), whose first label is the id, or one of its sites' URLs
- * (`orders--web.acme.kinotic.io`), whose second label is. Empty when nothing was typed.
+ * How what a person typed names an organization, for {@link findOrganization}: an organization's host
+ * (`acme.kinotic.io`) names it by its first label, its id, and one of its sites' URLs (`orders--web.acme.kinotic.io`)
+ * by its second; anything else is the organization's id or name as typed. Empty when nothing was typed.
  */
-export function organizationSlug(typed: string): string {
+export function organizationNamed(typed: string): string {
     let ret = typed.trim().toLowerCase()
     ret = ret.replace(/^[a-z]+:\/\//, '')
     const labels = (ret.split('/')[0] ?? '').split('.')

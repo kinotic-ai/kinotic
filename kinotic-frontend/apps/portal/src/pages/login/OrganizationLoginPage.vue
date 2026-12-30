@@ -3,14 +3,14 @@
     <div class="login-form">
       <div class="login-organization">
         <span class="login-organization__label">Signing in to</span>
-        <span class="login-organization__name">{{ organizationId }}</span>
+        <span class="login-organization__name">{{ organizationName }}</span>
         <a href="#" class="login-link login-organization__switch" @click.prevent="switchOrganization">
           Not your organization?
         </a>
       </div>
 
       <template v-if="unknown">
-        <p class="login-unknown">We can't find an organization called <strong>{{ organizationId }}</strong>.</p>
+        <p class="login-unknown">We can't find an organization called <strong>{{ organizationName }}</strong>.</p>
       </template>
       <template v-else>
         <div v-if="oidcProviders.length > 0" class="login-providers">
@@ -69,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Password from 'primevue/password'
@@ -84,7 +84,7 @@ import { createDebug } from '@kinotic-ai/frontend-common'
 import { apiUrl, postCredentials } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
-import { forgetOrganization, type LoginProvider, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
+import { findOrganization, forgetOrganization, type LoginProvider, organizationLoginPath, rememberedOrganization, UNKNOWN_ORGANIZATION_STATE } from '@/pages/login/organizationLogin'
 
 const debug = createDebug('login')
 
@@ -96,6 +96,7 @@ const email = ref<string>('')
 const password = ref<string>('')
 const loading = ref<boolean>(false)
 const unknown = ref<boolean>(false)
+const organizationName = ref<string>(props.organizationId)
 const providers = ref<LoginProvider[]>([])
 const passwordSignIn = computed(() => providers.value.some(provider => provider.type === 'PASSWORD'))
 const oidcProviders = computed(() => providers.value.filter(provider => provider.type === 'OIDC'))
@@ -109,9 +110,8 @@ const userState: IUserState = KinoticStates.getUserState()
 const route = useRoute()
 const router = useRouter()
 
-onMounted(() => {
-  void loadProviders()
-})
+// the router reuses this page when a name in its path is replaced by the organization's id
+watch(() => props.organizationId, () => void loadProviders(), { immediate: true })
 
 /**
  * The gateway endpoint that starts a sign-in through one of the organization's configurations,
@@ -126,19 +126,25 @@ function startUrl(configurationId: string): string {
 }
 
 async function loadProviders() {
+  organizationName.value = props.organizationId
+  unknown.value = false
+  providers.value = []
   try {
+    // the path names the organization by its id, or by its name as a person typed it
+    const organization = await findOrganization(props.organizationId)
+    if (organization === null) {
+      await unknownOrganization()
+      return
+    }
+    organizationName.value = organization.name
+    if (organization.id !== props.organizationId) {
+      await router.replace({ path: organizationLoginPath(organization.id), query: route.query })
+      return
+    }
     const res = await fetch(apiUrl(`/api/auth/org/login/${encodeURIComponent(props.organizationId)}/providers`),
                             { credentials: 'same-origin' })
     if (res.status === 404) {
-      if (props.organizationId === rememberedOrganization()) {
-        // a remembered organization that no longer exists would pull every visit to /login back
-        // here, so it is forgotten and the landing page told, through the history state, what was
-        // remembered; the page stays put for a typed organization, which answers a typo in place
-        forgetOrganization()
-        await router.replace({ path: '/login', query: route.query, state: { [UNKNOWN_ORGANIZATION_STATE]: props.organizationId } })
-      } else {
-        unknown.value = true
-      }
+      await unknownOrganization()
     } else if (!res.ok) {
       debug('Provider list returned %d', res.status)
       displayError(PROVIDERS_UNAVAILABLE)
@@ -154,6 +160,18 @@ async function loadProviders() {
   } catch (err) {
     debug('Failed to load providers: %O', err)
     displayError(PROVIDERS_UNAVAILABLE)
+  }
+}
+
+async function unknownOrganization() {
+  if (props.organizationId === rememberedOrganization()) {
+    // a remembered organization that no longer exists would pull every visit to /login back
+    // here, so it is forgotten and the landing page told, through the history state, what was
+    // remembered; the page stays put for a typed organization, which answers a typo in place
+    forgetOrganization()
+    await router.replace({ path: '/login', query: route.query, state: { [UNKNOWN_ORGANIZATION_STATE]: props.organizationId } })
+  } else {
+    unknown.value = true
   }
 }
 
