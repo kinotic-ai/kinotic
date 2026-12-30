@@ -39,9 +39,9 @@ export class KinoticProjectConfig {
      * over where repository classes are generated.
      *
      * When a plain string is provided, the {@link generatedPath} will be used as the repository output path.
-     * A project with no entities leaves it out.
+     * Empty for a project with no entities.
      */
-    public entitiesPaths?: (string | EntitiesPathConfig)[]
+    public entitiesPaths!: (string | EntitiesPathConfig)[]
 
     /**
      * The paths to search for classes decorated with @Publish, the services the project serves. `kinotic sync`

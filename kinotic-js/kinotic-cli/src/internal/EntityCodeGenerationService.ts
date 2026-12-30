@@ -60,11 +60,9 @@ export class EntityCodeGenerationService {
                                      entityProcessor?: GeneratedEntityProcessor,
                                      force: boolean = false){
 
-        // recording a generation for a project with no entities would leave the ones of a path configured later unchanged
-        // since that generation, and so never generated
-        if (!projectConfig.entitiesPaths || projectConfig.entitiesPaths.length === 0) {
-            this.logger.logVerbose('No entitiesPaths configured, so no entities are generated', verbose)
-            return
+        if (!projectConfig.entitiesPaths) {
+            throw new Error('entitiesPaths is not set in kinotic.config.ts. Set it to the directories holding your entities, '
+                + 'or to [] if the project has none.')
         }
 
         const changeDetector = new GitChangeDetector(this.logger)
