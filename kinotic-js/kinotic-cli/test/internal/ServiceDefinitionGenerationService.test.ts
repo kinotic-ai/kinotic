@@ -227,6 +227,10 @@ describe('ServiceDefinitionGenerationService', () => {
         fs.rmSync(projectDir, {recursive: true, force: true})
     })
 
+    function checkAuthz(requireAuthz: boolean): void {
+        new ServiceDefinitionGenerationService(projectConfig.applicationId, new ConsoleLogger(), requireAuthz).checkAuthz(projectConfig)
+    }
+
     function generate(warned: string[] = [], requireAuthz = false): Promise<ServiceDefinition[]> {
         const logger = new ConsoleLogger()
         logger.warn = (input: string | Error) => {
@@ -351,6 +355,30 @@ export class GreetingService {
 
         expect(await generate()).to.deep.equal([])
         expect(fs.existsSync(path.join(projectDir, 'src/generated'))).to.equal(false)
+    })
+
+    it('refuses a project publishing a service without setting services paths when authorization is required', () => {
+        projectConfig.servicesPaths = undefined
+
+        expect(() => checkAuthz(true)).to.throw('servicesPaths is not set')
+                                      .with.property('message').that.contains(path.join('src', 'services', 'ReportService.ts'))
+        expect(() => checkAuthz(false)).to.not.throw()
+    })
+
+    it('takes empty services paths as a project serving none when authorization is required', async () => {
+        projectConfig.servicesPaths = []
+
+        expect(() => checkAuthz(true)).to.not.throw()
+        await generate([], true)
+        expect(fs.existsSync(path.join(projectDir, 'src/generated'))).to.equal(false)
+    })
+
+    it('accepts a project publishing no service and configuring no services paths when authorization is required', () => {
+        fs.rmSync(path.join(projectDir, 'src/services'), {recursive: true})
+        projectConfig.servicesPaths = undefined
+
+        // the packages under node_modules publish services of their own, which are not the project's
+        expect(() => checkAuthz(true)).to.not.throw()
     })
 
     it('converts the generic, mapped, intersected and union types a service carries', async () => {
