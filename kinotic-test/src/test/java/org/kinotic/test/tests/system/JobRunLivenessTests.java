@@ -1,5 +1,7 @@
 package org.kinotic.test.tests.system;
 
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
+import co.elastic.clients.elasticsearch._types.Time;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.crud.Pageable;
@@ -8,6 +10,7 @@ import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +21,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,23 +32,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The end of a run on a departed server node, written the way JobRunLivenessWatcher writes it,
  * against the run's record in Elasticsearch: a run still executing is ended FAILED with the
  * condition, a run that finished between the watcher's search and its write keeps its outcome, and
- * an outcome reported for a run already ended is declined.
+ * an outcome reported for a run already ended is declined. A run's outcome makes its task records
+ * visible to search.
  */
 @SpringBootTest
 public class JobRunLivenessTests extends KinoticTestBase {
 
     private static final String DEPARTED_NODE_ID = "departed-node";
 
+    private static final String TASK_INDEX = "kinotic_task_record";
+
     @Autowired
     private JobRunRepository jobRuns;
+
+    @Autowired
+    private ElasticsearchAsyncClient elasticsearch;
 
     private final List<String> created = new ArrayList<>();
 
     @AfterEach
     public void removeRuns() throws Exception {
-        for (String id : created) {
-            await(jobRuns.deleteByIdSync(id));
-        }
+        await(jobRuns.deleteRuns(created));
         created.clear();
     }
 
@@ -99,6 +107,41 @@ public class JobRunLivenessTests extends KinoticTestBase {
         assertEquals(ExecutionStatus.FAILED, stored.getStatus());
         assertEquals(left.message(), stored.getError());
         assertTrue(StatusConditions.has(stored.getState().getConditions(), StatusConditionType.SERVER_NODE_LEFT));
+    }
+
+    @Test
+    public void taskRecordsOfAnEndedRunAreFoundAsTheyEnded() throws Exception {
+        JobRun run = executing();
+        TaskRecord task = new TaskRecord().setId(run.getId() + ":0")
+                                          .setJobRunId(run.getId())
+                                          .setTaskPath("0")
+                                          .setStatus(ExecutionStatus.RUNNING);
+        await(jobRuns.saveTask(task));
+        Time interval = taskRefreshInterval();
+        // without the index's own refresh, a search finds only what the outcome made visible
+        setTaskRefreshInterval(Time.of(t -> t.time("-1")));
+        try {
+            await(jobRuns.saveTask(task.setStatus(ExecutionStatus.COMPLETED)));
+            assertTrue(await(jobRuns.recordOutcome(run.getId(), ExecutionStatus.COMPLETED, null, new Date(), "test")));
+
+            assertEquals(List.of(ExecutionStatus.COMPLETED),
+                         await(jobRuns.findTasks(run.getId())).stream().map(TaskRecord::getStatus).toList());
+        } finally {
+            setTaskRefreshInterval(interval);
+        }
+    }
+
+    private Time taskRefreshInterval() throws Exception {
+        return elasticsearch.indices()
+                            .getSettings(r -> r.index(TASK_INDEX))
+                            .get(30, TimeUnit.SECONDS)
+                            .get(TASK_INDEX).settings().index().refreshInterval();
+    }
+
+    private void setTaskRefreshInterval(Time interval) throws Exception {
+        elasticsearch.indices()
+                     .putSettings(r -> r.index(TASK_INDEX).settings(s -> s.refreshInterval(interval)))
+                     .get(30, TimeUnit.SECONDS);
     }
 
     /** A run as a job's start records it, executing on a node that is not a member, and visible to search. */

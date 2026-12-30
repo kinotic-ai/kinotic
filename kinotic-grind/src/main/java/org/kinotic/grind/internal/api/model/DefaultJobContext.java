@@ -4,7 +4,6 @@ import org.kinotic.grind.api.model.JobContext;
 import org.kinotic.grind.api.model.TaskReporter;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.annotation.AutowiredAnnotationBeanPostProcessor;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.beans.factory.support.MergedBeanDefinitionPostProcessor;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -20,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * A {@link JobContext} backed by a {@link DefaultListableBeanFactory} chained to its parent
+ * A {@link JobContext} backed by a {@link ScopeBeanFactory} chained to its parent
  * scope's factory, so bean lookups traverse the scope hierarchy down to the application's own
  * beans and configuration.
  */
@@ -36,7 +35,7 @@ public class DefaultJobContext implements JobContext {
     private final DefaultJobContext owner;
     // Non-null only on the root scope, so property lookups end at the application configuration
     private final Environment fallbackEnvironment;
-    private final DefaultListableBeanFactory beanFactory;
+    private final ScopeBeanFactory beanFactory;
     private final Map<String, Object> properties = new ConcurrentHashMap<>();
     // Instances that received lifecycle initialization, so destroy() can invoke @PreDestroy on them
     private final List<Object> managedInstances = new CopyOnWriteArrayList<>();
@@ -62,7 +61,7 @@ public class DefaultJobContext implements JobContext {
         this.parent = parent;
         this.owner = owner != null ? owner : this;
         this.fallbackEnvironment = fallbackEnvironment;
-        this.beanFactory = new DefaultListableBeanFactory(parentBeanFactory);
+        this.beanFactory = new ScopeBeanFactory(parentBeanFactory);
 
         // The subset of AnnotationConfigApplicationContext machinery injection actually needs:
         // @Autowired fields, @Value resolution, and @PostConstruct/@PreDestroy callbacks
@@ -138,7 +137,7 @@ public class DefaultJobContext implements JobContext {
 
     @Override
     public void storeBean(String name, Object bean) {
-        owner.beanFactory.registerSingleton(name, bean);
+        owner.beanFactory.storeSingleton(name, bean);
     }
 
     /**

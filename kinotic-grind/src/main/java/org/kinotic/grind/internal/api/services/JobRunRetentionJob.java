@@ -42,6 +42,8 @@ public class JobRunRetentionJob {
                             .name("job-run-retention-sweep")
                             .version("1")
                             .every(Duration.ofDays(1))
+                            // a sweep that hangs would otherwise have every later one refused
+                            .timeout(Duration.ofHours(1))
                             .task(Tasks.fromCallable("Delete expired job runs", this::sweep));
     }
 

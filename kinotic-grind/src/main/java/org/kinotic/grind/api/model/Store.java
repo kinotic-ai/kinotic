@@ -21,7 +21,7 @@ public class Store {
 
     /**
      * The name the result is stored under in the job scope, or null to derive one from the
-     * value.
+     * value's type.
      */
     private final String name;
 
@@ -55,8 +55,9 @@ public class Store {
     }
 
     /**
-     * Stores the result in the job scope under a name derived from the value. On resume the
-     * task re-executes to regenerate it, so it must be safe to re-run.
+     * Stores the result in the job scope under a name derived from the value's type, in place
+     * of an earlier result of that type stored the same way. On resume the task re-executes to
+     * regenerate it, so it must be safe to re-run.
      * @return the store
      */
     public static Store result() {
@@ -74,10 +75,10 @@ public class Store {
     }
 
     /**
-     * Stores the result as durable state under a name derived from the value: the value is
-     * serialized into the run's {@code TaskRecord}, and on resume it is replayed from the
-     * record instead of executing the task again. See {@link StoreType#STATE} for what values
-     * qualify.
+     * Stores the result as durable state under a name derived from the value's type, as
+     * {@link #result()} does: the value is serialized into the run's {@code TaskRecord}, and on
+     * resume it is replayed from the record instead of executing the task again. See
+     * {@link StoreType#STATE} for what values qualify.
      * @return the store
      */
     public static Store state() {

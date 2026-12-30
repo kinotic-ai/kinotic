@@ -15,6 +15,7 @@ import io.vertx.core.Vertx;
 import io.vertx.core.internal.ContextInternal;
 import lombok.SneakyThrows;
 import org.apache.commons.lang3.Validate;
+import org.apache.commons.lang3.time.DurationFormatUtils;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobScope;
@@ -27,7 +28,6 @@ import org.kinotic.grind.api.model.StoreType;
 import org.kinotic.grind.api.model.Task;
 import org.reactivestreams.Publisher;
 import org.springframework.context.ConfigurableApplicationContext;
-import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.JsonNode;
 
@@ -35,10 +35,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -100,7 +102,6 @@ public class JobInterpreter {
             List<TaskRecord> staticTree = new ArrayList<>();
             collectRecords("", new DefinitionNode(0, rootDefinition), staticTree);
             notifyTasksDiscovered("0", staticTree, false);
-            seedInputs(rootScope);
             executeDefinition("0", rootScope, rootDefinition);
             notifyRunCompleted();
         } catch (RunCancelledException e) {
@@ -112,21 +113,18 @@ public class JobInterpreter {
         }
     }
 
-    private void seedInputs(DefaultJobContext rootScope) {
-        for (Object input : rootDefinition.getInputs()) {
-            ScopeWriter.store(rootScope, StoreType.RESULT, null, input);
-        }
-    }
-
     private void executeDefinition(String path, DefaultJobContext parentScope, DefaultJobDefinition definition) {
         notifyTaskStarted(path, definition.getDescription(), null);
         boolean destroyOnExit = definition.getScope() == JobScope.CHILD;
         DefaultJobContext scope = destroyOnExit ? parentScope.createChild() : parentScope;
         try {
-            if (definition.isParallel()) {
-                executeChildrenParallel(path, scope, definition.getTasks());
+            for (Object input : definition.getInputs()) {
+                ScopeWriter.store(scope, StoreType.RESULT, null, input);
+            }
+            if (definition.getTimeout() != null) {
+                executeChildrenWithinTimeout(path, scope, definition);
             } else {
-                executeChildrenInTurn(path, scope, definition);
+                executeChildren(path, scope, definition);
             }
             notifyTaskCompleted(path, Store.none(), null, null, null, null);
         } catch (Throwable t) {
@@ -135,6 +133,52 @@ public class JobInterpreter {
             if (destroyOnExit) {
                 scope.destroy();
             }
+        }
+    }
+
+    private void executeChildren(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
+        if (definition.isParallel()) {
+            executeChildrenParallel(path, scope, definition.getTasks());
+        } else {
+            executeChildrenInTurn(path, scope, definition);
+        }
+    }
+
+    /**
+     * Executes the children on a run thread of their own, which is cancelled when the definition's
+     * time limit passes. The tasks in flight are then recorded CANCELLED once the run terminates,
+     * and the definition carries the failure.
+     */
+    private void executeChildrenWithinTimeout(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
+        // A run thread stays cancelled once it is, so what executes after a timeout, the tasks of a
+        // parent continuing on failure, needs another
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        RunThread thread = runThreads.start("grind-" + runId + "-" + path, () -> {
+            try {
+                executeChildren(path, scope, definition);
+            } catch (Throwable t) {
+                error.set(t);
+            }
+        });
+        boolean timedOut = false;
+        try {
+            timedOut = !thread.join(definition.getTimeout());
+        } catch (InterruptedException e) {
+            // the run itself was cancelled, which joinAll reports; the status is what it reads that from
+            Thread.currentThread().interrupt();
+        }
+        if (timedOut) {
+            thread.interrupt();
+        }
+        joinAll(List.of(thread));
+
+        Throwable failure = error.get();
+        if (timedOut && failure instanceof RunCancelledException) {
+            failure = new TimeoutException("\"" + definition.getDescription() + "\" did not finish within "
+                    + DurationFormatUtils.formatDurationWords(definition.getTimeout().toMillis(), true, true));
+        }
+        if (failure != null) {
+            rethrow(failure);
         }
     }
 
@@ -435,12 +479,12 @@ public class JobInterpreter {
     }
 
     private Object awaitPublisher(Publisher<?> publisher) {
+        CompletableFuture<?> last = Flux.from(publisher).takeLast(1).next().toFuture();
         try {
-            return Flux.from(publisher).blockLast();
-        } catch (RuntimeException e) {
-            if (Exceptions.unwrap(e) instanceof InterruptedException) {
-                throw new RunCancelledException();
-            }
+            return awaitStage(last);
+        } catch (RunCancelledException e) {
+            // cancels the subscription, so the publisher stops emitting
+            last.cancel(true);
             throw e;
         }
     }

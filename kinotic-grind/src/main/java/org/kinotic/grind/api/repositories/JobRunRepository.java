@@ -3,6 +3,7 @@ package org.kinotic.grind.api.repositories;
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Page;
@@ -37,6 +38,7 @@ import java.util.Set;
  * Runs live in the {@code kinotic_job_run} index this repository owns, their task records in
  * the {@link TaskRecordRepository}'s.
  */
+@Slf4j
 @Component
 public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
 
@@ -120,7 +122,8 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
     /**
      * Records the terminal status of a run still executing, its error and when it finished, and
      * enters the change in the ledger, leaving every other field as it is. A run already ended keeps
-     * the end it has. Visible to search on completion.
+     * the end it has. Visible to search on completion, and the task records saved before the call are
+     * visible to search before the run reads as ended.
      *
      * @param jobRunId the run
      * @param status   the run's terminal status
@@ -138,9 +141,15 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
         params.put("status", status.name());
         params.put("error", error);
         params.put("finished", finished.toInstant().toString());
-        return watchedStateRepository.write(document(jobRunId), RECORD_OUTCOME, params,
-                                            new WatchedChange(WatchEventType.STATUS_CHANGED, source, "Run " + status, outcome(status, error)))
-                                     .map(written -> written != null);
+        return taskRecordRepository.syncIndex()
+                                   // the index refreshes on its own a moment later, which is no reason to leave the run executing
+                                   .recover(failure -> {
+                                       log.warn("The task records of run {} could not be made visible before its outcome", jobRunId, failure);
+                                       return Future.succeededFuture();
+                                   })
+                                   .compose(v -> watchedStateRepository.write(document(jobRunId), RECORD_OUTCOME, params,
+                                                                              new WatchedChange(WatchEventType.STATUS_CHANGED, source, "Run " + status, outcome(status, error))))
+                                   .map(written -> written != null);
     }
 
     /**

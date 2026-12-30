@@ -9,6 +9,7 @@ import org.kinotic.grind.api.model.JobScope;
 import org.kinotic.grind.api.model.Store;
 import org.kinotic.grind.api.model.Task;
 import org.kinotic.grind.api.model.Tasks;
+import org.springframework.beans.factory.UnsatisfiedDependencyException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
@@ -21,7 +22,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The fluent authoring surface: ordering, scope storage and injection, nesting, inputs, and
@@ -137,6 +140,97 @@ public class FluentJobTest extends AbstractGrindTest {
 
         assertNull(result.error());
         assertEquals(new Widget("seeded"), seen.get());
+    }
+
+    @Test
+    public void inputsOfANestedDefinitionSeedItsScope() throws Exception {
+        AtomicReference<Widget> seenByNested = new AtomicReference<>();
+        AtomicReference<Widget> seenByDynamic = new AtomicReference<>();
+        AtomicReference<Widget> seenAfterwards = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("nested inputs")
+                .name("nested-inputs").version("1")
+                .jobDefinition(JobDefinition.create("nested").input(new Widget("nested")).task(probe(seenByNested)))
+                .task(Tasks.fromCallable("generate",
+                                         () -> JobDefinition.create("dynamic").input(new Widget("dynamic")).task(probe(seenByDynamic))))
+                .task(probe(seenAfterwards));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(new Widget("nested"), seenByNested.get());
+        assertEquals(new Widget("dynamic"), seenByDynamic.get());
+        assertNull(seenAfterwards.get());
+    }
+
+    @Test
+    public void twoInputsOfOneClassAreRefused() {
+        JobDefinition job = JobDefinition.create("inputs").input(new Widget("first"));
+
+        assertThrows(IllegalArgumentException.class, () -> job.input(new Widget("second")));
+    }
+
+    @Test
+    public void anUnnamedResultReplacesTheEarlierOneOfItsType() throws Exception {
+        AtomicReference<Widget> seen = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("replacing")
+                .name("replacing").version("1")
+                .task(Tasks.fromCallable("first", () -> new Widget("first")).store(Store.result()))
+                .task(Tasks.fromCallable("second", () -> new Widget("second")).store(Store.result()))
+                .task(probe(seen));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(new Widget("second"), seen.get());
+    }
+
+    @Test
+    public void aValueOfTheNearestScopeIsInjected() throws Exception {
+        appCtx.getBeanFactory().registerSingleton("applicationWidget", new Widget("application"));
+        AtomicReference<Widget> seenByNested = new AtomicReference<>();
+        AtomicReference<Widget> seenAfterwards = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("scopes")
+                .name("scopes").version("1")
+                .task(Tasks.fromCallable("outer", () -> new Widget("outer")).store(Store.result("outer")))
+                .jobDefinition(JobDefinition.create("nested")
+                                            .task(Tasks.fromCallable("inner", () -> new Widget("inner")).store(Store.result("inner")))
+                                            .task(probe(seenByNested)))
+                .task(probe(seenAfterwards));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(new Widget("inner"), seenByNested.get());
+        assertEquals(new Widget("outer"), seenAfterwards.get());
+    }
+
+    @Test
+    public void aFieldNamedAsAStoredValueTakesItOverANearerOne() throws Exception {
+        AtomicReference<Widget> seen = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("names")
+                .name("names").version("1")
+                .task(Tasks.fromCallable("outer", () -> new Widget("outer")).store(Store.result("widget")))
+                .jobDefinition(JobDefinition.create("nested")
+                                            .task(Tasks.fromCallable("inner", () -> new Widget("inner")).store(Store.result("inner")))
+                                            .task(probe(seen)));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(new Widget("outer"), seen.get());
+    }
+
+    @Test
+    public void twoValuesOfOneScopeAreAmbiguousToAFieldThatNamesNeither() throws Exception {
+        JobDefinition job = JobDefinition.create("ambiguous")
+                .name("ambiguous").version("1")
+                .task(Tasks.fromCallable("first", () -> new Widget("first")).store(Store.result("first")))
+                .task(Tasks.fromCallable("second", () -> new Widget("second")).store(Store.result("second")))
+                .task(probe(new AtomicReference<>()));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertInstanceOf(UnsatisfiedDependencyException.class, result.error());
     }
 
     @Test

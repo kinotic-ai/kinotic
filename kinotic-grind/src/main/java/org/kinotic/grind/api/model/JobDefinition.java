@@ -68,6 +68,12 @@ public interface JobDefinition {
     Duration getPeriod();
 
     /**
+     * How long this definition may execute before it fails.
+     * @return the time limit, or null for none
+     */
+    Duration getTimeout();
+
+    /**
      * Sets the stable name identifying this job across runs.
      * @param name to use
      * @return this for fluent use
@@ -114,10 +120,25 @@ public interface JobDefinition {
     JobDefinition every(Duration period);
 
     /**
-     * Seeds the given values into the job scope before the first task runs, each stored as a
-     * bean so tasks can inject it by type.
+     * Fails this definition with a {@link java.util.concurrent.TimeoutException} once it has
+     * executed for the given time. Its tasks in flight are cancelled the way
+     * {@link JobRunHandle#cancel()} cancels them, and the definition fails when they have
+     * stopped, so a task that does not react to being interrupted holds it for longer. Work a
+     * task started elsewhere, such as a workload, is not stopped. A definition nested in
+     * another has its own limit, counted from its own start, and executes on a Vert.x context
+     * of its own, so its tasks do not see a participant an earlier task of the parent bound.
+     * @param timeout how long the definition may execute, more than zero
+     * @return this for fluent use
+     */
+    JobDefinition timeout(Duration timeout);
+
+    /**
+     * Seeds the given values into the scope this definition executes in before its first task
+     * runs, each stored as a bean so tasks can inject it by type.
      * @param values to seed
      * @return this for fluent use
+     * @throws IllegalArgumentException if two values are of the same class, since a task could
+     *         not tell them apart
      */
     JobDefinition input(Object... values);
 

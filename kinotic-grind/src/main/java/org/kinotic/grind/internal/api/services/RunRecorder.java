@@ -20,11 +20,15 @@ import org.kinotic.grind.api.model.StoreType;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
@@ -34,16 +38,19 @@ import java.util.function.Supplier;
  * its PENDING records exist before the first task starts, a task's RUNNING record before its
  * body executes, and every terminal record before the run's event stream terminates. A run whose
  * record cannot be written is not started: {@link #runStarted()} fails it, and ends the record
- * when the write landed after all. A run's outcome that cannot be written is written again until
- * it is.
+ * when the write landed after all. A task record that cannot be written is written again with the
+ * records after it, and once more before the run's outcome. A run's outcome that cannot be written
+ * is written again until it is. Each failure is logged once, with its stack trace.
  */
 @Slf4j
 public class RunRecorder implements RunListener {
 
-    // How many attempts at writing the run's outcome the run waits for, how long after the first
-    // failure the write is issued again, and the longest two attempts are apart
-    private static final int OUTCOME_ATTEMPTS_AWAITED = 3;
-    private static final long OUTCOME_RETRY_MS = 1_000;
+    // How many attempts at the writes a run ends with the run waits for: the task records the store
+    // has yet to take, then the run's outcome
+    private static final int FINAL_ATTEMPTS_AWAITED = 3;
+    // How long after a failure such a write is issued again, for the outcome after its first
+    // failure, and the longest two attempts at the outcome are apart
+    private static final long FINAL_RETRY_MS = 1_000;
     private static final long OUTCOME_RETRY_MAX_MS = 300_000;
 
     private final String jobRunId;
@@ -52,6 +59,11 @@ public class RunRecorder implements RunListener {
     private final Context writeContext;
 
     private final Map<String, TaskRecord> recordsByPath = new ConcurrentHashMap<>();
+    // The records whose latest write the store has yet to acknowledge, by task path
+    private final Map<String, TaskRecord> unsaved = new ConcurrentHashMap<>();
+    // The failures already logged, by identity: every task around the one that failed fails with the
+    // same one, and so does the run
+    private final Set<Throwable> loggedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
 
     // Whether the run's record was written, which a run that fails before or at its start has none of
     private boolean runRecorded;
@@ -131,7 +143,7 @@ public class RunRecorder implements RunListener {
         for (TaskRecord record : discovered) {
             recordsByPath.put(record.getTaskPath(), record);
         }
-        awaitWrite(() -> saveTasks(changed));
+        writeTasks(changed);
     }
 
     @Override
@@ -146,7 +158,7 @@ public class RunRecorder implements RunListener {
         if (view != null) {
             record.setView(view);
         }
-        awaitWrite(() -> saveTask(record));
+        writeTasks(List.of(record));
     }
 
     @Override
@@ -164,7 +176,7 @@ public class RunRecorder implements RunListener {
             // written through, unlike progress: a view changes rarely, and a run whose node leaves
             // mid-task still shows the view it was showing
             record.setView(view);
-            awaitWrite(() -> saveTask(record));
+            writeTasks(List.of(record));
         }
     }
 
@@ -192,12 +204,15 @@ public class RunRecorder implements RunListener {
             if (store.isWire() && serializedState != null) {
                 record.setWireValue(serializedState.value());
             }
-            awaitWrite(() -> saveTask(record));
+            writeTasks(List.of(record));
         }
     }
 
     @Override
     public void taskFailed(String taskPath, Throwable error) {
+        if (loggedFailures.add(error)) {
+            log.warn("Task {} of run {} of job {} failed", taskPath, jobRunId, jobRun.getName(), error);
+        }
         TaskRecord record = recordsByPath.get(taskPath);
         if (record == null) {
             log.warn("Task failed for unknown task path {} in run {}", taskPath, jobRunId);
@@ -205,7 +220,7 @@ public class RunRecorder implements RunListener {
             record.setStatus(ExecutionStatus.FAILED)
                   .setError(error.toString())
                   .setFinished(new Date());
-            awaitWrite(() -> saveTask(record));
+            writeTasks(List.of(record));
         }
     }
 
@@ -216,6 +231,9 @@ public class RunRecorder implements RunListener {
 
     @Override
     public void runFailed(Throwable error) {
+        if (loggedFailures.add(error)) {
+            log.warn("Run {} of job {} failed", jobRunId, jobRun.getName(), error);
+        }
         finishRemainingRecords(ExecutionStatus.CANCELLED);
         recordOutcome(ExecutionStatus.FAILED, error.toString());
     }
@@ -240,7 +258,7 @@ public class RunRecorder implements RunListener {
             }
         }
         if (!remaining.isEmpty()) {
-            awaitWrite(() -> saveTasks(remaining));
+            writeTasks(remaining);
         }
     }
 
@@ -254,6 +272,7 @@ public class RunRecorder implements RunListener {
     private void recordOutcome(ExecutionStatus status, String error) {
         if (runRecorded) {
             Date finished = new Date();
+            writeUnsavedTasks();
             awaitOutcome(() -> repository.recordOutcome(jobRunId, status, error, finished, "node " + jobRun.getNodeId()), status);
         }
     }
@@ -278,25 +297,44 @@ public class RunRecorder implements RunListener {
                   awaited.tryComplete();
               })
               .onFailure(failure -> {
-                  long delay = Math.min(OUTCOME_RETRY_MAX_MS, OUTCOME_RETRY_MS << Math.min(attempt - 1, 10));
+                  long delay = Math.min(OUTCOME_RETRY_MAX_MS, FINAL_RETRY_MS << Math.min(attempt - 1, 10));
                   log.error("Failed to persist the outcome {} of run {} on attempt {}, next attempt in {}ms",
                             status, jobRunId, attempt, delay, failure);
-                  if (attempt >= OUTCOME_ATTEMPTS_AWAITED) {
+                  if (attempt >= FINAL_ATTEMPTS_AWAITED) {
                       awaited.tryComplete();
                   }
                   writeContext.owner().setTimer(delay, id -> writeOutcome(write, status, attempt + 1, awaited));
               });
     }
 
-    private Future<TaskRecord> saveTask(TaskRecord record) {
-        return repository.saveTask(record)
-                         .onFailure(error -> log.error("Failed to persist task record {} of run {}",
-                                                      record.getTaskPath(), jobRunId, error));
+    /**
+     * Writes the given records, and with them every record whose own write the store has yet to
+     * acknowledge, so the ledger catches up with the run as soon as the store takes writes again.
+     */
+    private void writeTasks(List<TaskRecord> changed) {
+        changed.forEach(record -> unsaved.put(record.getTaskPath(), record));
+        List<TaskRecord> records = List.copyOf(unsaved.values());
+        // distinct documents, so the writes go out together and the wait is one round trip
+        awaitWrite(() -> Future.join(records.stream().map(this::saveTask).toList()));
     }
 
-    private Future<?> saveTasks(List<TaskRecord> records) {
-        // distinct documents, so the writes go out together and the wait is one round trip
-        return Future.join(records.stream().map(this::saveTask).toList());
+    // The run's last writes have none after them to be written again with
+    private void writeUnsavedTasks() {
+        for (int attempt = 1; attempt < FINAL_ATTEMPTS_AWAITED && !unsaved.isEmpty(); attempt++) {
+            awaitWrite(() -> writeContext.owner().timer(FINAL_RETRY_MS, TimeUnit.MILLISECONDS));
+            writeTasks(List.of());
+        }
+        if (!unsaved.isEmpty()) {
+            log.error("Run {} of job {} ends with the records of tasks {} out of date in the store",
+                      jobRunId, jobRun.getName(), unsaved.keySet());
+        }
+    }
+
+    private Future<TaskRecord> saveTask(TaskRecord record) {
+        return repository.saveTask(record)
+                         .onSuccess(saved -> unsaved.remove(record.getTaskPath()))
+                         .onFailure(error -> log.error("Failed to persist task record {} of run {}",
+                                                      record.getTaskPath(), jobRunId, error));
     }
 
     /**

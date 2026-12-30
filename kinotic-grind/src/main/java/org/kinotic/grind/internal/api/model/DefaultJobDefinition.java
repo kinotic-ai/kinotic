@@ -12,6 +12,7 @@ import org.kinotic.grind.api.model.Task;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -44,6 +45,9 @@ public class DefaultJobDefinition implements JobDefinition {
 
     @Getter
     private Duration period;
+
+    @Getter
+    private Duration timeout;
 
     private final List<JobNode> tasks = new ArrayList<>();
 
@@ -90,9 +94,20 @@ public class DefaultJobDefinition implements JobDefinition {
     }
 
     @Override
+    public JobDefinition timeout(Duration timeout) {
+        Validate.notNull(timeout, "timeout cannot be null");
+        Validate.isTrue(timeout.isPositive(), "timeout must be more than zero");
+        this.timeout = timeout;
+        return this;
+    }
+
+    @Override
     public JobDefinition input(Object... values) {
         for (Object value : values) {
             Validate.notNull(value, "input values cannot be null");
+            // each element of a collection is a bean of its own, so two of them do not collide
+            Validate.isTrue(value instanceof Collection<?> || inputs.stream().noneMatch(input -> input.getClass() == value.getClass()),
+                            "input already holds a %s, and tasks inject inputs by type", value.getClass().getSimpleName());
             inputs.add(value);
         }
         return this;
@@ -119,7 +134,7 @@ public class DefaultJobDefinition implements JobDefinition {
     }
 
     /**
-     * The values seeded into the job scope before the first task runs.
+     * The values seeded into the scope this definition executes in before its first task runs.
      */
     public List<Object> getInputs() {
         return Collections.unmodifiableList(inputs);
