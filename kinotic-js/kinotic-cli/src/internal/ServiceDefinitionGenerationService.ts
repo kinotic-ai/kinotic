@@ -76,18 +76,17 @@ export class ServiceDefinitionGenerationService {
     /**
      * Fails when the authorization of a service under the project's servicesPaths is not declared as
      * {@link generateAll} requires it, from the decorators and the names of the functions alone, so it can run
-     * before the project's other code is generated. Fails too when the project publishes a service and configures no
-     * servicesPaths. Checks nothing unless authorization is required.
+     * before the project's other code is generated. Fails too when the project publishes a service and does not
+     * set servicesPaths; an empty one says it publishes none. Checks nothing unless authorization is required.
      * @param projectConfig the project
      */
     public checkAuthz(projectConfig: KinoticProjectConfig): void {
         if (this.requireAuthz) {
             const project = createTsMorphProject()
-            const servicesPaths = projectConfig.servicesPaths ?? []
-            if (servicesPaths.length === 0) {
+            if (!projectConfig.servicesPaths) {
                 this.requireNoServices(project)
             }
-            for (const servicesPath of servicesPaths) {
+            for (const servicesPath of projectConfig.servicesPaths ?? []) {
                 for (const {declaration, publish} of this.findServices(project, servicesPath)) {
                     const service = qualifiedName(serviceNameOf(declaration, publish))
                     const authz = this.serviceAuthzOf(declaration, service)
@@ -135,8 +134,8 @@ export class ServiceDefinitionGenerationService {
                                     .filter(declaration => declaration.getDecorator('Publish'))
                                     .map(declaration => `${declaration.getName() ?? 'A class'} in ${path.relative(process.cwd(), declaration.getSourceFile().getFilePath())}`)
         if (services.length > 0) {
-            throw new Error(`The project publishes services, but its config has no servicesPaths, so their authorization cannot be checked: ${services.join(', ')}. `
-                            + 'Set servicesPaths to the directories the services are in.')
+            throw new Error(`The project publishes services, but servicesPaths is not set in kinotic.config.ts, so their authorization cannot be checked: ${services.join(', ')}. `
+                            + 'Set it to the directories holding your services, or to [] if none of these is a service the project serves, such as one only tests use.')
         }
     }
 

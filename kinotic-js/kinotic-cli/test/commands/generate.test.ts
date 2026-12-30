@@ -60,6 +60,6 @@ export class GreetingService {
             message = (e as Error).message
         }
 
-        expect(message).to.contain('no servicesPaths').and.to.contain('GreetingService')
+        expect(message).to.contain('servicesPaths is not set').and.to.contain('GreetingService')
     })
 })

@@ -357,15 +357,21 @@ export class GreetingService {
         expect(fs.existsSync(path.join(projectDir, 'src/generated'))).to.equal(false)
     })
 
-    for (const [servicesPaths, configured] of [[undefined, 'no services paths'], [[], 'empty services paths']] as const) {
-        it(`refuses a project publishing a service with ${configured} when authorization is required`, () => {
-            projectConfig.servicesPaths = servicesPaths && [...servicesPaths]
+    it('refuses a project publishing a service without setting services paths when authorization is required', () => {
+        projectConfig.servicesPaths = undefined
 
-            expect(() => checkAuthz(true)).to.throw('servicesPaths')
-                                          .with.property('message').that.contains(path.join('src', 'services', 'ReportService.ts'))
-            expect(() => checkAuthz(false)).to.not.throw()
-        })
-    }
+        expect(() => checkAuthz(true)).to.throw('servicesPaths is not set')
+                                      .with.property('message').that.contains(path.join('src', 'services', 'ReportService.ts'))
+        expect(() => checkAuthz(false)).to.not.throw()
+    })
+
+    it('takes empty services paths as a project serving none when authorization is required', async () => {
+        projectConfig.servicesPaths = []
+
+        expect(() => checkAuthz(true)).to.not.throw()
+        await generate([], true)
+        expect(fs.existsSync(path.join(projectDir, 'src/generated'))).to.equal(false)
+    })
 
     it('accepts a project publishing no service and configuring no services paths when authorization is required', () => {
         fs.rmSync(path.join(projectDir, 'src/services'), {recursive: true})
