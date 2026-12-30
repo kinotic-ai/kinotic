@@ -566,6 +566,10 @@ public class DeployWorkerTests extends KinoticTestBase {
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
         awaitUntil(() -> Future.succeededFuture(vmManager.started.size()), started -> started == 1);
         assertEquals(1, vmManager.started.size(), "the sync VM never started");
+        // the node's report of the start, which would say that a node a test then silences is still there
+        String sync = vmManager.lastStarted.getId();
+        Workload running = awaitUntil(() -> workloads.findById(sync), found -> found.getStatus() == WorkloadStatus.RUNNING);
+        assertEquals(WorkloadStatus.RUNNING, running.getStatus());
         String ret = await(projectDeployments.findById(projectId, TEST_ORG_ID)).getLastJobRunId();
         jobRunIds.add(ret);
         return ret;
