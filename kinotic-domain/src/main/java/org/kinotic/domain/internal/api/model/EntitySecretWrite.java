@@ -1,4 +1,4 @@
-package org.kinotic.domain.internal.api.services;
+package org.kinotic.domain.internal.api.model;
 
 import co.elastic.clients.elasticsearch.core.mget.MultiGetOperation;
 

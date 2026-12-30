@@ -1,4 +1,4 @@
-package org.kinotic.domain.internal.api.services;
+package org.kinotic.domain.internal.api.model;
 
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -26,7 +26,7 @@ public record EntitySecretReference(String documentId, String reference) {
     }
 
     /** The key of the secret within its entity's scope of the secret storage. */
-    String storageKey() {
+    public String storageKey() {
         return documentId + ":" + reference;
     }
 }

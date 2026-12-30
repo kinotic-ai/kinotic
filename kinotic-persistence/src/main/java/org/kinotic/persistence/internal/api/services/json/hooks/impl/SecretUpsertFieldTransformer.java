@@ -1,7 +1,7 @@
 package org.kinotic.persistence.internal.api.services.json.hooks.impl;
 
 import org.kinotic.domain.api.model.persistence.idl.decorators.SecretDecorator;
-import org.kinotic.domain.internal.api.services.EntitySecretReference;
+import org.kinotic.domain.internal.api.model.EntitySecretReference;
 import org.kinotic.persistence.internal.api.services.json.hooks.EntityUpsertState;
 import org.kinotic.persistence.internal.api.services.json.hooks.UpsertFieldTransformer;
 import org.springframework.stereotype.Component;

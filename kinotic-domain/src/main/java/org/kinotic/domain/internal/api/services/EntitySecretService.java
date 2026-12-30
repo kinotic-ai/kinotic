@@ -11,6 +11,8 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.persistence.EntityDescriptor;
 import org.kinotic.domain.api.services.SecretStorageService;
+import org.kinotic.domain.internal.api.model.EntitySecretReference;
+import org.kinotic.domain.internal.api.model.EntitySecretWrite;
 import org.springframework.stereotype.Component;
 
 import java.util.HashSet;
