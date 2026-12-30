@@ -1,5 +1,6 @@
 import { renameSync, writeFileSync } from 'node:fs'
 import { logError } from './log.ts'
+import type { ProcessEnd } from './processEnd.ts'
 
 /**
  * What the supervisor knows of the microservice process, which the node passes on to the
@@ -10,8 +11,8 @@ export interface ProcessReport {
     commitSha: string | null
     /** Whether the process is up: started, and past the moments in which one that cannot start ends. */
     up: boolean
-    /** How the last crash ended, 128 plus the signal number for a signal; null without one. */
-    exitCode: number | null
+    /** How the process last ended on its own; null when it has not since it was last stable. */
+    lastEnd: ProcessEnd | null
     /** How many times in a row the process has ended soon after it started. */
     crashCount: number
 }

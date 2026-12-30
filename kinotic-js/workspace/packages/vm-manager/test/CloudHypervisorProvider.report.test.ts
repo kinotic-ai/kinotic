@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type Docker from 'dockerode'
 import type { ContainerCreateOptions } from 'dockerode'
-import { Workload, WorkloadStatus, type WorkloadProcess } from '@kinotic-ai/management-api'
+import { Workload, WorkloadProcessEndType, WorkloadStatus, type WorkloadProcess } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
 const NO_SECRETS = async () => ({})
@@ -81,26 +81,26 @@ describe('CloudHypervisorProvider process reports', () => {
 
     it('records each report of the guest on the workload, which stays running', async () => {
         await start()
-        report(JSON.stringify({ commitSha: COMMIT, up: false, exitCode: null, crashCount: 0 }))
+        report(JSON.stringify({ commitSha: COMMIT, up: false, lastEnd: null, crashCount: 0 }))
         await recordedProcess(process => !process.up)
 
-        report(JSON.stringify({ commitSha: COMMIT, up: false, exitCode: 137, crashCount: 4 }))
+        report(JSON.stringify({ commitSha: COMMIT, up: false, lastEnd: { type: WorkloadProcessEndType.OUT_OF_MEMORY, exitCode: 137, message: 'loading the catalogue' }, crashCount: 4 }))
         const crashed = await recordedProcess(process => process.crashCount === 4)
 
-        expect(crashed).toEqual({ commitSha: COMMIT, up: false, exitCode: 137, crashCount: 4 })
+        expect(crashed).toEqual({ commitSha: COMMIT, up: false, lastEnd: { type: WorkloadProcessEndType.OUT_OF_MEMORY, exitCode: 137, message: 'loading the catalogue' }, crashCount: 4 })
         expect(recorded.at(-1)!.status).toBe(WorkloadStatus.RUNNING)
     })
 
     it('follows the report of a VM a previous process started', async () => {
         await start()
         const file = hostFile()
-        report(JSON.stringify({ commitSha: COMMIT, up: true, exitCode: null, crashCount: 0 }))
+        report(JSON.stringify({ commitSha: COMMIT, up: true, lastEnd: null, crashCount: 0 }))
         await recordedProcess(process => process.up)
 
         recorded = []
         const second = newProvider()
         await second.recover()
-        writeFileSync(file, JSON.stringify({ commitSha: COMMIT, up: false, exitCode: 1, crashCount: 1 }))
+        writeFileSync(file, JSON.stringify({ commitSha: COMMIT, up: false, lastEnd: { type: 'EXITED', exitCode: 1, message: null }, crashCount: 1 }))
 
         await recordedProcess(process => process.crashCount === 1)
         await second.destroy('wl-1')
@@ -109,11 +109,14 @@ describe('CloudHypervisorProvider process reports', () => {
     it('reads nothing the guest writes but a report', async () => {
         await start()
         const secret = join(baseDir, 'host-secret.json')
-        writeFileSync(secret, JSON.stringify({ commitSha: null, up: true, exitCode: null, crashCount: 7 }))
+        writeFileSync(secret, JSON.stringify({ commitSha: null, up: true, lastEnd: null, crashCount: 7 }))
         symlinkSync(secret, hostFile())
         await Bun.sleep(1_500)
         for (const content of ['not json', 'null', '{"up":"yes","crashCount":1}', '{"up":true,"crashCount":-1}',
                                `{"commitSha":"${'x'.repeat(40)}","up":true,"crashCount":1}`,
+                               '{"up":true,"crashCount":1,"lastEnd":{"type":"BORED","exitCode":1,"message":null}}',
+                               '{"up":true,"crashCount":1,"lastEnd":{"type":"EXITED","exitCode":999,"message":null}}',
+                               `{"up":true,"crashCount":1,"lastEnd":{"type":"EXITED","exitCode":1,"message":"${'m'.repeat(501)}"}}`,
                                `{"up":true,"crashCount":1,"padding":"${'p'.repeat(10_000)}"}`]) {
             report(content)
             await Bun.sleep(1_200)
@@ -121,13 +124,13 @@ describe('CloudHypervisorProvider process reports', () => {
         expect(recorded.every(workload => !workload.process)).toBe(true)
 
         // the guest is still followed after all of that
-        report(JSON.stringify({ commitSha: null, up: true, exitCode: null, crashCount: 0 }))
+        report(JSON.stringify({ commitSha: null, up: true, lastEnd: null, crashCount: 0 }))
         await recordedProcess(process => process.up)
     }, 20_000)
 
     it('starts the next run without the report of the last, and leaves nothing behind once destroyed', async () => {
         await start()
-        report(JSON.stringify({ commitSha: COMMIT, up: false, exitCode: 1, crashCount: 9 }))
+        report(JSON.stringify({ commitSha: COMMIT, up: false, lastEnd: { type: 'EXITED', exitCode: 1, message: null }, crashCount: 9 }))
         await recordedProcess(process => process.crashCount === 9)
         const directory = dirname(hostFile())
 

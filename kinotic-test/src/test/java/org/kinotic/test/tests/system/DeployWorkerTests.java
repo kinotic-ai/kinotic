@@ -39,6 +39,8 @@ import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadProcess;
+import org.kinotic.management.api.model.workload.WorkloadProcessEnd;
+import org.kinotic.management.api.model.workload.WorkloadProcessEndType;
 import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.model.workload.WorkloadType;
@@ -733,19 +735,19 @@ public class DeployWorkerTests extends KinoticTestBase {
         String crashing = awaitDeployed(deployment.getId(), null).getWorkloadId();
         String alertId = AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId());
 
-        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, 3, 1)));
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(3), 1)));
         MicroserviceDeployment restarting = awaitPhase(deployment.getId(), DeploymentStatusType.RESTARTING);
-        assertTrue(restarting.getFailureMessage().contains("ended with code 3"), restarting.getFailureMessage());
+        assertTrue(restarting.getFailureMessage().contains("(exit code 3): error: the database refused the connection"), restarting.getFailureMessage());
         assertNull(await(alerts.findById(alertId, TEST_ORG_ID)), "one end is no failing microservice");
 
-        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, true, 3, 5)));
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, true, ended(3), 5)));
         awaitUntil(() -> alerts.findById(alertId, TEST_ORG_ID), Objects::nonNull);
         assertNotNull(await(alerts.findById(alertId, TEST_ORG_ID)));
         assertEquals(DeploymentStatusType.RESTARTING, await(microservices.findById(deployment.getId())).getState().getObserved().phase(),
                      "a process up for a moment between two ends is not deployed");
         assertTrue(vmManager.stopped.isEmpty());
 
-        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, 3, 15)));
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(3), 15)));
         MicroserviceDeployment failed = awaitPhase(deployment.getId(), DeploymentStatusType.FAILED);
         assertTrue(failed.getFailureMessage().contains("15 times in a row"), failed.getFailureMessage());
         assertNull(failed.getRestartAt(), "nothing starts it again on its own");
@@ -773,7 +775,7 @@ public class DeployWorkerTests extends KinoticTestBase {
 
         // the restart is asked for while the node still stops the VM
         vmManager.holdStops = true;
-        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, 1, 15)));
+        await(vmManager.reportProcess(crashing, new WorkloadProcess(COMMIT, false, ended(1), 15)));
         awaitUntil(() -> workloads.findById(crashing), workload -> workload.getStatus() == WorkloadStatus.STOPPING);
         await(runAsOrganization(() -> deploymentOperations.restartMicroservice(deployment.getId())));
         vmManager.holdStops = false;
@@ -789,7 +791,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         String workloadId = awaitDeployed(deployment.getId(), null).getWorkloadId();
-        await(vmManager.reportProcess(workloadId, new WorkloadProcess(COMMIT, false, 1, 8)));
+        await(vmManager.reportProcess(workloadId, new WorkloadProcess(COMMIT, false, ended(1), 8)));
         awaitPhase(deployment.getId(), DeploymentStatusType.RESTARTING);
 
         // what a redeploy of the same commit writes, once its sync has the VM load the commit again
@@ -815,7 +817,7 @@ public class DeployWorkerTests extends KinoticTestBase {
         ProjectDeployment project = await(projectDeployments.find(projectId, TEST_ORG_ID));
         await(projectDeployments.reportObserved(projectId, TEST_ORG_ID, new DeploymentState(DeploymentStatusType.FAILED, COMMIT),
                                                 project.getState().getGeneration(), "test"));
-        await(vmManager.reportProcess(running, new WorkloadProcess(NEXT_COMMIT, false, 1, 15)));
+        await(vmManager.reportProcess(running, new WorkloadProcess(NEXT_COMMIT, false, ended(1), 15)));
 
         MicroserviceDeployment failed = awaitPhase(deployment.getId(), DeploymentStatusType.FAILED);
         assertTrue(failed.getFailureMessage().contains("15 times in a row"), failed.getFailureMessage());
@@ -828,6 +830,26 @@ public class DeployWorkerTests extends KinoticTestBase {
                                                           && found.getFailureMessage().contains("last deployment failed"));
         assertTrue(ended.getFailureMessage().contains("last deployment failed"), ended.getFailureMessage());
         assertEquals(1, vmManager.started.size());
+    }
+
+    @Test
+    public void aMicroserviceWhoseCodeCannotBeLoadedIsStoppedAsSoonAsItCountsAsFailing() throws Exception {
+        String projectId = "worker-not-loaded";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        WorkloadProcessEnd missing = new WorkloadProcessEnd(WorkloadProcessEndType.NOT_LOADED, 1, "error: Cannot find package 'stripe'");
+
+        await(vmManager.reportProcess(running, new WorkloadProcess(COMMIT, false, missing, 4)));
+        MicroserviceDeployment restarting = awaitPhase(deployment.getId(), DeploymentStatusType.RESTARTING);
+        assertTrue(restarting.getFailureMessage().contains("could not be loaded"), restarting.getFailureMessage());
+
+        await(vmManager.reportProcess(running, new WorkloadProcess(COMMIT, false, missing, 5)));
+        MicroserviceDeployment failed = awaitPhase(deployment.getId(), DeploymentStatusType.FAILED);
+        assertTrue(failed.getFailureMessage().contains("Cannot find package 'stripe'"), failed.getFailureMessage());
+        Workload stopped = awaitUntil(() -> workloads.findById(running), found -> found.getStatus() == WorkloadStatus.STOPPED);
+        assertEquals(WorkloadStatus.STOPPED, stopped.getStatus());
+        assertEquals(missing, stopped.getProcess().lastEnd(), "the record keeps why");
     }
 
     @Test
@@ -1242,6 +1264,10 @@ public class DeployWorkerTests extends KinoticTestBase {
         assertEquals(DeploymentStatusType.FAILED, ret.getState().getObserved().phase());
         assertTrue(StatusConditions.has(ret.getState().getConditions(), StatusConditionType.NO_ROOM), ret.getFailureMessage());
         return ret;
+    }
+
+    private static WorkloadProcessEnd ended(int exitCode) {
+        return new WorkloadProcessEnd(WorkloadProcessEndType.EXITED, exitCode, "error: the database refused the connection");
     }
 
     /** The node registers, again when it already has, with the given memory. */

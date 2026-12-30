@@ -20,6 +20,7 @@ import org.kinotic.domain.internal.api.repositories.WatchedIndex;
 import org.kinotic.domain.internal.api.repositories.WatchedStateRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadProcessEnd;
 import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.springframework.stereotype.Component;
@@ -313,11 +314,11 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             params.put("failure", failed);
         }
         if (run.process() != null) {
-            // a HashMap, since the commit and the exit code may be null
+            // a HashMap, since the commit and the last end may be null
             Map<String, Object> process = new HashMap<>();
             process.put("commitSha", run.process().commitSha());
             process.put("up", run.process().up());
-            process.put("exitCode", run.process().exitCode());
+            process.put("lastEnd", run.process().lastEnd() == null ? null : fieldsOf(run.process().lastEnd()));
             process.put("crashCount", run.process().crashCount());
             params.put("process", process);
         }
@@ -338,6 +339,15 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
                                      .map(written -> written != null);
     }
 
+    private static Map<String, Object> fieldsOf(WorkloadProcessEnd end) {
+        // a HashMap, since the message may be null
+        Map<String, Object> ret = new HashMap<>();
+        ret.put("type", end.type().name());
+        ret.put("exitCode", end.exitCode());
+        ret.put("message", end.message());
+        return ret;
+    }
+
     private static String describeRun(WorkloadRun run) {
         StringBuilder ret = new StringBuilder("Run ").append(run.status());
         if (run.restartCount() != null && run.restartCount() > 0) {
@@ -351,6 +361,9 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
         }
         if (run.process() != null && run.process().crashCount() > 0) {
             ret.append("; its process ended ").append(run.process().crashCount()).append(" time(s) in a row");
+            if (run.process().lastEnd() != null) {
+                ret.append(": ").append(run.process().lastEnd().describe());
+            }
         }
         if (run.restartAt() != null) {
             ret.append("; started again at ").append(run.restartAt().toInstant());

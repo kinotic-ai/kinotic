@@ -26,6 +26,7 @@ import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadProcess;
+import org.kinotic.management.api.model.workload.WorkloadProcessEndType;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.AlertRepository;
@@ -299,7 +300,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
             ret = answerUp(current, desired, workload);
         } else if (process == null || !speaksFor(current, desired, workload)) {
             ret = reportUnanswered(current, DeploymentStatusType.STARTING, null, null);
-        } else if (process.crashCount() >= MAX_CRASHES) {
+        } else if (process.crashCount() >= crashesAllowed(process)) {
             // reported first: a workload that ended with the deployment not failed would be replaced
             ret = fail(current, describeCrashes(process) + "; push a fix, or restart it once the cause is gone")
                     .compose(reported -> workloadOrchestrationService.stopWorkload(workload.getId()))
@@ -343,11 +344,18 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                 .map(settling.isPositive() ? Requeue.after(settling) : Requeue.NONE);
     }
 
+    // Code that cannot be loaded stays so until a push, and is stopped as soon as it counts as failing. Any
+    // other end may be of something that passes, such as a dependency that is down
+    private static int crashesAllowed(WorkloadProcess process) {
+        return process.lastEnd() != null && process.lastEnd().type() == WorkloadProcessEndType.NOT_LOADED
+                ? FAILING_CRASHES
+                : MAX_CRASHES;
+    }
+
     // What a person reads about a process that keeps ending
     private static String describeCrashes(WorkloadProcess process) {
-        return "The microservice ended with code " + process.exitCode() + ", "
-                + (process.crashCount() == 1 ? "and is started again" : process.crashCount() + " times in a row")
-                + "; its log says why";
+        return (process.lastEnd() == null ? "The process ended" : process.lastEnd().describe())
+                + (process.crashCount() == 1 ? "; it is started again" : "; it ended " + process.crashCount() + " times in a row");
     }
 
     // What a person reads about why a VM ended: its exit code, or the failure its node recorded

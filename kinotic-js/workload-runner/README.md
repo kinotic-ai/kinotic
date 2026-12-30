@@ -167,8 +167,12 @@ microservice that keeps crashing:
 |---|---|
 | `commitSha` | the commit the process was started from, read from the sentinel |
 | `up` | whether the process has stayed up for 3s since it was started |
-| `exitCode` | how the last crash ended, 128 plus the signal number for a signal |
+| `lastEnd` | how the process last ended: its `type`, its `exitCode`, 128 plus the signal number for a signal, and as `message` the last error it printed, without the credentials the VM holds |
 | `crashCount` | how many times in a row the process has ended within 30s of starting; a new commit starts it over |
+
+`lastEnd.type` is what the supervisor makes of the exit and of the end of the output: `NOT_LOADED` when bun
+could not load the entry file or a module, `OUT_OF_MEMORY` when the kernel killed the process for want of
+memory or it said so itself, `KILLED` for any other signal, and `EXITED` for the rest.
 
 The process runs with `src/instrumentation.ts` preloaded (`bun --preload`), which starts the
 OpenTelemetry Node SDK when `OTEL_EXPORTER_OTLP_ENDPOINT` is set — the node sets it, with the

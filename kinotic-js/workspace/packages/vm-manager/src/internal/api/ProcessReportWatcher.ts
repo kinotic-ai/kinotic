@@ -1,10 +1,12 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
-import { type Workload, type WorkloadProcess, WorkloadStatus } from '@kinotic-ai/management-api'
+import { type Workload, type WorkloadProcess, type WorkloadProcessEnd, WorkloadProcessEndType, WorkloadStatus } from '@kinotic-ai/management-api'
 
 const POLL_MS = 1_000
 
 // Several times what a report takes, so a guest cannot have the node read a file of any size
 const MAX_REPORT_BYTES = 4_096
+
+const MAX_MESSAGE_LENGTH = 500
 
 const COMMIT_SHA = /^[0-9a-f]{7,64}$/
 
@@ -80,11 +82,19 @@ export class ProcessReportWatcher {
     }
 
     private static parse(content: string): WorkloadProcess | null {
-        const { commitSha = null, up, exitCode = null, crashCount } = JSON.parse(content)
+        const { commitSha = null, up, lastEnd = null, crashCount } = JSON.parse(content)
         const valid = (commitSha === null || (typeof commitSha === 'string' && COMMIT_SHA.test(commitSha)))
             && typeof up === 'boolean'
-            && (exitCode === null || (Number.isInteger(exitCode) && exitCode >= 0 && exitCode <= 255))
+            && (lastEnd === null || ProcessReportWatcher.isEnd(lastEnd))
             && Number.isInteger(crashCount) && crashCount >= 0 && crashCount <= 1_000_000
-        return valid ? { commitSha, up, exitCode, crashCount } : null
+        // only the fields of an end, since a guest may have written others beside them
+        const end = lastEnd === null ? null : { type: lastEnd.type, exitCode: lastEnd.exitCode, message: lastEnd.message }
+        return valid ? { commitSha, up, lastEnd: end, crashCount } : null
+    }
+
+    private static isEnd({ type, exitCode, message }: Partial<WorkloadProcessEnd>): boolean {
+        return Object.values(WorkloadProcessEndType).includes(type!)
+            && Number.isInteger(exitCode) && exitCode! >= 0 && exitCode! <= 255
+            && (message === null || (typeof message === 'string' && message.length <= MAX_MESSAGE_LENGTH))
     }
 }

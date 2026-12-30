@@ -136,8 +136,10 @@ Consequences worth stating to a user:
   wait that doubles with each failure in a row, from ten seconds to five minutes (`restartAt`
   on the microservice's deployment says when, and `failureMessage` why it ended). A run that
   stays up ten minutes starts the count again. A microservice that ends within thirty seconds of
-  starting is `RESTARTING`; after fifteen times in a row its VM is stopped and it is `FAILED` until
-  the next push or a restart: read its log, then push a fix.
+  starting is `RESTARTING`; after fifteen times in a row, or five when its code cannot be loaded
+  (a missing file or package, or code that does not parse), its VM is stopped and it is `FAILED` until
+  the next push or a restart. `failureMessage` carries the last error it printed: read it, and the
+  log when that is not enough, then push a fix.
 - **A microservice that disappears from a commit is removed by that commit's deployment**: its
   VM is stopped and its machine identity, deployment and logs are deleted. A commit that brings
   it back deploys it as a new one. A UI that disappears is marked **orphaned** instead: its site

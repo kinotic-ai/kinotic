@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { Workload, WorkloadFailureType, WorkloadStatus, type WorkloadFailure, type WorkloadProcess } from '@kinotic-ai/management-api'
+import { Workload, WorkloadFailureType, WorkloadProcessEndType, WorkloadStatus, type WorkloadFailure, type WorkloadProcess } from '@kinotic-ai/management-api'
 import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
 import { DefaultVmManager } from '@/internal/api/DefaultVmManager'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
@@ -152,7 +152,7 @@ describe('DefaultVmManager', () => {
 
     it('passes on what the guest reports of its process, on the change and on every heartbeat', async () => {
         await running('wl-1')
-        const process = { commitSha: 'a'.repeat(40), up: false, exitCode: 1, crashCount: 6 }
+        const process = { commitSha: 'a'.repeat(40), up: false, lastEnd: { type: WorkloadProcessEndType.EXITED, exitCode: 1, message: 'error: refused' }, crashCount: 6 }
 
         provider.reportProcess('wl-1', process)
 

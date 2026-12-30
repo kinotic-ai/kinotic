@@ -140,3 +140,40 @@ export function forwardOutput(child: ChildProcess): OutputTail {
     })
     return tail
 }
+
+/**
+ * The credentials the workload is given. They are read when this module loads, ahead of the
+ * entrypoint's own code, which removes GIT_TOKEN from the environment before running anything of
+ * the project's.
+ */
+const CREDENTIALS = ['GIT_TOKEN', 'KINOTIC_CLIENT_SECRET', 'KINOTIC_TOKEN']
+    .map(name => process.env[name])
+    .filter((value): value is string => !!value)
+
+// CSI sequences, then OSC, DCS, APC and PM strings, then every other escape, as the console's LogView parses them
+const ANSI_ESCAPE = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b[\]P_^X][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -\/]*[0-~]?/g
+// The C0 controls a line can carry besides tab and carriage return, which draw nothing
+const INVISIBLE_CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g
+
+/**
+ * What a process printed as a person reads it: each line as a terminal shows it, with every
+ * credential the workload holds replaced by `***`.
+ */
+export function readableText(text: string): string {
+    return redact(plainText(text))
+}
+
+// Each line as a terminal shows it: escapes and invisible controls removed, and only what the last
+// carriage return redraws, as a progress bar leaves it
+function plainText(text: string): string {
+    return text.split('\n')
+               .map(line => {
+                   const redraws = line.replace(ANSI_ESCAPE, '').replace(INVISIBLE_CONTROLS, '').split('\r')
+                   return redraws.findLast(redraw => redraw.length > 0) ?? ''
+               })
+               .join('\n')
+}
+
+function redact(text: string): string {
+    return CREDENTIALS.reduce((redacted, credential) => redacted.replaceAll(credential, '***'), text)
+}

@@ -127,7 +127,7 @@ describe('supervise entrypoint', () => {
         interface ProcessReport {
             commitSha: string | null
             up: boolean
-            exitCode: number | null
+            lastEnd: { type: string, exitCode: number, message: string | null } | null
             crashCount: number
         }
 
@@ -156,7 +156,7 @@ describe('supervise entrypoint', () => {
             startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
 
             expect(await waitForReport('sha-1 starting', report => !report.up))
-                .toEqual({ commitSha: 'sha-1', up: false, exitCode: null, crashCount: 0 })
+                .toEqual({ commitSha: 'sha-1', up: false, lastEnd: null, crashCount: 0 })
             await waitForReport('sha-1 up', report => report.up && report.commitSha === 'sha-1')
 
             writeSentinel('sha-2')
@@ -176,7 +176,7 @@ describe('supervise entrypoint', () => {
 
             const crashed = await waitForReport('many crashes', report => report.crashCount >= 20)
             expect(crashed.up).toBe(false)
-            expect(crashed.exitCode).toBe(3)
+            expect(crashed.lastEnd).toEqual({ type: 'EXITED', exitCode: 3, message: null })
             expect(supervisor!.exitCode).toBeNull()
         }, 40_000)
 
@@ -190,7 +190,48 @@ describe('supervise entrypoint', () => {
             writeSentinel('sha-2')
             const killed = await waitForReport('a crash of sha-2', report => report.commitSha === 'sha-2' && report.crashCount > 0)
             expect(killed.crashCount).toBe(1)
-            expect(killed.exitCode).toBe(137)
+            expect(killed.lastEnd).toEqual({ type: 'KILLED', exitCode: 137, message: null })
+        }, 40_000)
+
+        // Each service is run by bun itself, whose own words say what went wrong
+        const ends: Array<{ what: string, service: string | null, type: string, message: string }> = [
+            { what: 'an error nobody caught', type: 'EXITED', message: 'TypeError: no database url',
+              service: `console.log('starting')\nthrow new TypeError('no database url')` },
+            { what: 'a dependency that does not answer', type: 'EXITED', message: 'error: connect ECONNREFUSED 127.0.0.1:1',
+              service: `import net from 'node:net'\nnet.connect(1, '127.0.0.1')` },
+            { what: 'a dependency that answers with something else', type: 'EXITED', message: 'SyntaxError: JSON Parse error',
+              service: `JSON.parse('<html>')` },
+            { what: 'an exit after a line of its own', type: 'EXITED', message: 'giving up',
+              service: `console.log('giving up')\nprocess.exit(1)` },
+            { what: 'an entry file that is missing', type: 'NOT_LOADED', message: 'error: Module not found "service.ts"', service: null },
+            { what: 'a module that is missing', type: 'NOT_LOADED', message: `error: Cannot find module './nope'`,
+              service: `import nope from './nope'\nconsole.log(nope)` },
+            { what: 'an export that is missing', type: 'NOT_LOADED', message: `SyntaxError: Export named 'nope' not found`,
+              service: `import { nope } from './other.ts'\nconsole.log(nope)` },
+            { what: 'code that does not parse', type: 'NOT_LOADED', message: 'error: Unexpected ;', service: 'const a = ;' },
+            { what: 'memory it could not have', type: 'OUT_OF_MEMORY', message: 'RangeError: Out of memory',
+              service: `throw new RangeError('Out of memory')` },
+        ]
+        for (const { what, service, type, message } of ends) {
+            it(`says that the microservice ended for ${what}`, async () => {
+                writeFileSync(join(appDir, 'other.ts'), 'export const other = 1')
+                if (service !== null) {
+                    writeFileSync(join(appDir, 'service.ts'), service)
+                }
+                startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
+
+                const { lastEnd } = await waitForReport('a crash', report => report.lastEnd !== null)
+                expect(lastEnd!.type).toBe(type)
+                expect(lastEnd!.exitCode).toBe(1)
+                expect(lastEnd!.message).toStartWith(message)
+            }, 40_000)
+        }
+
+        it('leaves the credentials of the microservice out of what it reports', async () => {
+            writeFileSync(join(appDir, 'service.ts'), 'throw new Error(`refused ${process.env.KINOTIC_CLIENT_SECRET}`)')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_CLIENT_SECRET: 'machine-secret' })
+
+            expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBe('error: refused ***')
         }, 40_000)
     })
 

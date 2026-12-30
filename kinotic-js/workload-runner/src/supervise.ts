@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { watchFile } from 'node:fs'
-import { constants } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { countMemoryKills, describeEnd, type ProcessEnd } from './processEnd.ts'
 import { reportProcess } from './processReport.ts'
 import { readSentinel, sentinelPath } from './sentinel.ts'
 import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
@@ -9,8 +9,8 @@ import { FORCED_COLOR_ENV, forwardOutput, log, logError } from './log.ts'
 /**
  * Long-lived entrypoint of the runtime workload: runs the project's microservice process
  * with the telemetry preload of instrumentation.ts and restarts it whenever the reload
- * sentinel changes or the process ends, for as long as the VM runs. What the process does is
- * reported to the node through the file of processReport.ts; the system server decides from it
+ * sentinel changes or the process ends, for as long as the VM runs. What the process does, and why it
+ * ended, is reported to the node through the file of processReport.ts; the system server decides from it
  * whether a microservice that keeps ending is worth running.
  *
  * The sentinel is polled with fs.watchFile rather than watched: the sync workload writes
@@ -43,11 +43,14 @@ const STABLE_RUN_MS = 30_000
 // A process that fails while it loads or connects ends within this, so one that outlives it is up
 const UP_AFTER_MS = 3_000
 
+// What a process printed last can arrive just after its exit, well within the shortest backoff
+const OUTPUT_DRAIN_MS = 200
+
 let child: ChildProcess | null = null
 let commitSha: string | null = null
 let backoffMs = INITIAL_BACKOFF_MS
 let crashCount = 0
-let exitCode: number | null = null
+let lastEnd: ProcessEnd | null = null
 let pendingRespawn: Timer | null = null
 let reloading = false
 let shuttingDown = false
@@ -58,17 +61,19 @@ function startChild(): void {
     commitSha = readSentinel(appDir)
     log(`[workload-runner] starting ${entry}`)
     report(false)
-    child = spawn('bun', ['--preload', instrumentation, entry],
+    const memoryKills = countMemoryKills()
+    const started = child = spawn('bun', ['--preload', instrumentation, entry],
                   { cwd: appDir, env: { ...FORCED_COLOR_ENV, ...process.env }, stdio: ['inherit', 'pipe', 'pipe'] })
-    forwardOutput(child)
+    const output = forwardOutput(started)
+    const drained = new Promise<void>(resolve => started.once('close', () => resolve()))
     const up = setTimeout(() => report(true), UP_AFTER_MS)
     const stable = setTimeout(() => {
         backoffMs = INITIAL_BACKOFF_MS
         crashCount = 0
-        exitCode = null
+        lastEnd = null
         report(true)
     }, STABLE_RUN_MS)
-    child.on('exit', (code, signal) => {
+    started.on('exit', (code, signal) => {
         child = null
         clearTimeout(up)
         clearTimeout(stable)
@@ -78,23 +83,30 @@ function startChild(): void {
             startChild()
         } else {
             crashCount++
-            exitCode = signal === null ? code : 128 + constants.signals[signal]
             logError(`[workload-runner] microservice exited (code ${code}, signal ${signal}); restarting in ${backoffMs / 1000}s`)
-            report(false)
             pendingRespawn = setTimeout(startChild, backoffMs)
             backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
+            const crash = crashCount
+            const killed = countMemoryKills() - memoryKills
+            void Promise.race([drained, Bun.sleep(OUTPUT_DRAIN_MS)]).then(() => {
+                // a reload meanwhile starts the count over, and this end is not its commit's
+                if (crashCount === crash) {
+                    lastEnd = describeEnd(code, signal, output.lines(), killed)
+                    report(false)
+                }
+            })
         }
     })
 }
 
 function report(up: boolean): void {
-    reportProcess({ commitSha, up, exitCode, crashCount })
+    reportProcess({ commitSha, up, lastEnd, crashCount })
 }
 
 function reload(): void {
     backoffMs = INITIAL_BACKOFF_MS
     crashCount = 0
-    exitCode = null
+    lastEnd = null
     if (child !== null) {
         reloading = true
         child.kill('SIGTERM')
