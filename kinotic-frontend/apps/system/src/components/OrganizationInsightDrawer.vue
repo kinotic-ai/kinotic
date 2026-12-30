@@ -50,7 +50,7 @@ import { DeviceType, type OrganizationActivity, type OrganizationActivitySnapsho
 import { DatetimeUtil, FactList, FormDrawer, accentColor, chartGridColor, chartLegend, chartTextColor, chartTooltip,
          errorMessage, isDark } from '@kinotic-ai/frontend-common'
 
-import { formatDollars, formatTokens } from '@/util/formats'
+import { formatBuilders, formatDollars, formatTokens } from '@/util/formats'
 import { milestonesOf, milestonesReached } from '@/util/organizationMilestones'
 
 const HISTORY_DAYS = 30
@@ -145,8 +145,9 @@ const usage = computed(() => {
       value: `${activity.builderTurnsLast7Days} / ${activity.builderTurnsLast30Days}, ${activity.flaggedBuilderTurnsLast7Days} / ${activity.flaggedBuilderTurnsLast30Days} flagged` },
     { label: 'Kin build tokens', icon: Coins,
       value: `${formatTokens(activity.builderTokensLast7Days)} / ${formatTokens(activity.builderTokensLast30Days)}` },
-    { label: 'Build spend this week', icon: CircleDollarSign, value: formatDollars(activity.buildSpendThisWeekMicroDollars) },
-    { label: 'Kin builders, all time', icon: Repeat, value: `${activity.builderCount}, ${activity.returningBuilderCount} came back for another session` },
+    { label: 'Kin build spend', icon: CircleDollarSign,
+      value: `${formatDollars(activity.buildSpendLast7DaysMicroDollars)} / ${formatDollars(activity.buildSpendLast30DaysMicroDollars)}` },
+    { label: 'Kin builders, all time', icon: Repeat, value: formatBuilders(activity.builderCount, activity.returningBuilderCount) },
     { label: 'Data model', icon: Database,
       value: `${activity.entityDefinitionCount} entities in ${activity.projectCount} ${activity.projectCount === 1 ? 'project' : 'projects'}` },
     { label: 'Last sign-in', icon: Users, value: activity.lastSignedIn ? DatetimeUtil.formatRelativeDate(activity.lastSignedIn) : 'Never' }

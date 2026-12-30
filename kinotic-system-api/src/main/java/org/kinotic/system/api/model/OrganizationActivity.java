@@ -102,8 +102,11 @@ public class OrganizationActivity implements Identifiable<String> {
     /** The number of tokens the {@link #builderTurnsLast30Days} used. */
     private long builderTokensLast30Days;
 
-    /** What Kin's builds for the organization cost in the week of the rollup, in millionths of a dollar. */
-    private long buildSpendThisWeekMicroDollars;
+    /** What the {@link #builderTurnsLast7Days} cost, in millionths of a dollar. */
+    private long buildSpendLast7DaysMicroDollars;
+
+    /** What the {@link #builderTurnsLast30Days} cost, in millionths of a dollar. */
+    private long buildSpendLast30DaysMicroDollars;
 
     /** When Kin took its first turn building an application of the organization, or {@code null} when it has not. */
     private Date firstBuiltWithKin;

@@ -138,7 +138,7 @@
         <RouterLink v-if="item.firstBuiltWithKin || item.builderCount > 0" class="hover:underline" @click.stop
                     :to="item.flaggedBuilderTurnsLast7Days > 0 ? flaggedBuilderReviewsPath(item.id) : builderReviewsPath(item.id)">
           <TableChip :icon="Hammer"
-                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens in 7 days, ${formatDollars(item.buildSpendThisWeekMicroDollars)} this week. ${item.returningBuilderCount} of ${item.builderCount} builders came back for another session. Opens its ${item.flaggedBuilderTurnsLast7Days > 0 ? 'flagged ' : ''}builder conversations.`">
+                     v-tooltip.top="`${formatTokens(item.builderTokensLast7Days)} tokens and ${formatDollars(item.buildSpendLast7DaysMicroDollars)} in 7 days. Builders, all time: ${formatBuilders(item.builderCount, item.returningBuilderCount)}. Opens its ${item.flaggedBuilderTurnsLast7Days > 0 ? 'flagged ' : ''}builder conversations.`">
             {{ item.builderTurnsLast7Days }} {{ item.builderTurnsLast7Days === 1 ? 'turn' : 'turns' }}
             <span v-if="item.flaggedBuilderTurnsLast7Days > 0" class="inline-flex items-center gap-1 font-semibold text-red-600 dark:text-red-400">
               · <Flag :size="12" :stroke-width="2" class="fill-red-500 text-red-500" aria-hidden="true" />{{ item.flaggedBuilderTurnsLast7Days }} flagged
@@ -203,7 +203,7 @@ import ActiveOrganizationsChart from '@/components/ActiveOrganizationsChart.vue'
 import SignUpsChart from '@/components/SignUpsChart.vue'
 import OrganizationInsightDrawer from '@/components/OrganizationInsightDrawer.vue'
 import { builderReviewsPath, flaggedBuilderReviewsPath } from '@/util/builderReview'
-import { formatDollars, formatTokens } from '@/util/formats'
+import { formatBuilders, formatDollars, formatTokens } from '@/util/formats'
 import { milestonesReached } from '@/util/organizationMilestones'
 import { organizationPath } from '@/util/scope'
 

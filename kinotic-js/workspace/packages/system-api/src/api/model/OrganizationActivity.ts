@@ -90,8 +90,11 @@ export interface OrganizationActivity extends Identifiable<string> {
     /** The number of tokens the builder turns of the last 30 days used. */
     builderTokensLast30Days: number
 
-    /** What Kin's builds for the organization cost in the week of the rollup, in millionths of a dollar. */
-    buildSpendThisWeekMicroDollars: number
+    /** What the builder turns of the last 7 days cost, in millionths of a dollar. */
+    buildSpendLast7DaysMicroDollars: number
+
+    /** What the builder turns of the last 30 days cost, in millionths of a dollar. */
+    buildSpendLast30DaysMicroDollars: number
 
     /** When Kin took its first turn building an application of the organization, or null when it has not. */
     firstBuiltWithKin: string | null
