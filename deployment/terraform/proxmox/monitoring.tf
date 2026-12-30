@@ -1,7 +1,8 @@
 # ── Monitoring ────────────────────────────────────────────────────────────────
 # What tells the operators that something on the host is wrong: Alloy and Proxmox on the host send
 # metrics to production's Mimir under a tenant of their own (host/install-monitoring.sh), and Grafana
-# evaluates the alerts below over them and sends each by email and to a Teams channel. It is created once
+# evaluates the alerts below over them, and over the logs of production's servers in Loki, and sends each by
+# email and to a Teams channel. It is created once
 # var.monitoring is set. It runs on the host it watches, so it cannot report the host itself, its power or its
 # internet connection being down.
 
@@ -14,8 +15,8 @@ locals {
   # Production's containers. A VM's memory reads as full on the host, whatever its guest uses.
   watched_guests = "type=\"lxc\",name!~\"stage-.*\""
 
-  # Each alert's PromQL, which gives a value per thing it watches, and the bound that value breaks when
-  # something is wrong. An urgent alert goes out at once, by email and to Teams; a daily one is
+  # Each alert's PromQL, or LogQL for one whose datasource is loki, which gives a value per thing it
+  # watches, and the bound that value breaks when something is wrong. An urgent alert goes out at once, by email and to Teams; a daily one is
   # collected into one email a day.
   alerts = {
     monitoring-silent = {
@@ -44,6 +45,19 @@ locals {
       threshold = 1
       for       = "5m"
       summary   = "{{ $labels.name }} has failed its health check for 5 minutes."
+    }
+    kin-at-capacity = {
+      title      = "Kin is turning people away"
+      severity   = "urgent"
+      datasource = "loki"
+      # The words are those UseConversationService logs when it refuses a turn
+      expr      = "sum by (service_name) (count_over_time({service_name=~\"kinotic-server-.*\"} |= \"refused: the server runs\" [10m]))"
+      breach    = "gt"
+      threshold = 0
+      for       = "0s"
+      # store-down reports a Loki that does not answer
+      exec_error = "OK"
+      summary    = "{{ $labels.service_name }} refused {{ printf \"%.0f\" $values.A.Value }} messages to Kin in 10 minutes: it ran as many turns at once as kinotic.domain.use.maxRunningTurns allows. Raise it if the container has memory to spare, or add a server."
     }
     elasticsearch-health = {
       title     = "Elasticsearch is not green"
@@ -216,15 +230,17 @@ locals {
     condition    = "B"
     for          = alert.for
     noDataState  = try(alert.no_data, "OK")
-    execErrState = "Alerting"
+    execErrState = try(alert.exec_error, "Alerting")
     labels       = { severity = alert.severity }
     annotations  = { summary = alert.summary }
     data = [
       {
         refId             = "A"
-        datasourceUid     = "mimir"
+        datasourceUid     = try(alert.datasource, "mimir")
         relativeTimeRange = { from = 600, to = 0 }
-        model             = { refId = "A", instant = true, expr = alert.expr }
+        # Loki takes its query type by name, where Mimir's is the instant flag
+        model = merge({ refId = "A", instant = true, expr = alert.expr },
+        try(alert.datasource, "mimir") == "loki" ? { queryType = "instant" } : {})
       },
       {
         refId             = "B"
@@ -258,6 +274,18 @@ locals {
         isDefault      = true
         jsonData       = { httpHeaderName1 = "X-Scope-OrgID", timeInterval = "30s" }
         secureJsonData = { httpHeaderValue1 = local.monitoring_tenant }
+      }]
+    })
+    # The tenant production's servers send their own logs to
+    "provisioning/datasources/loki.yaml" = yamlencode({
+      apiVersion = 1
+      datasources = [{
+        uid            = "loki"
+        name           = "Loki"
+        type           = "loki"
+        url            = "http://${split("/", var.loki_ip)[0]}:3100"
+        jsonData       = { httpHeaderName1 = "X-Scope-OrgID" }
+        secureJsonData = { httpHeaderValue1 = "kinotic-system" }
       }]
     })
     "provisioning/dashboards/dashboards.yaml" = yamlencode({
