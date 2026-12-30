@@ -243,7 +243,7 @@ public class EntitySecretTests extends KinoticTestBase {
     }
 
     @Test
-    public void statementsCannotWriteAnEntityThatHoldsSecrets() throws Exception {
+    public void statementsReadTheReferenceOfASecretAndCannotWriteItsEntity() throws Exception {
         EntityDefinition definition = publish(providerSchema());
         FunctionDefinition rename = new FunctionDefinition().setName("rename");
         rename.setDecorators(List.of(new QueryDecorator().setStatements("UPDATE " + definition.getName() + " SET label = 'x' WHERE id = 'p1'")));
@@ -253,8 +253,19 @@ public class EntitySecretTests extends KinoticTestBase {
         queries.setApplicationId(definition.getApplicationId());
         queries.setProjectId(definition.getProjectId());
         queries.setEntityDefinitionName(definition.getName());
-        queries.setNamedQueries(List.of(rename));
+        FunctionDefinition read = new FunctionDefinition().setName("read");
+        read.setDecorators(List.of(new QueryDecorator().setStatements("SELECT id, apiKey FROM " + definition.getName() + " WHERE label = 'Main'")));
+        FunctionDefinition findByKey = new FunctionDefinition().setName("findByKey");
+        findByKey.setDecorators(List.of(new QueryDecorator().setStatements("SELECT id FROM " + definition.getName() + " WHERE apiKey = 'sk-1'")));
+        queries.setNamedQueries(List.of(rename, read, findByKey));
         await(runAsOrganization(() -> namedQueriesDefinitionService.saveSync(queries)));
+
+        String reference = save(definition, organization, Map.of("id", "p1", "label", "Main", "apiKey", "sk-1")).get("apiKey").asString();
+        assertEquals(List.of(Map.of("id", "p1", "apiKey", reference)),
+                     await(runAsOrganization(() -> entitiesService.namedQuery(definition.getId(), "read", new ListParameterHolder(List.of()), Map.class, organization))));
+        // a secret is not searchable, by its value or its reference
+        Throwable unsearchable = failure(() -> entitiesService.namedQuery(definition.getId(), "findByKey", new ListParameterHolder(List.of()), Map.class, organization));
+        assertTrue(unsearchable.getMessage().contains("Cannot search on field [apiKey]"), unsearchable.toString());
 
         Throwable refused = failure(() -> entitiesService.namedQuery(definition.getId(), "rename", new ListParameterHolder(List.of()), Map.class, organization));
         assertTrue(refused.getMessage().contains("holds secrets"), refused.toString());

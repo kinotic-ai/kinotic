@@ -164,7 +164,7 @@ public class DefaultEntityStatementResolver implements EntityStatementResolver {
     // the secrets of the documents it changes or deletes in the secret storage
     private static EntityDescriptor writable(EntityDescriptor entity) {
         Validate.isTrue(!entity.isHoldingSecrets(),
-                        "%s holds secrets, so a statement can only read it; write it through its repository", entity.name());
+                        "%s holds secrets, so it cannot be used in an INSERT, UPDATE, DELETE or REINDEX; write it through its repository", entity.name());
         return entity;
     }
 
