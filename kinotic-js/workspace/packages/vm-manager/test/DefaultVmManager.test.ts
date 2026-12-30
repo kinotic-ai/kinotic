@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { Workload, WorkloadFailureType, WorkloadStatus, type WorkloadFailure } from '@kinotic-ai/management-api'
+import { Workload, WorkloadFailureType, WorkloadStatus, type WorkloadFailure, type WorkloadProcess } from '@kinotic-ai/management-api'
 import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
 import { DefaultVmManager } from '@/internal/api/DefaultVmManager'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
@@ -23,6 +23,12 @@ class RecordingProvider {
 
     end(id: string, status: WorkloadStatus, exitCode: number | null, failure: WorkloadFailure | null): void {
         this.record(this.held.get(id)!, status, exitCode, failure)
+    }
+
+    reportProcess(id: string, process: WorkloadProcess): void {
+        const workload = this.held.get(id)!
+        workload.process = process
+        this.onStatusChanged(workload)
     }
 
     async stop(id: string): Promise<void> {
@@ -144,12 +150,17 @@ describe('DefaultVmManager', () => {
         expect(provider.starts).toEqual(['wl-1'])
     })
 
-    it('waits an hour to start a microservice its runner gave up on again', async () => {
+    it('passes on what the guest reports of its process, on the change and on every heartbeat', async () => {
         await running('wl-1')
+        const process = { commitSha: 'a'.repeat(40), up: false, exitCode: 1, crashCount: 6 }
 
-        provider.end('wl-1', WorkloadStatus.FAILED, 70, exited)
+        provider.reportProcess('wl-1', process)
 
-        expect(await restartWaitOf('wl-1')).toBeWithin(3_599_900, 3_600_100)
+        expect(reports.map(report => [report.status, report.process])).toEqual([[WorkloadStatus.RUNNING, process]])
+        expect((await manager.statusReports()).map(report => report.process)).toEqual([process])
+        // however often the process crashed, its VM is up and stays
+        await manager.requestPass()
+        expect(provider.stops).toEqual([])
     })
 
     it('starts a run lost with the node again at once, counting from a state file without a count', async () => {

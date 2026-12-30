@@ -2,6 +2,7 @@ import { SimpleBox, getJsBoxlite, type Boxlite, type SimpleBoxOptions } from '@b
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
+import { ProcessReportWatcher } from '@/internal/api/ProcessReportWatcher'
 import { Util } from '@/internal/api/Util'
 import { MountQuotaManager } from '@/internal/api/storage/MountQuotaManager'
 import { VolumeMountManager } from '@/internal/api/storage/VolumeMountManager'
@@ -21,6 +22,13 @@ import { ImagePullError } from '@/internal/api/ImagePullError'
  * write their logs here themselves.
  */
 export const GUEST_LOG_DIR = '/var/log/kinotic'
+
+/**
+ * File in the log directory where a detached workload's guest reports what its process is doing. The
+ * log directory is the one writable mount a box can carry beside a declared volume, and only its
+ * {@code .log} files are shipped.
+ */
+const REPORT_FILE = 'process.json'
 
 /**
  * How many volumes a workload may declare. Each virtio-fs mount draws from the VM's IRQ
@@ -146,6 +154,8 @@ export class BoxliteProvider implements IVmProvider {
                 KINOTIC_LOG_DIR: GUEST_LOG_DIR,
                 KINOTIC_LOG_MAX_SIZE_MB: String(logPolicy.maxSizeMb),
                 KINOTIC_LOG_MAX_FILES: String(logPolicy.maxFiles),
+                // A foreground run's outcome is its exit, so only a detached workload has more to report
+                ...(workload.detached ?? true ? { KINOTIC_STATUS_FILE: `${GUEST_LOG_DIR}/${REPORT_FILE}` } : {}),
             },
             // Kubernetes semantics: a declared entrypoint runs exactly as given — the image
             // CMD is suppressed unless the workload declares its own cmd
@@ -193,6 +203,7 @@ export class BoxliteProvider implements IVmProvider {
     private readonly boxliteHome: string
     private readonly logsBaseDir: string
     private readonly mounts: VolumeMountManager
+    private readonly processReports = new ProcessReportWatcher(workload => this.persist(workload))
     // What the node could enforce when it started, which is what a health check compares
     // against: a node that never had project quotas is not a node that has lost them
     private readonly enforcedQuotasAtStartup: boolean
@@ -281,11 +292,14 @@ export class BoxliteProvider implements IVmProvider {
         workload.updated = new Date().toISOString()
         workload.exitCode = null
         workload.failure = null
+        workload.process = null
 
         this.workloads.set(id, workload)
 
         const logDir = join(this.logsBaseDir, id)
         mkdirSync(logDir, { recursive: true })
+        // A report left by a previous run of this workload is not this run's
+        rmSync(join(logDir, REPORT_FILE), { recursive: true, force: true })
         // STARTING is persisted first so a crash mid-boot is visible to recover()
         this.persist(workload)
 
@@ -331,6 +345,7 @@ export class BoxliteProvider implements IVmProvider {
             this.activeVms.set(id, { box, vmId, logDir })
 
             workload.status = WorkloadStatus.RUNNING
+            this.watchReport(workload)
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
             workload.failure = Util.startFailure(error)
@@ -401,6 +416,7 @@ export class BoxliteProvider implements IVmProvider {
             await this.runtime.remove(workloadId, true)
         }
 
+        this.processReports.unwatch(workloadId)
         this.mounts.releaseQuotas(workload)
         this.alloyManager?.releaseEndpoint(workloadId)
         rmSync(join(this.logsBaseDir, workloadId), { recursive: true, force: true })
@@ -469,6 +485,7 @@ export class BoxliteProvider implements IVmProvider {
                 const logDir = join(this.logsBaseDir, id)
                 this.activeVms.set(id, { box: await this.boxHandle(id), vmId: info.id, logDir })
                 workload.status = WorkloadStatus.RUNNING
+                this.watchReport(workload)
                 console.log(`Reattached to running workload ${id} (vm ${info.id})`)
             } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING
                        && (!info || this.readExitCode(info.id) === null)) {
@@ -590,6 +607,12 @@ export class BoxliteProvider implements IVmProvider {
             // No readable record: the run ended, but not with an outcome this can report
         }
         return ret
+    }
+
+    private watchReport(workload: Workload): void {
+        if (workload.detached ?? true) {
+            this.processReports.watch(workload, join(this.logsBaseDir, workload.id!, REPORT_FILE))
+        }
     }
 
     // The runtime's own handle to the box named by the workload id

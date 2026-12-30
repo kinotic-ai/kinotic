@@ -33,6 +33,7 @@ describe('buildBoxOptions', () => {
             KINOTIC_LOG_DIR: GUEST_LOG_DIR,
             KINOTIC_LOG_MAX_SIZE_MB: '25',
             KINOTIC_LOG_MAX_FILES: '4',
+            KINOTIC_STATUS_FILE: `${GUEST_LOG_DIR}/process.json`,
         })
     })
 

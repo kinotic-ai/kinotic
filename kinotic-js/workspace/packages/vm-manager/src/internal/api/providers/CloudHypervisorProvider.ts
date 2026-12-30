@@ -3,6 +3,7 @@ import type { ContainerCreateOptions, ContainerInspectInfo, NetworkInspectInfo }
 import { mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
+import { ProcessReportWatcher } from '@/internal/api/ProcessReportWatcher'
 import { Util } from '@/internal/api/Util'
 import { MountQuotaManager } from '@/internal/api/storage/MountQuotaManager'
 import { VolumeMountManager } from '@/internal/api/storage/VolumeMountManager'
@@ -28,6 +29,13 @@ const WORKLOAD_LABEL = 'ai.kinotic.workload'
 /** Distinguishes this node's workload containers from anything else running on the daemon. */
 const MANAGED_BY_LABEL = 'ai.kinotic.managed-by'
 const MANAGED_BY = 'kinotic-vm-manager'
+
+/** Where a detached workload's guest reports what its process is doing, on a mount of its own. */
+const GUEST_REPORT_DIR = '/run/kinotic'
+const REPORT_FILE = 'process.json'
+
+// The smallest cap a mount can carry; a report is a few hundred bytes
+const REPORT_DIR_LIMIT_MB = 1
 
 // Grace period before the guest is killed, matching the boxlite provider's stop behaviour
 const STOP_TIMEOUT_SECONDS = 10
@@ -68,6 +76,7 @@ export class CloudHypervisorProvider implements IVmProvider {
     private readonly workloadDataDir: string
     private readonly quotas = new MountQuotaManager()
     private readonly mounts: VolumeMountManager
+    private readonly processReports = new ProcessReportWatcher(workload => this.persist(workload))
     private readonly egress: EgressPolicyManager
     private readonly resolver: string | null
     private readonly onStatusChanged: ((workload: Workload) => void) | null
@@ -98,7 +107,8 @@ export class CloudHypervisorProvider implements IVmProvider {
     /**
      * Builds the Docker create options for a workload. Entrypoint and cmd follow Kubernetes
      * semantics: a declared entrypoint runs exactly as given, suppressing the image CMD unless
-     * the workload declares its own. The environment is the guest's finished one.
+     * the workload declares its own. The environment is the guest's finished one, but for where a
+     * detached workload reports what its process is doing.
      */
     private buildCreateOptions(workload: Workload, networkMode: NetworkMode, environment: Record<string, string>): ContainerCreateOptions {
         const logPolicy = workload.logPolicy ?? { maxSizeMb: 10, maxFiles: 3 }
@@ -118,7 +128,10 @@ export class CloudHypervisorProvider implements IVmProvider {
             name: workload.id!,
             Image: workload.image,
             Labels: { [WORKLOAD_LABEL]: workload.id!, [MANAGED_BY_LABEL]: MANAGED_BY },
-            Env: Object.entries(environment).map(([key, value]) => `${key}=${value}`),
+            Env: Object.entries({
+                ...environment,
+                ...(this.reports(workload) ? { KINOTIC_STATUS_FILE: `${GUEST_REPORT_DIR}/${REPORT_FILE}` } : {}),
+            }).map(([key, value]) => `${key}=${value}`),
             ...(workload.entrypoint.length > 0
                 ? { Entrypoint: workload.entrypoint, Cmd: workload.cmd }
                 : workload.cmd.length > 0 ? { Cmd: workload.cmd } : {}),
@@ -132,7 +145,7 @@ export class CloudHypervisorProvider implements IVmProvider {
                 // Needs overlay2 on an XFS filesystem mounted with pquota, which the node's
                 // provisioning supplies; without it the daemon refuses the container outright
                 ...(workload.diskSizeMb > 0 ? { StorageOpt: { size: `${workload.diskSizeMb}m` } } : {}),
-                Binds: workload.volumeMounts.map(({ hostPath, guestPath, readOnly }) =>
+                Binds: this.withReportMount(workload).volumeMounts.map(({ hostPath, guestPath, readOnly }) =>
                     `${hostPath}:${guestPath}:${readOnly ? 'ro' : 'rw'}`),
                 LogConfig: {
                     Type: 'json-file',
@@ -222,6 +235,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         workload.updated = new Date().toISOString()
         workload.exitCode = null
         workload.failure = null
+        workload.process = null
 
         this.workloads.set(id, workload)
         // STARTING is persisted first so a crash mid-boot is visible to recover()
@@ -229,11 +243,13 @@ export class CloudHypervisorProvider implements IVmProvider {
 
         this.starting.add(id)
         try {
-            this.mounts.prepare(workload)
+            // A report left by a previous run of this workload is not this run's
+            rmSync(this.reportDir(id), { recursive: true, force: true })
+            this.mounts.prepare(this.withReportMount(workload))
             // A node provisioned for this provider carries project quotas, so a cap it cannot
             // enforce is a node fault rather than a limit of what it can do
             this.mounts.requireEnforceableQuotas(workload)
-            this.mounts.applyQuotas(workload)
+            this.mounts.applyQuotas(this.withReportMount(workload))
             try {
                 await this.ensureImage(workload.image)
             } catch (error) {
@@ -260,6 +276,7 @@ export class CloudHypervisorProvider implements IVmProvider {
 
             workload.status = WorkloadStatus.RUNNING
             this.exitWatches.set(id, this.watchExit(workload))
+            this.watchReport(workload)
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
             workload.failure = Util.startFailure(error)
@@ -323,7 +340,9 @@ export class CloudHypervisorProvider implements IVmProvider {
         }
 
         await this.removeContainer(workloadId)
-        this.mounts.releaseQuotas(workload)
+        this.processReports.unwatch(workloadId)
+        this.mounts.releaseQuotas(this.withReportMount(workload))
+        rmSync(this.reportDir(workloadId), { recursive: true, force: true })
         this.egress.release(workloadId)
         this.alloyManager?.releaseEndpoint(workloadId)
 
@@ -385,6 +404,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             if (info.State.Running) {
                 workload.status = WorkloadStatus.RUNNING
                 this.exitWatches.set(id, this.watchExit(workload))
+                this.watchReport(workload)
                 console.log(`Reattached to running workload ${id} (container ${info.Id.slice(0, 12)})`)
             } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING) {
                 // the guest ended with the host, not on its own, so the code docker gives it is not the guest's
@@ -604,6 +624,32 @@ export class CloudHypervisorProvider implements IVmProvider {
             if (statusCode !== 404 && statusCode !== 304) {
                 throw error
             }
+        }
+    }
+
+    // A foreground run's outcome is its exit, so only a detached workload has more to report
+    private reports(workload: Workload): boolean {
+        return workload.detached ?? true
+    }
+
+    private reportDir(workloadId: string): string {
+        return join(this.workloadDataDir, 'process-reports', workloadId)
+    }
+
+    // The workload with the mount its guest reports through, beside the ones it declares
+    private withReportMount(workload: Workload): Workload {
+        return this.reports(workload)
+            ? {
+                ...workload,
+                volumeMounts: [...workload.volumeMounts,
+                               { hostPath: this.reportDir(workload.id!), guestPath: GUEST_REPORT_DIR, readOnly: false, sizeLimitMb: REPORT_DIR_LIMIT_MB }],
+            }
+            : workload
+    }
+
+    private watchReport(workload: Workload): void {
+        if (this.reports(workload)) {
+            this.processReports.watch(workload, join(this.reportDir(workload.id!), REPORT_FILE))
         }
     }
 

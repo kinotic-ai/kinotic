@@ -3,6 +3,7 @@ import { WatchedState } from '@/api/model/reconcile/WatchedState'
 import { WorkloadStatus } from '@/api/model/workload/WorkloadStatus'
 import type { WorkloadType } from '@/api/model/workload/WorkloadType'
 import type { WorkloadFailure } from '@/api/model/workload/WorkloadFailure'
+import type { WorkloadProcess } from '@/api/model/workload/WorkloadProcess'
 import type { VolumeMount } from '@/api/model/workload/VolumeMount'
 import type { PortMapping } from '@/api/model/workload/PortMapping'
 import { NetworkPolicy } from '@/api/model/workload/NetworkPolicy'
@@ -120,6 +121,11 @@ export class Workload implements Watched {
      * How the run failed, as its node or the server recorded it, or null for a run that has not failed.
      */
     public failure: WorkloadFailure | null = null
+
+    /**
+     * What the process in the VM is doing, or null for a run whose guest has reported nothing of it.
+     */
+    public process: WorkloadProcess | null = null
 
     /**
      * How many times the node has started the VM again after it ended; zero for the first run.

@@ -11,10 +11,6 @@ const CRASH_BACKOFF_MAX_MS = 5 * 60_000
 // A run lost with the node is no fault of the workload's, so the first loss starts it again at once
 const LOSS_BACKOFF_INITIAL_MS = 5_000
 const LOSS_BACKOFF_MAX_MS = 30_000
-// The workload runner's supervise.ts exits with this code once its microservice has ended right after
-// every start; it would do so again, unless what it depends on was down, so it is tried once an hour
-const CRASH_LOOP_EXIT_CODE = 70
-const CRASH_LOOP_DELAY_MS = 60 * 60_000
 // A run that stayed up this long ends the streak of failures its backoff counts
 const BACKOFF_RESET_AFTER_MS = 10 * 60_000
 
@@ -40,8 +36,9 @@ interface Streak {
  * and its end reported, and an assigned workload with no VM is started with secrets the server
  * issues for that start. A detached workload is started again whenever its run ends, after a
  * backoff that grows with the failures in a row: Kubernetes' CrashLoopBackOff for a run that
- * ended on its own or could not start, a short one for a run lost with the node, and an hour for
- * a microservice its runner gave up on.
+ * ended on its own or could not start, and a short one for a run lost with the node. It goes on
+ * for as long as the workload is assigned: whether a failing workload is worth running is the
+ * server's decision, made from what this node reports.
  *
  * The {@link Scope} getter registers this service under the node's id, which is where the
  * orchestrator's nudge is addressed.
@@ -268,6 +265,7 @@ export class DefaultVmManager implements IVmManager {
                 status: WorkloadStatus.STOPPED,
                 exitCode: held?.exitCode ?? null,
                 failure: null,
+                process: held?.process ?? null,
                 restartCount: held?.restartCount ?? assigned.restartCount,
                 restartAt: null,
                 updated: Date.now(),
@@ -290,6 +288,7 @@ export class DefaultVmManager implements IVmManager {
                     status: WorkloadStatus.FAILED,
                     exitCode: null,
                     failure: { type: WorkloadFailureType.NODE_LOST, message: 'The VM is gone from its node' },
+                    process: null,
                     restartCount: assigned.restartCount,
                     restartAt: null,
                     updated: Date.now(),
@@ -369,8 +368,6 @@ export class DefaultVmManager implements IVmManager {
         let ret: number
         if (ended.failure?.type === WorkloadFailureType.NODE_LOST) {
             ret = failures === 1 ? 0 : Math.min(LOSS_BACKOFF_INITIAL_MS * 2 ** (failures - 2), LOSS_BACKOFF_MAX_MS)
-        } else if (ended.exitCode === CRASH_LOOP_EXIT_CODE) {
-            ret = CRASH_LOOP_DELAY_MS
         } else {
             ret = Math.min(CRASH_BACKOFF_INITIAL_MS * 2 ** (failures - 1), CRASH_BACKOFF_MAX_MS)
         }
@@ -410,6 +407,7 @@ export class DefaultVmManager implements IVmManager {
             status: pending !== undefined ? WorkloadStatus.RESTARTING : workload.status,
             exitCode: workload.exitCode ?? null,
             failure: workload.failure ?? null,
+            process: workload.process ?? null,
             restartCount: workload.restartCount ?? 0,
             restartAt: pending?.restartAt ?? null,
             updated: workload.updated ? new Date(workload.updated).getTime() : Date.now(),
