@@ -85,4 +85,15 @@ public interface BillingOperationsService {
      * @return the invoices, empty when the organization has never started a Checkout
      */
     Future<List<BillingInvoice>> findInvoices(String organizationId);
+
+    /**
+     * Applies a delivery of the Stripe webhook endpoint to the account of the organization whose subscription it
+     * concerns. An event of a type billing does not handle is accepted and ignored.
+     *
+     * @param payload   the delivery's body, exactly as Stripe sent it
+     * @param signature the delivery's {@code Stripe-Signature} header
+     * @return {@code true} once the event is applied, {@code false} when the delivery is not signed with the
+     *         endpoint's signing secret; fails when applying the event fails, so that Stripe redelivers it
+     */
+    Future<Boolean> deliverWebhookEvent(String payload, String signature);
 }

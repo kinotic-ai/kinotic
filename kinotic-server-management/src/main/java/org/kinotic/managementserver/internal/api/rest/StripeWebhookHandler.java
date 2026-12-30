@@ -1,27 +1,25 @@
-package org.kinotic.system.internal.api.services.billing;
+package org.kinotic.managementserver.internal.api.rest;
 
-import com.stripe.exception.SignatureVerificationException;
-import com.stripe.model.Event;
-import io.vertx.core.Future;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import io.vertx.ext.web.handler.BodyHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
+import org.kinotic.management.api.services.billing.BillingOperationsProxy;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * {@code POST /api/billing/stripe/webhook}: Stripe's webhook endpoint for billing organizations. Every delivery is
- * verified against the endpoint's signing secret and answered with a failure when handling fails, so that Stripe
- * redelivers it.
+ * {@code POST /api/billing/stripe/webhook}: Stripe's webhook endpoint for billing organizations, where billing is on.
+ * Each delivery is handed to the system server, which verifies it against the endpoint's signing secret: a delivery
+ * that does not verify is answered 400, and one whose handling fails 500, so that Stripe redelivers it.
  */
 @Slf4j
 @Component
 @ConditionalOnProperty(value = "kinotic.managementApi.billing.enabled", havingValue = "true")
 @RequiredArgsConstructor
-public class StripeWebhookRoutes implements SuppliesGatewayRoutes {
+public class StripeWebhookHandler implements SuppliesGatewayRoutes {
 
     /** The route Stripe delivers to, registered on the endpoint in the Stripe Dashboard. */
     public static final String PATH = "/api/billing/stripe/webhook";
@@ -30,8 +28,7 @@ public class StripeWebhookRoutes implements SuppliesGatewayRoutes {
     // an event with its object runs well past the gateway's default body limit
     private static final long MAX_EVENT_BYTES = 1024 * 1024;
 
-    private final DefaultBillingOperationsService operationsService;
-    private final StripeBilling stripeBilling;
+    private final BillingOperationsProxy billingOperations;
 
     @Override
     public void mountRoutes(Router router) {
@@ -50,21 +47,11 @@ public class StripeWebhookRoutes implements SuppliesGatewayRoutes {
             ctx.response().setStatusCode(400).end();
             return;
         }
-        Event event;
-        try {
-            event = stripeBilling.verifyEvent(payload, signature);
-        } catch (SignatureVerificationException e) {
-            log.warn("A Stripe webhook delivery failed signature verification: {}", e.getMessage());
-            ctx.response().setStatusCode(400).end();
-            return;
-        }
-        // composed from a succeeded future so a synchronous throw, as an unreadable event raises, fails like any other
-        Future.succeededFuture()
-              .compose(v -> operationsService.handleEvent(event))
-              .onSuccess(v -> ctx.response().setStatusCode(200).end())
-              .onFailure(t -> {
-                  log.error("Handling the Stripe event {} ({}) failed", event.getId(), event.getType(), t);
-                  ctx.response().setStatusCode(500).end();
-              });
+        billingOperations.deliverWebhookEvent(payload, signature)
+                         .onSuccess(verified -> ctx.response().setStatusCode(verified ? 200 : 400).end())
+                         .onFailure(t -> {
+                             log.error("Handling a Stripe webhook delivery failed", t);
+                             ctx.response().setStatusCode(500).end();
+                         });
     }
 }

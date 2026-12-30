@@ -1,6 +1,7 @@
 package org.kinotic.system.internal.api.services.billing;
 
 import com.stripe.exception.EventDataObjectDeserializationException;
+import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
 import com.stripe.model.Invoice;
 import com.stripe.model.StripeObject;
@@ -12,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
-import org.apache.ignite.Ignite;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
 import org.kinotic.domain.api.model.Organization;
@@ -47,8 +47,6 @@ import org.kinotic.system.internal.api.repositories.BillingAccountRepository;
 import org.kinotic.system.internal.api.repositories.BillingPlanRepository;
 import org.kinotic.system.internal.api.repositories.UsageRecordRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -84,7 +82,7 @@ public class DefaultBillingOperationsService implements BillingOperationsService
     private static final int MAX_INVOICES = 24;
     // how long payment may be due before the organization is deactivated
     private static final Duration GRACE_PERIOD = Duration.ofDays(14);
-    // how long an ended subscription's period is kept; longer than BillingScheduler.CATCH_UP, so every hour it covers settles first
+    // how long an ended subscription's period is kept; longer than BillingJob.CATCH_UP, so every hour it covers settles first
     private static final Duration ENDED_PERIOD_RETENTION = Duration.ofDays(7);
     private static final int PAGE_SIZE = 200;
 
@@ -98,13 +96,6 @@ public class DefaultBillingOperationsService implements BillingOperationsService
     private final KinoticDomainProperties domainProperties;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
-    private final Ignite ignite;
-
-    // Every node requests the deployment; Ignite elects a single host for it
-    @EventListener(ApplicationReadyEvent.class)
-    public void deployScheduler() {
-        BillingScheduler.deploy(ignite);
-    }
 
     @Override
     public Future<BillingAccount> findAccount(String organizationId) {
@@ -241,6 +232,24 @@ public class DefaultBillingOperationsService implements BillingOperationsService
                 ? Future.succeededFuture(List.of())
                 : stripeBilling.findInvoices(account.getStripeCustomerId(), MAX_INVOICES)
                                .map(invoices -> invoices.stream().map(DefaultBillingOperationsService::invoice).toList()));
+    }
+
+    @Override
+    public Future<Boolean> deliverWebhookEvent(String payload, String signature) {
+        Validate.notNull(payload, "payload cannot be null");
+        Validate.notNull(signature, "signature cannot be null");
+        Future<Boolean> ret;
+        try {
+            Event event = stripeBilling.verifyEvent(payload, signature);
+            // composed from a succeeded future so a synchronous throw, as an unreadable event raises, fails like any other
+            ret = Future.succeededFuture()
+                        .compose(v -> handleEvent(event))
+                        .map(true);
+        } catch (SignatureVerificationException e) {
+            log.warn("A Stripe webhook delivery failed signature verification: {}", e.getMessage());
+            ret = Future.succeededFuture(false);
+        }
+        return ret;
     }
 
     private static BillingForecast forecast(BillingPlan plan,

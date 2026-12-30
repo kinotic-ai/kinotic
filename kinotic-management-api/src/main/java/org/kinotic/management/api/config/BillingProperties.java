@@ -42,7 +42,7 @@ public class BillingProperties {
     private String stripeSecretKey;
 
     /**
-     * The signing secret ({@code whsec_...}) of the Stripe webhook endpoint that delivers to the system server's
+     * The signing secret ({@code whsec_...}) of the Stripe webhook endpoint that delivers to the management server's
      * {@code POST /api/billing/stripe/webhook}.
      */
     private String stripeWebhookSecret;

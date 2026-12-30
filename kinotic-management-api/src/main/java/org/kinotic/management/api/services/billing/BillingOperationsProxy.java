@@ -35,4 +35,6 @@ public interface BillingOperationsProxy {
     Future<BillingForecast> findForecast(String organizationId);
 
     Future<List<BillingInvoice>> findInvoices(String organizationId);
+
+    Future<Boolean> deliverWebhookEvent(String payload, String signature);
 }
