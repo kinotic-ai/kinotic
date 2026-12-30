@@ -28,7 +28,7 @@ public interface EntityStatementResolver {
      * @param applicationKey the application the project belongs to
      * @param projectId      the project whose entities the statements name
      * @return the resolved statements, in the order given; fails when a name is not one of the project's
-     *         published entities, a statement does not act on an entity, an INSERT row lacks its id or tenant, or
+     *         published entities, a statement does not act on an entity or writes one that holds secrets, an INSERT row lacks its id or tenant, or
      *         a REINDEX SCRIPT reaches ctx other than as {@code ctx._source} or {@code ctx.op}, or calls
      *         {@code metadata()}
      */
@@ -42,7 +42,8 @@ public interface EntityStatementResolver {
      * @param statements the statements to resolve
      * @param entity     the entity the named query belongs to
      * @return the resolved statements, in the order given
-     * @throws IllegalArgumentException if a name is not the entity's, a statement does not act on an entity, or a
+     * @throws IllegalArgumentException if a name is not the entity's, a statement does not act on an entity or
+     *                                  writes one that holds secrets, or a
      *                                  REINDEX SCRIPT reaches ctx other than as {@code ctx._source} or
      *                                  {@code ctx.op}, or calls {@code metadata()}
      */

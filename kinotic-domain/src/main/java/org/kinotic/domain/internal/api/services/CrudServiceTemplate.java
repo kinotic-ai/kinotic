@@ -1097,6 +1097,17 @@ public class CrudServiceTemplate {
         return TermQuery.of(t -> t.field(field).value(value))._toQuery();
     }
 
+    /**
+     * Reads the fields an index maps, which include every field its documents were ever mapped with.
+     *
+     * @param indexName name of the index, which exists
+     * @return a {@link Future} with the mapping of each top-level field, by name
+     */
+    public Future<Map<String, Property>> findIndexMapping(String indexName) {
+        return KinoticUtil.toFuture(esAsyncClient.indices().getMapping(builder -> builder.index(indexName)))
+                          .map(response -> response.get(indexName).mappings().properties());
+    }
+
     public Future<Void> updateIndexMapping(String indexName,
                                            Map<String, Property> mappings) {
         return KinoticUtil.toFuture(esAsyncClient.indices().exists(builder -> builder.index(indexName))

@@ -14,6 +14,7 @@ import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.domain.api.model.ProjectScoped;
 import org.kinotic.domain.api.model.persistence.idl.decorators.EntityType;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.domain.api.utils.DomainUtil;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -123,6 +124,7 @@ public class EntityDefinition implements ProjectScoped<String> {
                                .tenantIdFieldName(tenantIdFieldName)
                                .versionFieldName(versionFieldName)
                                .timeReferenceFieldName(timeReferenceFieldName)
+                               .secretPaths(DomainUtil.findSecretPaths(schema))
                                .build();
     }
 

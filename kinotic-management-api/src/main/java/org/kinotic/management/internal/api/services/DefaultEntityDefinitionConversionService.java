@@ -9,9 +9,13 @@ import org.kinotic.idl.api.converter.IdlConverterFactory;
 import org.kinotic.domain.api.config.DomainPersistenceProperties;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
 import org.kinotic.domain.api.model.persistence.idl.decorators.EntityType;
+import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
+import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.management.internal.converters.elastic.ElasticConversionState;
 import org.kinotic.management.internal.converters.elastic.ElasticConverterStrategy;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 /**
  * Created by Navíd Mitchell 🤪on 5/11/23.
@@ -45,7 +49,17 @@ public class DefaultEntityDefinitionConversionService implements EntityDefinitio
             throw new IllegalArgumentException("An Id field must be defined for the Entity");
         }
 
+        List<String> secretPaths = DomainUtil.findSecretPaths(entityDefinition.getSchema());
+        // the system writes this field of a SHARED entity itself, and filters by what is stored in it
+        if(state.getEntityDecorator().getMultiTenancyType() == MultiTenancyType.SHARED
+                && secretPaths.contains(domainPersistenceProperties.getTenantIdFieldName())) {
+            throw new IllegalArgumentException("The tenant field cannot be a Secret, at: " + domainPersistenceProperties.getTenantIdFieldName());
+        }
+
         if(state.getEntityDecorator().getEntityType() == EntityType.STREAM) {
+            if(!secretPaths.isEmpty()) {
+                throw new IllegalArgumentException("An Entity that is a stream cannot hold a Secret, at: " + secretPaths.getFirst());
+            }
             if(state.getVersionFieldName() != null) {
                 throw new IllegalArgumentException("You should not provide a version field when an Entity is a stream");
             }

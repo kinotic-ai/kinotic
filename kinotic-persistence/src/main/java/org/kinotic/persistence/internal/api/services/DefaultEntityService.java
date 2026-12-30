@@ -17,6 +17,9 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.domain.internal.api.services.EntitySecretReference;
+import org.kinotic.domain.internal.api.services.EntitySecretService;
+import org.kinotic.domain.internal.api.services.EntitySecretWrite;
 import org.kinotic.persistence.api.model.*;
 import org.kinotic.domain.api.model.persistence.*;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
@@ -33,6 +36,7 @@ import tools.jackson.databind.util.TokenBuffer;
 
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Created by Navíd Mitchell 🤪on 5/2/23.
@@ -49,6 +53,7 @@ public class DefaultEntityService implements EntityService {
     private final ReadPreProcessor readPreProcessor;
     private final ReadPostProcessor readPostProcessor;
     private final EntityVersionWriter versionWriter;
+    private final EntitySecretService entitySecretService;
     private final EntityDescriptor entityDescriptor;
 
     @WithSpan
@@ -151,11 +156,7 @@ public class DefaultEntityService implements EntityService {
         return PersistenceUtil.validateEntityContext(entityDescriptor, context)
                 .compose(un -> authService.authorize(EntityOperation.DELETE_BY_ID, context))
                 .map(un -> composeId(id, context))
-                .compose(composedId -> crudServiceTemplate
-                        .deleteById(entityDescriptor.itemIndex(),
-                                    composedId,
-                                    builder -> readPreProcessor.beforeDelete(entityDescriptor, builder, context))
-                        .mapEmpty());
+                .compose(composedId -> doDeleteById(composedId, context.getTenantId(), context));
     }
 
     @WithSpan
@@ -167,11 +168,7 @@ public class DefaultEntityService implements EntityService {
         return PersistenceUtil.validateEntityContext(entityDescriptor, context)
                 .compose(un -> authService.authorize(EntityOperation.DELETE_BY_ID, context))
                 .map(un -> composeId(id))
-                .compose(composedId -> crudServiceTemplate
-                        .deleteById(entityDescriptor.itemIndex(),
-                                    composedId,
-                                    builder -> readPreProcessor.beforeDelete(entityDescriptor, builder, context))
-                        .mapEmpty());
+                .compose(composedId -> doDeleteById(composedId, id.tenantId(), context));
     }
 
     @WithSpan
@@ -179,10 +176,14 @@ public class DefaultEntityService implements EntityService {
     public Future<Void> deleteByQuery(String query, EntityContext context) {
         return PersistenceUtil.validateEntityContext(entityDescriptor, context)
                 .compose(un -> authService.authorize(EntityOperation.DELETE_BY_QUERY, context))
-                .compose(un -> crudServiceTemplate
-                        .deleteByQuery(entityDescriptor.itemIndex(),
-                                       builder -> readPreProcessor.beforeDeleteByQuery(entityDescriptor, query, builder, context))
-                        .mapEmpty());
+                .compose(un -> entityDescriptor.isHoldingSecrets()
+                        ? entitySecretService
+                                .deleteDocuments(entityDescriptor,
+                                                 builder -> readPreProcessor.beforeSearch(entityDescriptor, query, builder, context))
+                        : crudServiceTemplate
+                                .deleteByQuery(entityDescriptor.itemIndex(),
+                                               builder -> readPreProcessor.beforeDeleteByQuery(entityDescriptor, query, builder, context))
+                                .mapEmpty());
     }
 
     @WithSpan
@@ -396,6 +397,19 @@ public class DefaultEntityService implements EntityService {
         return ret;
     }
 
+    private Future<Void> doDeleteById(String documentId, String tenantId, EntityContext context) {
+        Supplier<Future<Void>> delete = () -> crudServiceTemplate
+                .deleteById(entityDescriptor.itemIndex(),
+                            documentId,
+                            builder -> readPreProcessor.beforeDelete(entityDescriptor, builder, context))
+                .mapEmpty();
+        return entityDescriptor.isHoldingSecrets()
+                ? entitySecretService.write(entityDescriptor,
+                                            EntitySecretWrite.deletionOf(List.of(secretDocument(documentId, tenantId))),
+                                            delete)
+                : delete.get();
+    }
+
     private <T> Future<T> doFindById(String id, Class<T> type, EntityContext context) {
         return crudServiceTemplate
                 .findById(entityDescriptor.itemIndex(),
@@ -467,12 +481,12 @@ public class DefaultEntityService implements EntityService {
                     .compose(entityHolder ->
                                          PersistenceUtil.validateEntityContext(entityDescriptor, context)
                                                  .compose(un -> authService.authorize(operation, context))
-                                                 .compose(un -> persistLogic.apply(entityHolder)));
+                                                 .compose(un -> persistWithSecrets(List.of(entityHolder), () -> persistLogic.apply(entityHolder))));
         }else{
             return PersistenceUtil.validateEntityContext(entityDescriptor, context)
                     .compose(un -> authService.authorize(operation, context))
                     .compose(un -> upsertPreProcessor.process(entity, context))
-                    .compose(persistLogic);
+                    .compose(entityHolder -> persistWithSecrets(List.of(entityHolder), () -> persistLogic.apply(entityHolder)));
         }
     }
 
@@ -489,15 +503,43 @@ public class DefaultEntityService implements EntityService {
                     .compose(entityList ->
                                          PersistenceUtil.validateEntityContext(entityDescriptor, context)
                                                  .compose(un -> authService.authorize(operation, context))
-                                                 .compose(un -> doPersistBulkLogic(entityList, persistLogic)))
+                                                 .compose(un -> persistWithSecrets(entityList, () -> doPersistBulkLogic(entityList, persistLogic))))
                     .mapEmpty();
         }else {
             return PersistenceUtil.validateEntityContext(entityDescriptor, context)
                     .compose(un -> authService.authorize(operation, context))
                     .compose(un -> upsertPreProcessor.processArray(entities, context))
-                    .compose(list -> doPersistBulkLogic(list, persistLogic))
+                    .compose(list -> persistWithSecrets(list, () -> doPersistBulkLogic(list, persistLogic)))
                     .mapEmpty();
         }
+    }
+
+    // Runs a save or update of the entities, with the secrets they were given in the secret storage by the time their
+    // documents refer to them
+    private <T> Future<T> persistWithSecrets(List<EntityHolder<RawJson>> entityHolders, Supplier<Future<T>> persist) {
+        Future<T> ret;
+        if(entityDescriptor.isHoldingSecrets()){
+            List<MultiGetOperation> documents = new ArrayList<>(entityHolders.size());
+            Map<EntitySecretReference, String> values = new HashMap<>();
+            Set<EntitySecretReference> kept = new HashSet<>();
+            for(EntityHolder<RawJson> entityHolder : entityHolders){
+                String documentId = entityHolder.getDocumentId();
+                documents.add(secretDocument(documentId, entityHolder.tenantId()));
+                entityHolder.secrets().forEach((reference, value) -> values.put(new EntitySecretReference(documentId, reference), value));
+                entityHolder.keptSecretReferences().forEach(reference -> kept.add(new EntitySecretReference(documentId, reference)));
+            }
+            ret = entitySecretService.write(entityDescriptor, new EntitySecretWrite(documents, values, kept), persist);
+        }else{
+            ret = persist.get();
+        }
+        return ret;
+    }
+
+    // Only the documents of a SHARED entity are routed, by their tenant
+    private MultiGetOperation secretDocument(String documentId, String tenantId) {
+        return EntitySecretService.document(entityDescriptor,
+                                            documentId,
+                                            entityDescriptor.multiTenancyType() == MultiTenancyType.SHARED ? tenantId : null);
     }
 
     private Future<BulkResponse> doPersistBulkLogic(List<EntityHolder<RawJson>> list,

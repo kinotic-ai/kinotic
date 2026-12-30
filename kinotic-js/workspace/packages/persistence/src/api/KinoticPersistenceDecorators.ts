@@ -104,6 +104,15 @@ export function Role(_roles: string[]) {
     }
 }
 
+/**
+ * Signifies that a string property holds a secret, such as an API key or a refresh token. The secret storage keeps the
+ * value given on a save or update, and the entity holds a reference to it, which is what every read returns. Saving
+ * the reference back keeps the secret, and leaving the property out of a save, or giving it as null, deletes it.
+ */
+export function Secret(_value: undefined,
+                       _context: ClassFieldDecoratorContext<unknown, string | null | undefined>): void {
+}
+
 export function Text(_value: undefined, _context: ClassFieldDecoratorContext): void {
 }
 

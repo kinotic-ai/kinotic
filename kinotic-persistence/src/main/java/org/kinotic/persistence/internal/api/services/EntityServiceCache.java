@@ -6,6 +6,8 @@ import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.config.DomainPersistenceProperties;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.domain.internal.api.services.EntitySecretService;
+import org.kinotic.domain.api.model.persistence.idl.decorators.SecretDecorator;
 import org.kinotic.idl.api.schema.decorators.C3Decorator;
 import org.kinotic.persistence.api.config.PersistenceProperties;
 import org.kinotic.domain.api.model.persistence.EntityDefinition;
@@ -52,6 +54,7 @@ public class EntityServiceCache {
     private final ReadPostProcessor readPostProcessor;
     private final EntityDefinitionRepository entityDefinitionRepository;
     private final DomainPersistenceProperties domainPersistenceProperties;
+    private final EntitySecretService entitySecretService;
     private final Map<String, UpsertFieldTransformer> upsertFieldTransformers;
     private final AsyncLoadingCache<CacheKey, EntityService> cache;
 
@@ -66,6 +69,7 @@ public class EntityServiceCache {
                                     PersistenceProperties persistenceProperties,
                                     DomainPersistenceProperties domainPersistenceProperties,
                                     List<UpsertFieldTransformer> upsertFieldTransformers,
+                                    EntitySecretService entitySecretService,
                                     DefaultCaffeineCacheFactory cacheFactory) {
         this.authServiceFactory = authServiceFactory;
         this.crudServiceTemplate = crudServiceTemplate;
@@ -82,6 +86,7 @@ public class EntityServiceCache {
         this.readPostProcessor = readPostProcessor;
         this.entityDefinitionRepository = entityDefinitionRepository;
         this.domainPersistenceProperties = domainPersistenceProperties;
+        this.entitySecretService = entitySecretService;
 
         this.unversionedVersionWriter = new EntityVersionWriter(jsonMapper, null);
 
@@ -146,6 +151,11 @@ public class EntityServiceCache {
 
         EntityDescriptor entityDescriptor = entityDefinition.toDescriptor();
 
+        // by the descriptor's paths, which name every field that uses a type; the decorated properties name the first
+        for(String secretPath : entityDescriptor.secretPaths()){
+            fieldTransformers.put(secretPath, upsertFieldTransformers.get(SecretDecorator.class.getName()));
+        }
+
         // an entity without a version field has no version to write, so every such entity shares one writer
         String versionFieldName = entityDescriptor.versionFieldName();
         EntityVersionWriter versionWriter = versionFieldName != null ? new EntityVersionWriter(jsonMapper, versionFieldName)
@@ -165,6 +175,7 @@ public class EntityServiceCache {
                                          readPreProcessor,
                                          readPostProcessor,
                                          versionWriter,
+                                         entitySecretService,
                                          entityDescriptor));
     }
 

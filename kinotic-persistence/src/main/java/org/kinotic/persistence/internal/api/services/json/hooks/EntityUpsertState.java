@@ -11,7 +11,11 @@ import tools.jackson.core.util.ByteArrayBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * What the upsert processing of entities collects while it streams one save or update: the values the
@@ -33,6 +37,8 @@ public class EntityUpsertState extends JsonStreamProcessorState {
     private String tenantId;
     @Setter
     private String version;
+    private Map<String, String> secrets = Map.of();
+    private Set<String> keptSecretReferences = Set.of();
 
     /**
      * Reads the value of the field whose name the parser is on, leaving the parser on the value's last token.
@@ -56,6 +62,26 @@ public class EntityUpsertState extends JsonStreamProcessorState {
     }
 
     /**
+     * Records the value of a secret the root object being written carries as {@code reference}.
+     */
+    public void addSecret(String reference, String value) {
+        if(secrets.isEmpty()){
+            secrets = new HashMap<>();
+        }
+        secrets.put(reference, value);
+    }
+
+    /**
+     * Records a reference the root object being written was given in place of a secret's value.
+     */
+    public void keepSecret(String reference) {
+        if(keptSecretReferences.isEmpty()){
+            keptSecretReferences = new HashSet<>();
+        }
+        keptSecretReferences.add(reference);
+    }
+
+    /**
      * Clears what was collected from the root object just emitted.
      */
     public void resetRootObject() {
@@ -63,5 +89,8 @@ public class EntityUpsertState extends JsonStreamProcessorState {
         id = null;
         tenantId = null;
         version = null;
+        // replaced, since the emitted entity holds the ones filled so far
+        secrets = Map.of();
+        keptSecretReferences = Set.of();
     }
 }
