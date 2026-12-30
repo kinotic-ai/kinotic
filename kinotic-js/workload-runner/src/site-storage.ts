@@ -14,8 +14,15 @@ export const COMMIT_METADATA_HEADER = 'x-ms-meta-commit'
 /** The site's index, which every route of the single-page application is served. */
 export const INDEX_FILE = 'index.html'
 
+/**
+ * The folder of a site's directory that holds what Kinotic stores beside the published UI, such as the views
+ * its users had built and the kept index of a suspended site. A publish deletes nothing in it, and writes in it only
+ * the kept index of a site it publishes suspended.
+ */
+export const RESERVED_DIR = '_kinotic/'
+
 /** Where a suspended site keeps the index it was published with, until it is resumed. */
-export const SUSPENDED_INDEX_FILE = '.kinotic/index.html'
+export const SUSPENDED_INDEX_FILE = `${RESERVED_DIR}index.html`
 
 /** The blob metadata marking an index as the page a suspended site is served in place of its own. */
 export const SUSPENDED_METADATA_HEADER = 'x-ms-meta-suspended'
@@ -238,14 +245,13 @@ export async function deleteBlob(site: SiteTarget, name: string, headers: Record
 
 /**
  * Deletes every file of the site that a publish of another commit wrote, then the directories
- * that are empty for it. Files of the given commit, and the kept index of a suspended site, stay.
+ * that are empty for it. Files of the given commit stay, and so does everything under {@link RESERVED_DIR},
+ * the kept index of a suspended site among it.
  */
 export async function deleteFilesOfOtherCommits(site: SiteTarget, commitSha: string): Promise<number> {
-    const blobs = await listBlobs(site)
-    const kept = `${site.directory}/${SUSPENDED_INDEX_FILE}`
-    // the kept index is written only under the index lease, which this cleanup does not hold, so it is left to the
-    // suspension, resumption and suspended publish that replace or delete it
-    const stale = blobs.filter(blob => !blob.isDirectory && blob.commit !== commitSha && blob.name !== kept)
+    const reserved = `${site.directory}/${RESERVED_DIR}`
+    const blobs = (await listBlobs(site)).filter(blob => !blob.name.startsWith(reserved))
+    const stale = blobs.filter(blob => !blob.isDirectory && blob.commit !== commitSha)
     for (const blob of stale) {
         await deleteBlob(site, blob.name)
     }

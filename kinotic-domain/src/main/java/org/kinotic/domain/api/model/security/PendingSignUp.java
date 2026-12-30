@@ -1,5 +1,7 @@
 package org.kinotic.domain.api.model.security;
 
+import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.UtmTags;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -31,12 +33,18 @@ public class PendingSignUp implements PendingVerification {
     /** Hard expiry after which the token is invalid. */
     private Date expiresAt;
 
+    /** Epoch milliseconds until which one completion holds this record; null while none does. */
+    private Long claimedUntil;
+
     private Date created;
 
     /** Email the eventual {@link ParticipantIdentity} is created with. */
     private String email;
 
-    /** Display name for the eventual {@link ParticipantIdentity}. For OIDC this is taken from the IdP claims. */
+    /**
+     * Display name for the eventual {@link ParticipantIdentity}. For OIDC this is taken from the IdP claims; an
+     * email/password sign-up collects it at completion.
+     */
     private String displayName;
 
     /** How the email was established, and so whether a password is collected at completion. */
@@ -47,4 +55,10 @@ public class PendingSignUp implements PendingVerification {
 
     /** Id of the OIDC configuration that produced the identity; null for PASSWORD. */
     private String oidcConfigId;
+
+    /** The UTM tags of the link that brought the founder to the website, or {@code null} when none are known. */
+    private UtmTags utmTags;
+
+    /** Meta's ids of the ad that brought the founder to the website, or {@code null} when none are known. */
+    private MetaAdClick metaAdClick;
 }

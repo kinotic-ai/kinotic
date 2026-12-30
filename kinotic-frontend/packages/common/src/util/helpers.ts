@@ -1,6 +1,12 @@
 import type {ServerInfo} from "@kinotic-ai/core";
 import type {ToastServiceMethods} from "primevue/toastservice";
 
+/** Kinotic's Terms of Service, which the sign-up and sign-in pages link to. */
+export const TERMS_OF_SERVICE_URL = 'https://kinotic.ai/site-terms'
+
+/** Kinotic's Privacy Policy, which the sign-up and sign-in pages link to. */
+export const PRIVACY_POLICY_URL = 'https://kinotic.ai/privacy-policy'
+
 /**
  * The gateway overrides the VITE_KINOTIC_HOST/PORT/USE_SSL build vars declare, for both the
  * STOMP connect and REST URLs. With no VITE_KINOTIC_HOST the object is empty and core's own
@@ -55,11 +61,6 @@ export function showErrorToast(toast: ToastServiceMethods,
 /** The message of a caught error, or the fallback when it carries none. */
 export function errorMessage(err: unknown, fallback: string): string {
     return err instanceof Error && err.message ? err.message : fallback
-}
-
-/** Parses a service reply that carries a backend's raw JSON bytes. */
-export function parseJsonBytes(bytes: Uint8Array): any {
-    return JSON.parse(new TextDecoder().decode(bytes))
 }
 
 /**

@@ -14,4 +14,4 @@ eck-kibana:
 eck-elasticsearch:
   enabled: true
   fullnameOverride: kinotic-es
-  version: "9.0.2"
+  version: "9.6.0"

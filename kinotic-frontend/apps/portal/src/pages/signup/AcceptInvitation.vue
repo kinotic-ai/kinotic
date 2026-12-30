@@ -99,9 +99,9 @@ import { useToast } from 'primevue/usetoast'
 
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import SetPasswordFields from '@/components/SetPasswordFields.vue'
-import SocialAuthButton from '@/components/SocialAuthButton.vue'
+import { SocialAuthButton } from '@kinotic-ai/frontend-common'
 import { KINOTIC_UI } from '@/IKinoticUI'
-import { emailNotVerifiedMessage } from '@/util/oidcConfigurations'
+import { emailNotVerifiedMessage } from '@kinotic-ai/frontend-common'
 import { KinoticStates } from '@/states'
 import { apiUrl, readAuthError } from '@kinotic-ai/frontend-common'
 
@@ -270,10 +270,10 @@ function errorCodeToMessage(code: string, provider: string | undefined): string 
     case 'invite_invalid':     return 'This invitation is invalid, expired, or already used. Ask for a new invitation.'
     case 'email_mismatch':     return "That account's email doesn't match the invited address. Sign in with the matching account, or use your password instead."
     case 'user_exists':        return 'This email is already a member of the organization. Sign in instead.'
-    case 'user_disabled':      return 'You cannot sign in to this organization. Ask an administrator to enable your access.'
+    case 'user_disabled':      return 'Your account is turned off. Ask an admin to turn it back on.'
     case 'email_not_verified': return emailNotVerifiedMessage(provider)
     case 'state_mismatch':     return 'The sign-in attempt expired or was tampered with. Please try again.'
-    case 'access_denied':      return 'You declined to authorize the sign-in. Please try again to continue.'
+    case 'access_denied':      return 'You said no to the sign-in. Try again if you want to join.'
     default:                   return 'Sign-in failed. Please try again or set a password instead.'
   }
 }

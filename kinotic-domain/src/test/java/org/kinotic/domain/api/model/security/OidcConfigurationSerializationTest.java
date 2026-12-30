@@ -1,6 +1,7 @@
 package org.kinotic.domain.api.model.security;
 
 import org.junit.jupiter.api.Test;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Locale;
@@ -41,6 +42,25 @@ class OidcConfigurationSerializationTest {
     }
 
     @Test
+    void systemConfigurationRoundTripsThroughBaseClassWithTypeDiscriminator() {
+        SystemOidcConfiguration system = new SystemOidcConfiguration();
+        system.setOrganizationId("system")
+              .setProviderAccount("11111111-1111-1111-1111-111111111111")
+              .setName("Microsoft")
+              .setProvider(OidcProviderType.AZURE_AD)
+              .setClientId("client")
+              .setId("entra");
+
+        String json = jsonMapper.writeValueAsString(system);
+        assertTrue(json.contains("\"type\":\"SYSTEM\""), "document must carry the discriminator: " + json);
+
+        OidcConfiguration read = jsonMapper.readValue(json, OidcConfiguration.class);
+        SystemOidcConfiguration readSystem = assertInstanceOf(SystemOidcConfiguration.class, read);
+        assertEquals("system", readSystem.getOrganizationId());
+        assertEquals("11111111-1111-1111-1111-111111111111", readSystem.getProviderAccount());
+    }
+
+    @Test
     void applicationSocialConfigurationRoundTripsThroughBaseClassWithTypeDiscriminator() {
         ApplicationSocialOidcConfiguration social = new ApplicationSocialOidcConfiguration();
         social.setSecretNameRef("google-platform")
@@ -72,6 +92,7 @@ class OidcConfigurationSerializationTest {
         String json = jsonMapper.writeValueAsString(owned);
         assertTrue(json.contains("\"type\":\"ORGANIZATION\""), "document must carry the discriminator: " + json);
         assertFalse(json.toLowerCase(Locale.ROOT).contains("secret"), "an organization's row names no secret: " + json);
+        assertFalse(json.contains("Uri"), "an organization's row names no endpoint: " + json);
 
         OidcConfiguration read = jsonMapper.readValue(json, OidcConfiguration.class);
         OrganizationOidcConfiguration readOwned = assertInstanceOf(OrganizationOidcConfiguration.class, read);

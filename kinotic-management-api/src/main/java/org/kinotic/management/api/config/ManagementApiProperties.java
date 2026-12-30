@@ -2,7 +2,6 @@ package org.kinotic.management.api.config;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -18,17 +17,17 @@ import lombok.experimental.Accessors;
 @NoArgsConstructor
 public class ManagementApiProperties {
 
-    /**
-     * Where projects' repositories are hosted.
-     */
-    @NotNull
-    private RepoHostType repoHost = RepoHostType.GITHUB;
-
     @Valid
     private GithubProperties github = new GithubProperties();
 
     @Valid
+    private GiteaProperties gitea = new GiteaProperties();
+
+    @Valid
     private EntityDefinitionProperties entityDefinition = new EntityDefinitionProperties();
+
+    @Valid
+    private BetaLimitsProperties betaLimits = new BetaLimitsProperties();
 
     /**
      * Billing of organizations for their use of Kinotic Cloud; off unless turned on.
@@ -42,6 +41,13 @@ public class ManagementApiProperties {
      * configuration, and its OAuth issuer unless {@code kinotic.managementServer.issuerBaseUrl} is set.
      */
     private String apiBaseUrl;
+
+    /**
+     * Base URL of the system server's API as a browser reaches it (no trailing slash): the base of the system
+     * server's OIDC {@code redirect_uri}s, including the callback of each of the system's own OIDC configurations,
+     * and its OAuth issuer. Set where the system server runs.
+     */
+    private String systemApiBaseUrl;
 
     /**
      * Base URL of the Loki HTTP API the {@code LogService} reads workload logs from; override per

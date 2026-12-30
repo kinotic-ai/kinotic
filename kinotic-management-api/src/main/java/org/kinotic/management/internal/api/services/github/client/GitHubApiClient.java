@@ -1,5 +1,8 @@
 package org.kinotic.management.internal.api.services.github.client;
 
+import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.internal.api.model.GitTree;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
@@ -34,6 +37,42 @@ public interface GitHubApiClient {
     Future<String> createBlob(String installationToken,
                               String repoFullName,
                               byte[] content);
+
+    /**
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @return the SHA of the commit {@code branch} of {@code repoFullName} is at
+     */
+    Future<String> findHead(String installationToken, String repoFullName, String branch);
+
+    /**
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @param limit             the most commits to return
+     * @return the latest commits of {@code branch} of {@code repoFullName}, the newest first
+     */
+    Future<List<GitCommit>> findCommits(String installationToken, String repoFullName, String branch, int limit);
+
+    /**
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @return what the commit {@code commitSha} of {@code repoFullName} changed in its parent, as a unified diff
+     */
+    Future<String> findCommitDiff(String installationToken, String repoFullName, String commitSha);
+
+    /**
+     * Commits {@code files} to {@code branch} of {@code repoFullName} in one commit on top of {@code parentSha}. A
+     * file that exists keeps its mode, and deleting a file the commit does not hold changes nothing. Fails when
+     * {@code parentSha} is no longer the branch's head.
+     *
+     * @param installationToken token with {@code contents:write} on the target repo
+     * @return the new commit's SHA
+     * @throws IllegalArgumentException when a file's path resolves outside the repository's root
+     * @throws IllegalStateException    when a file to write is a symbolic link
+     */
+    Future<String> commitFiles(String installationToken,
+                               String repoFullName,
+                               String branch,
+                               String parentSha,
+                               String message,
+                               List<GitFile> files);
 
     /**
      * Creates a root commit (no parents) pointing at {@code treeSha} and returns
@@ -112,6 +151,30 @@ public interface GitHubApiClient {
     Future<Buffer> downloadPublicTarball(String repoFullName);
 
     /**
+     * Reads the file at {@code path} of {@code repoFullName} as it is on {@code ref}.
+     *
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @param ref               branch, tag, or commit SHA
+     * @param path              the file's path from the repository's root
+     * @return the file's content as text, or null when {@code ref} has no file at the path
+     * @throws IllegalArgumentException when the path resolves outside the repository's root
+     */
+    Future<String> findFile(String installationToken,
+                            String repoFullName,
+                            String ref,
+                            String path);
+
+    /**
+     * Lists the files of {@code repoFullName} as they are on {@code ref}, in every directory.
+     *
+     * @param installationToken token with {@code contents:read} on the target repo
+     * @param ref               branch, tag, or commit SHA
+     */
+    Future<GitTree> findFiles(String installationToken,
+                               String repoFullName,
+                               String ref);
+
+    /**
      * Exchanges a user-authorization {@code code} from an install redirect for a GitHub
      * user access token acting on behalf of the user who authorized in the browser.
      */
@@ -122,6 +185,11 @@ public interface GitHubApiClient {
      * permission to access, paging until GitHub's collection is exhausted.
      */
     Future<List<InstallationDetails>> listUserInstallations(String userAccessToken);
+
+    /**
+     * The login of the GitHub account that owns this App.
+     */
+    Future<String> getAppOwnerLogin();
 
     /**
      * The login of the user behind {@code userAccessToken}.

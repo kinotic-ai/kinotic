@@ -1,5 +1,13 @@
 package org.kinotic.system.internal.api.services.reconcile;
 
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.SpanId;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceId;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.Scope;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -20,6 +28,7 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The one place reconciliation is driven from, running as one HA cluster singleton on the Ignite
@@ -83,7 +92,9 @@ public class ReconcileMaster implements Service {
         // than in field initializers, which do not run on deserialization
         queue = new HashMap<>();
         waiting = new ArrayDeque<>();
-        registry.reconcilableRepositories().forEach(repository -> enqueueAll(repository, 0));
+        try (Scope ignored = unsampled().makeCurrent()) {
+            registry.reconcilableRepositories().forEach(repository -> enqueueAll(repository, 0));
+        }
         tick();
         resync();
         tickTimerId = vertx.setPeriodic(TICK_MS, id -> tick());
@@ -113,7 +124,9 @@ public class ReconcileMaster implements Service {
 
     // The trigger: every record written since the last tick queues its own worker and its parent's
     private void tick() {
-        registry.repositories().forEach(this::scanDirty);
+        try (Scope ignored = unsampled().makeCurrent()) {
+            registry.repositories().forEach(this::scanDirty);
+        }
     }
 
     // One type parameter per repository, so the page's records are typed by the repository that read them
@@ -140,7 +153,9 @@ public class ReconcileMaster implements Service {
     // The backstop: every record not in its desired state queues its worker, whether or not a write
     // was seen, so a lost tick or a worker that gave up costs one period
     private void resync() {
-        registry.reconcilableRepositories().forEach(this::scanUnreconciled);
+        try (Scope ignored = unsampled().makeCurrent()) {
+            registry.reconcilableRepositories().forEach(this::scanUnreconciled);
+        }
     }
 
     private <R extends Reconcilable<?>> void scanUnreconciled(ReconcilableRepository<R> repository) {
@@ -148,6 +163,18 @@ public class ReconcileMaster implements Service {
                   .onSuccess(page -> page.getContent().forEach(
                           record -> enqueue(new Key(repository.type(), record.getId(), repository.scopeOf(record)))))
                   .onFailure(error -> log.error("Resync of {} failed", repository.type(), error));
+    }
+
+    // A valid parent that is not sampled, so the agent's parent-based sampler drops every span started under
+    // it: the Elasticsearch calls of the scans and of the workers, and the calls the workers make to nodes.
+    // Its ids are random because they travel with those calls in the traceparent header; the lower bound of
+    // 1 keeps them off the all-zero id, which is invalid.
+    private static Context unsampled() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        return Context.root().with(Span.wrap(SpanContext.create(TraceId.fromLongs(random.nextLong(1, Long.MAX_VALUE), random.nextLong()),
+                                                                SpanId.fromLong(random.nextLong(1, Long.MAX_VALUE)),
+                                                                TraceFlags.getDefault(),
+                                                                TraceState.getDefault())));
     }
 
     // The one look at every record: page by page, since a kind may hold more than a scan reads
@@ -194,7 +221,9 @@ public class ReconcileMaster implements Service {
         entry.again = false;
         inFlight++;
         Future<Requeue> outcome;
-        try {
+        // run is reached from timers and completion callbacks that carry the previous call's context, in
+        // which the agent would chain every call of a record's worker into one endless trace
+        try (Scope ignored = unsampled().makeCurrent()) {
             outcome = current(key).compose(record -> record == null
                     ? Future.succeededFuture(Requeue.NONE)
                     : reconcile(key.type(), record));

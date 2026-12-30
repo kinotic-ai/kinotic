@@ -1,4 +1,4 @@
-import type { KinoticProjectConfig } from '@kinotic-ai/management-api'
+import type { KinoticProjectConfig } from '@kinotic-ai/app-api'
 
 const config: KinoticProjectConfig = {
   organizationId: "test-org",

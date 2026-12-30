@@ -43,13 +43,20 @@ public class Project implements ApplicationScoped<String> {
     private ProjectType sourceOfTruth;
 
     /**
-     * Full name ({@code owner/repo}) of the GitHub repository backing this project.
-     * Stamped at create time by the repo provisioner; not synced back from GitHub.
+     * Where the repository backing this project is hosted. Stamped at create time by the repo provisioner: GitHub
+     * when the project's organization has linked GitHub, otherwise the system's Gitea server where the deployment
+     * runs one.
+     */
+    private RepoHostType repoHost;
+
+    /**
+     * Full name ({@code owner/repo}) of the repository backing this project on its {@link #repoHost}.
+     * Stamped at create time by the repo provisioner; not synced back from the host.
      */
     private String repoFullName;
 
     /**
-     * GitHub's stable repository id. Survives rename on the GitHub side.
+     * The host's stable repository id. Survives a rename on the host's side.
      */
     private Long repoId;
 
@@ -58,6 +65,12 @@ public class Project implements ApplicationScoped<String> {
      * (e.g. {@code main}).
      */
     private String repoDefaultBranch;
+
+    /**
+     * The commit the backing repository was initialized with, the rendered project template, or {@code null} when
+     * the host delivers no push for it. Stamped by the repo provisioner.
+     */
+    private String starterCommitSha;
 
     /**
      * Visibility chosen for the backing repository at create time. The SPA sets
@@ -74,8 +87,31 @@ public class Project implements ApplicationScoped<String> {
     private RepositoryConnectionStatus repoConnectionStatus;
 
     /**
+     * Whether the project is being deleted: set by the platform when its deletion starts, after which a write of
+     * the project, of its entity definitions or named queries, and a run of its migrations are refused. A value a
+     * caller saves is replaced.
+     */
+    private boolean deleting;
+
+    /**
+     * When the project was created, or {@code null} for one created before its creation time was kept. Set when the
+     * project is created; a value a caller saves is replaced.
+     */
+    private Date created;
+
+    /**
      * The date and time the project was updated.
      */
     private Date updated;
+
+    /**
+     * Whether a push of the given commit delivered the project's starter template rather than the project's own code.
+     *
+     * @param commitSha the commit pushed
+     */
+    public boolean isStarterCommit(String commitSha) {
+        // the push of a retried initialization can arrive before the project is saved with its commit
+        return repoConnectionStatus == RepositoryConnectionStatus.INITIALIZATION_FAILED || commitSha.equals(starterCommitSha);
+    }
 
 }

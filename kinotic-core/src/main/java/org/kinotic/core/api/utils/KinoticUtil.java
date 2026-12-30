@@ -52,7 +52,7 @@ public class KinoticUtil {
      * @return the text on one line, or null for null
      */
     public static String singleLine(String value) {
-        return value == null ? null : value.replaceAll("\\p{Cntrl}+", " ");
+        return value == null ? null : value.replaceAll("[\\p{Cc}\\u2028\\u2029]+", " ");
     }
 
     /**
@@ -112,6 +112,16 @@ public class KinoticUtil {
             }
         }
         return ret;
+    }
+
+    /**
+     * Whether an RPC failure means the service could not be reached: it was not there to receive the request,
+     * or it left before it answered. After a {@link RpcServiceUnavailableException} the request may have run.
+     * @param error the failure the call completed with
+     * @return true when the service could not be reached, false when the failure is any other
+     */
+    public static boolean isServiceUnreachable(Throwable error) {
+        return error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException;
     }
 
     /**

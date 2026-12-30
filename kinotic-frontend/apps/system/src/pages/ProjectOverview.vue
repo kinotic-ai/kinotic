@@ -2,7 +2,7 @@
   <div class="flex flex-col">
     <PageHeader :title="project?.name ?? projectId" :description="project?.description || undefined">
       <template #actions>
-        <a v-if="project?.repoFullName" :href="`https://github.com/${project.repoFullName}`" target="_blank" rel="noopener">
+        <a v-if="githubUrl" :href="githubUrl" target="_blank" rel="noopener">
           <Button label="Open repository" icon="pi pi-github" severity="secondary" outlined />
         </a>
         <Button label="Refresh" icon="pi pi-refresh" severity="secondary" outlined :loading="loading" @click="load" />
@@ -24,7 +24,7 @@
                   :detail="`${failedRuns} failed`" :to="`${basePath}/jobs`" />
         <StatCard :icon="GitBranch" :tint="TINTS.purple" label="Repository" :loading="loading"
                   :detail="project?.repoFullName ?? '—'" mono-detail
-                  :href="project?.repoFullName ? `https://github.com/${project.repoFullName}` : undefined">
+                  :href="githubUrl">
           <Tag v-if="project?.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
           <Tag v-else-if="project?.repoConnectionStatus === RepoStatus.DISCONNECTED" value="Disconnected" severity="danger" />
           <Tag v-else value="Connected" severity="success" />
@@ -56,6 +56,13 @@
           </div>
         </DashboardSection>
       </div>
+
+      <DashboardSection :icon="Globe" :tint="TINTS.purple" title="UIs" :count="uis.length"
+                        description="The UIs this project's deployments have published, each served from a site of its own."
+                        :link-to="`${basePath}/deployment`" link-label="Deployment">
+        <EmptyChartCharacter v-if="uis.length === 0 && !loading" class="py-6" title="No UI has been published yet" />
+        <UiDeploymentCards v-else class="p-5" :deployments="uis" :tint="TINTS.purple" />
+      </DashboardSection>
     </div>
   </div>
 </template>
@@ -65,14 +72,14 @@ import { computed, markRaw, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
-import { Building2, CalendarClock, CloudUpload, FileCode, GitBranch, Hash, LaptopMinimalCheck, LayoutGrid, Server } from '@lucide/vue'
+import { Building2, CalendarClock, CloudUpload, FileCode, GitBranch, Globe, Hash, LaptopMinimalCheck, LayoutGrid, Server } from '@lucide/vue'
 
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { ExecutionStatus, RepositoryConnectionStatus, WorkloadStatus,
-         type JobRun, type Project, type Workload } from '@kinotic-ai/management-api'
+         type JobRun, type Project, RepoHostType, type UiDeployment, type Workload } from '@kinotic-ai/management-api'
 import { DashboardSection, DatetimeUtil, FactList, InitialsTile, PageHeader, ProjectsIcon, StatCard, TimePill, TINTS,
          errorMessage, shortSha, EmptyChartCharacter } from '@kinotic-ai/frontend-common'
-import { executionStatusSeverity, scanJobRuns } from '@kinotic-ai/frontend-common/management'
+import { UiDeploymentCards, executionStatusSeverity, scanJobRuns } from '@kinotic-ai/frontend-common/management'
 
 import { commitShaOf, isDeployRun } from '@/util/runs'
 import { applicationPath, organizationPath, projectPath } from '@/util/scope'
@@ -80,7 +87,8 @@ import { scanWorkloads, shortImage, workloadSeverity } from '@/util/workloads'
 
 /**
  * The landing page of one project, from what a system user may read: the project record,
- * the state of its deploy runs, and its microservice workloads with how many are running.
+ * the state of its deploy runs, its microservice workloads with how many are running, and the
+ * UIs it has published.
  */
 const props = defineProps<{
   organizationId: string
@@ -98,9 +106,14 @@ const basePath = computed(() => projectPath(props.organizationId, props.applicat
 const project = ref<Project | null>(null)
 const deployRuns = ref<JobRun[]>([])
 const workloads = ref<Workload[]>([])
+const uis = ref<UiDeployment[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+// A repository on the system's Gitea is private to its organization, so only a GitHub repository is linked
+const githubUrl = computed(() => project.value?.repoFullName && project.value.repoHost === RepoHostType.GITHUB
+    ? `https://github.com/${project.value.repoFullName}`
+    : undefined)
 const lastRun = computed(() => deployRuns.value[0] ?? null)
 const failedRuns = computed(() => deployRuns.value.filter(run => run.status === ExecutionStatus.FAILED).length)
 const services = computed(() => workloads.value.filter(workload => workload.detached))
@@ -138,14 +151,16 @@ async function load() {
   error.value = null
   const scope = { organizationId: props.organizationId, applicationId: props.applicationId, projectId: props.projectId }
   try {
-    const [projects, runs, workloadList] = await Promise.all([
+    const [projects, runs, workloadList, uiList] = await Promise.all([
       Kinotic.systemOrganizations.findProjects(props.organizationId, Pageable.create(0, PROJECT_PAGE_SIZE)),
       scanJobRuns(scope),
-      scanWorkloads(scope)
+      scanWorkloads(scope),
+      Kinotic.systemOrganizations.findProjectUiDeployments(props.organizationId, props.projectId)
     ])
     project.value = (projects.content ?? []).find(candidate => candidate.id === props.projectId) ?? null
     deployRuns.value = runs.filter(isDeployRun)
     workloads.value = workloadList
+    uis.value = uiList
     if (!project.value) {
       error.value = `${props.projectId} is not a project of ${props.applicationId}`
     }

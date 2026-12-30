@@ -15,8 +15,7 @@ import java.util.function.BiPredicate;
  * password, checked against the kind of user the scope headers select: an application's user in the application
  * the {@code organizationId} and {@code applicationId} headers name, an organization user acting in the
  * organization the {@code organizationId} header names, or a system user when they name none — or a machine's id
- * and secret, whose scope those headers must agree with
- * when supplied. Each server's {@link SecurityService} delegates here with the surface it serves and the
+ * and secret, which acts in the machine's own scope whatever those headers name. Each server's {@link SecurityService} delegates here with the surface it serves and the
  * participants it admits.
  */
 public interface CredentialAuthenticationService {
@@ -38,5 +37,17 @@ public interface CredentialAuthenticationService {
     Future<Participant> authenticate(Map<String, String> authenticationInfo,
                                      AuthenticationContext context,
                                      BiPredicate<ParticipantIdentity, Participant> admitted);
+
+    /**
+     * Resolves a participant authenticated earlier, whose login a browser session holds, to the participant its
+     * identity acts as now in the participant's scope, admitting it only when {@code admitted} accepts the pair.
+     *
+     * @param participant the participant the session holds
+     * @param admitted    whether the server accepts the identity, and the participant it acts as now
+     * @return a future emitting the current {@link Participant}, failed with an {@link AuthenticationException} when
+     *         the identity is gone, disabled or no longer acts in that scope, or {@code admitted} refuses it
+     */
+    Future<Participant> reauthenticate(Participant participant,
+                                       BiPredicate<ParticipantIdentity, Participant> admitted);
 
 }

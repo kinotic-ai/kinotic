@@ -1,7 +1,6 @@
 package org.kinotic.managementserver.internal.api.services;
 
 import io.vertx.core.Future;
-import io.vertx.core.MultiMap;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.client.WebClient;
@@ -50,6 +49,18 @@ public class TurnstileVerifier {
     }
 
     /**
+     * What a page presents before a request this verifier checks: {@code turnstileSiteKey}, the site whose token the
+     * request requires, absent when the site is turned off.
+     */
+    public JsonObject challenge() {
+        JsonObject ret = new JsonObject();
+        if (properties.getTurnstile().isEnabled()) {
+            ret.put("turnstileSiteKey", properties.getTurnstile().getSiteKey());
+        }
+        return ret;
+    }
+
+    /**
      * Whether {@code token} is one the site issued for a challenge a browser just passed: {@code false} for no
      * token, a token already verified once, or one issued by another site. Fails when Cloudflare could not be
      * asked, which refuses the request rather than admitting it.
@@ -61,12 +72,13 @@ public class TurnstileVerifier {
         } else if (token == null || token.isBlank()) {
             ret = Future.succeededFuture(false);
         } else {
-            MultiMap form = MultiMap.caseInsensitiveMultiMap()
-                                    .set("secret", properties.getTurnstile().getSecretKey())
-                                    .set("response", token);
+            JsonObject verification = new JsonObject().put("secret", properties.getTurnstile().getSecretKey())
+                                                      .put("response", token);
+            // A JSON body goes out in one end(Buffer); a streamed body (sendForm) lets the OpenTelemetry agent
+            // add its header in end() while the event loop is writing the headers, a ConcurrentModificationException
             ret = webClient.postAbs(SITEVERIFY_URL)
                            .timeout(VERIFY_TIMEOUT_MS)
-                           .sendForm(form)
+                           .sendJsonObject(verification)
                            .map(response -> {
                                JsonObject body = response.statusCode() == 200 ? response.bodyAsJsonObject() : null;
                                boolean success = body != null && body.getBoolean("success", false);

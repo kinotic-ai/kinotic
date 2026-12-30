@@ -18,6 +18,7 @@ import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIden
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.SystemParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.OidcBinding;
+import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.identity.ScopedParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.UserParticipantIdentity;
@@ -99,6 +100,11 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return super.deleteByIdSync(id).compose(v -> connectionRevocationService.revoke(id));
+    }
+
+    @Override
+    public Future<Void> deleteAllForApplication(String organizationId, String applicationId) {
+        return deleteAllSync(pageable -> identityRepository.findAllForApplication(organizationId, applicationId, pageable));
     }
 
     // A delegate's connection is registered under the delegate's own id and acts with its owner's authority, so a
@@ -287,6 +293,12 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     }
 
     @Override
+    public Future<SystemParticipantIdentity> findSystemUserByOidcIdentity(String oidcConfigId, String subject) {
+        return findByOidcIdentity(oidcConfigId, subject, DomainUtil.SYSTEM_ID, null)
+                .map(identity -> identity instanceof SystemParticipantIdentity user ? user : null);
+    }
+
+    @Override
     public Future<List<OrganizationParticipantIdentity>> findOrganizationUsersByOidcIdentity(String oidcConfigId, String subject) {
         return bindingRepository.findOrganizationBindings(oidcConfigId, subject)
                                 .compose(bindings -> identityRepository.findAllById(bindings.stream().map(OidcBinding::getIdentityId).toList()))
@@ -329,10 +341,9 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     }
 
     // the binding's id carries the user's scope, so the same provider identity binds to one user of each organization
-    // and of each application
+    // and of each application, and to one system user
     private Future<OidcBinding> bind(UserParticipantIdentity user, String oidcConfigId, String subject) {
-        requireBindable(user);
-        ParticipantScope scope = DomainUtil.scopeOf(user);
+        ParticipantScope scope = bindingScopeOf(user);
         String bindingId = OidcBinding.idOf(oidcConfigId, subject, scope.organizationId(), scope.applicationId());
         return bindingRepository.findById(bindingId).compose(existing -> {
             Future<OidcBinding> ret;
@@ -360,9 +371,9 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         return user.isPending() ? identityRepository.clearPending(user.getId(), null).mapEmpty() : Future.succeededFuture();
     }
 
-    // a system user signs in to the system console with a password alone
-    private static void requireBindable(UserParticipantIdentity user) {
-        Validate.isTrue(!(user instanceof SystemParticipantIdentity), "A system user signs in with a password alone");
+    // the scope a user's bindings are kept under: its own, and the system's id for a system user, whose scope names none
+    private static ParticipantScope bindingScopeOf(UserParticipantIdentity user) {
+        return user instanceof SystemParticipantIdentity ? new ParticipantScope(DomainUtil.SYSTEM_ID, null, null) : DomainUtil.scopeOf(user);
     }
 
     @Override
@@ -377,6 +388,16 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         Validate.notBlank(verifiedEmail, "verifiedEmail cannot be blank");
         Validate.notBlank(organizationId, "organizationId cannot be blank");
         return findOrganizationUserByEmail(verifiedEmail, organizationId)
+                .compose(user -> claim(user, oidcConfigId, subject))
+                .map(claimed -> claimed != null ? DomainUtil.createParticipant(claimed) : null);
+    }
+
+    @Override
+    public Future<Participant> claimProvisionedSystemUser(String oidcConfigId, String subject, String verifiedEmail) {
+        Validate.notBlank(oidcConfigId, "oidcConfigId cannot be blank");
+        Validate.notBlank(subject, "subject cannot be blank");
+        Validate.notBlank(verifiedEmail, "verifiedEmail cannot be blank");
+        return findSystemUserByEmail(verifiedEmail)
                 .compose(user -> claim(user, oidcConfigId, subject))
                 .map(claimed -> claimed != null ? DomainUtil.createParticipant(claimed) : null);
     }
@@ -427,6 +448,29 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     public Future<Boolean> hasPassword(String identityId) {
         Validate.notBlank(identityId, "identityId cannot be blank");
         return credentialRepository.findById(identityId).map(Objects::nonNull);
+    }
+
+    @Override
+    public Future<Void> recordSignIn(String identityId) {
+        return identityRepository.recordSignIn(identityId);
+    }
+
+    @Override
+    public Future<OrganizationIdentitySummary> summarizeOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        Future<Long> members = identityRepository.countOrganizationUsers(organizationId);
+        Future<Long> applicationUsers = identityRepository.countApplicationUsersOfOrganization(organizationId);
+        Future<Long> mcpClients = identityRepository.countDelegates(organizationId, DelegateType.MCP_CLIENT);
+        Future<DelegatingParticipantIdentity> firstMcpClient = identityRepository.findFirstDelegate(organizationId, DelegateType.MCP_CLIENT);
+        Future<OrganizationParticipantIdentity> latestSignIn = identityRepository.findLatestSignedInOrganizationUser(organizationId);
+        Future<ApplicationParticipantIdentity> firstApplicationUser = identityRepository.findFirstApplicationUserOfOrganization(organizationId);
+        return Future.all(members, applicationUsers, mcpClients, firstMcpClient, latestSignIn, firstApplicationUser)
+                     .map(v -> new OrganizationIdentitySummary(members.result(),
+                                                               applicationUsers.result(),
+                                                               mcpClients.result(),
+                                                               firstMcpClient.result() != null ? firstMcpClient.result().getCreated() : null,
+                                                               latestSignIn.result() != null ? latestSignIn.result().getLastSignedIn() : null,
+                                                               firstApplicationUser.result() != null ? firstApplicationUser.result().getCreated() : null));
     }
 
     @Override
@@ -507,8 +551,7 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
     public <T extends UserParticipantIdentity> Future<T> createOidcUser(T user, String oidcConfigId, String subject) {
         Validate.notBlank(oidcConfigId, "oidcConfigId cannot be blank");
         Validate.notBlank(subject, "subject cannot be blank");
-        requireBindable(user);
-        ParticipantScope scope = DomainUtil.scopeOf(user);
+        ParticipantScope scope = bindingScopeOf(user);
         // checked before the user exists, so a bound identity leaves no user behind that no method signs in
         return bindingRepository.findById(OidcBinding.idOf(oidcConfigId, subject, scope.organizationId(), scope.applicationId()))
                                 .compose(existing -> {
@@ -715,13 +758,13 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
         // Everything that signs the identity in or that it authorized goes with it: its credential, read by id
         // so its delete never waits for search visibility; its bindings; the device-code and authorization-code
         // grants it approved, which would otherwise redeem to a deleted identity until they expire; and its
-        // refresh tokens, revoked so a rotation of one fails. Delegates it owns go with it as well — a delegate
-        // must not outlive the authority it wields (resolveParticipant would reject it anyway; this is hygiene).
+        // refresh tokens. Delegates it owns go with it as well — a delegate must not outlive the authority it wields
+        // (resolveParticipant would reject it anyway; this is hygiene).
         return credentialRepository.deleteById(id)
                 .compose(v -> bindingRepository.deleteByIdentity(id))
                 .compose(v -> deviceCodeGrantRepository.deleteByIdentity(id))
                 .compose(v -> oauthAuthorizationGrantRepository.deleteByIdentity(id))
-                .compose(v -> refreshTokenService.revokeAllFor(id))
+                .compose(v -> refreshTokenService.deleteAllFor(id))
                 .compose(v -> identityRepository.findAllDelegatesByOwner(id, Pageable.create(0, 1000, Sort.by("created"))))
                 .compose(delegates -> {
                     List<Future<Void>> deletes = delegates.getContent().stream()

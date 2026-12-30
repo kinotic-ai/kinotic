@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 364.667 280" width="364.667" height="280" fill="none"><defs><radialGradient id="g" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(182.333 140) scale(182.333 140)"><stop stop-color="#28FEB4" stop-opacity="0.14"></stop><stop offset="0.7" stop-color="#28FEB4" stop-opacity="0"></stop></radialGradient></defs><rect width="364.667" height="280" fill="url(#g)"></rect>
+<rect x="86" y="50" width="192" height="130" rx="11" fill="#0C0D0F" stroke="#28FEB4" stroke-width="1.3"></rect>
+<path d="M86 72h192" stroke="#2B2A32"></path>
+<circle cx="100" cy="61" r="2.4" fill="#4B4B51"></circle><circle cx="109" cy="61" r="2.4" fill="#4B4B51"></circle><circle cx="118" cy="61" r="2.4" fill="#4B4B51"></circle>
+<text x="101" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#28FEB4">$</text>
+<rect x="114" y="89" width="88" height="5" rx="2.5" fill="#6B6B73"></rect><rect x="207" y="89" width="38" height="5" rx="2.5" fill="#333338"></rect>
+<circle cx="104" cy="112" r="5.5" fill="#28FEB4"></circle><path d="M101.4 112.2l1.9 1.9 3.3-3.8" stroke="#08090A" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path><rect x="116" y="109.500" width="70" height="5" rx="2.5" fill="#4B4B51"></rect>
+<circle cx="104" cy="130" r="5.5" fill="#28FEB4"></circle><path d="M101.4 130.2l1.9 1.9 3.3-3.8" stroke="#08090A" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path><rect x="116" y="127.500" width="98" height="5" rx="2.5" fill="#4B4B51"></rect>
+<circle cx="104" cy="153" r="3.2" fill="#28FEB4"></circle><circle cx="104" cy="153" r="7" stroke="#28FEB4" stroke-opacity="0.4" stroke-width="1.1"></circle>
+<text x="118" y="156.500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.500" fill="#EDEDEF">localhost</text>
+<rect x="178" y="148.500" width="6" height="10" fill="#28FEB4" fill-opacity="0.85"></rect>
+<path d="M70 188h224l9 11a3.500 3.500 0 0 1-2.700 5.700H63.700a3.500 3.500 0 0 1-2.700-5.700z" fill="#0F1011" stroke="#8A8A92" stroke-opacity="0.75" stroke-width="1.2" stroke-linejoin="round"></path>
+<path d="M162 196h40" stroke="#8A8A92" stroke-opacity="0.6" stroke-width="1.2" stroke-linecap="round"></path>
+<text x="182.300" y="231" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.500" letter-spacing="1.600" fill="#BDC1C9">YOUR MACHINE</text>
+</svg>

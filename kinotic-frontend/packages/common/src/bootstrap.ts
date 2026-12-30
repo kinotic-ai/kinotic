@@ -64,7 +64,7 @@ export function createKinoticApp({ root, router, sessionState, authPageBranding 
     // after SESSION_PROBE_PAINT_MS for a server that neither answers nor refuses: the login page renders
     // under the connection overlay, and the session the probe is still waiting for takes the user on when
     // it arrives.
-    const sessionProbe = Promise.race([sessionState.login().catch(() => {}),
+    const sessionProbe = Promise.race([sessionState.login().then(() => {}, () => {}),
                                        serverUnreachable(),
                                        new Promise<void>(resolve => setTimeout(resolve, SESSION_PROBE_PAINT_MS))])
 

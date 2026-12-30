@@ -9,9 +9,17 @@ spring:
   config:
     # The secret-storage master key and the GitHub App's key and webhook secret, placed on
     # the host by sync-secrets.sh and mounted read-only
-    import: optional:file:/etc/kinotic/secrets.yml
+    import:
+      - optional:file:/etc/kinotic/secrets.yml
+      # The passwords of the stack's Gitea (kinotic.managementApi.gitea), placed the same way
+      - optional:file:/etc/kinotic/gitea.yml
 kinotic:
   managementApi:
+    # Kinotic Cloud is in beta until cloud billing is enabled: an organization may have two
+    # applications, each deploying one microservice. Removing a limit lifts it.
+    betaLimits:
+      maxApplicationsPerOrganization: 2
+      maxMicroservicesPerApplication: 1
     entityDefinition:
       # Three master-eligible data nodes, one physical disk each: one replica survives a disk,
       # and one shard per index keeps a published EntityDefinition cheap against the

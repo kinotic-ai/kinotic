@@ -16,9 +16,9 @@
         </div>
 
         <footer class="login-footer">
-          <a href="#" class="login-footer__link">Terms of use</a>
+          <a :href="TERMS_OF_SERVICE_URL" target="_blank" rel="noopener" class="login-footer__link">Terms of Service</a>
           <span class="login-footer__divider">|</span>
-          <a href="#" class="login-footer__link">Privacy policy</a>
+          <a :href="PRIVACY_POLICY_URL" target="_blank" rel="noopener" class="login-footer__link">Privacy Policy</a>
         </footer>
       </main>
     </div>
@@ -34,6 +34,7 @@ import Toast from 'primevue/toast'
 import loginPageLogoLight from '../assets/login-page-kinotic-logo-light.svg'
 import { AUTH_PAGE_BRANDING } from '../bootstrap'
 import { isDark as darkMode, toggleDark } from '../composables/useTheme'
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../util/helpers'
 import '../styles/auth-pages.css'
 
 /**

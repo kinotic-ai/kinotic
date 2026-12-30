@@ -2,6 +2,7 @@ package org.kinotic.domain.internal.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
+import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.security.PendingInvite;
@@ -37,6 +38,18 @@ public class PendingInviteRepository extends AbstractTokenVerificationRepository
         return findAll(pageable, b -> b.query(composeFilter(
                 scopeFilter(organizationId, applicationId),
                 notExpiredFilter())));
+    }
+
+    /**
+     * Deletes every invitation into application {@code applicationId}, live or expired, visible to search when the
+     * future completes. Fails when one was left, such as one being accepted while the request ran; the others are
+     * deleted all the same.
+     */
+    public Future<Void> deleteAllForApplication(String organizationId, String applicationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        // a null applicationId would select the organization's own invitations
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.query(scopeFilter(organizationId, applicationId)));
     }
 
     /**

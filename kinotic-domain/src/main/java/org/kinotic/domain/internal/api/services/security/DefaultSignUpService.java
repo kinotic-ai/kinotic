@@ -1,5 +1,7 @@
 package org.kinotic.domain.internal.api.services.security;
 
+import org.kinotic.domain.api.model.MetaAdClick;
+import org.kinotic.domain.api.model.UtmTags;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Date;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Slf4j
 @Component
@@ -42,9 +45,8 @@ public class DefaultSignUpService implements SignUpService {
     private final OrganizationDnsRecordProvisioner dnsRecordProvisioner;
 
     @Override
-    public Future<String> initiateLocalSignUp(String email, String displayName, EmailTemplate emailTemplate) {
+    public Future<String> initiateLocalSignUp(String email, EmailTemplate emailTemplate, UtmTags utmTags, MetaAdClick metaAdClick) {
         Validate.notBlank(email, "Email is required");
-        Validate.notBlank(displayName, "Display name is required");
         emailService.validateTemplate(emailTemplate);
 
         String token = UUID.randomUUID().toString();
@@ -52,9 +54,10 @@ public class DefaultSignUpService implements SignUpService {
         PendingSignUp pending = new PendingSignUp()
                 .setId(UUID.randomUUID().toString())
                 .setEmail(email)
-                .setDisplayName(displayName)
                 .setAuthType(AuthType.PASSWORD)
                 .setVerificationToken(token)
+                .setUtmTags(utmTags)
+                .setMetaAdClick(metaAdClick)
                 .setCreated(now)
                 .setExpiresAt(new Date(now.getTime() + LOCAL_TTL_MS));
         return pendingSignUpRepository.findByEmail(email)
@@ -68,17 +71,22 @@ public class DefaultSignUpService implements SignUpService {
                         // saveSync: a link the UI shows in place of an email is opened at once, and the record must
                         // be searchable by then, as it must for a repeated request to find it
                         ret = cleared.compose(v -> pendingSignUpRepository.saveSync(pending))
-                                     .compose(saved -> emailService.sendVerificationEmail(email, displayName, token, emailTemplate));
+                                     .compose(saved -> emailService.sendVerificationEmail(email, token, emailTemplate));
                     } else if (existing.getAuthType() == AuthType.PASSWORD && !domainProperties.getDomain().getEmail().isEnabled()) {
                         // no email carries the link, so asking again is the only way back to it
-                        ret = emailService.sendVerificationEmail(existing.getEmail(), existing.getDisplayName(),
-                                                                 existing.getVerificationToken(), emailTemplate);
+                        ret = emailService.sendVerificationEmail(existing.getEmail(), existing.getVerificationToken(), emailTemplate);
                     } else {
                         ret = Future.failedFuture(new IllegalArgumentException(
-                                "A sign-up is already pending for this email. Check your inbox for the verification link."));
+                                "You already started signing up with this email. Check your inbox for our link."));
                     }
                     return ret;
                 });
+    }
+
+    @Override
+    public Future<PendingSignUp> findPendingSignUp(String token) {
+        Validate.notBlank(token, "Verification token is required");
+        return pendingSignUpRepository.findValidByToken(token);
     }
 
     @Override
@@ -97,24 +105,32 @@ public class DefaultSignUpService implements SignUpService {
     }
 
     @Override
-    public Future<Participant> completeLocalSignUp(String token, String orgName, String orgDescription, String password) {
+    public Future<Participant> completeLocalSignUp(String token, String displayName, String orgName, String orgDescription, String password) {
         Validate.notBlank(token, "Verification token is required");
+        Validate.notBlank(displayName, "Display name is required");
         Validate.notBlank(orgName, "Organization name is required");
         Validate.notBlank(password, "Password is required");
 
-        return pendingSignUpRepository.findValidByToken(token)
-                .compose(pending -> createOrgWithFounder(orgName, orgDescription, pending, password)
-                        .compose(founder -> pendingSignUpRepository.deleteById(pending.getId())
-                                .map(founder)));
+        return completeSignUp(token, pending -> createOrgWithFounder(orgName, orgDescription, pending.setDisplayName(displayName), password));
     }
 
     @Override
     public Future<Participant> completeOidcWithNewOrg(String token, String orgName, String orgDescription) {
         Validate.notBlank(orgName, "Organization name is required");
+        return completeSignUp(token, pending -> createOrgWithFounder(orgName, orgDescription, pending, null));
+    }
+
+    // The pending sign-up is claimed before anything is created, so concurrent completions with one token create one
+    // organization; a completion that fails, a taken name among the causes, releases it for another try
+    private Future<Participant> completeSignUp(String token, Function<PendingSignUp, Future<Participant>> complete) {
         return pendingSignUpRepository.findValidByToken(token)
-                .compose(pending -> createOrgWithFounder(orgName, orgDescription, pending, null)
-                        .compose(founder -> pendingSignUpRepository.deleteById(pending.getId())
-                                .map(founder)));
+                .compose(pendingSignUpRepository::claim)
+                .compose(pending -> complete.apply(pending)
+                        .compose(founder -> pendingSignUpRepository.deleteById(pending.getId()).map(founder),
+                                 err -> pendingSignUpRepository.release(pending)
+                                                               .onFailure(releaseErr -> log.warn("Could not release pending sign-up {}: {}",
+                                                                                                 pending.getId(), releaseErr.getMessage()))
+                                                               .transform(v -> Future.failedFuture(err))));
     }
 
     // a founder who signed up with a password signs in with it, so the organization's login takes one

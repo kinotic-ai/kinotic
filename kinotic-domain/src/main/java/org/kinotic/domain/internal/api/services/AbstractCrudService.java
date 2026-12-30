@@ -2,13 +2,17 @@ package org.kinotic.domain.internal.api.services;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import org.kinotic.core.api.crud.CursorPageable;
 import org.kinotic.core.api.crud.Identifiable;
 import org.kinotic.core.api.crud.IdentifiableCrudService;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.core.api.crud.Sort;
+import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.domain.internal.api.repositories.AbstractRepository;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Thin {@link IdentifiableCrudService} delegating to an {@link AbstractRepository}. Use this as
@@ -20,6 +24,9 @@ import java.util.List;
  */
 @RequiredArgsConstructor
 public abstract class AbstractCrudService<T extends Identifiable<String>> implements IdentifiableCrudService<T, String> {
+
+    // how many entities deleteAllSync reads and deletes at a time
+    private static final int DELETE_PAGE_SIZE = 50;
 
     protected final AbstractRepository<T> repository;
 
@@ -46,6 +53,17 @@ public abstract class AbstractCrudService<T extends Identifiable<String>> implem
     @Override
     public Future<Void> deleteByIdSync(String id) {
         return beforeDelete(id).compose(v -> repository.deleteByIdSync(id));
+    }
+
+    /**
+     * Deletes, as {@link #deleteByIdSync} does, every entity of a listing.
+     *
+     * @param listing reads the page of the entities to delete that the {@link CursorPageable} it is given asks for
+     */
+    protected <E extends T> Future<Void> deleteAllSync(Function<CursorPageable, Future<Page<E>>> listing) {
+        return CursorPaging.forEachPage(listing, DELETE_PAGE_SIZE, Sort.by("id"),
+                                        entities -> Future.all(entities.stream().map(entity -> deleteByIdSync(entity.getId())).toList())
+                                                          .mapEmpty());
     }
 
     /**

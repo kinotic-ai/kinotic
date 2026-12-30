@@ -24,6 +24,18 @@ public interface SiteStorageService {
     Future<String> issueUploadUrl(String hostname, Duration ttl);
 
     /**
+     * Issues the URL a workload stores files through in one folder of a site's directory, with a query
+     * carrying a SAS that allows creating and writing blobs within that folder alone until {@code ttl} has
+     * passed. The workload appends each file's path before the query.
+     *
+     * @param hostname the site's hostname, which names its directory
+     * @param folder   the folder's path within the site's directory, without a leading or trailing slash
+     * @param ttl      how long the SAS stays valid
+     * @return a future emitting the upload URL
+     */
+    Future<String> issueFolderUploadUrl(String hostname, String folder, Duration ttl);
+
+    /**
      * Issues the URL a removal workload deletes one site through: the site's directory in
      * the sites account, with a query carrying a SAS that allows listing and deleting within
      * that directory alone until {@code ttl} has passed.

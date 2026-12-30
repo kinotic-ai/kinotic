@@ -92,11 +92,15 @@ terraform init
 # cloudflare_account_id and cloudflare_api_token in local.auto.tfvars (gitignored)
 TF_VAR_google_client_secret=... TF_VAR_github_client_secret=... TF_VAR_cloudflare_dns_api_token=... \
   TF_VAR_github_app_private_key="$(cat <the App's private-key .pem>)" TF_VAR_github_webhook_secret=... \
-  terraform apply
+  TF_VAR_turnstile_secret_key=... terraform apply
 ```
 
-This creates the platform zone on Cloudflare with the email records, the Entra ID app
-registrations, and the platform Key Vault holding the secrets the servers mount. Once the servers
+The secrets are needed until an apply has stored them in the vault. Every later apply keeps the
+vault's values and needs the Cloudflare token alone.
+
+This creates the platform zone on Cloudflare with the email records, the website's records and
+its www redirect (`global/website.tf`; a zone that already has a redirect rule needs its ruleset
+imported first, as that file says), the Entra ID app registrations, and the platform Key Vault holding the secrets the servers mount. Once the servers
 run, a system user installs the license key on the system console's License page (see the Enterprise License
 page of the docs); until then the servers store no new secret in Key Vault.
 
@@ -191,7 +195,7 @@ terraform apply -var="beta_mode=false"
 
 | Resource | Terraform | Lifecycle |
 |---|---|---|
-| The platform zone (kinotic.ai) on Cloudflare, with the email records | `global/` | Permanent |
+| The platform zone (kinotic.ai) on Cloudflare, with the email records and the website's records and www redirect | `global/` | Permanent |
 | Entra ID App Registrations | `global/` | Permanent |
 | Azure Communication Services (email) | `global/` | Permanent |
 | Key Vault (system secrets) | `global/` | Permanent |
@@ -203,7 +207,7 @@ terraform apply -var="beta_mode=false"
 | Observability (Loki, Tempo, Mimir, Alloy) | `cluster/` | Disposable |
 | Firecracker VMs | `cluster/` | Disposable |
 | Sites account, Cloudflare sites Worker (kinotic.io), portal.kinotic.ai and console.kinotic.ai | `cluster/` | Disposable; `deploy-ui.sh cluster azure` uploads the UIs again |
-| Development server: sites account, Cloudflare sites Worker (dev.kinotic.io), server key vault, snapshot storage | `dev-server/` | One per zone, local state |
+| Development server: sites account, Cloudflare sites Worker (kinotic.io), server key vault, snapshot storage | `dev-server/` | One per zone, local state |
 
 ## Additional Docs
 

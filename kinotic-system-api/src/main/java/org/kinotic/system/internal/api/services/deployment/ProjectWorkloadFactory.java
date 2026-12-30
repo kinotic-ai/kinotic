@@ -60,6 +60,8 @@ public class ProjectWorkloadFactory {
         workload.getEnvironment().put("GIT_CLONE_URL", token.getCloneUrl());
         workload.getEnvironment().put("GIT_REF", commitSha);
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
+        // names the workload in the failure it reports
+        workload.getEnvironment().put("KINOTIC_WORKLOAD_ID", workload.getId());
         // The UIs are built against the address a browser reaches their application on, which the
         // address the workload itself dials is not
         workload.getEnvironment().put("KINOTIC_UI_SERVER_URL",
@@ -97,6 +99,8 @@ public class ProjectWorkloadFactory {
         workload.setDiskSizeMb(ProjectWorkloadSizes.RUNTIME_DISK_SIZE_MB);
         workload.setEntrypoint(List.of("bun", "src/generate-sbom.ts"));
         workload.getEnvironment().put("KINOTIC_PROJECT_ID", project.getId());
+        // names the workload in the failure it reports
+        workload.getEnvironment().put("KINOTIC_WORKLOAD_ID", workload.getId());
         putKinoticConnection(workload, deployment.getManagementServer(), credentials);
         workload.getVolumeMounts().add(new VolumeMount().setHostPath(target.hostDir())
                                                         .setGuestPath("/workspace")
@@ -108,13 +112,15 @@ public class ProjectWorkloadFactory {
     /**
      * The runtime workload of one microservice: serves {@code entryPoint} from the checkout
      * mounted read-only at {@code /app} on the node holding it, belonging to the microservice's
-     * deployment.
+     * deployment, and may reach the app server, the destinations the server grants every runtime
+     * workload, and the public addresses of {@code declaredHosts}, the ones the microservice declared.
      */
     public Workload runtime(Project project,
                             String nodeId,
                             String hostDir,
                             MicroserviceDeployment microservice,
                             String entryPoint,
+                            List<String> declaredHosts,
                             MachineProvisionResult credentials) {
         DeploymentProperties deployment = deployment();
         Workload workload = new Workload("project-runtime-" + project.getId() + "-" + microservice.getName(),
@@ -138,12 +144,15 @@ public class ProjectWorkloadFactory {
                                                         .setGuestPath("/app")
                                                         .setReadOnly(true));
         workload.getNetwork().setAllowedHosts(allowedHosts(deployment.getRuntimeAllowedHosts(), deployment.getAppServer()));
+        // the project chose these, so they are kept to the public internet whatever they resolve to
+        workload.getNetwork().setPublicHosts(declaredHosts);
         return workload;
     }
 
     /**
-     * Configures which server the workload reaches and who it connects as. Requires the
-     * workload's {@code organizationId} to already be set.
+     * Configures which server the workload reaches, who it connects as, and the organization and
+     * application it belongs to. Requires the workload's {@code organizationId} and
+     * {@code applicationId} to already be set.
      */
     private static void putKinoticConnection(Workload workload,
                                              ServerAddressProperties server,
@@ -152,6 +161,7 @@ public class ProjectWorkloadFactory {
         workload.getEnvironment().put("KINOTIC_SERVER_PORT", String.valueOf(server.getPort()));
         workload.getEnvironment().put("KINOTIC_SERVER_USE_SSL", String.valueOf(server.isUseSsl()));
         workload.getEnvironment().put("KINOTIC_ORGANIZATION_ID", workload.getOrganizationId());
+        workload.getEnvironment().put("KINOTIC_APPLICATION_ID", workload.getApplicationId());
         workload.getEnvironment().put("KINOTIC_CLIENT_ID", credentials.machine().getId());
         // a workload's environment is persisted verbatim and readable by anyone who can read
         // the workload back, so the secret travels as a secret, which the node injects into

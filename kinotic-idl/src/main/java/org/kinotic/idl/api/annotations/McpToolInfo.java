@@ -11,8 +11,9 @@ import java.lang.annotation.Target;
  * a CRUD contract gives each of its functions a title, a description, and behavior hints once, and every
  * service that exposes them with {@link McpTool} serves what it wrote.
  *
- * An {@code @McpTool} on the same function wins over this. What neither sets comes from the function itself:
- * its Javadoc becomes the description, and its name becomes its half of the title and its hints.
+ * An {@code @McpTool} on the same function wins over this: always for the title and description, and for the
+ * hints when it sets any. What neither sets comes from the function itself: its Javadoc becomes the
+ * description, and its name becomes its half of the title and its hints.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

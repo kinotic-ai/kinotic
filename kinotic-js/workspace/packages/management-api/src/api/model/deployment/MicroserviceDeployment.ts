@@ -49,15 +49,23 @@ export class MicroserviceDeployment implements Reconcilable<DeploymentState> {
     public entryPoint: string | null = null
 
     /**
+     * The destinations beyond the app server the workload was started allowed to reach, as the
+     * microservice declared them. A commit that changes them replaces the workload.
+     */
+    public allowedHosts: string[] = []
+
+    /**
      * Why the microservice is not running as it should, or null when it is: the failure of its
-     * last deployment, or the exit of a VM that is being started again.
+     * last deployment, the exit of a VM that is being started again, or that it ends every time it
+     * is started.
      */
     public failureMessage: string | null = null
 
     /**
      * When a VM that exited is started again, as an ISO-8601 timestamp, or null while none is waiting:
      * each failure since the last deployment doubles the wait, from thirty seconds to ten minutes,
-     * and a new deployment or a restart starts it at once.
+     * a microservice that ends every time it is started waits an hour, and a new deployment or a
+     * restart starts it at once.
      */
     public restartAt: string | null = null
 

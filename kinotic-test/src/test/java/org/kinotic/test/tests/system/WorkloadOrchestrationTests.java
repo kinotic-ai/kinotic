@@ -1,5 +1,10 @@
 package org.kinotic.test.tests.system;
 
+import org.kinotic.system.api.services.SystemAlertService;
+import org.kinotic.system.api.model.workload.VmNodeRegistration;
+import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.core.api.exceptions.AuthorizationException;
 import io.vertx.core.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -14,6 +19,11 @@ import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.services.Reconciler;
+import org.kinotic.management.api.model.alert.Alert;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.PlacementRefusedAlert;
+import org.kinotic.management.api.repositories.SystemAlertRepository;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
@@ -33,12 +43,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -86,6 +99,12 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Autowired
     private KinoticSystemApiProperties properties;
 
+    @Autowired
+    private SystemAlertService systemAlerts;
+
+    @Autowired
+    private SystemAlertRepository systemAlertRepository;
+
     private final Map<String, StubVmManager> vmManagers = new HashMap<>();
     private StubVmManager vmManager;
 
@@ -110,6 +129,56 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
             }
         }
         await(workloads.syncIndex());
+        for (String nodeId : Arrays.asList(null, NODE_ID, OTHER_NODE_ID)) {
+            await(systemAlertRepository.clear(AlertType.PLACEMENT_REFUSED, nodeId));
+        }
+    }
+
+    @Test
+    public void refusedPlacementRaisesASystemAlertUntilItsRoomIsThere() throws Exception {
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setCpus(64))));
+        Alert noRoom = awaitPlacementAlert(null, true);
+        assertNotNull(noRoom, "a workload no node has room for should raise the alert about no node");
+        assertTrue(noRoom.getReason().contains("test-workload"), noRoom.getReason());
+        assertNull(noRoom.getOrganizationId());
+        assertEquals(64, assertInstanceOf(PlacementRefusedAlert.class, noRoom).getPlacementRequest().getCpus());
+
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        Alert nodeFull = awaitPlacementAlert(NODE_ID, true);
+        assertNotNull(nodeFull, "a workload its node has no room for should raise the alert about the node");
+
+        long unacknowledged = await(systemAlerts.countUnacknowledged());
+        await(systemAlerts.acknowledge(nodeFull.getId()));
+        assertEquals(unacknowledged - 1, await(systemAlerts.countUnacknowledged()));
+
+        // refused again, the node's alert stays the one a system user acknowledged
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        assertTrue(awaitPlacementAlert(NODE_ID, true).isAcknowledged());
+
+        // a smaller workload fits, and the room the refused one asked for is still not there
+        call(() -> orchestration.deployWorkload(newWorkload()));
+        assertNotNull(awaitPlacementAlert(null, true), "the alert about no node should last while no node has the room");
+        assertNotNull(awaitPlacementAlert(NODE_ID, true), "the node's alert should last while it lacks the room");
+
+        // a different workload refused there is a new problem to look at
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(32))));
+        PlacementRefusedAlert changed = awaitPlacementRequest(NODE_ID, 32);
+        assertEquals(32, changed.getPlacementRequest().getCpus(), "the alert should hold the room last refused");
+        assertFalse(changed.isAcknowledged());
+
+        registered(NODE_ID, 128, 4096, 10240);
+        assertNull(awaitPlacementAlert(null, false), "the alert about no node should clear once a node has the room");
+        assertNull(awaitPlacementAlert(NODE_ID, false), "the node's alert should clear once it has the room");
+    }
+
+    @Test
+    public void deregisteringANodeClearsItsPlacementAlert() throws Exception {
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload().setNodeId(NODE_ID).setCpus(64))));
+        assertNotNull(awaitPlacementAlert(NODE_ID, true));
+
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
+
+        assertNull(awaitPlacementAlert(NODE_ID, false), "an alert about a node that is gone should go with it");
     }
 
     @Test
@@ -126,7 +195,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     @Test
     public void markingUnreachableLeavesLastSeenAlone() throws Exception {
         unregisterVmManager(NODE_ID);
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of()));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
         Date heartbeatAt = node().getLastSeen();
 
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
@@ -185,7 +254,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newWorkload())));
         assertTrue(awaitNodeUnreachable(true));
 
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of()));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
 
         assertFalse(nodeUnreachable());
         assertTrue(node().getState().isReconciled());
@@ -193,13 +262,13 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void heartbeatWithProblemsDrainsTheNodeUntilItReportsNone() throws Exception {
-        VmNode draining = call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of("disk limits unenforced", "metadata endpoint open")));
+        VmNode draining = await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of("disk limits unenforced", "metadata endpoint open"))));
 
         assertEquals(DRAINING, draining.getState().getObserved());
         assertEquals("disk limits unenforced; metadata endpoint open", draining.getHealthMessage());
         assertFalse(draining.getState().isReconciled(), "nothing more is placed on it");
 
-        VmNode fit = call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of()));
+        VmNode fit = await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
 
         assertEquals(ONLINE, fit.getState().getObserved());
         assertNull(fit.getHealthMessage());
@@ -210,7 +279,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void silentNodeIsMarkedUnreachableWhateverItReportedLast() throws Exception {
         properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
         Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of("telemetry shipping lost")));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of("telemetry shipping lost"))));
         silentFor(Duration.ofSeconds(10));
 
         Requeue requeue = await(nodeWorker.reconcile(node()));
@@ -244,7 +313,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         VmNode asRead = node();
         // the worker read the node silent; its heartbeat landed before the worker's mark, and that
         // heartbeat's own read found no mark to clear
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of()));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
 
         assertFalse(await(nodes.setCondition(asRead, unreachableCondition(), "heartbeat timeout")));
 
@@ -257,7 +326,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void capacityRebuildFromAReadAReservationOvertookIsDeclined() throws Exception {
         VmNode asRead = node();
         // a deploy took room between the registration's reads and its write
-        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload())));
+        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload(), new PlacementRequest())));
         VmNode inventory = new VmNode(NODE_ID, NODE_ID, "host-" + NODE_ID)
                 .setTotalCpus(8).setTotalMemoryMb(4096).setTotalDiskMb(10240)
                 .setFreeCpus(8).setFreeMemoryMb(4096).setFreeDiskMb(10240)
@@ -274,7 +343,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void nodeHeardWithinTheTimeoutIsLookedAtAgainWhenItsHeartbeatWouldBeOverdue() throws Exception {
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of()));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
 
         Requeue requeue = await(nodeWorker.reconcile(node()));
 
@@ -396,16 +465,17 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         Workload deployed = markedUnreachableBySilence();
 
         // the removal is intent; the node's worker, called by the master, carries it out
-        call(() -> nodeOrchestration.deregisterNode(NODE_ID));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
 
         awaitNodeGone(NODE_ID);
         assertEquals(WorkloadStatus.FAILED, workload(deployed.getId()).getStatus());
+        assertFalse(unreachable(deployed.getId()), "the run has ended, so what it belongs to starts another");
     }
 
     @Test
     public void aReportOfARunAlreadyEndedReturnsNoRoom() throws Exception {
         Workload deployed = markedUnreachableBySilence();
-        call(() -> nodeOrchestration.deregisterNode(NODE_ID));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
         awaitNodeGone(NODE_ID);
         assertEquals(WorkloadStatus.FAILED, workload(deployed.getId()).getStatus());
 
@@ -422,7 +492,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     @Test
     public void deregisteringAReachableIdleNodeIsFinalizedByItsWorker() throws Exception {
-        call(() -> nodeOrchestration.deregisterNode(NODE_ID));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
 
         awaitNodeGone(NODE_ID);
     }
@@ -431,7 +501,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void deregisteringAReachableNodeWithRunningWorkloadsIsRefused() throws Exception {
         call(() -> orchestration.deployWorkload(newWorkload()));
 
-        assertThrows(Exception.class, () -> call(() -> nodeOrchestration.deregisterNode(NODE_ID)));
+        assertThrows(Exception.class, () -> await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID))));
 
         assertNull(node().getState().getDeletionRequested());
         assertTrue(node().getState().isReconciled());
@@ -490,8 +560,8 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     public void detachedReplyDoesNotClobberTerminalReport() throws Exception {
         // A short-lived detached workload: the node's terminal report is applied before the
         // start reply is processed, so the RUNNING reply must not overwrite it
-        vmManager.onStart = started -> nodeOrchestration.reportWorkloadStatus(NODE_ID, List.of(statusReport(started.getId(), WorkloadStatus.STOPPED, 0,
-                                                                                                                System.currentTimeMillis() + 1000)));
+        vmManager.onStart = started -> runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(statusReport(started.getId(), WorkloadStatus.STOPPED, 0,
+                                                                                                                System.currentTimeMillis() + 1000))));
 
         Workload deployed = call(() -> orchestration.deployWorkload(newWorkload()));
 
@@ -512,7 +582,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void workloadThatFailsToStartReleasesItsRoom() throws Exception {
+    public void workloadThatFailsToStartRecordsWhyAndReleasesItsRoom() throws Exception {
         vmManager.failStartWith = new RuntimeException("image not found");
 
         Exception failure = assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(newForegroundWorkload())));
@@ -520,6 +590,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertTrue(failure.getCause().getMessage().contains("image not found"), failure.getCause().getMessage());
         Workload stored = await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().getFirst();
         assertEquals(WorkloadStatus.FAILED, stored.getStatus());
+        assertTrue(stored.getFailureReason().contains("image not found"), stored.getFailureReason());
         assertEquals(4, node().getFreeCpus());
         assertEquals(10240, node().getFreeDiskMb());
     }
@@ -587,16 +658,31 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
+    public void concurrentDeploysLeaveTheRoomTheNodeIsToKeep() throws Exception {
+        registered(NODE_ID, 2, 4096, 10240);
+        PlacementRequest kept = new PlacementRequest().setCpus(1);
+
+        // each finds room when it is asked for, and two of them take all there is beside the room to keep
+        List<Future<Workload>> deploys = IntStream.range(0, 4)
+                .mapToObj(i -> runAsOrganization(() -> orchestration.deployWorkloadKeepingRoom(newWorkload().setCpus(0.5).setNodeId(NODE_ID), kept)))
+                .toList();
+        Future.join(deploys).toCompletionStage().toCompletableFuture().handle((v, t) -> null).get(30, TimeUnit.SECONDS);
+
+        assertEquals(2, deploys.stream().filter(Future::succeeded).count());
+        assertEquals(1, node().getFreeCpus(), "the room to keep is still free");
+    }
+
+    @Test
     public void reservationDeclinesANodeThatLeftItsDesiredStateSinceItWasPicked() throws Exception {
         // placement read the node taking workloads; it reported a problem before the reservation was written
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of("disk limits unenforced")));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of("disk limits unenforced"))));
 
-        assertFalse(await(nodes.reserveSync(NODE_ID, newWorkload())));
+        assertFalse(await(nodes.reserveSync(NODE_ID, newWorkload(), new PlacementRequest())));
         assertEquals(4, node().getFreeCpus(), "a node not in its desired state grants no room");
 
-        call(() -> nodeOrchestration.heartbeat(NODE_ID, List.of()));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
 
-        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload())));
+        assertTrue(await(nodes.reserveSync(NODE_ID, newWorkload(), new PlacementRequest())));
         assertEquals(3, node().getFreeCpus());
     }
 
@@ -726,9 +812,29 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
         assertEquals("<redacted>", stored.getSecrets().get("GIT_TOKEN"));
     }
 
+    @Test
+    public void onlyASystemMachineRegistersAndSpeaksAsItsOwnNode() throws Exception {
+        VmNodeRegistration registration = NodeFixtures.registration("impostor", 4, 4096, 10240);
+        DefaultSystemParticipant systemUser = new DefaultSystemParticipant(
+                "system-user-" + suffix(),
+                Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY, ParticipantConstants.PARTICIPANT_TYPE_USER), List.of());
+
+        assertInstanceOf(AuthorizationException.class,
+                         assertThrows(Exception.class, () -> await(runAsOrganization(() -> nodeOrchestration.registerNode(registration)))).getCause());
+        assertInstanceOf(AuthorizationException.class,
+                         assertThrows(Exception.class, () -> await(runAs(systemUser, () -> nodeOrchestration.registerNode(registration)))).getCause());
+        assertInstanceOf(AuthorizationException.class,
+                         assertThrows(Exception.class, () -> await(runAs(systemUser, () -> nodeOrchestration.heartbeat(List.of())))).getCause());
+
+        // a machine's heartbeat is its own node's: another machine's leaves this node's lastSeen as it was
+        Date before = node().getLastSeen();
+        assertThrows(Exception.class, () -> await(runAsNode("never-registered-" + suffix(), () -> nodeOrchestration.heartbeat(List.of()))));
+        assertEquals(before, node().getLastSeen());
+    }
+
     /** Registers the node the way a vm-manager does at startup, taking workloads and heard just now. */
     private VmNode registered(String nodeId, int cpus, int memoryMb, int diskMb) throws Exception {
-        return call(() -> nodeOrchestration.registerNode(NodeFixtures.registration(nodeId, cpus, memoryMb, diskMb)));
+        return await(runAsNode(nodeId, () -> nodeOrchestration.registerNode(NodeFixtures.registration(nodeId, cpus, memoryMb, diskMb))));
     }
 
     /** Serves a stand-in vm-manager at the node's address, the one the platform's proxy sends to. */
@@ -748,6 +854,36 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     /** The proxy sends as the participant on the calling context, so every orchestration call is made as one. */
     private <T> T call(Supplier<Future<T>> operation) throws Exception {
         return await(runAsOrganization(operation));
+    }
+
+    /** Waits for the system's placement alert about the node, or about no node when null, to be there or gone. */
+    private Alert awaitPlacementAlert(String nodeId, boolean expected) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        Alert found = placementAlert(nodeId);
+        while ((found != null) != expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            found = placementAlert(nodeId);
+        }
+        return found;
+    }
+
+    // an alert's write is searchable after the index's next refresh, so the changed alert is waited for
+    private PlacementRefusedAlert awaitPlacementRequest(String nodeId, double cpus) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        PlacementRefusedAlert found = assertInstanceOf(PlacementRefusedAlert.class, placementAlert(nodeId));
+        while (found.getPlacementRequest().getCpus() != cpus && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            found = assertInstanceOf(PlacementRefusedAlert.class, placementAlert(nodeId));
+        }
+        return found;
+    }
+
+    private Alert placementAlert(String nodeId) throws Exception {
+        return await(systemAlerts.findAll(Pageable.create(0, 100, null))).getContent().stream()
+                                                                          .filter(alert -> alert.getType() == AlertType.PLACEMENT_REFUSED
+                                                                                  && Objects.equals(alert.getSubjectId(), nodeId))
+                                                                          .findFirst()
+                                                                          .orElse(null);
     }
 
     private VmNode node() throws Exception {
@@ -842,7 +978,7 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
 
     /** The node pushes a status report stamped by its own clock. */
     private void reportAt(String workloadId, WorkloadStatus status, Integer exitCode, long updated) throws Exception {
-        await(nodeOrchestration.reportWorkloadStatus(NODE_ID, List.of(statusReport(workloadId, status, exitCode, updated))));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(statusReport(workloadId, status, exitCode, updated)))));
     }
 
     private static WorkloadStatusReport statusReport(String workloadId, WorkloadStatus status, Integer exitCode, long updated) {

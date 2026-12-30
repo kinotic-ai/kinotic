@@ -3,9 +3,9 @@ import {beforeAll, describe, expect, it} from 'vitest'
 import {generateRandomString, managementServer, restBase} from '../TestHelpers.js'
 
 /**
- * Signing up with an email and a password on a server that offers it and shows links in the UI in place of email, as the
- * e2e stack and a demonstration server do: the verification link comes back with the request, and the sign-up
- * completes there.
+ * Signing up with an email and a password on a server that shows links in the UI in place of email and has no Turnstile
+ * site, as the e2e stack and a demonstration server do: the verification link comes back with the request, and the
+ * sign-up completes there.
  */
 describe('OrganizationSignup', () => {
 
@@ -21,24 +21,25 @@ describe('OrganizationSignup', () => {
         return fetch(`${baseUrl}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
     }
 
-    it('offers signing up with a password where the deployment sets it', async () => {
-        const res = await fetch(`${baseUrl}/api/auth/org/signup/methods`)
+    it('asks for no Turnstile token where the deployment has no Turnstile site', async () => {
+        const res = await fetch(`${baseUrl}/api/auth/org/signup`)
         expect(res.status).toBe(200)
-        expect(await res.json()).toEqual({password: true})
+        expect(await res.json()).toEqual({})
     })
 
     it('hands back the verification link, again when asked again, and completes the sign-up there', async () => {
         const email = `e2e-signup-${generateRandomString(8).toLowerCase()}@example.test`
-        const started = await post('/api/auth/org/signup', {email, displayName: 'Signs Up'})
+        const started = await post('/api/auth/org/signup', {email})
         expect(started.status).toBe(200)
         const verificationUrl: string = (await started.json()).verificationUrl
         expect(verificationUrl).toMatch(/\/signup\/verify\?token=/)
 
-        const again = await post('/api/auth/org/signup', {email, displayName: 'Signs Up'})
+        const again = await post('/api/auth/org/signup', {email})
         expect((await again.json()).verificationUrl).toBe(verificationUrl)
 
         const completed = await post('/api/auth/org/signup/complete', {
             token: new URL(verificationUrl).searchParams.get('token'),
+            displayName: 'Signs Up',
             orgName: `Signup ${generateRandomString(6)}`,
             password: 'e2e-signup-password-1'
         })

@@ -24,24 +24,32 @@ export const KinoticPreset = definePreset(KinoticTheme, {
         },
     },
     semantic: {
+        // The accent is sky: links, focus, selection and in-progress or info statuses all take it; the
+        // brand red stays on the logo and the sign-in pages, and red marks failures and destructive actions
         primary    : {
-            50 : '{brand.50}',
-            100: '{brand.100}',
-            200: '{brand.200}',
-            300: '{brand.300}',
-            400: '{brand.400}',
-            500: '{brand.500}',
-            600: '{brand.600}',
-            700: '{brand.700}',
-            800: '{brand.800}',
-            900: '{brand.900}',
-            950: '{brand.950}'
+            50 : '{sky.50}',
+            100: '{sky.100}',
+            200: '{sky.200}',
+            300: '{sky.300}',
+            400: '{sky.400}',
+            500: '{sky.500}',
+            600: '{sky.600}',
+            700: '{sky.700}',
+            800: '{sky.800}',
+            900: '{sky.900}',
+            950: '{sky.950}'
         },
         colorScheme: {
             light: {
-                // Keyboard focus is sky everywhere: rings, focused field borders and focused labels
+                // Keyboard focus takes the primary colour everywhere: rings, focused field borders and focused labels
                 focusRing: {
-                    color: '{sky.500}'
+                    color: '{primary.500}'
+                },
+                // sky.500 reads at 2.8:1 on white, too faint for link text; 600 reads at 4:1
+                primary: {
+                    color: '{primary.600}',
+                    hoverColor: '{primary.700}',
+                    activeColor: '{primary.800}'
                 },
                 surface: {
                     0  : "#ffffff",
@@ -83,7 +91,7 @@ export const KinoticPreset = definePreset(KinoticTheme, {
             },
             dark : {
                 focusRing: {
-                    color: '{sky.400}'
+                    color: '{primary.400}'
                 },
                 surface: {
                     0  : "#ffffff",
@@ -122,8 +130,8 @@ export const KinoticPreset = definePreset(KinoticTheme, {
                     placeholderColor: '#8d8d96',
                     shadow: 'none',
                     focusRing: {
-                        color: '{sky.900}',
-                        shadow: '0 0 0 3px {sky.900}'
+                        color: '{primary.900}',
+                        shadow: '0 0 0 3px {primary.900}'
                     }
                 }
             }
@@ -386,8 +394,8 @@ export const KinoticPreset = definePreset(KinoticTheme, {
             --lp-input-disabled-color: ${dt('surface.500')};
             --lp-icon-color: ${dt('surface.500')};
             --lp-icon-hover: ${dt('surface.950')};
-            /* The brand's mint for text on light surfaces; #28FEB4 itself reads at 1.3:1 on white */
-            --lp-link-color: #0A6B47;
+            /* The brand mint's hue darkened to read at 4:1 on white; #28FEB4 itself reads at 1.3:1 */
+            --lp-link-color: #01915F;
             --lp-footer-link: #0568FD;
             --lp-footer-divider: ${dt('surface.900')};
             --lp-overlay-bg: rgba(249, 250, 251, 0.92);

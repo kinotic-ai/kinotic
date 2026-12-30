@@ -78,6 +78,26 @@ public class ContainerHealthChecker {
     }
 
     /**
+     * Check if a Grafana backend (Loki, Mimir) answers its /ready endpoint, so it takes queries and writes
+     */
+    public static boolean isGrafanaBackendReady(String host, int port) {
+        String readyUrl = String.format("http://%s:%d/ready", host, port);
+        boolean ready;
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(readyUrl))
+                .GET()
+                .timeout(Duration.ofSeconds(10))
+                .build();
+            ready = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+        } catch (Exception e) {
+            log.debug("Readiness check of {}:{} failed: {}", host, port, e.getMessage());
+            ready = false;
+        }
+        return ready;
+    }
+
+    /**
      * Wait for a container to become healthy with retry logic
      */
     public static boolean waitForContainerHealth(

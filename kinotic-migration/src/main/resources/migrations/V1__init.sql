@@ -303,7 +303,8 @@ CREATE TABLE IF NOT EXISTS kinotic_identity_credential (
 -- organization's user and <organizationId>/<applicationId>/<oidcConfigId>:<subject> for an application's user,
 -- so a callback reads the binding by a get and a provider identity signs in at most one user of each
 -- organization and of each application. organizationId and applicationId are the bound user's scope,
--- applicationId null for an organization's user. A system user signs in with a password alone and holds no binding.
+-- applicationId null for an organization's user. A system user's binding is kept under the system's id,
+-- 'system', which no organization holds: <system>/<oidcConfigId>:<subject>.
 CREATE TABLE IF NOT EXISTS kinotic_oidc_binding (
     id KEYWORD,
     identityId KEYWORD,
@@ -324,7 +325,9 @@ CREATE TABLE IF NOT EXISTS kinotic_oidc_binding (
 -- organization configured for one of its own sign-in scopes (OwnedOidcConfiguration: organizationId set
 -- and enforced by the service, applicationId set for APPLICATION and TENANT, tenantId for TENANT): the
 -- organization's own login, that application's, or the login of that tenant of the application, which
--- also offers what the application's does. A configuration is offered at its own scope only; an organization wanting the same
+-- also offers what the application's does. type=SYSTEM is a provider the deployment's operators configured for
+-- the system console's login, an owned row like an organization's whose organizationId is the system's id,
+-- 'system'. A configuration is offered at its own scope only; an organization wanting the same
 -- provider at another scope copies it there (OidcConfigurationService.copy). createUserOnSignIn says
 -- whether an identity the provider verifies that no user of the scope is bound to becomes a user on
 -- first sign-in. An APPLICATION row's clientRegistrationType says whose registration with the provider
@@ -363,7 +366,8 @@ CREATE TABLE IF NOT EXISTS kinotic_oidc_configuration (
 
 -- Sign-in with an email and a password at one sign-in scope of an organization (PasswordConfiguration):
 -- its own login, one of its applications', or one tenant's of an application. A scope has at most one,
--- whose id derives from the scope: <organizationId>[:<applicationId>[:<tenantId>]].
+-- whose id derives from the scope: <organizationId>[:<applicationId>[:<tenantId>]]. The system console's
+-- login has one too, under the system's id, 'system', seeded below.
 CREATE TABLE IF NOT EXISTS kinotic_password_configuration (
     id KEYWORD,
     organizationId KEYWORD,
@@ -374,6 +378,10 @@ CREATE TABLE IF NOT EXISTS kinotic_password_configuration (
     created DATE,
     updated DATE
 );
+
+-- The system console's login takes an email and a password from the start, so the first system user signs in
+-- before any provider is configured; the deployment's operators turn it off once their own provider signs them in.
+INSERT INTO kinotic_password_configuration (id, organizationId, enabled, createUserOnSignIn, created, updated) VALUES ('system', 'system', true, false, '2026-11-17', '2026-11-17') WITH REFRESH, ROUTING 'system', DOCUMENT_ID 'system--system';
 
 -- LLM configuration: a large language model the system's services call, which system users
 -- manage in the system console (LlmConfigurationService) and a service selects by its unique name.
@@ -392,83 +400,6 @@ CREATE TABLE IF NOT EXISTS kinotic_llm_configuration (
     updated DATE
 );
 
--- Billing plan: what an organization pays for Kinotic Cloud (BillingPlanService); a flat fee, metered usage or both,
--- each component a Stripe Price of the plan's Stripe Product. Written only where kinotic.managementApi.billing.enabled.
-CREATE TABLE IF NOT EXISTS kinotic_billing_plan (
-    id KEYWORD,
-    name KEYWORD,
-    description TEXT,
-    organizationId KEYWORD,
-    currency KEYWORD NOT INDEXED,
-    interval KEYWORD NOT INDEXED,
-    components OBJECT (
-        type KEYWORD,
-        amount LONG NOT INDEXED,
-        meter KEYWORD,
-        unitAmount DOUBLE NOT INDEXED,
-        includedQuantity LONG NOT INDEXED,
-        stripePriceId KEYWORD NOT INDEXED
-    ),
-    archived BOOLEAN,
-    stripeProductId KEYWORD NOT INDEXED,
-    created DATE,
-    updated DATE
-);
-
--- Billing account: an organization's trial, subscription and whether payment is due, under the organization's id.
--- Written only where kinotic.managementApi.billing.enabled.
-CREATE TABLE IF NOT EXISTS kinotic_billing_account (
-    id KEYWORD,
-    status KEYWORD,
-    trialEndsAt DATE,
-    planId KEYWORD,
-    currentPeriodStart DATE NOT INDEXED,
-    currentPeriodEnd DATE NOT INDEXED,
-    subscriptionPeriods OBJECT (stripeSubscriptionId KEYWORD NOT INDEXED, started DATE NOT INDEXED, ended DATE NOT INDEXED),
-    pastDueSince DATE,
-    stripeCustomerId KEYWORD NOT INDEXED,
-    stripeSubscriptionId KEYWORD,
-    stripeCheckoutSessionId KEYWORD NOT INDEXED,
-    created DATE,
-    updated DATE
-);
-
--- Usage record: an organization's usage of Kinotic Cloud during one hour, a line for each meter and thing that used it,
--- under '<organizationId>:<epoch second of the hour>'. Written only where kinotic.managementApi.billing.enabled.
-CREATE TABLE IF NOT EXISTS kinotic_usage_record (
-    id KEYWORD,
-    organizationId KEYWORD,
-    hour DATE,
-    lines OBJECT (
-        meter KEYWORD NOT INDEXED,
-        subjectId KEYWORD NOT INDEXED,
-        subjectName KEYWORD NOT INDEXED,
-        quantity DOUBLE NOT INDEXED
-    ),
-    settled DATE,
-    reported KEYWORD NOT INDEXED,
-    created DATE,
-    updated DATE
-);
-
--- Billable resource: one run of something an organization is billed for while it runs, such as a microservice's VM,
--- under the id of the run's workload, with what each hour of it uses. Written only where
--- kinotic.managementApi.billing.enabled.
-CREATE TABLE IF NOT EXISTS kinotic_billable_resource (
-    id KEYWORD,
-    organizationId KEYWORD,
-    subjectId KEYWORD,
-    subjectName KEYWORD NOT INDEXED,
-    amounts OBJECT (
-        meter KEYWORD NOT INDEXED,
-        perHour DOUBLE NOT INDEXED
-    ),
-    started DATE,
-    ended DATE,
-    created DATE,
-    updated DATE
-);
-
 -- Installed license key: the one Kinotic Enterprise License key the whole cluster runs on (EntitlementService),
 -- under the id 'installed', which a system user installs on the system console's License page.
 CREATE TABLE IF NOT EXISTS kinotic_installed_license_key (
@@ -483,7 +414,6 @@ CREATE TABLE IF NOT EXISTS kinotic_organization (
     name KEYWORD,
     description TEXT,
     createdBy KEYWORD,
-    deactivated DATE,
     created DATE,
     updated DATE
 );
@@ -495,6 +425,7 @@ CREATE TABLE IF NOT EXISTS kinotic_pending_signup (
     id KEYWORD,
     verificationToken KEYWORD,
     expiresAt DATE,
+    claimedUntil LONG,
     created DATE,
     email KEYWORD,
     displayName KEYWORD,
@@ -510,6 +441,7 @@ CREATE TABLE IF NOT EXISTS kinotic_pending_application_sign_up (
     id KEYWORD,
     verificationToken KEYWORD,
     expiresAt DATE,
+    claimedUntil LONG,
     created DATE,
     email KEYWORD,
     organizationId KEYWORD,
@@ -525,6 +457,7 @@ CREATE TABLE IF NOT EXISTS kinotic_pending_invite (
     id KEYWORD,
     verificationToken KEYWORD,
     expiresAt DATE,
+    claimedUntil LONG,
     created DATE,
     email KEYWORD,
     displayName KEYWORD,
@@ -572,7 +505,8 @@ CREATE TABLE IF NOT EXISTS kinotic_device_code_grant (
 -- an already-rotated token (reuse) can revoke the whole family.
 -- audience is the surface access tokens minted from a lineage are valid for; rotation
 -- preserves it, so an MCP host's lineage can never mint a published-services token or the
--- reverse.
+-- reverse. Each token is routed by its identityId, so an identity's tokens share one shard and a
+-- revocation reads them all at one point in time.
 CREATE TABLE IF NOT EXISTS kinotic_refresh_token (
     id KEYWORD,
     tokenHash KEYWORD,
@@ -668,9 +602,9 @@ CREATE TABLE IF NOT EXISTS kinotic_workload (
     updated DATE
 );
 
--- Create the job_run table for the persistent history of grind job executions. A run carries
--- SERVER_NODE_LEFT in its state once the cluster membership watch sees its node leave, and the
--- deployment the run was made by as its parent.
+-- Create the job_run table for the persistent history of grind job executions. A run whose node
+-- leaves the cluster is ended FAILED by the cluster membership watch, with SERVER_NODE_LEFT in its
+-- state. A run carries the deployment it was made by as its parent.
 CREATE TABLE IF NOT EXISTS kinotic_job_run (
     id KEYWORD,
     name KEYWORD,
@@ -709,8 +643,9 @@ CREATE TABLE IF NOT EXISTS kinotic_task_record (
 );
 
 -- The ledger: one entry per write to a watched record, saying what happened, from where and why.
--- The record says what it is now; its entries say how it got there. @timestamp is the write's time.
-CREATE DATA STREAM kinotic_watch_event (type KEYWORD, id KEYWORD, scope KEYWORD, parent KEYWORD, eventType KEYWORD, source KEYWORD, serverNodeId KEYWORD, generation LONG, message TEXT, value JSON NOT INDEXED) WITH (DATA_RETENTION = '30d') ;
+-- The record says what it is now; its entries say how it got there. @timestamp is the write's time,
+-- name the record's name as the write left it, so an entry stays readable once the record is gone.
+CREATE DATA STREAM kinotic_watch_event (type KEYWORD, id KEYWORD, name KEYWORD, scope KEYWORD, parent KEYWORD, eventType KEYWORD, source KEYWORD, serverNodeId KEYWORD, generation LONG, message TEXT, value JSON NOT INDEXED) WITH (DATA_RETENTION = '30d') ;
 
 -- The system's managed IdP registrations: github-platform (ORG_SIGNUP) powers the "Continue with
 -- GitHub" button on org signup and login; google-platform and entra-platform (APP_SOCIAL) are the

@@ -9,7 +9,7 @@ import org.kinotic.core.api.directory.McpToolDefinition;
 import org.kinotic.core.api.directory.McpToolDefinitionList;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
 import org.kinotic.core.api.directory.ServiceDirectoryStrategy;
-import org.kinotic.domain.internal.api.repositories.ServiceDirectoryEntryRepository;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;

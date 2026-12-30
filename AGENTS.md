@@ -29,11 +29,13 @@ This flag has no effect on normal builds — omitting it uses the default Java 2
 
 ## Enterprise Features live in `ee` packages
 
-The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). The package name is the license designation, so an `ee` package may hold a single file. Never put Enterprise code in a Kinotic RPC module.
+The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). The package name is the license designation, so an `ee` package may hold a single file. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.
 
 ## Kinotic RPC stands alone
 
 Kinotic RPC — `kinotic-core`, `kinotic-api-gateway`, `kinotic-client`, `kinotic-idl`, and the `core` and `idl` packages in `kinotic-js/workspace/packages/` — is licensed under the Apache License 2.0 (`LICENSE-APACHE`) so it can be used without Kinotic OS. None of its modules may depend on a Kinotic OS module (domain, persistence, management-api, system-api, the servers); `org.kinotic.java-common-conventions` fails the build if one declares such a project dependency. Code that only Kinotic OS uses belongs in an OS module, never in core, and anything RPC needs from the OS's model goes through an interface in core that the OS implements (`ZoneRulesResolver`, implemented by domain's `ScopedParticipantZoneRulesResolver`). A setting both RPC and the OS read lives on core's `KinoticProperties` (`kinotic.cors`).
+
+`kinotic-common` is Apache-licensed too and holds the server code Kinotic OS shares with a server built on Kinotic RPC alone (provider sign-in, in `org.kinotic.common.api.oidc`). It depends on no Kinotic OS module, which the same build check enforces, and not on `kinotic-core`. Shared code of that sort goes there as a package, never into core and never into a new module of its own.
 
 ## Don't guess from names
 
@@ -113,6 +115,8 @@ When a change alters something the docs describe — a wire contract, public API
 ## Avoid these code smells
 
 These are the named smells from Martin Fowler and Kent Beck's catalog in *Refactoring: Improving the Design of Existing Code*, grouped by Mäntylä's taxonomy — decades of industry consensus on what makes code hard to change, not house style or one reviewer's taste. That is why they bind: each one is a pattern the field has repeatedly watched turn into maintenance cost. Check every diff against this list before presenting it. The bar for any new abstraction is YAGNI (Beck and Jeffries, Extreme Programming) and the Rule of Three (Don Roberts, in Refactoring): it must carry information or remove duplication **today** — not that it might someday.
+
+**Split on mixed concerns, never on size.** Split a class when it mixes concerns that change for different reasons. A self-contained class that a reader can follow from top to bottom stays whole: its length (under about 600 lines is ordinary) and its number of collaborators are not reasons to split it, and one such file is better than several small classes a reader has to hop between. Refactor to a pattern as Joshua Kerievsky's *Refactoring to Patterns* describes: when a smell in today's code calls for it, only as far as removes the smell, and back out of a pattern that does not earn its place. Between two designs that both work, follow Joshua Bloch's *Effective Java*. When the case for a split is unclear, leave the class as it is.
 
 **Dispensables — code that should not exist**
 

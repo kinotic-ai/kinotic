@@ -1,0 +1,13 @@
+# Redirects for the website Worker (wrangler.jsonc); Cloudflare reads this file at deploy and never
+# serves it. The Allure reports are published to GitHub Pages by .github/workflows/allure-report.yml,
+# and these keep the links to them on kinotic.ai, such as earlier commits' Test Report statuses, working.
+/test-results https://kinotic-ai.github.io/kinotic/test-results/ 301
+/test-results/* https://kinotic-ai.github.io/kinotic/test-results/:splat 301
+# The legal pages are named after their titles; links to their earlier URLs land on them.
+/privacy /privacy-policy 301
+/terms /site-terms 301
+/features/identity-and-tenant-boundaries /features/security-multi-tenancy 301
+/features/enterprise-security /features/security-multi-tenancy 301
+# OpenAI reads the file that verifies kinotic.ai for ChatGPT Business at its exact address. Cloudflare
+# redirects a .html address to the one without it, so this serves the file there instead.
+/openai-business-profile-0646396987043336d88fc0adc9564bececd8d3ba3a5d1b6c94f87a8935a4a91f.html /openai-business-profile-0646396987043336d88fc0adc9564bececd8d3ba3a5d1b6c94f87a8935a4a91f 200

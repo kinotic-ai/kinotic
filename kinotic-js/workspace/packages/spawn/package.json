@@ -1,6 +1,6 @@
 {
   "name": "@kinotic-ai/spawn",
-  "version": "5.0.0-beta.1",
+  "version": "5.0.0-beta.2",
   "type": "module",
   "files": [
     "dist"
@@ -49,11 +49,11 @@
   },
   "dependencies": {
     "liquidjs": "10.28.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/bun": "^1.3.9",
-    "@types/node": "^25.3.2",
+    "@types/node": "^26.6.12",
     "allure-bun": "^3.13.0",
     "typescript": "^5.9.3"
   }

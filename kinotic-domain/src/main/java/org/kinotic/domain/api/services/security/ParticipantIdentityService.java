@@ -1,6 +1,7 @@
 package org.kinotic.domain.api.services.security;
 
 import io.vertx.core.Future;
+import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.core.api.crud.IdentifiableCrudService;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -43,6 +44,9 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
      * or {@code null}. A provider identity binds to one user of each organization.
      */
     Future<OrganizationParticipantIdentity> findOrganizationUserByOidcIdentity(String oidcConfigId, String subject, String organizationId);
+
+    /** The system user the OIDC identity {@code (oidcConfigId, subject)} is bound to, or {@code null}. */
+    Future<SystemParticipantIdentity> findSystemUserByOidcIdentity(String oidcConfigId, String subject);
 
     /** The users of every organization the OIDC identity {@code (oidcConfigId, subject)} is bound to a user of, one of each. */
     Future<List<OrganizationParticipantIdentity>> findOrganizationUsersByOidcIdentity(String oidcConfigId, String subject);
@@ -89,6 +93,16 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
     Future<Participant> claimProvisionedOrganizationUser(String oidcConfigId, String subject, String verifiedEmail, String organizationId);
 
     /**
+     * Signs the identity {@code (oidcConfigId, subject)}, verified by one of the system's own providers, in as the
+     * system user added under {@code verifiedEmail}, as {@link #claimProvisionedOrganizationUser} does an
+     * organization's member.
+     *
+     * @return the system user's participant, or {@code null} when there is no pending system user under the email;
+     *         fails with {@link UserDisabledException} when the user is disabled
+     */
+    Future<Participant> claimProvisionedSystemUser(String oidcConfigId, String subject, String verifiedEmail);
+
+    /**
      * Signs the identity {@code (oidcConfigId, subject)}, verified by one of the application's providers, in as the
      * user an administrator added to {@code scope} under {@code verifiedEmail}: a
      * {@link UserParticipantIdentity#isPending() pending} user of the scope, which the identity is bound to as its
@@ -122,6 +136,12 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
      */
     Future<Void> setPassword(String identityId, String password);
 
+    /** Records that user {@code identityId} signed in now, as its {@code lastSignedIn}. */
+    Future<Void> recordSignIn(String identityId);
+
+    /** Counts the identities of organization {@code organizationId} and finds when its users last signed in. */
+    Future<OrganizationIdentitySummary> summarizeOrganization(String organizationId);
+
     /** The system users. */
     Future<Page<SystemParticipantIdentity>> findSystemUsers(Pageable pageable);
 
@@ -148,6 +168,13 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
                                                                            String organizationId,
                                                                            String applicationId,
                                                                            Pageable pageable);
+
+    /**
+     * Deletes every identity scoped to application {@code applicationId} of organization {@code organizationId}: its
+     * users, its machines and the delegates authorized in it, each with everything {@link #deleteById} deletes with
+     * an identity, and ends the connections they hold. Checks no participant.
+     */
+    Future<Void> deleteAllForApplication(String organizationId, String applicationId);
 
     /**
      * Creates a user of the kind {@code user} is, assigning id and dates and enabling it. A password given becomes

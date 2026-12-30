@@ -19,6 +19,7 @@
     </PageHeader>
 
     <Message v-if="error" severity="error" :closable="false" class="mb-4">{{ error }}</Message>
+    <Message v-if="failure" severity="error" :closable="false" class="mb-4 break-words">{{ failure }}</Message>
 
     <Tabs v-model:value="tab">
       <TabList>
@@ -45,9 +46,6 @@
               {{ unreachable.message }}, {{ DatetimeUtil.formatRelativeDate(unreachable.since) }}. The status is the last the node
               reported; the VM may still be running, so its room stays held. The node's next report of the workload settles it.
             </Message>
-            <Message v-if="workload.status === WorkloadStatus.FAILED" severity="error" :closable="false">
-              The VM exited{{ workload.exitCode !== null ? ` with code ${workload.exitCode}` : '' }}. Its last log lines are on the Logs tab.
-            </Message>
 
             <div class="grid gap-4 lg:grid-cols-2">
               <DashboardSection :icon="Terminal" :tint="tint" title="Runtime">
@@ -57,14 +55,22 @@
               </DashboardSection>
 
               <DashboardSection :icon="Network" :tint="tint" title="Network"
-                                description="Every destination other than the allowed hosts is blocked.">
+                                description="Every destination other than the allowed and public hosts is blocked.">
                 <div class="p-5">
                   <div class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Allowed hosts</div>
                   <div v-if="workload.network?.mode === NetworkMode.DISABLED" class="text-sm text-muted-color">Networking is disabled for this VM.</div>
-                  <div v-else-if="allowedHosts.length === 0" class="text-sm text-muted-color">No host is allowed; the node adds the resolver and, for telemetry, its own OTLP endpoint.</div>
+                  <div v-else-if="allowedHosts.length === 0 && publicHosts.length === 0" class="text-sm text-muted-color">No host is allowed; the node adds the resolver and, for telemetry, its own OTLP endpoint.</div>
+                  <div v-else-if="allowedHosts.length === 0" class="text-sm text-muted-color">None</div>
                   <div v-else class="flex flex-wrap gap-1.5">
                     <span v-for="host in allowedHosts" :key="host" class="rounded-md bg-emphasis px-2 py-0.5 font-mono text-xs">{{ host }}</span>
                   </div>
+                  <template v-if="workload.network?.mode !== NetworkMode.DISABLED && publicHosts.length > 0">
+                    <div class="mt-4 mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Public hosts</div>
+                    <div class="mb-1 text-xs text-muted-color">Declared by the tenant; reached only at public addresses.</div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <span v-for="host in publicHosts" :key="host" class="rounded-md bg-emphasis px-2 py-0.5 font-mono text-xs">{{ host }}</span>
+                    </div>
+                  </template>
                   <div class="mt-4 mb-1 text-xs font-medium uppercase tracking-wide text-muted-color">Ports</div>
                   <div v-if="ports.length === 0" class="text-sm text-muted-color">None published</div>
                   <div v-else class="flex flex-wrap gap-1.5">
@@ -188,8 +194,24 @@ const canStop = computed(() => workload.value?.status === WorkloadStatus.RUNNING
 const canDestroy = computed(() => workload.value !== null && runOpen(workload.value.status))
 const unreachable = computed(() => workload.value ? nodeUnreachable(workload.value) : undefined)
 
+/** Why the run failed, shown above every tab, or null for a run that did not. */
+const failure = computed<string | null>(() => {
+  const w = workload.value
+  let ret: string | null = null
+  if (w?.status === WorkloadStatus.FAILED) {
+    if (w.exitCode === null && w.failureReason) {
+      ret = `The run failed: ${w.failureReason}`
+    } else {
+      const exited = `The VM exited${w.exitCode !== null ? ` with code ${w.exitCode}` : ''}`
+      ret = `${exited}${w.failureReason ? `: ${w.failureReason}` : '. Its last log lines are on the Logs tab.'}`
+    }
+  }
+  return ret
+})
+
 const command = computed(() => [...(workload.value?.entrypoint ?? []), ...(workload.value?.cmd ?? [])].join(' '))
 const allowedHosts = computed(() => workload.value?.network?.allowedHosts ?? [])
+const publicHosts = computed(() => workload.value?.network?.publicHosts ?? [])
 const ports = computed(() => (workload.value?.portMappings ?? []).map(port =>
     `${port.hostIp ? `${port.hostIp}:` : ''}${port.hostPort ?? port.guestPort}→${port.guestPort}/${(port.protocol ?? 'TCP').toLowerCase()}`))
 const environmentNames = computed(() => Object.keys(workload.value?.environment ?? {}).sort())

@@ -2,12 +2,28 @@
   <div class="flex flex-col">
     <PageHeader :title="applicationId" :description="application?.description">
       <template #actions>
+        <Button v-if="kinOffered" label="Build with Kin" @click="router.push(`${basePath}/build`)" />
         <Button label="Settings" severity="secondary" outlined
                 @click="router.push(`${basePath}/settings`)">
           <template #icon><Settings :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
         </Button>
       </template>
     </PageHeader>
+
+    <Message v-if="application?.deleting" severity="warn" :closable="false" class="mb-4">
+      This application is being deleted and takes no changes. If the delete failed, its run under Jobs shows why;
+      delete the application again to finish.
+    </Message>
+
+    <DeploymentFailureBanner v-for="project in failedProjects" :key="project.id ?? ''" class="mb-4"
+                             :project-name="project.name"
+                             :message="deploymentFailures[project.id ?? '']">
+      <template #action>
+        <RouterLink :to="`${basePath}/project/${encodeURIComponent(project.id ?? '')}/deployment`" class="flex items-center gap-1 hover:underline">
+          Open deployment <ChevronRight :size="14" :stroke-width="1.75" aria-hidden="true" />
+        </RouterLink>
+      </template>
+    </DeploymentFailureBanner>
 
     <div class="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
       <StatCard v-for="tile in tiles" :key="tile.label" :icon="tile.icon" :tint="tile.tint" :label="tile.label"
@@ -69,7 +85,8 @@
                   <div class="truncate text-sm font-semibold text-surface-950 dark:text-surface-0">{{ project.name }}</div>
                   <div class="truncate text-xs text-muted-color">{{ project.description || 'No description' }}</div>
                 </div>
-                <Tag v-if="project.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
+                <Tag v-if="project.deleting" value="Deleting" severity="warn" />
+                <Tag v-else-if="project.repoConnectionStatus === RepoStatus.INITIALIZATION_FAILED" value="Init failed" severity="warn" />
                 <Tag v-else-if="project.repoConnectionStatus === RepoStatus.DISCONNECTED" value="Disconnected" severity="danger" />
                 <Tag v-else-if="deploymentStatus[project.id ?? '']"
                      :value="deploymentStatus[project.id ?? '']"
@@ -105,55 +122,25 @@
       </div>
       <EmptyChartCharacter v-else-if="uis.length === 0" class="py-6" title="No UI has been published yet"
                            hint="A UI a project contains is published with that project's next deployment." />
-      <ul v-else class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <!-- a UI as the website it is: a small browser window showing its address -->
-        <li v-for="ui in uis" :key="ui.id ?? `${ui.projectId}/${ui.name}`"
-            class="flex flex-col overflow-hidden rounded-xl border border-surface-200 dark:border-surface-700">
-          <div class="flex items-center gap-2 border-b border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-800/60">
-            <span class="flex shrink-0 gap-1" aria-hidden="true">
-              <span class="h-2 w-2 rounded-full bg-surface-300 dark:bg-surface-600" />
-              <span class="h-2 w-2 rounded-full bg-surface-300 dark:bg-surface-600" />
-              <span class="h-2 w-2 rounded-full bg-surface-300 dark:bg-surface-600" />
-            </span>
-            <span class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md bg-surface-0 px-2 py-0.5 dark:bg-surface-900">
-              <Globe :size="11" :stroke-width="1.75" class="shrink-0 text-surface-400" aria-hidden="true" />
-              <span class="truncate font-mono text-[0.6875rem] text-surface-600 dark:text-surface-300" v-tooltip.top="ui.url">{{ ui.url }}</span>
-            </span>
-          </div>
-          <div class="flex flex-1 items-center gap-3 px-4 py-4">
-            <span :class="['flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', TINTS.blue]">
-              <AppWindow :size="18" :stroke-width="1.75" aria-hidden="true" />
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-sm font-semibold text-surface-950 dark:text-surface-0">{{ ui.name }}</div>
-              <div class="flex items-center gap-1.5 text-xs">
-                <RouterLink :to="`${basePath}/project/${encodeURIComponent(ui.projectId)}`" class="truncate text-muted-color hover:underline">{{ ui.projectId }}</RouterLink>
-                <span class="text-muted-color" aria-hidden="true">·</span>
-                <a :href="ui.url" target="_blank" rel="noopener" class="inline-flex shrink-0 items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-300">
-                  Open site <ArrowUpRight :size="12" :stroke-width="1.75" aria-hidden="true" />
-                </a>
-              </div>
-            </div>
-            <Tag :value="observedPhase(ui.state.observed)" :severity="observedPhaseSeverity(ui.state.observed)" />
-          </div>
-        </li>
-      </ul>
+      <UiDeploymentCards v-else class="mt-4" :deployments="uis" :project-path="projectId => `${basePath}/project/${encodeURIComponent(projectId)}`" />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, markRaw, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { AppWindow, ArrowUpRight, CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
+import { CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
 import Button from 'primevue/button'
+import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import Tag from 'primevue/tag'
 import { Kinotic, Pageable } from '@kinotic-ai/core'
 import { type Project, DeploymentStatusType, RepositoryConnectionStatus, TenantManagement, type UiDeployment } from '@kinotic-ai/management-api'
 import { createDebug, DatetimeUtil, FactList, InitialsTile, PageHeader, ProjectsIcon, StatCard, TINTS,
          EmptyChartCharacter } from '@kinotic-ai/frontend-common'
-import { deploymentStatusSeverity, observedPhase, observedPhaseSeverity } from '@kinotic-ai/frontend-common/management'
+import { UiDeploymentCards, deploymentStatusSeverity } from '@kinotic-ai/frontend-common/management'
+import DeploymentFailureBanner from '@/components/DeploymentFailureBanner.vue'
 import { APPLICATION_STATE } from '@/states/IApplicationState'
 import { USER_STATE } from '@/states/IUserState'
 
@@ -172,6 +159,15 @@ const props = defineProps<{
 const PROJECT_PREVIEW_COUNT = 5
 
 const router = useRouter()
+
+/** Whether the install offers Kin, so the application can be built with it. */
+const kinOffered = ref(false)
+
+onMounted(() => {
+  Kinotic.organizationUse.isOffered()
+      .then(offered => { kinOffered.value = offered })
+      .catch(error => debug('Failed to read whether Kin is offered: %O', error))
+})
 const RepoStatus = RepositoryConnectionStatus
 
 const cardClass = 'rounded-xl border border-surface-200 bg-surface-0 p-5 dark:border-surface-700 dark:bg-surface-800/30'
@@ -179,7 +175,7 @@ const cardClass = 'rounded-xl border border-surface-200 bg-surface-0 p-5 dark:bo
 // The health bar's buckets, in the order they stack, keyed by the Tag severity a phase maps to
 const HEALTH_BUCKETS = [
   { severity: 'success', label: 'Running', bar: 'bg-green-500' },
-  { severity: 'info', label: 'In progress', bar: 'bg-sky-500' },
+  { severity: 'info', label: 'In progress', bar: 'bg-primary-500' },
   { severity: 'warn', label: 'Needs attention', bar: 'bg-amber-500' },
   { severity: 'danger', label: 'Failed', bar: 'bg-red-500' },
   { severity: 'none', label: 'Not deployed', bar: 'bg-surface-300 dark:bg-surface-600' }
@@ -199,6 +195,9 @@ const application = computed(() => {
 const projects = ref<Project[]>([])
 const loadingProjects = ref(true)
 const deploymentStatus = ref<Record<string, DeploymentStatusType>>({})
+// Why each listed project's last deployment failed, for the projects whose last deployment failed
+const deploymentFailures = ref<Record<string, string>>({})
+const failedProjects = computed(() => projects.value.filter(project => deploymentFailures.value[project.id ?? '']))
 const uis = ref<UiDeployment[]>([])
 const loadingUis = ref(true)
 // A count reads '—' once it fails to load, rather than loading for ever
@@ -262,6 +261,7 @@ async function load(): Promise<void> {
   loadingProjects.value = true
   projects.value = []
   deploymentStatus.value = {}
+  deploymentFailures.value = {}
   uis.value = []
   usersCount.value = null
   machinesCount.value = null
@@ -289,6 +289,9 @@ async function loadDeploymentStatus(project: Project): Promise<void> {
     const deployment = await Kinotic.projects.findDeployment(project.id)
     if (deployment?.state.observed) {
       deploymentStatus.value[project.id] = deployment.state.observed.phase
+      if (deployment.state.observed.phase === DeploymentStatusType.FAILED && deployment.failureMessage) {
+        deploymentFailures.value[project.id] = deployment.failureMessage
+      }
     }
   } catch (error) {
     debug('Failed to load deployment for %s: %O', project.id, error)

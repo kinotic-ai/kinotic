@@ -52,10 +52,8 @@ services:
   kinotic-server-management:
     environment:
       <<: [*kinotic-server-e2e-environment, *kinotic-management-api-e2e-environment]
-      # No Turnstile site: the find-my-organizations route accepts every request without a token
+      # No Turnstile site: the sign-up and find-my-organizations routes accept every request without a token
       KINOTIC_MANAGEMENTSERVER_TURNSTILE_ENABLED: "false"
-      # The OrganizationSignup suite signs up with an email and a password
-      KINOTIC_MANAGEMENTSERVER_PASSWORDSIGNUP: "true"
     volumes:
       - ./jwt-signing-keys.e2e-test.json:/system-secrets/jwt-signing-keys:ro
   kinotic-server-system:
@@ -72,7 +70,7 @@ services:
       KINOTIC_SYSTEMAPI_DEPLOYMENT_MANAGEMENTSERVER_HOST: localhost
       KINOTIC_SYSTEMAPI_DEPLOYMENT_APPSERVER_HOST: localhost
       # The URLs the system server is reached at; validated at boot. No console runs in the e2e stack
-      KINOTIC_SYSTEMSERVER_APIBASEURL: http://localhost:58504
+      KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL: http://localhost:58504
       KINOTIC_SYSTEMSERVER_CONSOLEBASEURL: http://localhost:5174
     volumes:
       - ./jwt-signing-keys.e2e-test.json:/system-secrets/jwt-signing-keys:ro

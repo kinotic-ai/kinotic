@@ -1,0 +1,21 @@
+# Response headers for the website Worker's static assets (wrangler.jsonc); Cloudflare reads this
+# file at deploy and never serves it.
+
+# Hashed bundles, whose names change whenever their content does
+/_nuxt/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The build manifest keeps its name across builds, and Nuxt polls it to detect a new deployment
+/_nuxt/builds/latest.json
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Any origin may read the site's files: the Allure reports on kinotic-ai.github.io load its fonts
+# (allure-theme.css), and browser clients read documents such as /oauth/grok-build-client.json and
+# /openapi.json
+/*
+  Access-Control-Allow-Origin: *
+
+# The install script, read by `curl -fsSL https://kinotic.ai/install | sh` and by people in a browser
+/install
+  Content-Type: text/plain; charset=utf-8

@@ -25,8 +25,8 @@ import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 // environment below — which is the point, and worth keeping true.
 const canRun = process.env.KINOTIC_WORKLOAD_E2E === '1'
 
-/** Node the workload is pinned to — the one the vm-manager under test registered as. */
-const NODE_ID = process.env.KINOTIC_NODE_ID ?? 'lab-node-1'
+/** Node the workload is pinned to: the machine the vm-manager under test authenticates as, which this test connects as too. */
+const NODE_ID = process.env.KINOTIC_CLIENT_ID!
 /** Where the node keeps workload mounts; must be the directory the vm-manager reported. */
 const DATA_DIR = process.env.KINOTIC_WORKLOAD_DATA_DIR ?? join(homedir(), '.kinotic', 'workloads')
 /**
@@ -105,7 +105,7 @@ describe.skipIf(!canRun)('a project deployed to a node answers calls to its serv
             KINOTIC_SERVER_USE_SSL: 'false',
             KINOTIC_CLIENT_ID: RUNTIME_CLIENT_ID,
             KINOTIC_ORGANIZATION_ID: ORGANIZATION_ID,
-            KINOTIC_PROJECT_APPLICATION_ID: APPLICATION_ID,
+            KINOTIC_APPLICATION_ID: APPLICATION_ID,
         }
         // The guest receives this exactly as it receives the environment above, but the
         // workload record keeps only the key: environment is persisted verbatim, and a

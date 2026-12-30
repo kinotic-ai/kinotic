@@ -22,6 +22,7 @@ import org.kinotic.core.api.security.SecurityService;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.rest.OAuthServerHandler;
+import org.kinotic.domain.api.services.McpToolDispatcher;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.management.internal.api.rest.mcp.model.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -73,7 +74,7 @@ public class McpJsonRpcHandler implements SuppliesGatewayRoutes {
     private final SecurityService securityService;
     private final SecurityContext securityContext;
     private final ServiceDirectory serviceDirectory;
-    private final McpToolInvoker mcpToolInvoker;
+    private final McpToolDispatcher toolDispatcher;
     private final JsonMapper jsonMapper;
     private final OAuthServerHandler authorizationServer;
 
@@ -216,18 +217,24 @@ public class McpJsonRpcHandler implements SuppliesGatewayRoutes {
                     ? argumentsNode
                     : jsonMapper.createObjectNode();
 
-            ret = mcpToolInvoker.invoke(params.get("name").asString(), arguments, participant)
-                                .map(toolResult -> JsonRpcResponse.result(id, toolResult))
-                                .otherwise(throwable -> {
-                                    JsonRpcResponse response;
-                                    if (throwable instanceof IllegalArgumentException) {
-                                        response = JsonRpcResponse.error(id, INVALID_PARAMS, throwable.getMessage());
-                                    } else {
-                                        log.error("tools/call failed", throwable);
-                                        response = JsonRpcResponse.error(id, INTERNAL_ERROR, "Internal error");
-                                    }
-                                    return response;
-                                });
+            String toolName = params.get("name").asString();
+            ParticipantScope callerScope = participant.getScope();
+            // resolution uses the caller-visible query, so zone visibility is enforced by the lookup itself
+            ret = serviceDirectory.findMcpToolByName(toolName, callerScope.organizationId(), callerScope.applicationId())
+                                  .compose(tool -> tool == null
+                                          ? Future.failedFuture(new IllegalArgumentException("Unknown tool: " + toolName))
+                                          : toolDispatcher.dispatch(tool, arguments, participant))
+                                  .map(toolResult -> JsonRpcResponse.result(id, toolResult))
+                                  .otherwise(throwable -> {
+                                      JsonRpcResponse response;
+                                      if (throwable instanceof IllegalArgumentException) {
+                                          response = JsonRpcResponse.error(id, INVALID_PARAMS, throwable.getMessage());
+                                      } else {
+                                          log.error("tools/call failed", throwable);
+                                          response = JsonRpcResponse.error(id, INTERNAL_ERROR, "Internal error");
+                                      }
+                                      return response;
+                                  });
         } else {
             ret = Future.succeededFuture(JsonRpcResponse.error(id, INVALID_PARAMS, "tools/call requires a tool name"));
         }

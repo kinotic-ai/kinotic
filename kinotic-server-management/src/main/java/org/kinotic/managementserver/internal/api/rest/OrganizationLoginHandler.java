@@ -16,17 +16,16 @@ import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.security.OidcConfiguration;
 import org.kinotic.domain.api.model.security.OrgSignupOidcConfiguration;
 import org.kinotic.domain.api.model.security.OwnedOidcConfiguration;
-import org.kinotic.domain.api.model.security.LoginProviderType;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
-import org.kinotic.domain.api.rest.support.OAuth2Util;
-import org.kinotic.domain.api.rest.support.OidcCallbackException;
+import org.kinotic.common.api.oidc.OAuth2Util;
+import org.kinotic.common.api.oidc.OidcCallbackException;
 import org.kinotic.domain.api.rest.support.OidcCallbacks;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.domain.api.rest.support.AuthEndpointSupport;
 import org.kinotic.domain.api.rest.support.CallbackResult;
-import org.kinotic.domain.api.rest.support.OidcErrorCodes;
+import org.kinotic.common.api.oidc.OidcErrorCodes;
 import org.kinotic.domain.api.rest.support.OidcFlowOrchestrator;
 import org.kinotic.domain.api.rest.support.OidcFlowPurpose;
 import org.kinotic.domain.api.rest.support.PendingFlow;
@@ -36,8 +35,6 @@ import org.kinotic.domain.api.services.security.LocalAuthenticationService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
-import org.kinotic.managementserver.api.config.ManagementServerProperties;
-import org.kinotic.managementserver.api.config.TurnstileProperties;
 import org.kinotic.managementserver.internal.api.services.TurnstileVerifier;
 import org.springframework.stereotype.Component;
 
@@ -66,7 +63,6 @@ import java.util.Set;
 public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlowCompleter {
 
     private final AuthEndpointSupport authEndpointSupport;
-    private final ManagementServerProperties properties;
     private final KinoticDomainProperties domainProperties;
     private final KinoticManagementApiProperties managementApiProperties;
     private final ParticipantIdentityService identityService;
@@ -187,11 +183,8 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
      * the organizations in place of an email.
      */
     private void handleFindChallenge(RoutingContext ctx) {
-        TurnstileProperties turnstile = properties.getTurnstile();
-        JsonObject challenge = new JsonObject().put("showLinksInUI", !domainProperties.getDomain().getEmail().isEnabled());
-        if (turnstile.isEnabled()) {
-            challenge.put("turnstileSiteKey", turnstile.getSiteKey());
-        }
+        JsonObject challenge = turnstileVerifier.challenge()
+                                                .put("showLinksInUI", !domainProperties.getDomain().getEmail().isEnabled());
         ctx.response().putHeader("Content-Type", "application/json").end(challenge.encode());
     }
 
@@ -218,7 +211,7 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
         turnstileVerifier.verify(body.getString("turnstileToken"))
                          .compose(human -> human
                                  ? organizationService.sendOrganizationsEmail(email)
-                                 : Future.failedFuture(new HttpException(400, "Complete the verification and try again")))
+                                 : Future.failedFuture(new HttpException(400, "Finish the check that shows you are a person, then try again.")))
                          .onSuccess(links -> {
                              if (links == null) {
                                  ctx.response().setStatusCode(204).end();
@@ -258,14 +251,7 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
                                    Future<PasswordConfiguration> password = passwordConfigurationService.findOffered(orgId, null, null);
                                    Future<List<OidcConfiguration>> providers = oidcConfigurationService.findEnabledForScope(orgId, null);
                                    ret = Future.all(password, providers).map(v -> {
-                                       JsonArray offered = authEndpointSupport.providersJson(providers.result());
-                                       if (password.result() != null) {
-                                           offered.add(0, new JsonObject().put("id", password.result().getId())
-                                                                          .put("type", LoginProviderType.PASSWORD.name())
-                                                                          .put("name", PasswordConfiguration.NAME)
-                                                                          .putNull("provider"));
-                                       }
-                                       return offered;
+                                       return authEndpointSupport.providersJson(providers.result(), password.result());
                                    });
                                }
                                return ret;

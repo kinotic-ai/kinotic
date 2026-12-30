@@ -128,7 +128,7 @@ interface ProjectRow extends DescriptiveIdentifiable {
 const DEFAULT_SORT = [new Order('name', Direction.ASC)]
 
 const description = computed(() => props.applicationId
-    ? 'The functional units that make up this application, each backed by a GitHub repository, with the state of its last deploy run.'
+    ? 'The functional units that make up this application, each backed by a GitHub or Gitea repository, with the state of its last deploy run.'
     : 'The organization\'s projects across all of its applications, with the state of each project\'s last deploy run.')
 
 const headers = computed<CrudHeader[]>(() => {

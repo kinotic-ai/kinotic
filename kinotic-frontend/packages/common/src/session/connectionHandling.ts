@@ -1,4 +1,4 @@
-import { ConnectedInfo, Kinotic } from '@kinotic-ai/core'
+import { ConnectedInfo, Kinotic, type SessionEnd, SessionEndType } from '@kinotic-ai/core'
 import type { ToastServiceMethods } from 'primevue/toastservice'
 import type { Router } from 'vue-router'
 import { createDebug } from '../util/debug'
@@ -20,31 +20,29 @@ function rootCause(error: Error): Error {
 /**
  * Installs the app's handling of the realtime connection every request rides on. A connection the client
  * is retrying covers the app until it is back; one the client will not retry ends the session: the
- * handler clears the authenticated state, shows why, and routes to {@code /login?referer=<fullPath>} for
- * the user to sign in again.
+ * handler clears the authenticated state, tells the user they were signed out (or, when the session is
+ * still live, why the connection was lost), and routes to {@code /login?referer=<fullPath>} for the user
+ * to sign in again.
  */
 export function installConnectionHandler(router: Router,
                                          sessionState: ISessionState,
                                          toast: ToastServiceMethods): void {
 
-    function endSession(reason: Error): void {
-        // A failure before the first login succeeds rejects that login() call, which its caller (the auth
-        // guard's session probe, or the login page) already handles, and login() and logout() clear
-        // connectedInfo before they close the connection, so a teardown this client asked for never lands
-        // here. This guard also collapses a burst of failures into one toast and one redirect.
-        if (!sessionState.isAuthenticated()) {
-            return
+    Kinotic.session.ended.subscribe(({ type, cause }: SessionEnd) => {
+        debug('The session ended: %O', cause)
+        if (type === SessionEndType.SIGNED_OUT) {
+            toast.add({
+                severity: 'info',
+                summary: 'Signed out',
+                detail: 'Your session has ended. Sign in again to continue.',
+                life: 5000
+            })
+        } else {
+            // The outer error is a generic wrapper ('STOMP connection error'); the server's reason — an
+            // ERROR frame's message header, or 'Authentication required' — is the root cause.
+            showErrorToast(toast, 'Connection lost', rootCause(cause))
         }
-        debug('Ending the session: %O', reason)
-        // Cleared so the auth guard stops admitting protected routes on the dead connection.
-        sessionState.connectedInfo = null
-        showErrorToast(toast, 'Connection lost', reason)
-        const current = router.currentRoute.value
-        const { authenticationRequired } = current.meta
-        if (authenticationRequired === undefined || authenticationRequired) {
-            void router.push({ path: '/login', query: { referer: current.fullPath } })
-        }
-    }
+    })
 
     Kinotic.eventBus.connectionEnded.subscribe((reason: Error | null) => {
         if (Kinotic.eventBus.isConnectionActive()) {
@@ -58,10 +56,18 @@ export function installConnectionHandler(router: Router,
             // The client stopped retrying on the server's answer or on its own request, so the app is not
             // waiting on the server any more: the toast and the login page are the message rather than the overlay.
             CONNECTION_STATE.reachable = true
-            // The outer error is a generic wrapper ('STOMP connection error'); the server's reason — an
-            // ERROR frame's message header, or 'Authentication required' — is the root cause.
-            endSession(reason !== null ? rootCause(reason)
-                                       : new Error('The connection to the server was closed'))
+            // A failure ended the signed-in page's connection, so the page leaves at once; Kinotic.session
+            // reports which end it was, for the toast, once the server has said. An end without a reason is
+            // a disconnect() this client made, in login() or logout().
+            if (reason !== null && sessionState.isAuthenticated()) {
+                const current = router.currentRoute.value
+                const { authenticationRequired } = current.meta
+                if (authenticationRequired === undefined || authenticationRequired) {
+                    void router.push({ path: '/login', query: { referer: current.fullPath } })
+                }
+            }
+            // Cleared so the auth guard stops admitting protected routes on the dead connection.
+            sessionState.connectedInfo = null
         }
     })
 

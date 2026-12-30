@@ -2,14 +2,16 @@ import { Kinotic } from '@kinotic-ai/core'
 import { ManagementApiPlugin } from '@kinotic-ai/management-api'
 import { dependencyHashOf, readDependencies } from './sbom.ts'
 import { log, logError } from './log.ts'
+import { failureReason, reportFailure } from './failure.ts'
 
 /**
  * One-shot entrypoint of the SBOM workload: reads the dependency tree of the checkout's bun.lock,
  * mounted read-only, and records it with the server as the project's SBOM against the dependency
- * hash of the checkout.
+ * hash of the checkout. A run that fails reports why to the server before it exits.
  *
  * Environment:
  * - KINOTIC_PROJECT_ID       the project the checkout belongs to (required)
+ * - KINOTIC_WORKLOAD_ID      this workload's id, which a failure report names
  * - KINOTIC_WORKSPACE_DIR    the checkout (default /workspace)
  * - KINOTIC_SERVER_* / KINOTIC_CLIENT_ID / KINOTIC_CLIENT_SECRET — standard Kinotic connection
  *   settings, the project's sync machine identity the SBOM is recorded as
@@ -64,5 +66,6 @@ try {
     await main()
 } catch (error) {
     logError(`[workload-runner] SBOM generation failed: ${error instanceof Error ? error.message : String(error)}`)
+    await reportFailure(failureReason(error))
     process.exit(1)
 }

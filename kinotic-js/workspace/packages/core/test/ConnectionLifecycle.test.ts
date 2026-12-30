@@ -1,11 +1,11 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { WebSocketServer } from 'ws'
 import { describe, expect, it } from 'vitest'
 import { firstValueFrom, toArray } from 'rxjs'
 import { ConnectedInfo, Event, EventConstants, type IEvent, type ConnectOptions, type IWebSocket } from '../src'
 import { EventBus } from '../src/api/event/EventBus'
 import { FakeStompServer, type FakeFrame, type FakeSocket } from './FakeStompServer'
+import { closeServer, sessionGateway } from './SessionGateway'
 
 const SERVICE = 'srv://test~com.example.Service/echo'
 
@@ -36,59 +36,6 @@ async function unansweringServer(): Promise<{ http: Server, paths: string[], opt
         credentials: { name: 'session cookie', resolve: async () => ({}) }
     }
     return { http, paths, options }
-}
-
-/**
- * A gateway stand-in on a real port for a cookie-auth client: /api/auth/me answers 204 while signedIn and 401
- * otherwise, and /api/v1 is a STOMP endpoint that answers CONNECT. restart() drops every socket and the session,
- * as a redeploy of the server does.
- */
-async function sessionGateway(): Promise<{ http: Server, options: ConnectOptions, signIn: () => void, restart: () => void }> {
-    let signedIn = true
-    const http = createServer((request, response) => {
-        response.writeHead(request.url === '/api/auth/me' && signedIn ? 204 : 401).end()
-    })
-    const wss = new WebSocketServer({ server: http, path: '/api/v1' })
-    let replyToCounter = 0
-    wss.on('connection', socket => {
-        const replyToId = 'reply-' + (++replyToCounter)
-        socket.on('message', data => {
-            for (const raw of data.toString().split('\0')) {
-                const [command, ...headerLines] = raw.replace(/^\n+/, '').split('\n\n')[0]!.split('\n')
-                if (command === 'CONNECT' || command === 'STOMP') {
-                    const info = JSON.stringify({ replyToId, participant: { id: 'test' } })
-                    socket.send('CONNECTED\nversion:1.2\nheart-beat:0,0\n' + EventConstants.CONNECTED_INFO_HEADER + ':' + info + '\n\n\0')
-                } else if (command === 'DISCONNECT') {
-                    const receipt = headerLines.find(line => line.startsWith('receipt:'))
-                    if (receipt) {
-                        socket.send('RECEIPT\nreceipt-id:' + receipt.substring('receipt:'.length) + '\n\n\0')
-                    }
-                }
-            }
-        })
-    })
-    await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-    const port = (http.address() as AddressInfo).port
-    const options: ConnectOptions = {
-        server: { host: '127.0.0.1', port, useSSL: false },
-        credentials: { name: 'session cookie', resolve: async () => ({}) }
-    }
-    return {
-        http,
-        options,
-        signIn: () => { signedIn = true },
-        restart: () => {
-            signedIn = false
-            for (const client of wss.clients) {
-                client.terminate()
-            }
-        }
-    }
-}
-
-function closeServer(http: Server): void {
-    http.closeAllConnections()
-    http.close()
 }
 
 /** Collects the reason of every connection end that carried one, so an orderly end is not counted. */
@@ -290,14 +237,14 @@ describe('connection lifecycle', () => {
             }
             expect(ended.map(e => e.message)).toContain('Authentication required')
 
-            // the console's sign-in: a REST login, then SessionState.login() disconnects and connects again
+            // a console's sign-in: a REST login, then ISession.resume() disconnects and connects again
             gateway.signIn()
             await bus.disconnect()
             await bus.connect(gateway.options)
             expect(bus.isConnected()).toBe(true)
             await bus.disconnect()
         } finally {
-            closeServer(gateway.http)
+            gateway.close()
         }
     }, 30_000)
 

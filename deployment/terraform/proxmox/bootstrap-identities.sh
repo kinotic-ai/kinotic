@@ -2,9 +2,12 @@
 # Creates the identities an empty cluster needs before anyone can sign in: the first system user,
 # and a SYSTEM machine for each node's vm-manager. The production-profile migration seeds neither.
 #
-#   bootstrap-identities.sh <admin email> [<user@node>=<node id>...]
+#   [STACK=stage] bootstrap-identities.sh <admin email> [<user@node>=<node name>...]
 #
 #   bootstrap-identities.sh you@example.com navid@192.168.1.11=dev-node-1 kinotic@192.168.1.30=dev-node-2
+#   STACK=stage bootstrap-identities.sh you@example.com kinotic@192.168.0.215=dev-node-3
+#
+# STACK names the stack whose cluster it writes to, production by default.
 #
 # Only bcrypt hashes reach Elasticsearch. The admin's password is written to a 0600 temporary file
 # for the operator, whose path is printed; each machine's credentials go straight into its node's
@@ -18,11 +21,11 @@
 # Runs from the machine that applies this root: terraform, htpasswd, ssh to the host and the nodes.
 set -euo pipefail
 
-ADMIN_EMAIL="${1:?usage: $0 <admin email> [<user@node>=<node id>...]}"
+ADMIN_EMAIL="${1:?usage: $0 <admin email> [<user@node>=<node name>...]}"
 shift
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST="$(terraform -chdir="$HERE" output -raw proxmox_host)"
-ES="$(terraform -chdir="$HERE" output -raw elasticsearch_url)"
+ES="$(terraform -chdir="$HERE" output -json stacks | python3 -c 'import sys, json; print(json.load(sys.stdin)[sys.argv[1]]["elasticsearch_url"])' "${STACK:-production}")"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 umask 077
 
@@ -80,7 +83,7 @@ for arg in "$@"; do
   machine_id="$(uuidgen | tr '[:upper:]' '[:lower:]')"
   machine_secret="$(secret 40)"
   rows "$machine_id" "$(bcrypt "$machine_secret")" \
-    "{\"id\":\"$machine_id\",\"type\":\"MACHINE\",\"machineType\":\"CLIENT\",\"displayName\":\"$node vm-manager\",\"enabled\":true,\"created\":\"$NOW\",\"updated\":\"$NOW\"}" \
+    "{\"id\":\"$machine_id\",\"type\":\"MACHINE\",\"machineType\":\"CLIENT\",\"displayName\":\"$node\",\"enabled\":true,\"created\":\"$NOW\",\"updated\":\"$NOW\"}" \
     | bulk
   printf 'KINOTIC_CLIENT_ID=%s\nKINOTIC_CLIENT_SECRET=%s\n' "$machine_id" "$machine_secret" \
     | ssh "$target" "sudo sh -c 'umask 077 && rm -f /etc/kinotic/vm-manager.secrets.env && cat > /etc/kinotic/vm-manager.secrets.env' && sudo systemctl restart kinotic-vm-manager"

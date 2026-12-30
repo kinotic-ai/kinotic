@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
@@ -15,8 +16,12 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.model.PendingInviteSummary;
+import org.kinotic.management.api.model.deployment.UiDeployment;
+import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.system.api.services.SystemOrganizationService;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -24,6 +29,7 @@ public class DefaultSystemOrganizationService implements SystemOrganizationServi
 
     private final ApplicationRepository applicationRepository;
     private final ProjectRepository projectRepository;
+    private final UiDeploymentRepository uiDeploymentRepository;
     private final ParticipantIdentityService identityService;
     private final InviteService inviteService;
     private final OrganizationService organizationService;
@@ -56,6 +62,16 @@ public class DefaultSystemOrganizationService implements SystemOrganizationServi
     @Override
     public Future<Page<Project>> findProjects(String organizationId, Pageable pageable) {
         return projectRepository.findAll(organizationId, pageable);
+    }
+
+    @Override
+    public Future<List<UiDeployment>> findApplicationUiDeployments(String organizationId, String applicationId) {
+        return uiDeploymentRepository.findAllForApplication(new ApplicationKey(organizationId, applicationId));
+    }
+
+    @Override
+    public Future<List<UiDeployment>> findProjectUiDeployments(String organizationId, String projectId) {
+        return uiDeploymentRepository.findAllForProject(projectId, organizationId);
     }
 
     @Override

@@ -30,21 +30,25 @@ This flag has no effect on normal builds — omitting it uses the default Java 2
 ## Branch and pull request workflow
 
 A merged pull request is finished — never stack new commits onto its history, and never reuse
-it to track follow-up work. When your PR merges, restart your working branch from the latest
-`develop` (keeping the same branch name, force-with-lease push) and open a **new** pull
-request for the next unit of work. If the branch carries unmerged commits, rebase them onto
-the new base instead of discarding them.
+it to track follow-up work. A merge leaves the working branch as it is: don't reset, push or
+recreate it then, since the maintainer may have deleted it. Only once there is new work to
+commit on it, restart the branch from the latest `develop` (keeping the same branch name, with
+a force-with-lease push if it still exists on the remote) and open a **new** pull request for
+that work. If the branch carries unmerged commits, rebase them onto the new base instead of
+discarding them.
 
 A pull request description never mentions Claude or any AI tool: no "Generated with Claude Code"
 line, no `Co-Authored-By` trailer, no session link, and no other attribution to an assistant.
 
 ## Enterprise Features live in `ee` packages
 
-The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). The package name is the license designation, so an `ee` package may hold a single file. Never put Enterprise code in a Kinotic RPC module.
+The root `LICENSE.md` licenses everything under the Elastic License 2.0 with the Kinotic Additional Limitations, except Kinotic RPC and `kinotic-common`, under the Apache License 2.0 (see below), and Enterprise Implementations, under the Kinotic Enterprise License (`LICENSE-ENTERPRISE`). An Enterprise Implementation is any file in a Java package with a segment named `ee`. To make a capability enterprise-only, put its classes in the `internal/api/ee/` tree of the module the capability belongs to, mirroring `internal/api/` (`internal/api/ee/services/`). Only where an interface already has a free implementation and an Enterprise one does that interface live in `api/ee/` (`SecretStorageBackend`, with `InMemoryBackend` and `AzureKeyVaultBackend`). An Enterprise class another module has to reach lives in `api/ee/` as well, mirroring `api/`: the repositories of what the User Specific Experience keeps are in `kinotic-domain`'s `api/ee/repositories`, where the application delete job loads them. The package name is the license designation, whichever module the package is in, so an `ee` package may hold a single file, and a class that moves between modules keeps its `ee` segment. Never put Enterprise code in a Kinotic RPC module or in `kinotic-common`.
 
 ## Kinotic RPC stands alone
 
 Kinotic RPC — `kinotic-core`, `kinotic-api-gateway`, `kinotic-client`, `kinotic-idl`, and the `core` and `idl` packages in `kinotic-js/workspace/packages/` — is licensed under the Apache License 2.0 (`LICENSE-APACHE`) so it can be used without Kinotic OS. None of its modules may depend on a Kinotic OS module (domain, persistence, management-api, system-api, the servers); `org.kinotic.java-common-conventions` fails the build if one declares such a project dependency. Code that only Kinotic OS uses belongs in an OS module, never in core, and anything RPC needs from the OS's model goes through an interface in core that the OS implements (`ZoneRulesResolver`, implemented by domain's `ScopedParticipantZoneRulesResolver`). A setting both RPC and the OS read lives on core's `KinoticProperties` (`kinotic.cors`).
+
+`kinotic-common` is Apache-licensed too and holds the server code Kinotic OS shares with a server built on Kinotic RPC alone (provider sign-in, in `org.kinotic.common.api.oidc`). It depends on no Kinotic OS module, which the same build check enforces, and not on `kinotic-core`. Shared code of that sort goes there as a package, never into core and never into a new module of its own.
 
 ## Don't guess from names
 
@@ -73,7 +77,9 @@ When bridging a `CompletableFuture` into Vert.x, always pass the context: `Futur
 
 ## MCP tools
 
-`@McpTool` on a `@Publish`ed service interface exposes every function as an MCP tool, and everything about each tool is derived: the title from the service and method names, the description from the method's Javadoc, and the behavior hints from the words in the method name (`find`/`get` → read-only, `save`/`delete` → destructive and idempotent, `create`/`send` → neither, `...IfNotExist` → idempotent). Don't add a method-level `@McpTool` that restates what derivation already produces — use one only to override a derivation that comes out wrong, e.g. `ProjectService.findByRepoFullName` retitles itself "Find by GitHub Repo", and `retryRepoInitialization` sets `openWorldHint` which no name can imply.
+`@McpTool` on a `@Publish`ed service interface exposes every function as an MCP tool, and everything about each tool is derived: the title from the service and method names, the description from the method's Javadoc, and the behavior hints from the words in the method name (`find`/`get` → read-only, `save`/`delete` → destructive and idempotent, `create`/`send` → neither, `...IfNotExist` → idempotent). A method-level `@McpTool` is what exposes a single function of a service that has no type-level one (`LogService.findWorkloadLog`), and a bare one still derives everything. Set a value on it only to override a derivation that comes out wrong, e.g. `ProjectService.findByRepoFullName` retitles itself "Find by GitHub Repo", `JobMonitoringService.findJobRun` sets `readOnlyHint` because its name reads "run" as a verb, and `retryRepoInitialization` sets `openWorldHint` which no name can imply. An annotation that sets any hint to `true` gives all four hints exactly as written, so one that overrides a hint also sets every other hint the function needs, including those its name implies, and one that overrides none sets no hint.
+
+A caller knows only what the schema says of an argument, and that is derived too: its description is the `@param` Javadoc, and it is required unless the interface marks it `@Nullable` (jspecify). Document every parameter of a tool with a `@param` that states what the type cannot, and mark each one that may be left out `@Nullable`; `McpServiceSchemaTest` fails on an argument with no description.
 
 ## Package Structure (Crucial!!)
 
@@ -85,6 +91,12 @@ Both Java and TypeScript modules follow the same layout convention. The rule is:
   - `internal/api/model/` — DTOs and value objects only used within this module
 
 The `internal/api/` structure mirrors `api/` for implementations. Example: `api/services/ITodoService` -> `internal/api/services/DefaultTodoService`. 
+
+A package holds only what its name says. A `services/` package holds services and nothing else. A type that only carries data (a record, a DTO, a parameter or result type of a service method) is a model and lives in a `model/` package, never beside the service that takes or returns it: `api/model/` when another module uses it, `internal/api/model/` when none does. An exception lives in `exceptions/` (`api/exceptions/`). The `ee` tree mirrors each of these (`api/ee/model/`, `api/ee/exceptions/`, `internal/api/ee/model/`). The package is always the one in the type's own module: a type is never moved to another module to find it a home when that would add a dependency.
+
+A model is a Data Transfer Object (Fowler, *Patterns of Enterprise Application Architecture*): it carries data and nothing else. What decides is what the type holds, never its Java kind, so a record that holds a client, a callback or another service is not a model. A type that holds live collaborators or behavior is a pattern object of the services that use it and shares their package: a Parameter Object or Context Object (Fowler; *Core J2EE Patterns*) that hands a service its collaborators, a Method Object or Command (Beck; GoF) that runs one operation and holds its state while it runs, a Strategy or Adapter (GoF) that a service calls through.
+
+Name a class for the design pattern it implements. This is a Java application, so its names come from the patterns Java developers already know: those of the Gang of Four, *Effective Java* and *Patterns of Enterprise Application Architecture*, as the JDK and Spring use them. The pattern comes first. Decide what role the class plays, and let the pattern that describes that role give the class both its shape and its name, so a reader who knows the pattern knows what to expect. When no pattern describes the role, do not invent a word for it: the code most likely belongs in a class that already exists. The bare name of the thing a class manages or carries is the name of a model, never of a service or of a pattern object.
 
 When creating code to store data, call it a Repository, not a Store. If there is advanced logic needed outside of CRUD, create a Service that delegates to the Repository.
 
@@ -140,15 +152,17 @@ part of the change, and asking for it is always cheaper than the workaround.
 
 While `kinoticVersion` in `gradle.properties` is a `-SNAPSHOT`, no released artifact depends on this code, so there is nothing to stay backwards-compatible with: rename fields, break APIs, and reshape wire contracts freely. Deprecation shims and compatibility fallbacks start when the first release exists — building them sooner is Speculative Generality.
 
-Migrations follow the same rule while the cluster can be rebuilt: a schema change edits the table in `V1__init.sql`, a change to seeded rows edits the environment file that seeds them (`V2__system_identities.demonstration.test.e2e.sql`, `V3__test_org.fixtures.test.e2e.sql`, `V4__e2e_app_fixtures.e2e.sql`, `V5__system_console.fixtures.sql`), and the cluster is rebuilt to take it. Append-only discipline starts with the first release, for the development server with the first peer sign-up (`website/content/04.platform/13.development-server.md`): from then on a change is a new versioned file, never an edit of one already applied, and since Elasticsearch cannot retype a mapped field, a column that changes type is a new column beside the old one, which stays mapped and unused.
+Migrations are the exception: users are onboarding onto the beta, so their data must survive every deploy. A migration that has been applied is never edited, `V1__init.sql` included. A schema change or a change to seeded rows is a new versioned file (`V<n>__<description>.sql`, with environment suffixes when it only applies to some environments). A column is added with `ALTER TABLE ... ADD COLUMN`, and a sub-field of an `OBJECT` column by adding the column again with only the new sub-field, which Elasticsearch merges into the existing mapping. Elasticsearch cannot retype a mapped field, so a column that changes type is a new column beside the old one. The change that adds it carries the existing rows' values into the new column, and the old column then stays mapped and unused.
+
+A migration runs while the previous release's servers still serve. A deploy replaces one container at a time, the migration first, so for a few minutes servers of both releases run against the new schema, and every migration must work with the previous release's code. Adding a table, a column or seeded rows does: a server ignores a stored field its model lacks. Deleting or rewriting data the previous release reads, or changing what a column means, does not. Split such a change across two releases: first the code that stops reading the data, then, in a later release, the migration that removes or rewrites it. The only other way is a deploy in a planned downtime window, and the change says so.
 
 ## Keep migrations in sync with persisted entities
 
 Every entity stored through an Elasticsearch-backed Repository gets its index mapping from the
 migration DDL in `kinotic-migration/src/main/resources/migrations/`, and mappings are strict — an
 entity field missing from its CREATE TABLE fails the first save of that entity at runtime.
-Whenever you change a persisted entity's fields, update its table in the same change (the
-`CREATE TABLE` in `V1__init.sql` while the cluster can be rebuilt — see above). For DDL syntax and column
+Whenever you change a persisted entity's fields, update its table in the same change, with a new
+versioned migration (see above). For DDL syntax and column
 types, see `website/content/01.apps/09.reference/02.migration-sql-grammar.md` or the
 `kinotic-sql` module.
 
@@ -156,6 +170,27 @@ A `List<POJO>` field is an `OBJECT` column: Elasticsearch stores a list under an
 a query on one sub-field matches across it. `NESTED` is only for a query that must match two
 sub-fields of the same element, and that query must exist in the change that introduces the
 column; the grammar reference explains what each nested element costs.
+
+## Deleting an application or a project deletes all of its data
+
+Everything Kinotic keeps for an application or a project is deleted with it, always, whichever feature
+wrote it, whichever module holds it and whichever license it needs: what the User Specific Experience
+keeps for an application's users goes with the application just as its users and entity data do. Data
+is never left behind because its feature is switched off or unlicensed, or because it is hard to reach
+from the delete.
+
+The two jobs `DeleteJobRunner` runs (`application-delete`, `project-delete`) are where it happens. A
+change that stores something new for an application or a project (an index, a record, a blob, a secret)
+adds its deletion in the same change: a task of the matching job, or a step of the worker that job hands
+off to (`ProjectDeployOrchestrator` removes a project's deployment). It also adds that data to
+`ApplicationDeleteTests`, with the assertion that it is gone. A repository the job has to reach lives
+where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositories`, or its
+`api/ee/repositories` when the data is an Enterprise Feature's, never in the `internal` tree of a module
+the job's server does not run.
+
+Two things outlive a delete: the run of the delete job itself, which is the organization's record of
+it, and a project's GitHub repository, which is the organization's own. A repository the system's Gitea
+hosts for a project is deleted with it.
 
 ## Keep docs in sync with code
 
@@ -170,9 +205,44 @@ never build, keep or refuse something because the docs say so. When a request co
 docs, or the docs claim a behaviour the code does not have, say so and ask which way to go; do not
 pick the docs' side on your own. The only authority a doc has is over the docs.
 
+## Reconciler or Grind job
+
+Kinotic OS has two frameworks for work nobody waits on, and both are needed. The reconciler
+(`ReconcileMaster` and its workers) is a run loop that keeps the system's state stable. Grind runs
+a procedure once and records the run. **The reconciler owns state, Grind owns attempts.**
+
+- **Reconciler worker.** A `Reconcilable` record says what should be: a deployment, a VM node. Its
+  worker makes one move per pass and is called again until the record matches its intent, so a
+  failed pass is retried without anyone asking. Deletion is intent too, and the worker finalizes it.
+  Its history is the change log (`kinotic_watch_event`).
+- **Grind job.** One attempt at a procedure with steps and an outcome: an import, a scan, a
+  retention sweep, a project deploy. The clock, a person or a new intent starts it, and a failed
+  run stays failed, for someone to read, until one of them starts another. Its history is the run
+  and its task records.
+
+To choose, ask what makes the work due and what follows a failure. Due because a record differs
+from its intent, and retried until it works: a worker. Due by the clock or because someone asked,
+and a failure is an attempt a person inspects: a job.
+
+Where the two meet, a worker that needs an attempt starts a job and returns, and a job may write
+desired state and wait for the worker to answer it (the deploy job's "Ensure runtime workloads").
+A job never loops to keep something true, and a pass never waits on a procedure.
+
+Only background work that gains from a recorded run or from being restarted becomes a job. A
+health check or any other node-local loop is not one, and neither is work the caller is better
+served waiting on, which stays a request that answers when it is done.
+
+Every job is self-contained. A job runs nested and parallel tasks, and a task with more work
+returns it as a `Task` or a `JobDefinition`, which executes as a step of the same run. No job calls
+`JobService` directly, or triggers a process that calls it (a workload, a completion callback, a
+flag another service polls); `JobService` refuses a start made by a task. One run shows the whole
+of its work.
+
 ## Avoid these code smells
 
 These are the named smells from Martin Fowler and Kent Beck's catalog in *Refactoring: Improving the Design of Existing Code*, grouped by Mäntylä's taxonomy — decades of industry consensus on what makes code hard to change, not house style or one reviewer's taste. That is why they bind: each one is a pattern the field has repeatedly watched turn into maintenance cost. Check every diff against this list before presenting it. The bar for any new abstraction is YAGNI (Beck and Jeffries, Extreme Programming) and the Rule of Three (Don Roberts, in Refactoring): it must carry information or remove duplication **today** — not that it might someday.
+
+**Split on mixed concerns, never on size.** Split a class when it mixes concerns that change for different reasons. A self-contained class that a reader can follow from top to bottom stays whole: its length (under about 600 lines is ordinary) and its number of collaborators are not reasons to split it, and one such file is better than several small classes a reader has to hop between. Refactor to a pattern as Joshua Kerievsky's *Refactoring to Patterns* describes: when a smell in today's code calls for it, only as far as removes the smell, and back out of a pattern that does not earn its place. Between two designs that both work, follow Joshua Bloch's *Effective Java*. When the case for a split is unclear, leave the class as it is.
 
 **Dispensables — code that should not exist**
 

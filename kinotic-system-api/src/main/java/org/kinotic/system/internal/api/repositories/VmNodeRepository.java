@@ -4,6 +4,8 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.StatusCondition;
+import org.kinotic.domain.api.model.StatusConditionType;
+import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.internal.api.repositories.AbstractReconcilableRepository;
 import org.kinotic.domain.internal.api.repositories.ReconcileStateRepository;
@@ -11,6 +13,7 @@ import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
 import org.kinotic.domain.internal.api.repositories.WatchedIndex;
 import org.kinotic.domain.internal.api.repositories.WatchedStateRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.model.workload.VmNodeState;
@@ -38,9 +41,9 @@ public class VmNodeRepository extends AbstractReconcilableRepository<VmNode, VmN
     private static final String RESERVE_SCRIPT = CPUS_FUNCTION + """
             def node = ctx._source;
             if (node.state?.reconciled != true
-                    || node.freeCpus < params.cpus
-                    || node.freeMemoryMb < params.memoryMb
-                    || node.freeDiskMb < params.diskMb) {
+                    || node.freeCpus < params.cpus + params.keptCpus
+                    || node.freeMemoryMb < params.memoryMb + params.keptMemoryMb
+                    || node.freeDiskMb < params.diskMb + params.keptDiskMb) {
                 ctx.op = 'noop';
             } else {
                 node.freeCpus = cpus(node.freeCpus - params.cpus);
@@ -109,6 +112,43 @@ public class VmNodeRepository extends AbstractReconcilableRepository<VmNode, VmN
                                                     atLeast("freeCpus", requiredCpus),
                                                     atLeast("freeMemoryMb", requiredMemoryMb),
                                                     atLeast("freeDiskMb", requiredDiskMb))));
+    }
+
+    /**
+     * Returns the node, or {@code null} when it is lost, was removed, or its removal was asked for: what is
+     * tied to such a node belongs on another. A node only just unreachable is returned, since it may come back.
+     *
+     * @param nodeId the node, or null for what is tied to none
+     */
+    public Future<VmNode> findUnlessLost(String nodeId) {
+        return nodeId == null
+                ? Future.succeededFuture()
+                : findById(nodeId).map(node -> node != null
+                                               && node.getState().getDeletionRequested() == null
+                                               && !StatusConditions.has(node.getState().getConditions(), StatusConditionType.NODE_LOST) ? node : null);
+    }
+
+    /**
+     * Whether a workload could be placed now, which reserves nothing.
+     *
+     * @param nodeId  the node the workload is tied to, or null when it may go to any
+     * @param request the room the workload needs
+     * @return true when the node, or any node, is taking workloads and has the room
+     */
+    public Future<Boolean> hasRoom(String nodeId, PlacementRequest request) {
+        Future<Boolean> ret;
+        if (nodeId == null) {
+            ret = findAvailableNode(request.getCpus(), request.getMemoryMb(), request.getDiskMb())
+                    .map(node -> node != null);
+        } else {
+            ret = findById(nodeId)
+                    .map(node -> node != null
+                            && node.getState().isReconciled()
+                            && node.getFreeCpus() >= request.getCpus()
+                            && node.getFreeMemoryMb() >= request.getMemoryMb()
+                            && node.getFreeDiskMb() >= request.getDiskMb());
+        }
+        return ret;
     }
 
     /**
@@ -189,11 +229,19 @@ public class VmNodeRepository extends AbstractReconcilableRepository<VmNode, VmN
      * fields while the node is in its desired state, in one shard operation, so two reservations can
      * never both be granted the same capacity and a node that stopped taking workloads since it was
      * picked grants none; visible to search on completion.
-     * @return true when the room is the workload's, false when the node does not have it or is not
-     * taking workloads
+     *
+     * @param nodeId   the node to take the room from
+     * @param workload the workload to take it for
+     * @param kept     the room the node must still have free afterwards
+     * @return true when the room is the workload's, false when the node does not have it beside the room
+     * to keep or is not taking workloads
      */
-    public Future<Boolean> reserveSync(String nodeId, Workload workload) {
-        return crudServiceTemplate.scriptedUpdateSync(indexName, nodeId, RESERVE_SCRIPT, room(workload));
+    public Future<Boolean> reserveSync(String nodeId, Workload workload, PlacementRequest kept) {
+        Map<String, Object> params = new HashMap<>(room(workload));
+        params.put("keptCpus", kept.getCpus());
+        params.put("keptMemoryMb", kept.getMemoryMb());
+        params.put("keptDiskMb", kept.getDiskMb());
+        return crudServiceTemplate.scriptedUpdateSync(indexName, nodeId, RESERVE_SCRIPT, params);
     }
 
     /**

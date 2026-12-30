@@ -12,11 +12,13 @@ import org.kinotic.idl.api.schema.EnumC3Type;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.NamespaceDefinition;
 import org.kinotic.idl.api.schema.ObjectC3Type;
+import org.kinotic.idl.api.schema.ParameterDefinition;
 import org.kinotic.idl.api.schema.ReferenceC3Type;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.StreamC3Type;
 import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.idl.api.schema.decorators.McpToolC3Decorator;
+import org.kinotic.idl.api.schema.decorators.NotNullC3Decorator;
 import org.kinotic.idl.api.utils.IdlUtil;
 import org.kinotic.idl.internal.support.BrokenTestService;
 import org.kinotic.idl.internal.support.DefaultTestRenamedService;
@@ -46,6 +48,7 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Created by Navíd Mitchell 🤪 on 4/14/23.
@@ -227,8 +230,8 @@ public class TestSchemaService {
         Assertions.assertFalse(notify.isDestructiveHint());
         Assertions.assertFalse(notify.isIdempotentHint());
 
-        // a declaration on the method owns the hints, so the name is never read for these two and the
-        // destructive hint "save" implies never reaches either of them
+        // a declaration that sets a hint gives all four as it writes them, so the name is never read for
+        // these two and the destructive hint "save" implies never reaches either of them
         McpToolC3Decorator draft = mcpTool(service, "savePersonDraft");
         Assertions.assertTrue(draft.isIdempotentHint());
         Assertions.assertFalse(draft.isDestructiveHint());
@@ -236,6 +239,15 @@ public class TestSchemaService {
         McpToolC3Decorator note = mcpTool(service, "savePersonNote");
         Assertions.assertTrue(note.isIdempotentHint());
         Assertions.assertFalse(note.isDestructiveHint());
+
+        // a method's own @McpTool that sets no hint leaves the hints to the name
+        McpToolC3Decorator find = mcpTool(service, "findPersonByName");
+        Assertions.assertTrue(find.isReadOnlyHint());
+
+        // and to the function's @McpToolInfo when that sets one
+        McpToolC3Decorator archive = mcpTool(service, "archivePerson");
+        Assertions.assertTrue(archive.isIdempotentHint());
+        Assertions.assertFalse(archive.isReadOnlyHint());
     }
 
     @Test
@@ -289,14 +301,14 @@ public class TestSchemaService {
         Assertions.assertEquals("Count by name", derived.getDescription());
         Assertions.assertEquals("Swept Objects Count By Name", derived.getTitle());
 
-        // a method-level @McpTool owns that method: it supplies the description and title, and the hints
-        // it does not declare are served as declared rather than borrowed from the type-level annotation
+        // a method-level @McpTool owns that method's description and title; it sets no hint, so its name
+        // hints it
         McpToolC3Decorator specific = findFunction(service, "countAll").findDecorator(McpToolC3Decorator.class);
         Assertions.assertNotNull(specific);
         Assertions.assertEquals("Counts every test object", specific.getDescription());
         // a method-level title replaces only the function half; the service half still leads
         Assertions.assertEquals("Swept Objects Count Objects", specific.getTitle());
-        Assertions.assertFalse(specific.isReadOnlyHint());
+        Assertions.assertTrue(specific.isReadOnlyHint());
 
         // a type-level readOnlyHint cannot mislabel a function it does not hold for, because the sweep
         // hints nothing — deleteAll is hinted by its own name
@@ -313,6 +325,35 @@ public class TestSchemaService {
         Assertions.assertNotNull(nearest);
         Assertions.assertEquals("Swept Objects Draft Objects", nearest.getTitle());
         Assertions.assertEquals("Draft objects", nearest.getDescription());
+    }
+
+    @Test
+    public void testArgumentsAreRequiredAndDescribedAsTheInterfaceDeclaresThem() {
+        NamespaceDefinition namespaceDefinition =
+                schemaService.createForServices(List.of(new ServiceDeclaration(TestSweptService.class, TestSweptService.class),
+                                                        new ServiceDeclaration(TestObjectCrudService.class, TestObjectCrudService.class)));
+
+        // the @param text is extracted with the tag's following lines and its inline tags resolved, and stops at @return
+        ServiceDefinition swept = findService(namespaceDefinition, TestSweptService.class);
+        ParameterDefinition name = findFunction(swept, "findByName").getParameters().getFirst();
+        Assertions.assertTrue(name.containsDecorator(NotNullC3Decorator.class));
+        Assertions.assertEquals(Map.of("description", "the name of a TestObject, matched exactly"), name.getMetadata());
+
+        // @Nullable is what makes an argument optional, and one no @param documents states no description
+        ParameterDefinition nullable = findFunction(swept, "countByName").getParameters().getFirst();
+        Assertions.assertFalse(nullable.containsDecorator(NotNullC3Decorator.class));
+        Assertions.assertNull(nullable.getMetadata());
+
+        // an inherited function's argument is described by the generic base declaring it
+        ServiceDefinition crud = findService(namespaceDefinition, TestObjectCrudService.class);
+        ParameterDefinition id = findFunction(crud, "findById").getParameters().getFirst();
+        Assertions.assertTrue(id.containsDecorator(NotNullC3Decorator.class));
+        Assertions.assertEquals(Map.of("description", "the entity's id"), id.getMetadata());
+
+        // and a redeclaration that names the parameter differently keeps the base's description of it
+        ParameterDefinition entity = findFunction(crud, "save").getParameters().getFirst();
+        Assertions.assertEquals("entity", entity.getName());
+        Assertions.assertEquals(Map.of("description", "the whole value, as it is to be stored"), entity.getMetadata());
     }
 
     @Test

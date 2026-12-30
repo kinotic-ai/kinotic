@@ -26,9 +26,9 @@
         </button>
       </h3>
       <ul v-if="isOpen(group.kind)">
-        <li v-for="item in group.items" :key="item.to + item.title" class="border-t border-surface-100 first:border-t-0 dark:border-surface-800">
-          <RouterLink :to="item.to"
-                      class="group flex items-stretch gap-3 pl-5 pr-4 text-color no-underline transition-colors hover:bg-surface-50 dark:hover:bg-surface-800/60">
+        <li v-for="item in group.items" :key="item.to + item.title"
+            class="flex items-stretch border-t border-surface-100 transition-colors first:border-t-0 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800/60">
+          <RouterLink :to="item.to" class="group flex min-w-0 flex-1 items-stretch gap-3 pl-5 pr-4 text-color no-underline">
             <!-- a timeline down from the group's icon: the rail ties the rows to their group, and a dot
                  in the group's colour marks each row level with its title -->
             <span class="relative flex w-9 shrink-0 justify-center" aria-hidden="true">
@@ -49,6 +49,9 @@
             </div>
             <ChevronRight :size="14" :stroke-width="1.75" class="shrink-0 self-center text-surface-300 transition-colors group-hover:text-surface-500" aria-hidden="true" />
           </RouterLink>
+          <Button v-if="item.action" :label="item.action.label" size="small" severity="secondary" outlined
+                  :loading="running === item" :disabled="running !== null" class="mr-4 shrink-0 self-center"
+                  @click="act(item)" />
         </li>
       </ul>
     </section>
@@ -56,24 +59,52 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, ref, type Component } from 'vue'
-import { Bell, Box, ChevronDown, ChevronRight, CircleAlert, CircleCheck, RefreshCw, Server, TriangleAlert } from '@lucide/vue'
-import { DashboardSection, TINTS } from '@kinotic-ai/frontend-common'
+import { computed, markRaw, ref, shallowRef, type Component } from 'vue'
+import Button from 'primevue/button'
+import { useToast } from 'primevue/usetoast'
+import { Bell, Box, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Gauge, RefreshCw, Server, TriangleAlert } from '@lucide/vue'
+import { DashboardSection, TINTS, showErrorToast } from '@kinotic-ai/frontend-common'
 import type { AttentionItem } from '@/util/attention'
 import { AttentionType } from '@/util/AttentionType'
 
 /**
  * The list of what a system user has to look at, grouped by kind with failures first, each row
- * leading to the page where it is handled.
+ * leading to the page where it is handled and offering the fix it has, if any.
  */
 const props = defineProps<{
   items: AttentionItem[]
 }>()
 
+const emit = defineEmits<{
+  /** An item's action was carried out, so the items shown may no longer be current. */
+  changed: []
+}>()
+
+const toast = useToast()
+// held by identity: a reactive proxy of the item would never equal the item the list renders
+const running = shallowRef<AttentionItem | null>(null)
+
+async function act(item: AttentionItem): Promise<void> {
+  if (!item.action) {
+    return
+  }
+  running.value = item
+  try {
+    await item.action.run()
+    toast.add({ severity: 'success', summary: item.action.done, life: 3000 })
+    emit('changed')
+  } catch (err) {
+    showErrorToast(toast, `${item.action.label} failed for ${item.title}`, err)
+  } finally {
+    running.value = null
+  }
+}
+
 /** Each kind's heading, icon, and whether it is a failure rather than a warning; in display order. */
 const GROUPS: Record<AttentionType, { label: string, icon: Component, critical: boolean }> = {
   [AttentionType.FAILED_RUN]: { label: 'Failed runs', icon: markRaw(CircleAlert), critical: true },
   [AttentionType.FAILED_WORKLOAD]: { label: 'Failed workloads', icon: markRaw(Box), critical: true },
+  [AttentionType.PLACEMENT_REFUSED]: { label: 'Placements refused for lack of room', icon: markRaw(Gauge), critical: true },
   [AttentionType.WORKLOAD_ON_SILENT_NODE]: { label: 'Workloads on unresponsive nodes', icon: markRaw(TriangleAlert), critical: false },
   [AttentionType.UNREACHABLE_NODE]: { label: 'Unreachable nodes', icon: markRaw(Server), critical: false },
   [AttentionType.DRAINING_NODE]: { label: 'Draining nodes', icon: markRaw(Server), critical: false },

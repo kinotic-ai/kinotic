@@ -2,16 +2,17 @@ package org.kinotic.system.internal.api.services.workload;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.exceptions.RpcServiceUnavailableException;
-import org.kinotic.core.api.exceptions.RpcMissingServiceException;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
-import org.apache.ignite.Ignite;
-import org.kinotic.management.api.model.telemetry.TelemetryTenant;
+import org.kinotic.management.api.model.alert.AlertType;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.repositories.WorkloadRepository;
-import org.kinotic.management.api.services.telemetry.LokiClient;
+import org.kinotic.management.api.services.WorkloadRemovalService;
+import org.kinotic.system.api.exceptions.PlacementRefusedException;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.kinotic.system.api.services.workload.VmManagerProxy;
@@ -19,11 +20,8 @@ import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,28 +36,19 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     // Placements a deploy may make before it gives up on the room concurrent deploys keep taking
     private static final int PLACEMENT_ATTEMPTS = 3;
 
-    // Workload ids one Loki delete request names: the selector travels in the URL
-    private static final int LOG_DELETE_BATCH = 50;
-
     private final VmNodeOrchestrationService nodeOrchestrationService;
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private final VmManagerProxy vmManagerProxy;
     private final VmNodeRepository vmNodeRepository;
     private final WorkloadRepository workloadRepository;
-    private final LokiClient lokiClient;
-    private final Ignite ignite;
-
-    // Every node requests the deployment; Ignite elects a single host for it
-    @EventListener(ApplicationReadyEvent.class)
-    public void deployRetentionSweep() {
-        WorkloadCleanupService.deploy(ignite);
-    }
+    private final WorkloadRemovalService workloadRemovalService;
+    private final PlacementAlertRecorder placementAlertRecorder;
 
     // A call the bus could not deliver, or whose serving node left, is the earliest sign a node is gone;
     // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
     private <T> Future<T> verifyingNodeOnFailure(String nodeId, Future<T> call) {
         return call.onFailure(error -> {
-            if (error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException) {
+            if (KinoticUtil.isServiceUnreachable(error)) {
                 nodeOrchestrationService.verifyNode(nodeId)
                                         .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager", nodeId, verifyError));
             }
@@ -68,6 +57,12 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     @Override
     public Future<Workload> deployWorkload(Workload workload) {
+        return deployWorkloadKeepingRoom(workload, new PlacementRequest());
+    }
+
+    @Override
+    public Future<Workload> deployWorkloadKeepingRoom(Workload workload, PlacementRequest kept) {
+        Validate.notNull(kept, "kept cannot be null");
         Validate.notNull(workload, "Workload cannot be null");
         Validate.notNull(workload.getName(), "Workload name cannot be null");
         Validate.notNull(workload.getImage(), "Workload image cannot be null");
@@ -76,12 +71,14 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
             workload.setId(UUID.randomUUID().toString());
         }
 
-        Future<VmNode> nodeFuture = workload.getNodeId() == null
-                ? placeWorkload(workload, 1)
-                : reserveOnPinnedNode(workload);
+        boolean pinned = workload.getNodeId() != null;
+        Future<VmNode> nodeFuture = pinned
+                ? reserveOnPinnedNode(workload, kept)
+                : placeWorkload(workload, kept, 1);
         return nodeFuture
                 .compose(node -> {
                     log.info("Selected node {} for workload {}", node.getId(), workload.getName());
+                    placementAlertRecorder.roomChanged(node.getId());
 
                     // Assign the workload to the selected node
                     workload.setNodeId(node.getId());
@@ -90,12 +87,12 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                     return persistRedacted(workload)
                             // the reservation is the workload's; a record that cannot be written hands it back
                             .recover(error -> vmNodeRepository.releaseSync(node.getId(), workload)
+                                                           .onSuccess(_ -> placementAlertRecorder.roomChanged(node.getId()))
                                                            .transform(_ -> Future.failedFuture(error)))
                             .compose(savedWorkload ->
                                 // Dispatch to the VmManager on the selected node. For a
                                 // non-detached workload the reply arrives once the run ends.
                                 verifyingNodeOnFailure(node.getId(), vmManagerProxy.startWorkload(node.getId(), savedWorkload))
-                                        .compose(this::applyStartReply)
                                         .recover(error -> {
                                             Future<Void> recorded;
                                             if (error instanceof RpcServiceUnavailableException) {
@@ -108,10 +105,13 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                             } else {
                                                 log.error("Failed to start workload {} on node {}",
                                                           savedWorkload.getId(), node.getId(), error);
-                                                recorded = recordRunEnded(savedWorkload, WorkloadStatus.FAILED, "start failed").mapEmpty();
+                                                recorded = recordStartFailed(savedWorkload, error);
                                             }
-                                            return recorded.transform(_ -> Future.failedFuture(error));
+                                            return recorded.<Workload>transform(_ -> Future.failedFuture(error));
                                         })
+                                        // the node has started the run, so when its reply cannot be recorded
+                                        // the node's next report settles the record
+                                        .compose(this::applyStartReply)
                             );
                 });
     }
@@ -195,50 +195,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     @Override
     public Future<Void> deleteWorkloads(List<String> workloadIds) {
-        Validate.notEmpty(workloadIds, "Workload ids cannot be empty");
-
-        return Future.all(workloadIds.stream().map(workloadRepository::findById).toList())
-                .compose(found -> {
-                    List<Workload> workloads = found.list();
-                    Future<Void> ret = Future.succeededFuture();
-                    for (int i = 0; i < workloads.size() && ret.succeeded(); i++) {
-                        Workload workload = workloads.get(i);
-                        if (workload == null) {
-                            ret = Future.failedFuture(new IllegalArgumentException("Workload not found: " + workloadIds.get(i)));
-                        } else if (workload.getStatus().isOpen()) {
-                            ret = Future.failedFuture(new IllegalStateException("Workload " + workload.getId() + " is " + workload.getStatus()
-                                    + "; stop or destroy it before deleting it"));
-                        }
-                    }
-                    if (ret.succeeded()) {
-                        // the logs go first: a record without logs is an ended run like any other, while
-                        // logs without a record could never be found again
-                        ret = deleteLogs(workloads)
-                                .compose(v -> Future.all(workloads.stream().map(workload -> workloadRepository.deleteById(workload.getId())).toList()))
-                                // one refresh for the batch, so a listing made right after no longer shows any of them
-                                .compose(v -> workloadRepository.syncIndex());
-                    }
-                    return ret;
-                });
-    }
-
-    // One delete request per organization, in selectors of bounded length: Loki filters every pending
-    // request against every query in the tenant until its compactor has applied it
-    private Future<Void> deleteLogs(List<Workload> workloads) {
-        Map<String, List<String>> idsByTenant = new LinkedHashMap<>();
-        for (Workload workload : workloads) {
-            idsByTenant.computeIfAbsent(TelemetryTenant.of(workload.getOrganizationId()), tenant -> new ArrayList<>()).add(workload.getId());
-        }
-        long now = System.currentTimeMillis();
-        Future<Void> ret = Future.succeededFuture();
-        for (Map.Entry<String, List<String>> tenant : idsByTenant.entrySet()) {
-            List<String> ids = tenant.getValue();
-            for (int from = 0; from < ids.size(); from += LOG_DELETE_BATCH) {
-                List<String> batch = ids.subList(from, Math.min(ids.size(), from + LOG_DELETE_BATCH));
-                ret = ret.compose(v -> lokiClient.delete(tenant.getKey(), TelemetryTenant.workloadLogSelector(batch), 0, now));
-            }
-        }
-        return ret;
+        return workloadRemovalService.deleteAll(workloadIds);
     }
 
     /**
@@ -280,15 +237,16 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
      * that stopped taking workloads in between, is answered by a declined reservation, and the pick runs again
      * on the nodes and capacity that are left.
      */
-    private Future<VmNode> placeWorkload(Workload workload, int attempt) {
-        return nodeOrchestrationService.findAvailableNode(workload.getCpus(), workload.getMemoryMb(), workload.getDiskSizeMb())
+    private Future<VmNode> placeWorkload(Workload workload, PlacementRequest kept, int attempt) {
+        PlacementRequest needed = roomNeeded(workload, kept);
+        return nodeOrchestrationService.findAvailableNode(needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb())
                 .compose(node -> {
                     Future<VmNode> ret;
                     if (node == null) {
-                        ret = Future.failedFuture(
-                                new IllegalStateException("No available node with sufficient resources to deploy workload"));
+                        ret = placementRefused(null, new PlacementRefusedException(
+                                "No available node with sufficient resources to deploy workload"), workload, kept);
                     } else {
-                        ret = vmNodeRepository.reserveSync(node.getId(), workload)
+                        ret = vmNodeRepository.reserveSync(node.getId(), workload, kept)
                                 .compose(reserved -> {
                                     Future<VmNode> placed;
                                     if (reserved) {
@@ -296,11 +254,11 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                                     } else if (attempt < PLACEMENT_ATTEMPTS) {
                                         log.info("Node {} declined workload {} since it was picked: its room was taken or it stopped taking workloads; picking again",
                                                  node.getId(), workload.getName());
-                                        placed = placeWorkload(workload, attempt + 1);
+                                        placed = placeWorkload(workload, kept, attempt + 1);
                                     } else {
-                                        placed = Future.failedFuture(new IllegalStateException(
+                                        placed = placementRefused(null, new PlacementRefusedException(
                                                 "No available node with sufficient resources to deploy workload after "
-                                                        + PLACEMENT_ATTEMPTS + " placements"));
+                                                        + PLACEMENT_ATTEMPTS + " placements"), workload, kept);
                                     }
                                     return placed;
                                 });
@@ -311,9 +269,10 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
 
     /**
      * Reserves the workload's room on its pre-assigned node, failing unless the node is registered, in its
-     * desired state, and has that room, the same gates placement applies when it picks a node.
+     * desired state, and has that room beside the room to keep, the same gates placement applies when it
+     * picks a node.
      */
-    private Future<VmNode> reserveOnPinnedNode(Workload workload) {
+    private Future<VmNode> reserveOnPinnedNode(Workload workload, PlacementRequest kept) {
         String nodeId = workload.getNodeId();
         return vmNodeRepository.findById(nodeId)
                 .compose(node -> {
@@ -322,20 +281,41 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                         ret = Future.failedFuture(
                                 new IllegalArgumentException("Node not registered: " + nodeId));
                     } else if (!node.getState().isReconciled()) {
-                        ret = Future.failedFuture(new IllegalStateException(
+                        ret = Future.failedFuture(new PlacementRefusedException(
                                 "Node " + nodeId + " is not taking workloads (reported "
                                         + (node.getState().getObserved() == null ? null : node.getState().getObserved().phase())
                                         + ", conditions " + node.getState().getConditions() + ")"));
                     } else {
-                        ret = vmNodeRepository.reserveSync(node.getId(), workload)
+                        ret = vmNodeRepository.reserveSync(node.getId(), workload, kept)
                                 .compose(reserved -> reserved
                                         ? Future.succeededFuture(node)
-                                        : Future.failedFuture(new IllegalStateException(
+                                        : placementRefused(nodeId, new PlacementRefusedException(
                                                 "Node " + nodeId + " lacks capacity for workload " + workload.getName()
-                                                        + ", or stopped taking workloads since it was read")));
+                                                        + (kept.equals(new PlacementRequest()) ? "" : " beside the room it is to keep free")
+                                                        + ", or stopped taking workloads since it was read"), workload, kept));
                     }
                     return ret;
                 });
+    }
+
+    /**
+     * Fails the placement with the error, raising the system's {@link AlertType#PLACEMENT_REFUSED} alert
+     * about the node that refused the workload, or about no one node when none had the room.
+     */
+    private Future<VmNode> placementRefused(String nodeId, PlacementRefusedException error, Workload workload, PlacementRequest kept) {
+        String reason = "Workload " + workload.getName() + " (" + workload.getCpus() + " CPU, " + workload.getMemoryMb()
+                + " MB memory, " + workload.getDiskSizeMb() + " MB disk) was refused: " + error.getMessage();
+        return placementAlertRecorder.refused(nodeId, roomNeeded(workload, kept), reason)
+                                     .onFailure(raiseError -> log.warn("Could not raise the placement alert for workload {}",
+                                                                       workload.getName(), raiseError))
+                                     .transform(_ -> Future.failedFuture(error));
+    }
+
+    // The room a node must have free to be given the workload
+    private static PlacementRequest roomNeeded(Workload workload, PlacementRequest kept) {
+        return new PlacementRequest().setCpus(workload.getCpus() + kept.getCpus())
+                                     .setMemoryMb(workload.getMemoryMb() + kept.getMemoryMb())
+                                     .setDiskMb(workload.getDiskSizeMb() + kept.getDiskMb());
     }
 
     /**
@@ -350,6 +330,20 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
     }
 
     /**
+     * Records that the workload's run failed because its node could not start it, and why.
+     */
+    private Future<Void> recordStartFailed(Workload workload, Throwable error) {
+        // written before the outcome, which the node's own report of the failure may record first
+        return workloadRepository.recordFailureReason(workload.getId(), error.getMessage())
+                                 .recover(unrecorded -> {
+                                     log.error("Could not record why workload {} failed to start", workload.getId(), unrecorded);
+                                     return Future.succeededFuture();
+                                 })
+                                 .compose(v -> recordRunEnded(workload, WorkloadStatus.FAILED, "start failed"))
+                                 .mapEmpty();
+    }
+
+    /**
      * Records the terminal status of a run and gives its room back to the node, once: a run that had
      * ended keeps its outcome and its room stays returned. The record stays as the run's outcome; the
      * node removes the VM on its own once the run has ended.
@@ -360,7 +354,8 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                     Future<Void> released;
                     if (ended) {
                         workload.setStatus(status);
-                        released = vmNodeRepository.releaseSync(workload.getNodeId(), workload);
+                        released = vmNodeRepository.releaseSync(workload.getNodeId(), workload)
+                                                   .onSuccess(v -> placementAlertRecorder.roomChanged(workload.getNodeId()));
                     } else {
                         released = Future.succeededFuture();
                     }

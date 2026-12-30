@@ -1,0 +1,92 @@
+// The host's Alloy: what only the host can see of the development server, scraped every 30 seconds
+// into Mimir under the tenant the alerts read (monitoring.tf). Proxmox itself pushes each container's
+// and VM's CPU and memory there (install-monitoring.sh).
+
+prometheus.remote_write "mimir" {
+  endpoint {
+    url     = "${mimir_url}/api/v1/push"
+    headers = { "X-Scope-OrgID" = "${tenant}" }
+  }
+}
+
+// The host: load, memory, disks, temperatures, ZFS pools, out-of-memory kills, systemd's units and
+// timers, which the backups are, and the containers kinotic-keepalive restarted
+prometheus.exporter.unix "host" {
+  set_collectors = ["cpu", "diskstats", "filesystem", "hwmon", "loadavg", "meminfo", "systemd", "textfile", "time", "vmstat", "zfs"]
+
+  textfile {
+    directory = "${metrics_dir}"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  forward_to      = [prometheus.remote_write.mimir.receiver]
+  scrape_interval = "30s"
+}
+
+// Production's cluster: its health, every node's heap, and the nightly snapshot policy's results
+prometheus.exporter.elasticsearch "production" {
+  address = "${elasticsearch_url}"
+  all     = true
+  slm     = true
+}
+
+prometheus.scrape "elasticsearch" {
+  targets         = prometheus.exporter.elasticsearch.production.targets
+  forward_to      = [prometheus.remote_write.mimir.receiver]
+  scrape_interval = "30s"
+}
+
+// Each production server's health check at its private address, where its certificate's name does not
+// resolve, so the certificate is read for its expiry and not verified
+prometheus.exporter.blackbox "servers" {
+  config = "{ modules: { health: { prober: http, timeout: 10s, http: { tls_config: { insecure_skip_verify: true } } } } }"
+%{ for name, url in health_urls ~}
+
+  target {
+    name    = "${name}"
+    address = "${url}"
+    module  = "health"
+  }
+%{ endfor ~}
+}
+
+// The exporter names a target only inside its job, integrations/blackbox/<name>
+discovery.relabel "servers" {
+  targets = prometheus.exporter.blackbox.servers.targets
+
+  rule {
+    source_labels = ["job"]
+    regex         = "integrations/blackbox/(.*)"
+    target_label  = "name"
+  }
+}
+
+prometheus.scrape "servers" {
+  targets         = discovery.relabel.servers.output
+  forward_to      = [prometheus.remote_write.mimir.receiver]
+  scrape_interval = "30s"
+}
+
+// Production's stores of logs, traces and metrics: whether each answers, and the failures of its upkeep
+prometheus.scrape "stores" {
+  targets = [
+%{ for name, address in stores ~}
+    { __address__ = "${address}", name = "${name}" },
+%{ endfor ~}
+  ]
+  job_name        = "stores"
+  forward_to      = [prometheus.relabel.stores.receiver]
+  scrape_interval = "30s"
+}
+
+prometheus.relabel "stores" {
+  forward_to = [prometheus.remote_write.mimir.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|tempodb_blocklist_tenant_index_errors_total|cortex_compactor_runs_failed_total|loki_boltdb_shipper_compact_tables_operation_total"
+    action        = "keep"
+  }
+}

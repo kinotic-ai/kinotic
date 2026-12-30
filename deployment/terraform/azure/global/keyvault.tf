@@ -181,7 +181,7 @@ resource "azurerm_key_vault_secret" "cloudflare_dns_api_token" {
 
 # The Turnstile site's secret key the management server imports as
 # kinotic.managementServer.turnstile.secretKey, with which it verifies the token the portal's
-# find-my-organizations form earns. Supplied via TF_VAR_turnstile_secret_key on first apply;
+# sign-up and find-my-organizations forms earn. Supplied via TF_VAR_turnstile_secret_key on first apply;
 # rotations happen out-of-band via `az keyvault secret set ...` and lifecycle.ignore_changes keeps them.
 resource "azurerm_key_vault_secret" "turnstile_secret_key" {
   name         = "kinotic-turnstile-secret-key"
@@ -206,7 +206,7 @@ resource "azurerm_key_vault_secret" "turnstile_secret_key" {
 # ── OIDC client secrets ───────────────────────────────────────────────────────
 # Stored at name = configId. SecretReferenceResolver in the servers fetches by name
 # at OAuth2-build time (no pod-side mount); the secretNameRef on the
-# kinotic_org_signup_oidc_configuration row points at the AKV secret name here.
+# kinotic_oidc_configuration row points at the AKV secret name here.
 
 resource "azurerm_key_vault_secret" "entra_platform_client_secret" {
   name         = "entra-platform"

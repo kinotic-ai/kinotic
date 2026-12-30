@@ -37,7 +37,7 @@ export interface IWorkloadOrchestrationService {
 
     /**
      * Deletes a workload's record and every log line it wrote from the organization's log store, the
-     * one way either is removed. A run still open on its node — starting, running, or a stop the node
+     * logs first. A run still open on its node — starting, running, or a stop the node
      * has not answered — is refused: stop or destroy it first.
      * @param workloadId the id of the workload to delete
      * @return a Promise that resolves when the record and its logs are gone, or rejects if the run is

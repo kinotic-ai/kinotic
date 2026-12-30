@@ -62,4 +62,20 @@ It depends on `@kinotic-ai/core` for the platform connection and `@kinotic-ai/id
 npm install @kinotic-ai/persistence
 ```
 
+## Bundling entities in a Vite UI
+
+The decorators are standard TC39 decorators, which Vite 8 copies into a bundle unchanged and no browser
+parses. A UI that uses an entity or repository class as a value adds the plugin exported from
+`@kinotic-ai/persistence/vite`, with `typescript` among its `devDependencies`:
+
+```ts
+// vite.config.ts
+import { kinoticDecorators } from '@kinotic-ai/persistence/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+    plugins: [kinoticDecorators()],
+})
+```
+
 For full documentation, guides, and API reference, visit **[kinotic.ai](https://kinotic.ai)**.

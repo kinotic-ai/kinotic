@@ -38,7 +38,7 @@ copy left from an earlier version; `KINOTIC_PULL_POLICY=always docker compose up
 | `compose.sites.yml` | Where published UIs are stored and served: the Azurite emulator, and the local edge, the `kinotic-sites-edge` image built from `sites-edge.Dockerfile`, which runs the Cloudflare sites Worker (`../cloudflare/sites-worker/worker.js`) over it through `sites-edge.ts`. `docker compose up --build` builds it from the working tree | `kinotic-azurite:10000`, `kinotic-sites-edge:8088` |
 | `compose.gitea.yml` | The Gitea server the demonstration server hosts projects' repositories on, in place of GitHub: it creates the `kinotic_admin` administrator the servers act as on first start | `kinotic-gitea:3000` |
 | `compose.keycloak.yml` | Local Keycloak as a social sign-in OIDC provider (dev-only secret) | `keycloak:8888` — see `KEYCLOAK_HOSTS_SETUP.md` |
-| `compose.kinotic-test.yml` | Minimal: ES + migration only, no server | Backing services for the `kinotic-test` suite, which runs the server in-process |
+| `compose.kinotic-test.yml` | Minimal: ES + migration + Loki, no server | Backing services for the `kinotic-test` suite, which runs the server in-process |
 | `compose.kinotic-e2e-test.yml` | Elasticsearch + migration + the servers, on the `e2e` profile | Used by e2e tests in CI |
 
 ## Common one-liners
@@ -247,7 +247,8 @@ nothing. The rules that matter:
   completed-task counter.
 - **Tempo's metrics-generator** writes its own series to Mimir — `traces_spanmetrics_calls_total`
   and `traces_spanmetrics_latency_bucket`, labelled `service`, `span_name`, `span_kind`,
-  `status_code`, and `peer_service` on HTTP client spans to a named backend. These only exist
+  `status_code`, `peer_service` on HTTP client spans to a named backend, and `kinotic_organization_id`,
+  `kinotic_participant_type` and `kinotic_participant_scope` on the servers' service invocations. These only exist
   because `tempo.yml` enables the processors under `overrides`; the `metrics_generator.processor`
   block alone does nothing.
 - **Loki** promotes `service.name` to the `service_name` index label and keeps `trace_id` /

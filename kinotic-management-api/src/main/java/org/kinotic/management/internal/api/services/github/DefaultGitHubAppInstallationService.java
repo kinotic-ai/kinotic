@@ -7,7 +7,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.domain.api.services.SecretReferenceResolver;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.config.KinoticDomainProperties;
-import org.kinotic.domain.api.model.security.OidcProviderType;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.management.api.config.GithubProperties;
@@ -145,7 +145,24 @@ public class DefaultGitHubAppInstallationService
         return userAccessToken(code)
                 .compose(token -> apiClient.listUserInstallations(token)
                                            .compose(installations -> requireAccessible(installations, installationId))
-                                           .compose(match -> requireDelegationAuthority(token, match)));
+                                           .compose(match -> requireDelegationAuthority(token, match))
+                                           .compose(this::requireNotAppOwner));
+    }
+
+    // The App's owner keeps its own repositories out of every organization's reach
+    private Future<InstallationDetails> requireNotAppOwner(InstallationDetails match) {
+        return apiClient.getAppOwnerLogin().compose(owner -> {
+            Future<InstallationDetails> ret;
+            if (match.accountLogin().equalsIgnoreCase(owner)) {
+                log.warn("GitHub install refused: installation {} is on {}, the account that owns the App",
+                         match.id(), owner);
+                ret = Future.failedFuture(new AuthorizationException(
+                        "The GitHub account " + owner + " can't be linked to an organization."));
+            } else {
+                ret = Future.succeededFuture(match);
+            }
+            return ret;
+        });
     }
 
     // Read access to one repository of the account lists the installation to the user, which is not the

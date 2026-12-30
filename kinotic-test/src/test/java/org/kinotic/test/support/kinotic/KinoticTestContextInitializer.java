@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 /**
  * TestContextInitializer that starts the Kinotic Docker Compose stack
  * compose.kinotic-test.yml before Spring context initialization
- * and injects connection properties for Elasticsearch (syncs compose ports with real Spring properties).
+ * and injects connection properties for Elasticsearch and Loki (syncs compose ports with real Spring properties).
  */
 public class KinoticTestContextInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
@@ -38,6 +38,8 @@ public class KinoticTestContextInitializer implements ApplicationContextInitiali
             TestPropertyValues.of("kinotic.domain.elastic-connections[0].port=" + esPort)
                 .applyTo(applicationContext);
             TestPropertyValues.of("kinotic.domain.elastic-connections[0].scheme=http")
+                .applyTo(applicationContext);
+            TestPropertyValues.of("kinotic.managementApi.lokiUrl=" + KinoticTestComposeBoostrap.getLokiUrl())
                 .applyTo(applicationContext);
 
             log.info("KinoticTestContextInitializer: Kinotic stack ready, elasticsearch={}:{}", esHost, esPort);

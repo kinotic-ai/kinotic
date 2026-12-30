@@ -40,7 +40,10 @@ describe.skipIf(!azurite)('publish-ui entrypoint (against Azurite)', () => {
         const stale = await putBlob('admin.apps.kinotic.test/assets/old.js', '// stale', { 'x-ms-meta-commit': 'b'.repeat(40) })
         expect(stale.status).toBe(201)
         // the index a suspension kept, which only the suspension, resumption and a suspended publish replace
-        expect((await putBlob('admin.apps.kinotic.test/.kinotic/index.html', '<html>kept</html>', { 'x-ms-meta-commit': 'b'.repeat(40) })).status).toBe(201)
+        expect((await putBlob('admin.apps.kinotic.test/_kinotic/index.html', '<html>kept</html>', { 'x-ms-meta-commit': 'b'.repeat(40) })).status).toBe(201)
+        // a view built for a user of the application, which no commit published
+        const view = await putBlob('admin.apps.kinotic.test/_kinotic/views/user/view/1/view.js', '// view')
+        expect(view.status).toBe(201)
 
         const result = spawnSync('bun', [PUBLISH], {
             env: { ...process.env, KINOTIC_UI_UPLOAD_URLS: uploadUrls, KINOTIC_UI_COMMIT: sha, KINOTIC_WORKSPACE_DIR: workspaceDir },
@@ -72,7 +75,23 @@ describe.skipIf(!azurite)('publish-ui entrypoint (against Azurite)', () => {
         expect(index.headers.get('x-ms-meta-commit')).toBe(sha)
 
         expect((await readBlob('admin.apps.kinotic.test/assets/old.js')).status).toBe(404)
-        expect(await (await readBlob('admin.apps.kinotic.test/.kinotic/index.html')).text()).toBe('<html>kept</html>')
+        expect(await (await readBlob('admin.apps.kinotic.test/_kinotic/index.html')).text()).toBe('<html>kept</html>')
+        expect((await readBlob('admin.apps.kinotic.test/_kinotic/views/user/view/1/view.js')).status).toBe(200)
+    }, 60_000)
+
+    it('fails before uploading anything when a UI ships files in the folder a site keeps for Kinotic', async () => {
+        mkdirSync(join(workspaceDir, 'packages', 'ui', 'admin', 'dist', '_kinotic'), { recursive: true })
+        writeFileSync(join(workspaceDir, 'packages', 'ui', 'admin', 'dist', '_kinotic', 'file.js'), '// taken')
+
+        const result = spawnSync('bun', [PUBLISH], {
+            env: { ...process.env, KINOTIC_UI_UPLOAD_URLS: JSON.stringify({ admin: siteUrl('reserved.apps.kinotic.test') }),
+                   KINOTIC_UI_COMMIT: 'd'.repeat(40), KINOTIC_WORKSPACE_DIR: workspaceDir },
+            encoding: 'utf-8',
+        })
+
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain('_kinotic/')
+        expect((await readBlob('reserved.apps.kinotic.test/index.html')).status).toBe(404)
     }, 60_000)
 
     it('fails when a UI was not built', async () => {
@@ -119,7 +138,7 @@ describe.skipIf(!azurite)('publish-ui entrypoint (against Azurite)', () => {
         expect(await index.text()).toContain('This site is offline')
         expect(index.headers.get('x-ms-meta-suspended')).toBe('true')
         expect(index.headers.get('x-ms-meta-commit')).toBe(sha)
-        const kept = await readBlob(`${site}/.kinotic/index.html`)
+        const kept = await readBlob(`${site}/_kinotic/index.html`)
         expect(await kept.text()).toBe('<html>admin</html>')
         expect(kept.headers.get('x-ms-meta-commit')).toBe(sha)
     }, 60_000)
@@ -141,6 +160,6 @@ describe.skipIf(!azurite)('publish-ui entrypoint (against Azurite)', () => {
         const index = await readBlob(`${site}/index.html`)
         expect(index.headers.get('x-ms-meta-suspended')).toBe('true')
         expect(index.headers.get('x-ms-meta-commit')).toBe('f'.repeat(40))
-        expect(await (await readBlob(`${site}/.kinotic/index.html`)).text()).toBe('<html>admin v2</html>')
+        expect(await (await readBlob(`${site}/_kinotic/index.html`)).text()).toBe('<html>admin v2</html>')
     }, 60_000)
 })

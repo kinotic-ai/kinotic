@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {KinoticProjectConfig} from '@kinotic-ai/management-api'
+import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import {EntityCodeGenerationService} from '../../src/internal/EntityCodeGenerationService.js'
 import {ConsoleLogger} from '../../src/internal/Logger.js'
 

@@ -99,6 +99,19 @@ public class CrudServiceTemplate {
     }
 
     /**
+     * True when {@code throwable} or one of its causes is an Elasticsearch 404: an update or a get by id that
+     * named a document the index does not hold, or a request that named an index, data stream or template that
+     * does not exist.
+     */
+    public static boolean isMissingDocument(Throwable throwable) {
+        boolean ret = false;
+        for (Throwable cause = throwable; cause != null && !ret; cause = cause.getCause()) {
+            ret = cause instanceof ElasticsearchException esException && esException.status() == 404;
+        }
+        return ret;
+    }
+
+    /**
      * Appends a document to a data stream using Elasticsearch's {@code create} op-type. Data streams
      * are append-only — the {@code index} op and updates/deletes by id are rejected — and the document
      * id is auto-generated, so documents are retrieved by search rather than by id. The document must
@@ -441,16 +454,47 @@ public class CrudServiceTemplate {
     }
 
     /**
+     * Deletes every document the query matches, visible to search when the future completes. The future fails when
+     * the request left a document it matched: it timed out, could not delete one, or another writer changed one
+     * while it ran. The documents it could delete are deleted all the same.
+     *
+     * @param indexName       name of the index to delete from
+     * @param builderConsumer to customize the {@link DeleteByQueryRequest}: the query, at least
+     * @return a {@link Future} that completes once every matched document is deleted
+     */
+    public Future<Void> deleteByQuerySync(String indexName,
+                                          Consumer<DeleteByQueryRequest.Builder> builderConsumer) {
+        return deleteByQuery(indexName, builder -> {
+            // Proceed, so a document another writer changed is counted in the response rather than ending the
+            // request at the first one
+            builder.refresh(true).conflicts(Conflicts.Proceed);
+            builderConsumer.accept(builder);
+        }).compose(response -> {
+            long conflicts = response.versionConflicts() != null ? response.versionConflicts() : 0;
+            Future<Void> ret;
+            if (Boolean.TRUE.equals(response.timedOut()) || conflicts > 0 || !response.failures().isEmpty()) {
+                ret = Future.failedFuture(new IllegalStateException(
+                        "Delete by query on " + indexName + " left documents: timed out " + response.timedOut()
+                                + ", changed by another writer " + conflicts + ", failures " + response.failures()));
+            } else {
+                ret = Future.succeededFuture();
+            }
+            return ret;
+        });
+    }
+
+    /**
      * Runs a Painless script against every document the query matches, with the changes visible to search when
      * the future completes. A document another writer changes while the request runs is skipped rather than
      * failing the request. Also allows for customization of the {@link UpdateByQueryRequest}.
      *
      * @param indexName       name of the index to update
      * @param builderConsumer to customize the {@link UpdateByQueryRequest}: the query and the script, at least
-     * @return a {@link Future} that will complete with the number of documents the script changed
+     * @return a {@link Future} that will complete with the {@link UpdateByQueryResponse}, which counts the documents
+     *         the script changed and the ones skipped because another writer changed them
      */
-    public Future<Long> updateByQuery(String indexName,
-                                      Consumer<UpdateByQueryRequest.Builder> builderConsumer) {
+    public Future<UpdateByQueryResponse> updateByQuery(String indexName,
+                                                       Consumer<UpdateByQueryRequest.Builder> builderConsumer) {
         return KinoticUtil.toFuture(esAsyncClient.updateByQuery(builder -> {
             builder.index(indexName)
                    .refresh(true)
@@ -459,37 +503,39 @@ public class CrudServiceTemplate {
                 builderConsumer.accept(builder);
             }
             return builder;
-        })).map(UpdateByQueryResponse::updated);
+        }));
     }
 
     /**
-     * Deletes a data stream
+     * Deletes a data stream. Completes once the data stream is gone, whether or not it existed.
      */
     public Future<Void> deleteDataStream(String dataStreamName) {
-        return KinoticUtil.toFuture(esAsyncClient.indices()
-                                                 .deleteDataStream(builder -> builder.name(dataStreamName))
-                                                 .thenApply(response -> null));
+        return removed(esAsyncClient.indices().deleteDataStream(builder -> builder.name(dataStreamName)));
     }
 
     /**
      * Deletes an index.
      *
      * @param indexName name of the index to delete
-     * @return a {@link Future} that will complete when the index has been deleted
+     * @return a {@link Future} that will complete once the index is gone, whether or not it existed
      */
     public Future<Void> deleteIndex(String indexName) {
-        return KinoticUtil.toFuture(esAsyncClient.indices()
-                                                 .delete(builder -> builder.index(indexName))
-                                                 .thenApply(response -> null));
+        return removed(esAsyncClient.indices().delete(builder -> builder.index(indexName)));
     }
 
     /**
-     * Deletes an index template
+     * Deletes an index template. Completes once the template is gone, whether or not it existed.
      */
     public Future<Void> deleteIndexTemplate(String templateName) {
-        return KinoticUtil.toFuture(esAsyncClient.indices()
-                                                 .deleteIndexTemplate(builder -> builder.name(templateName))
-                                                 .thenApply(response -> null));
+        return removed(esAsyncClient.indices().deleteIndexTemplate(builder -> builder.name(templateName)));
+    }
+
+    // Elasticsearch answers 404 for an index, data stream or template that does not exist, which is the state the
+    // removal asks for, so a removal repeated after a failure that followed it completes
+    private static Future<Void> removed(CompletableFuture<?> removal) {
+        return KinoticUtil.toFuture(removal)
+                          .<Void>mapEmpty()
+                          .recover(error -> isMissingDocument(error) ? Future.succeededFuture() : Future.failedFuture(error));
     }
 
     /** Matches documents where {@code field} is present (the inverse of {@link #missingFilter}). */

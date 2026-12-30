@@ -89,7 +89,8 @@ const HANDOFF_STORAGE_KEY = 'kinotic.license.handoff'
 
 const FEATURE_NAMES: Record<EnterpriseFeature, string> = {
   [EnterpriseFeature.AZURE_KEY_VAULT]: 'Azure Key Vault',
-  [EnterpriseFeature.ENTERPRISE_IDENTITY_PROVIDERS]: 'Enterprise identity providers'
+  [EnterpriseFeature.ENTERPRISE_IDENTITY_PROVIDERS]: 'Enterprise identity providers',
+  [EnterpriseFeature.USER_SPECIFIC_EXPERIENCE]: 'User Specific Experience'
 }
 
 const STATUS_TAGS: Record<LicenseStatus, { label: string, severity: 'success' | 'warn' | 'danger' }> = {

@@ -1,5 +1,6 @@
 package org.kinotic.idl.internal.support;
 
+import org.jspecify.annotations.Nullable;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.idl.api.annotations.McpToolInfo;
 
@@ -13,10 +14,14 @@ public interface TestSweptService {
 
     /**
      * Finds the test object with the given {@code name}.
+     *
+     * @param name the name of a {@link TestObject},
+     *             matched exactly
+     * @return the object
      */
     CompletableFuture<TestObject> findByName(String name);
 
-    CompletableFuture<Long> countByName(String name);
+    CompletableFuture<Long> countByName(@Nullable String name);
 
     @McpTool(description = "Counts every test object", title = "Count Objects")
     CompletableFuture<Long> countAll();

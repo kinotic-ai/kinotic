@@ -8,16 +8,26 @@ import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.TenantManagement;
-import org.kinotic.domain.api.model.security.PasswordConfiguration;
+import org.kinotic.domain.api.model.license.EnterpriseFeature;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.model.security.ApplicationLoginProvider;
+import org.kinotic.domain.api.model.security.ApplicationOidcConfiguration;
+import org.kinotic.domain.api.model.security.PasswordConfiguration;
 import org.kinotic.domain.api.model.security.LoginScope;
+import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.idl.api.annotations.McpTool;
+import org.kinotic.management.api.config.BetaLimitsProperties;
+import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
-import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
+import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.springframework.stereotype.Component;
 
@@ -30,22 +40,41 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     // every site label, <app>--<ui>, must leave room for at least this long a UI name
     private static final int MIN_UI_NAME_LENGTH = 1;
 
-    private final ProjectService projectService;
+    private static final String DELETE_DESCRIPTION = "Deletes the application and everything kept for it: its projects,"
+            + " with their deployments, entity definitions and all the data stored under them; its users, machines"
+            + " and delegates; the views, conversations and preferences the User Specific Experience kept for its"
+            + " users; its invitations, sign-in providers and tenants; its service directory entries; the records"
+            + " and logs of the workloads that ran for it; and its earlier job runs. The projects' repositories on GitHub are kept, and those Kinotic hosts are deleted."
+            + " Runs as a job listed among the organization's job runs and completes when the job does. The data"
+            + " cannot be recovered.";
+
+    private final ApplicationRepository applicationRepository;
     private final ApplicationSignUpService applicationSignUpService;
-    private final UiDeploymentRepository uiDeploymentRepository;
+    private final OidcConfigurationService oidcConfigurationService;
     private final PasswordConfigurationService passwordConfigurationService;
+    private final UiDeploymentRepository uiDeploymentRepository;
+    private final DeleteJobRunner deleteJobRunner;
+    private final EntitlementService entitlementService;
+    private final BetaLimitsProperties betaLimits;
 
     public DefaultApplicationService(ApplicationRepository repository,
-                                     ProjectService projectService,
                                      ApplicationSignUpService applicationSignUpService,
-                                     UiDeploymentRepository uiDeploymentRepository,
+                                     OidcConfigurationService oidcConfigurationService,
                                      PasswordConfigurationService passwordConfigurationService,
+                                     UiDeploymentRepository uiDeploymentRepository,
+                                     DeleteJobRunner deleteJobRunner,
+                                     EntitlementService entitlementService,
+                                     KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
         super(repository, securityContext);
-        this.projectService = projectService;
+        this.applicationRepository = repository;
         this.applicationSignUpService = applicationSignUpService;
-        this.uiDeploymentRepository = uiDeploymentRepository;
+        this.oidcConfigurationService = oidcConfigurationService;
         this.passwordConfigurationService = passwordConfigurationService;
+        this.uiDeploymentRepository = uiDeploymentRepository;
+        this.deleteJobRunner = deleteJobRunner;
+        this.entitlementService = entitlementService;
+        this.betaLimits = properties.getManagementApi().getBetaLimits();
     }
 
     @Override
@@ -94,16 +123,32 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                 : Future.failedFuture(ex));
     }
 
+    // The description CrudService gives its delete says nothing of what goes with an application
+    @McpTool(description = DELETE_DESCRIPTION)
     @Override
-    protected Future<Void> beforeDelete(String id) {
-        return projectService.countForApplication(id).compose(count -> {
-            if(count > 0){
-                throw new IllegalStateException("Cannot delete an application with projects in it.");
-            }
-            // an application created again under the same id starts with no password sign-in
-            String organizationId = requireOrganizationId();
-            return passwordConfigurationService.deleteById(PasswordConfiguration.idOf(organizationId, id, null), organizationId);
-        });
+    public Future<Void> deleteById(String id) {
+        return runDeleteJob(id);
+    }
+
+    @McpTool(description = DELETE_DESCRIPTION)
+    @Override
+    public Future<Void> deleteByIdSync(String id) {
+        return runDeleteJob(id);
+    }
+
+    @Override
+    public Future<JobRun> startDelete(String id) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return findById(id).compose(application -> application == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.startApplicationDelete(application, participant));
+    }
+
+    private Future<Void> runDeleteJob(String id) {
+        OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
+        return findById(id).compose(application -> application == null
+                ? Future.succeededFuture()
+                : deleteJobRunner.deleteApplication(application, participant));
     }
 
     @Override
@@ -126,15 +171,50 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                 + " %d characters so a tenant's name fits in front; shorten the application name",
                         entity.getId(), HostLabelUtil.MAX_SITE_LABEL_LENGTH);
         entity.setUpdated(new Date());
+        // the mark is the delete job's alone, which a save neither sets nor, storing an application without it, clears
+        entity.setDeleting(false);
+        return findById(entity.getId()).compose(stored -> {
+            Validate.validState(stored == null || !stored.isDeleting(), "Application %s is being deleted", entity.getId());
+            entity.setCreated(stored != null ? stored.getCreated() : entity.getUpdated());
+            requireUseEntitlement(entity, stored);
+            return requireRoomForApplication(stored).compose(v -> resolvePrimaryUiUrl(entity, stored, applicationKey));
+        });
+    }
+
+    // Only turning it on needs the license, so an application that already has it on can still be edited once the license lapses
+    private void requireUseEntitlement(Application entity, Application stored) {
+        boolean turningOn = entity.isUseEnabled() && (stored == null || !stored.isUseEnabled());
+        Validate.validState(!turningOn || entitlementService.allows(EnterpriseFeature.USER_SPECIFIC_EXPERIENCE),
+                            "Turning on the User Specific Experience needs a Kinotic Enterprise License that turns on %s",
+                            EnterpriseFeature.USER_SPECIFIC_EXPERIENCE);
+    }
+
+    // Only a new application counts against the cap, so a stored one can always be updated
+    private Future<Void> requireRoomForApplication(Application stored) {
+        Integer max = betaLimits.getMaxApplicationsPerOrganization();
+        Future<Void> ret;
+        if (max == null || stored != null) {
+            ret = Future.succeededFuture();
+        } else {
+            // an application being deleted is not counted
+            ret = applicationRepository.countNotDeleting(requireOrganizationId()).compose(count -> count >= max
+                    ? Future.failedFuture(new BetaLimitException(
+                            "Your organization already has " + count + " applications, the most it can have."
+                                    + " Build in one of its existing applications instead, or delete one it no longer needs."))
+                    : Future.<Void>succeededFuture());
+        }
+        return ret;
+    }
+
+    private Future<Void> resolvePrimaryUiUrl(Application entity, Application stored, ApplicationKey applicationKey) {
         Future<String> primaryUiUrl;
         if (entity.getPrimaryUiId() == null) {
             primaryUiUrl = Future.succeededFuture();
-        } else {
+        } else if (stored != null && entity.getPrimaryUiId().equals(stored.getPrimaryUiId())) {
             // resolved only when it changes, so removing the primary UI's deployment never fails the application's other edits
-            primaryUiUrl = findById(entity.getId())
-                    .compose(stored -> stored != null && entity.getPrimaryUiId().equals(stored.getPrimaryUiId())
-                            ? Future.succeededFuture(stored.getPrimaryUiUrl())
-                            : publishedUiUrl(applicationKey, entity.getPrimaryUiId()));
+            primaryUiUrl = Future.succeededFuture(stored.getPrimaryUiUrl());
+        } else {
+            primaryUiUrl = publishedUiUrl(applicationKey, entity.getPrimaryUiId());
         }
         return primaryUiUrl.compose(url -> {
             entity.setPrimaryUiUrl(url);
@@ -159,6 +239,20 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
             Validate.isTrue(application != null, "The organization has no application %s", applicationId);
             return applicationSignUpService.findLoginProviders(new LoginScope(application, null));
         });
+    }
+
+    @Override
+    public Future<PasswordConfiguration> savePasswordLogin(String applicationId, boolean signUp) {
+        Validate.notBlank(applicationId, "applicationId cannot be blank");
+        return passwordConfigurationService.save(new PasswordConfiguration().setOrganizationId(requireOrganizationId())
+                                                                            .setApplicationId(applicationId)
+                                                                            .setEnabled(true)
+                                                                            .setCreateUserOnSignIn(signUp));
+    }
+
+    @Override
+    public Future<ApplicationOidcConfiguration> createManagedLoginProviderIfNotExist(String applicationId, OidcProviderType provider, boolean signUp) {
+        return oidcConfigurationService.createManagedIfNotExist(applicationId, provider, signUp);
     }
 
 }

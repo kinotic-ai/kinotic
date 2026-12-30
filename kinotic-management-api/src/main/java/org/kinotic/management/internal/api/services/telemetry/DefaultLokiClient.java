@@ -64,11 +64,11 @@ public class DefaultLokiClient extends AbstractTenantScopedClient implements Lok
     }
 
     @Override
-    public Future<Buffer> queryRange(String tenant, String query, long start, long end, int limit) {
+    public Future<Buffer> queryRange(String tenant, String query, Instant start, Instant end, int limit) {
         return get(lokiUrl + QUERY_RANGE_PATH,
                    Map.of("query", query,
-                          "start", Long.toString(msToNs(start)),
-                          "end", Long.toString(msToNs(end)),
+                          "start", Long.toString(epochNanos(start)),
+                          "end", Long.toString(epochNanos(end)),
                           "limit", Integer.toString(limit)),
                    tenant,
                    "Loki query_range");
@@ -133,5 +133,9 @@ public class DefaultLokiClient extends AbstractTenantScopedClient implements Lok
 
     private static long msToNs(long epochMs) {
         return epochMs * 1_000_000L;
+    }
+
+    private static long epochNanos(Instant instant) {
+        return instant.getEpochSecond() * 1_000_000_000L + instant.getNano();
     }
 }

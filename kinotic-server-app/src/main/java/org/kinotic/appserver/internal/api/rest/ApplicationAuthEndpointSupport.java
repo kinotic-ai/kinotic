@@ -25,8 +25,8 @@ import org.kinotic.domain.api.model.security.LoginScope;
 import org.kinotic.domain.api.model.security.OwnedOidcConfiguration;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
 import org.kinotic.domain.api.rest.support.AuthEndpointSupport;
-import org.kinotic.domain.api.rest.support.OidcCallbackException;
-import org.kinotic.domain.api.rest.support.OidcErrorCodes;
+import org.kinotic.common.api.oidc.OidcCallbackException;
+import org.kinotic.common.api.oidc.OidcErrorCodes;
 import org.kinotic.domain.api.rest.support.OidcFlowOrchestrator;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
 import org.kinotic.domain.api.services.security.KinoticJwtIssuer;
@@ -205,7 +205,8 @@ public class ApplicationAuthEndpointSupport extends AuthEndpointSupport {
      * The scope of a sign-in to the application's tenant {@code tenantId}, or to the application itself when it is
      * {@code null}, for a flow returning to the scope its start checked the page of.
      *
-     * @return the scope; fails the request with {@code 404} when the application does not exist or has no such tenant
+     * @return the scope; fails the request with {@code 404} when the application does not exist, is being deleted,
+     *         or has no such tenant
      */
     public Future<LoginScope> loginScope(ApplicationKey applicationKey, String tenantId) {
         Future<Application> application = applicationRepository.findById(applicationKey.applicationId(), applicationKey.organizationId());
@@ -213,7 +214,7 @@ public class ApplicationAuthEndpointSupport extends AuthEndpointSupport {
                 ? tenantRepository.findById(applicationKey.applicationId(), tenantId, applicationKey.organizationId())
                 : Future.succeededFuture();
         return Future.all(application, tenant).map(v -> {
-            if (application.result() == null) {
+            if (application.result() == null || application.result().isDeleting()) {
                 throw new HttpException(404, "There is no application " + HostLabelUtil.label(applicationKey));
             }
             if (tenantId != null && tenant.result() == null) {

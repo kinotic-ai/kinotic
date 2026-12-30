@@ -1,7 +1,7 @@
 import { markRaw } from 'vue'
 import { AppWindow, Cpu, GitBranch, KeyRound, PackageSearch, Rocket } from '@lucide/vue'
 import { Kinotic } from '@kinotic-ai/core'
-import type { Project } from '@kinotic-ai/management-api'
+import { RepoHostType, type Project } from '@kinotic-ai/management-api'
 import { createDebug, type DeleteImpactRow } from '@kinotic-ai/frontend-common'
 import type { ProjectTeardown } from '@/util/ProjectTeardown'
 
@@ -43,7 +43,13 @@ export function teardownRows(teardowns: ProjectTeardown[]): { removes: DeleteImp
     // machine names already lead with their project's name
     const machines = teardowns.flatMap(teardown => teardown.machines)
     const inventories = teardowns.filter(teardown => teardown.hasDependencies)
-    const repositories = teardowns.map(teardown => teardown.project.repoFullName).filter(Boolean)
+    // A repository on GitHub is the organization's own and stays; one Kinotic hosts goes with its project
+    const repositoriesOn = (hosted: boolean) => teardowns
+        .filter(teardown => (teardown.project.repoHost === RepoHostType.GITEA) === hosted)
+        .map(teardown => teardown.project.repoFullName)
+        .filter(Boolean)
+    const hostedRepositories = repositoriesOn(true)
+    const repositories = repositoriesOn(false)
 
     const removes: DeleteImpactRow[] = []
     if (deployed.length > 0) {
@@ -67,6 +73,13 @@ export function teardownRows(teardowns: ProjectTeardown[]): { removes: DeleteImp
         removes.push({
             icon: markRaw(PackageSearch),
             label: several ? `${count(inventories.length, 'dependency inventory', 'dependency inventories')} (SBOM)` : 'Its dependency inventory (SBOM)'
+        })
+    }
+    if (hostedRepositories.length > 0) {
+        removes.push({
+            icon: markRaw(GitBranch),
+            label: several ? 'The repositories Kinotic hosts for them' : 'Its repository, which Kinotic hosts',
+            items: hostedRepositories
         })
     }
 

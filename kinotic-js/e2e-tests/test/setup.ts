@@ -60,7 +60,9 @@ export function createGlobalSetup(serverNames: KinoticServerName[]): GlobalSetup
 
                 const resolvedPath = path.resolve('../../deployment/docker-compose/')
                 const files = ['compose.kinotic-e2e-test.yml']
+                // The services started as dependencies are ready once their ports listen, not when a healthcheck passes
                 let compose = new DockerComposeEnvironment(resolvedPath, files)
+                    .withDefaultWaitStrategy(Wait.forListeningPorts())
                     .withWaitStrategy('kinotic-elasticsearch', Wait.forHttp('/_cluster/health', 9200))
                     .withEnvironmentFile(path.resolve('../../', 'gradle.properties'))
                 for(const serverName of serverNames){

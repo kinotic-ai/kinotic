@@ -99,3 +99,6 @@ kinotic-js/e2e-tests/test/repository/generated/
 
 .env.local
 
+
+# npm release tarballs, packed by pack:release for the npm-publish workflow
+.npm-release/

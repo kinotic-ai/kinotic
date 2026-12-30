@@ -18,6 +18,9 @@ eck-elasticsearch:
       count: 1
       config:
         node.roles: ["master"]
+        # a write to an index that does not exist fails rather than creating it with mappings guessed from the
+        # document: every index is created by a migration or by publishing an entity definition
+        action.auto_create_index: false
         node.store.allow_mmap: false
 
       podTemplate:
@@ -56,6 +59,9 @@ eck-elasticsearch:
       count: 3
       config:
         node.roles: ["data", "ingest", "transform"]
+        # a write to an index that does not exist fails rather than creating it with mappings guessed from the
+        # document: every index is created by a migration or by publishing an entity definition
+        action.auto_create_index: false
         node.store.allow_mmap: false
 
       podTemplate:

@@ -19,7 +19,7 @@ import {
     UnionC3Type,
     VoidC3Type
 } from '@kinotic-ai/idl'
-import {KinoticProjectConfig} from '@kinotic-ai/management-api'
+import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import {ConsoleLogger} from '../../src/internal/Logger.js'
 import {SERVICE_DEFINITIONS_MODULE, ServiceDefinitionGenerationService} from '../../src/internal/ServiceDefinitionGenerationService.js'
 

@@ -8,7 +8,7 @@ Status and next steps for the Azure deployment. Items are ordered by priority wi
 - [x] Elasticsearch via ECK (1 master + 3 data in beta, 3 master + 3 data in production)
 - [x] Kinotic server (2 replicas beta / 3 production, TLS, STOMP only on LB port 443)
 - [x] TLS via cert-manager + Let's Encrypt (DNS-01 via Cloudflare DNS, auto-renewal, Reloader)
-- [x] Cloudflare DNS: the platform zone kinotic.ai with unproxied records for api (management server) and system-api (system server), and the customer zone kinotic.io with proxied records for apps-api and *.apps-api (app server) and for each organization's sites
+- [x] Cloudflare DNS: the platform zone kinotic.ai with proxied records for the apex (the website Worker) and www (redirected to the apex), unproxied records for api (management server) and system-api (system server), and the customer zone kinotic.io with proxied records for apps-api and *.apps-api (app server) and for each organization's sites
 - [x] Portal and system console served by the Cloudflare sites Worker from the sites storage account (portal.kinotic.ai, console.kinotic.ai)
 - [x] Consistent namespace layout (elastic-system, elastic, kinotic, observability)
 - [x] Remote terraform state backend — `bootstrap-state.sh` + Azure Storage

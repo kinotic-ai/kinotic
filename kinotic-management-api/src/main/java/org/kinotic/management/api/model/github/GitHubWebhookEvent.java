@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import org.kinotic.management.api.model.RepoHostType;
 
 /**
  * Pre-parsed webhook delivery the gateway hands to {@code GitHubWebhookProcessor}
@@ -33,4 +34,11 @@ public class GitHubWebhookEvent {
 
     /** Full webhook JSON payload. */
     private JsonObject payload;
+
+    /**
+     * The host that sent the delivery: {@link RepoHostType#GITEA} for the push webhooks of the repositories on the
+     * system's Gitea server, {@link RepoHostType#GITHUB} for the GitHub App's. Only projects whose repository is on
+     * this host are matched by {@code repoFullName}.
+     */
+    private RepoHostType repoHost;
 }

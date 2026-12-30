@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.service.SuppliesGatewayRoutes;
 import org.kinotic.management.api.config.GithubProperties;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.github.GitHubWebhookEvent;
 import org.kinotic.management.api.services.github.GitHubWebhookProcessor;
 import org.springframework.stereotype.Component;
@@ -25,10 +26,9 @@ import java.util.HexFormat;
  * {@code POST /api/github/webhook}: HMAC-verifies the delivery, parses the JSON, and
  * hands a {@link GitHubWebhookEvent} to {@link GitHubWebhookProcessor}.
  * <p>
- * The {@link BodyHandler} is route-scoped (not global) with a 25 MiB cap matching
- * GitHub's documented webhook ceiling; oversized payloads are rejected with 413
- * before HMAC ever runs. HMAC verification is computed against the raw bytes
- * <strong>before</strong> any JSON decode — whitespace differences would invalidate
+ * A delivery whose URL lacks the {@code key} query parameter, {@link GitHubWebhookProcessor#webhookUrlKey(String)},
+ * is rejected with 401 before its body is read, and a body over 10 MiB with 413. HMAC verification is computed
+ * against the raw bytes <strong>before</strong> any JSON decode — whitespace differences would invalidate
  * the signature. Compare is constant-time so the expected digest doesn't leak
  * through timing.
  * <p>
@@ -43,20 +43,41 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
     private static final String HEADER_EVENT = "X-GitHub-Event";
     private static final String HEADER_DELIVERY = "X-GitHub-Delivery";
     private static final String HEADER_SIGNATURE = "X-Hub-Signature-256";
+    // Gitea sends GitHub's headers too, and this one beside them; the delivery is verified with Gitea's own secret,
+    // so the header can't relabel a GitHub delivery
+    private static final String HEADER_GITEA_EVENT = "X-Gitea-Event";
     private static final String SIGNATURE_PREFIX = "sha256=";
     private static final String HMAC_ALGO = "HmacSHA256";
 
-    /** GitHub's documented webhook ceiling — anything larger is rejected with 413. */
-    private static final long WEBHOOK_BODY_LIMIT_BYTES = 25L * 1024 * 1024;
+    private static final long WEBHOOK_BODY_LIMIT_BYTES = 10L * 1024 * 1024;
 
     private final Vertx vertx;
     private final GithubProperties githubProperties;
     private final GitHubWebhookProcessor webhookProcessor;
 
     public void mountRoutes(Router router) {
+        // Both run ahead of the gateway's /api/* BodyHandler, whose 16 KiB limit would reject most deliveries with 413.
+        // The key check is a route of its own because Vert.x refuses a BodyHandler after a user handler on one route.
         router.post(GitHubWebhookProcessor.WEBHOOK_PATH)
+              .order(-2)
+              .handler(this::requireUrlKey);
+        router.post(GitHubWebhookProcessor.WEBHOOK_PATH)
+              .order(-1)
               .handler(BodyHandler.create().setBodyLimit(WEBHOOK_BODY_LIMIT_BYTES))
               .handler(this::handleWebhook);
+    }
+
+    // The body is read only for a sender that knows the key, so no one else can make the server buffer one
+    private void requireUrlKey(RoutingContext ctx) {
+        String key = ctx.request().getParam(GitHubWebhookProcessor.WEBHOOK_KEY_PARAM);
+        String webhookSecret = githubProperties.getWebhookSecret();
+        if (key != null && webhookSecret != null
+                && MessageDigest.isEqual(GitHubWebhookProcessor.webhookUrlKey(webhookSecret).getBytes(StandardCharsets.US_ASCII),
+                                         key.getBytes(StandardCharsets.US_ASCII))) {
+            ctx.next();
+        } else {
+            ctx.response().setStatusCode(401).end();
+        }
     }
 
     private void handleWebhook(RoutingContext ctx) {
@@ -74,10 +95,18 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
             return;
         }
 
-        // HMAC verification runs in executeBlocking so a 25 MiB payload doesn't pin
+        // HMAC verification runs in executeBlocking so a 10 MiB payload doesn't pin
         // the event loop. ordered=false lets concurrent webhooks run in parallel.
         byte[] bodyBytes = body.getBytes();
-        String secret = githubProperties.getWebhookSecret();
+        RepoHostType repoHost = ctx.request().getHeader(HEADER_GITEA_EVENT) != null ? RepoHostType.GITEA : RepoHostType.GITHUB;
+        String webhookSecret = githubProperties.getWebhookSecret();
+        String secret;
+        // A missing secret stays null, which verifySignature rejects
+        if (repoHost == RepoHostType.GITEA && webhookSecret != null) {
+            secret = GitHubWebhookProcessor.giteaWebhookSecret(webhookSecret);
+        } else {
+            secret = webhookSecret;
+        }
         Future<Boolean> verify = vertx.executeBlocking(
                 () -> verifySignature(bodyBytes, secret, signature),
                 false);
@@ -96,7 +125,7 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
                 return;
             }
 
-            GitHubWebhookEvent event = buildEvent(eventType, deliveryId, payload);
+            GitHubWebhookEvent event = buildEvent(eventType, deliveryId, repoHost, payload);
             // Ack first; processing is best-effort. GitHub's redelivery logic is based on
             // the HTTP response, not the downstream outcome.
             ctx.response().setStatusCode(204).end();
@@ -134,6 +163,7 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
 
     private GitHubWebhookEvent buildEvent(String eventType,
                                           String deliveryId,
+                                          RepoHostType repoHost,
                                           JsonObject payload) {
         JsonObject install = payload.getJsonObject("installation");
         Long installationId = install != null ? install.getLong("id") : null;
@@ -144,6 +174,7 @@ public class GitHubWebhookHandler implements SuppliesGatewayRoutes {
                 .setDeliveryId(deliveryId)
                 .setInstallationId(installationId)
                 .setRepoFullName(repoFullName)
+                .setRepoHost(repoHost)
                 .setPayload(payload);
     }
 }

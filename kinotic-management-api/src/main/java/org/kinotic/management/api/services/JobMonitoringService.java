@@ -11,6 +11,7 @@ import org.kinotic.grind.api.model.JobRunFilter;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.model.events.JobRunEvent;
 import org.kinotic.grind.api.model.events.TaskCompletedEvent;
+import org.kinotic.idl.api.annotations.McpTool;
 import reactor.core.publisher.Flux;
 
 /**
@@ -38,11 +39,12 @@ public interface JobMonitoringService {
      * Finds the job runs the participant may view that the filter matches. An organization or
      * application participant's runs are always narrowed to its own organization or application.
      *
-     * @param filter   which runs to return; a field left null matches every run
+     * @param filter   which runs to return; a field left out matches every run
      * @param pageable the page of runs to return
      * @return a future that will complete with the page of runs, or fail if the filter names an
      *         organization or application other than the participant's own
      */
+    @McpTool
     @ScopeOptional
     Future<Page<JobRun>> findJobRuns(JobRunFilter filter, Pageable pageable);
 
@@ -53,6 +55,8 @@ public interface JobMonitoringService {
      * @return a future that will complete with the run, or fail if the run does not exist
      *         or belongs to another organization
      */
+    // the name reads "run" as a verb, which would serve this read as a mutation
+    @McpTool(readOnlyHint = true)
     @ScopeOptional
     Future<JobRun> findJobRun(String jobRunId);
 
@@ -66,6 +70,7 @@ public interface JobMonitoringService {
      * @return a future that will complete with the page of records, or fail if the run does
      *         not exist or belongs to another organization
      */
+    @McpTool
     @ScopeOptional
     Future<Page<TaskRecord>> findTasks(String jobRunId, Pageable pageable);
 

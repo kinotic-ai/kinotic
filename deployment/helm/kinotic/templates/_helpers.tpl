@@ -42,8 +42,10 @@ The files a server's system-secrets volume holds, as a YAML list of the Key Vaul
 comes from and the file name it is mounted as: the server's own JWT key set, and
 the properties Spring imports from the directory as a config tree, each file named after the
 property it sets. The GitHub App's secrets go only to a server with githubApp set, the Turnstile
-site's secret only to one with turnstile set, and the Stripe secrets only to one with stripeBilling
-set while billing is enabled.
+site's secret only to one with turnstile set, the Meta Conversions API access token only to one with
+metaConversions set, the HubSpot access token only to one with hubSpot set, the Meta ads access token
+only to one with metaAds set, and the Stripe secrets only to one with stripeBilling set while billing is
+enabled.
 Takes (dict "name" <server key> "server" <server values> "root" $).
 */}}
 {{- define "kinotic.systemSecretFiles" -}}
@@ -65,6 +67,18 @@ Takes (dict "name" <server key> "server" <server values> "root" $).
 {{- if .server.turnstile }}
 - object: {{ $objects.turnstileSecretKey }}
   path: kinotic.managementServer.turnstile.secretKey
+{{- end }}
+{{- if .server.metaConversions }}
+- object: {{ $objects.metaConversionsAccessToken }}
+  path: kinotic.managementServer.metaConversions.accessToken
+{{- end }}
+{{- if .server.hubSpot }}
+- object: {{ $objects.hubSpotAccessToken }}
+  path: kinotic.systemApi.hubSpot.accessToken
+{{- end }}
+{{- if .server.metaAds }}
+- object: {{ $objects.metaAdsAccessToken }}
+  path: kinotic.systemApi.metaAds.accessToken
 {{- end }}
 {{- if and .server.stripeBilling .root.Values.kinotic.managementApi.billing.enabled }}
 - object: {{ $objects.stripeSecretKey }}
@@ -96,13 +110,27 @@ KINOTIC_APIGATEWAY_STOMPPORT: "{{ $server.gatewayPort }}"
 # ── Public URLs + email ───────────────────────────────────
 KINOTIC_DOMAIN_APPAPIBASEURL: "{{ $root.Values.kinotic.domain.appApiBaseUrl }}"
 KINOTIC_DOMAIN_PORTALBASEURL: "{{ $root.Values.kinotic.domain.portalBaseUrl }}"
+{{- with $root.Values.kinotic.domain.use.memberDailyMessageLimit }}
+KINOTIC_DOMAIN_USE_MEMBERDAILYMESSAGELIMIT: "{{ . }}"
+{{- end }}
+{{- with $root.Values.kinotic.domain.use.applicationDailyMessageLimit }}
+KINOTIC_DOMAIN_USE_APPLICATIONDAILYMESSAGELIMIT: "{{ . }}"
+{{- end }}
+{{- range $name, $value := $root.Values.kinotic.domain.use.build }}
+{{- if not (kindIs "invalid" $value) }}
+KINOTIC_DOMAIN_USE_BUILD_{{ upper $name }}: "{{ $value }}"
+{{- end }}
+{{- end }}
 {{- with $server.managementServer }}
 {{- with .turnstile }}
 KINOTIC_MANAGEMENTSERVER_TURNSTILE_SITEKEY: "{{ .siteKey }}"
 {{- end }}
+{{- with .metaConversions }}
+KINOTIC_MANAGEMENTSERVER_METACONVERSIONS_DATASETID: "{{ .datasetId }}"
+{{- end }}
 {{- end }}
 {{- with $server.systemServer }}
-KINOTIC_SYSTEMSERVER_APIBASEURL: "{{ .apiBaseUrl }}"
+KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL: "{{ .apiBaseUrl }}"
 KINOTIC_SYSTEMSERVER_CONSOLEBASEURL: "{{ .consoleBaseUrl }}"
 {{- end }}
 KINOTIC_DOMAIN_EMAIL_ENABLED: "{{ $root.Values.kinotic.domain.email.enabled }}"

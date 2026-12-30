@@ -50,7 +50,7 @@ describe.skipIf(!azurite)('suspend-ui and resume-ui entrypoints (against Azurite
         expect(index.headers.get('content-type')).toContain('text/html')
         expect(index.headers.get('x-ms-meta-commit')).toBe(COMMIT)
         expect(index.headers.get('x-ms-meta-suspended')).toBeNull()
-        expect((await readBlob(`${site}/.kinotic/index.html`)).status).toBe(404)
+        expect((await readBlob(`${site}/_kinotic/index.html`)).status).toBe(404)
     }, 60_000)
 
     it('keeps the published index when a suspended site is suspended again', async () => {
@@ -104,26 +104,26 @@ describe.skipIf(!azurite)('suspend-ui and resume-ui entrypoints (against Azurite
 
         expect(await suspension.exited).toBe(0)
         expect(await (await readBlob(`${site}/index.html`)).text()).toContain('This site is offline')
-        expect(await (await readBlob(`${site}/.kinotic/index.html`)).text()).toBe('<html>published</html>')
+        expect(await (await readBlob(`${site}/_kinotic/index.html`)).text()).toBe('<html>published</html>')
     }, 60_000)
 
     it('leaves a kept index another workload holds as it is until that workload is done', async () => {
         const site = `kept-leased-${crypto.randomUUID()}.apps.kinotic.test`
         await publish(site)
-        expect((await putBlob(`${site}/.kinotic/index.html`, '<html>kept by another</html>')).status).toBe(201)
+        expect((await putBlob(`${site}/_kinotic/index.html`, '<html>kept by another</html>')).status).toBe(201)
         const [directory, query] = siteUrl(site).split('?')
-        const leaseUrl = `${directory}/.kinotic/index.html?${query}&comp=lease`
+        const leaseUrl = `${directory}/_kinotic/index.html?${query}&comp=lease`
         const held = await fetch(leaseUrl, { method: 'PUT', headers: { 'x-ms-lease-action': 'acquire', 'x-ms-lease-duration': '60' } })
         expect(held.status).toBe(201)
 
         const suspension = Bun.spawn(['bun', SUSPEND], { env: { ...process.env, KINOTIC_UI_INDEX_URL: siteUrl(site, 'rcwdl') }, stderr: 'pipe' })
         await Bun.sleep(3_000)
-        expect(await (await readBlob(`${site}/.kinotic/index.html`)).text()).toBe('<html>kept by another</html>')
+        expect(await (await readBlob(`${site}/_kinotic/index.html`)).text()).toBe('<html>kept by another</html>')
         expect(await (await readBlob(`${site}/index.html`)).text()).toBe('<html>published</html>')
         await fetch(leaseUrl, { method: 'PUT', headers: { 'x-ms-lease-action': 'release', 'x-ms-lease-id': held.headers.get('x-ms-lease-id')! } })
 
         expect(await suspension.exited).toBe(0)
-        expect(await (await readBlob(`${site}/.kinotic/index.html`)).text()).toBe('<html>published</html>')
+        expect(await (await readBlob(`${site}/_kinotic/index.html`)).text()).toBe('<html>published</html>')
         expect(await (await readBlob(`${site}/index.html`)).text()).toContain('This site is offline')
     }, 60_000)
 

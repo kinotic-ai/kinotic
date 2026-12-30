@@ -80,6 +80,7 @@ describe('applyTargets pipeline generation', () => {
         })])
 
         expect(config).toContain('stage.docker {}')
+        expect(config).toContain('expression = "(\\\\r?\\\\n)$"')
         expect(config).toContain('forward_to = [loki.process.docker.receiver]')
         expect(config).toContain('__path__       = "/var/lib/docker/containers/abc123/abc123-json.log"')
         // The docker stage recovers the message and hands off to the one tenant-routing stage

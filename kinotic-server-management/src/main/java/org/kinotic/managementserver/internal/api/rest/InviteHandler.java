@@ -6,11 +6,12 @@ import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.core.api.security.SessionBinding;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
 import org.kinotic.domain.api.model.security.OidcConfiguration;
 import org.kinotic.domain.api.model.security.PasswordConfiguration;
-import org.kinotic.domain.api.model.security.OidcProviderType;
+import org.kinotic.common.api.oidc.OidcProviderType;
 import org.kinotic.domain.api.model.security.PendingInvite;
 import org.kinotic.domain.api.rest.support.OidcCallbacks;
 import org.kinotic.domain.api.services.OrganizationService;
@@ -24,9 +25,9 @@ import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.rest.support.AuthEndpointSupport;
 import org.kinotic.domain.api.rest.support.CallbackResult;
-import org.kinotic.domain.api.rest.support.OAuth2Util;
-import org.kinotic.domain.api.rest.support.OidcCallbackException;
-import org.kinotic.domain.api.rest.support.OidcErrorCodes;
+import org.kinotic.common.api.oidc.OAuth2Util;
+import org.kinotic.common.api.oidc.OidcCallbackException;
+import org.kinotic.common.api.oidc.OidcErrorCodes;
 import org.kinotic.domain.api.rest.support.OidcFlowOrchestrator;
 import org.kinotic.domain.api.rest.support.OidcFlowPurpose;
 import org.kinotic.domain.api.rest.support.PendingFlow;
@@ -186,7 +187,7 @@ public class InviteHandler implements SuppliesGatewayRoutes, OidcFlowCompleter {
               .compose(invite -> startFlowForInvite(ctx, invite, configId, token))
               .onSuccess(url -> ctx.response().setStatusCode(302).putHeader("Location", url).end())
               .onFailure(err -> {
-                  log.warn("Invite OIDC start failed for config {}: {}", configId, err.getMessage());
+                  log.warn("Invite OIDC start failed for config {}: {}", KinoticUtil.singleLine(configId), err.getMessage());
                   String code = err instanceof OidcCallbackException oce
                           ? oce.getErrorCode() : OidcErrorCodes.INVITE_INVALID;
                   redirectInviteError(ctx, SessionBinding.origin(ctx), code, token);
@@ -229,7 +230,7 @@ public class InviteHandler implements SuppliesGatewayRoutes, OidcFlowCompleter {
             return;
         }
         // the acceptance makes the email's user the identity's, so the email is held to the proof its configuration needs
-        if (!OAuth2Util.isEmailProven(claims, result.config())) {
+        if (!OidcConfigurationService.isEmailProven(claims, result.config())) {
             redirectInviteError(ctx, result.origin(), OidcErrorCodes.EMAIL_NOT_VERIFIED, result.config().getProvider(), token);
             return;
         }

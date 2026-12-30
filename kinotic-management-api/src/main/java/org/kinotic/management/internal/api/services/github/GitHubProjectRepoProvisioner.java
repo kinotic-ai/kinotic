@@ -13,7 +13,7 @@ import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.github.client.CreatedRepository;
 import org.kinotic.management.internal.api.services.github.client.GitHubApiClient;
 import org.kinotic.management.internal.api.services.github.client.TreeEntry;
-import org.kinotic.management.api.config.RepoHostType;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepositoryHost;
 import org.kinotic.management.api.model.RepositoryConnectionStatus;
@@ -40,7 +40,6 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 @ConditionalOnProperty(value = "kinotic.managementApi.github.disableProvisioner", havingValue = "false", matchIfMissing = true)
-@ConditionalOnProperty(value = "kinotic.managementApi.repoHost", havingValue = "GITHUB", matchIfMissing = true)
 @RequiredArgsConstructor
 public class GitHubProjectRepoProvisioner implements ProjectRepoProvisioner {
 
@@ -143,8 +142,10 @@ public class GitHubProjectRepoProvisioner implements ProjectRepoProvisioner {
                                                                 "Initialize " + project.getName(), treeSha))
                      .compose(commitSha -> apiClient.updateRef(token, project.getRepoFullName(),
                                                                "heads/" + project.getRepoDefaultBranch(),
-                                                               commitSha, true))
-                     .map(v -> {
+                                                               commitSha, true)
+                                                    .map(commitSha))
+                     .map(commitSha -> {
+                         project.setStarterCommitSha(commitSha);
                          project.setRepoConnectionStatus(RepositoryConnectionStatus.CONNECTED);
                          log.info("Initialized {} with rendered baseline for project {}",
                                   project.getRepoFullName(), project.getId());
@@ -169,6 +170,7 @@ public class GitHubProjectRepoProvisioner implements ProjectRepoProvisioner {
     }
 
     private Project stamp(Project project, CreatedRepository repo) {
+        project.setRepoHost(RepoHostType.GITHUB);
         project.setRepoFullName(repo.fullName());
         project.setRepoId(repo.id());
         project.setRepoDefaultBranch(repo.defaultBranch());

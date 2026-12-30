@@ -1,20 +1,30 @@
 import { Kinotic } from '@kinotic-ai/core'
-import { RepoHostType, type RepositoryHost } from '@kinotic-ai/management-api'
+import { RepoHostType, type Project, type RepositoryHost } from '@kinotic-ai/management-api'
 
-// Asked of the server once per page load: the host is the deployment's, the same for every organization
-let host: Promise<RepositoryHost> | null = null
+// Asked of the server once per page load: the hosts are the deployment's, the same for every organization
+let hosts: Promise<RepositoryHost[]> | null = null
 
-/** Where projects' repositories are hosted. */
+/** Where the repository of a project the current organization creates next is hosted, which linking GitHub changes. */
 export function repositoryHost(): Promise<RepositoryHost> {
-  let ret = host
+  return Kinotic.projects.getRepositoryHost()
+}
+
+/** Every host projects' repositories are kept on. */
+export function repositoryHosts(): Promise<RepositoryHost[]> {
+  let ret = hosts
   if (ret === null) {
-    ret = Kinotic.projects.getRepositoryHost().catch((err: unknown) => {
-      host = null
+    ret = Kinotic.projects.findRepositoryHosts().catch((err: unknown) => {
+      hosts = null
       throw err
     })
-    host = ret
+    hosts = ret
   }
   return ret
+}
+
+/** The host the given project's repository is on, or null when this server is not configured for it. */
+export async function projectRepositoryHost(project: Project): Promise<RepositoryHost | null> {
+  return (await repositoryHosts()).find(host => host.type === project.repoHost) ?? null
 }
 
 /** Whether an organization links GitHub before it creates a project, which a host other than GitHub needs no linking for. */

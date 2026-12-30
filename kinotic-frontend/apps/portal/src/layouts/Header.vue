@@ -109,7 +109,14 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
+      <kinotic-use v-if="kinOffered" .service="Kinotic.organizationUse" @expand="openBuilder"></kinotic-use>
       <HeaderSearchButton @open="searchOpen = true" />
+
+      <HeaderIconButton label="Send feedback about Kinotic" tooltip="Send feedback" aria-haspopup="true"
+                        aria-controls="feedback_menu" @click="feedbackMenu?.toggle($event)">
+        <MessageSquarePlus :size="18" :stroke-width="1.75" aria-hidden="true" />
+      </HeaderIconButton>
+      <Menu id="feedback_menu" ref="feedbackMenu" :model="feedbackItems" :popup="true" />
 
       <HeaderIconButton class="max-sm:hidden" :href="DOCUMENTATION_URL" label="Help (opens the documentation in a new tab)" tooltip="Help">
         <CircleHelp :size="18" :stroke-width="1.75" aria-hidden="true" />
@@ -123,6 +130,9 @@
 </template>
 
 <script setup lang="ts">
+import type { UseConversation } from '@kinotic-ai/app-api';
+import '@kinotic-ai/app-api/use';
+import type { KinoticUseElement } from '@kinotic-ai/app-api/use';
 import { computed, markRaw, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { APPLICATION_STATE } from '@/states/IApplicationState';
@@ -131,8 +141,10 @@ import { Kinotic, Pageable } from '@kinotic-ai/core';
 import type { Project } from '@kinotic-ai/management-api';
 import { BreadcrumbSwitcher, CommandPalette, type CommandPaletteGroup, createDebug, HeaderIconButton, HeaderSearchButton, ScopePill,
          sidebarPageEntries, ThemeToggleButton } from '@kinotic-ai/frontend-common'
-import { BookOpenText, CircleHelp, Plus } from '@lucide/vue';
-import { DOCUMENTATION_URL } from '@/util/externalLinks';
+import { BookOpenText, CircleHelp, MessageSquarePlus, Plus } from '@lucide/vue';
+import Menu from 'primevue/menu';
+import type { MenuItem } from 'primevue/menuitem';
+import { DOCUMENTATION_URL, newIssueUrl } from '@/util/externalLinks';
 
 const debug = createDebug('header');
 
@@ -149,6 +161,15 @@ const route = useRoute();
 const router = useRouter();
 
 const searchOpen = ref(false);
+const feedbackMenu = ref<InstanceType<typeof Menu> | null>(null);
+
+// the issue is public, so it carries the route pattern rather than the path with its ids
+const pagePattern = computed(() => route.matched.at(-1)?.path ?? '/');
+
+const feedbackItems = computed<MenuItem[]>(() => [
+  { label: 'Report a bug', url: newIssueUrl('bug_report.yml', pagePattern.value), target: '_blank' },
+  { label: 'Request a feature', url: newIssueUrl('feature_request.yml', pagePattern.value), target: '_blank' }
+]);
 
 const projectsForCurrentApp = ref<Project[]>([]);
 
@@ -207,10 +228,26 @@ const crumbApplicationId = computed(() => applicationId.value ?? trail.value.app
 const crumbProjectId = computed(() => projectId.value
     ?? (crumbApplicationId.value === trail.value.applicationId ? trail.value.projectId : undefined));
 
+/** Whether the install offers Kin, so its button shows. */
+const kinOffered = ref(false);
+
+// A conversation about an application expands into that application's builder, in place of the chat's own whole window
+function openBuilder(event: Event): void {
+  const conversation = (event as CustomEvent<UseConversation | null>).detail;
+  if (conversation?.applicationId) {
+    event.preventDefault();
+    (event.currentTarget as KinoticUseElement).close();
+    void router.push(`/application/${encodeURIComponent(conversation.applicationId)}/build`);
+  }
+}
+
 onMounted(() => {
   if (APPLICATION_STATE.allApplications.length === 0) {
     APPLICATION_STATE.loadAllApplications();
   }
+  Kinotic.organizationUse.isOffered()
+      .then(offered => { kinOffered.value = offered; })
+      .catch(error => debug('Failed to read whether Kin is offered: %O', error));
 });
 
 const applicationPath = computed(() => `/application/${encodeURIComponent(crumbApplicationId.value ?? '')}`);

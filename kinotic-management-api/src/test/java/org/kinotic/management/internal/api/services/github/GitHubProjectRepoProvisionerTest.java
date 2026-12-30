@@ -76,7 +76,7 @@ class GitHubProjectRepoProvisionerTest {
         when(apiClient.getToken(eq(42L), eq(99L), eq(GitHubApiClient.WRITE_CONTENTS)))
                 .thenReturn(Future.succeededFuture(new GitHubToken("repo-token", Instant.now().plusSeconds(3600))));
         when(apiClient.createRepoFromTemplate(eq("install-token"), eq("kinotic-ai/project-template"),
-                                              eq("acme"), eq("demo"), any(), eq(true)))
+                                              eq("acme"), eq("app-1-demo"), any(), eq(true)))
                 .thenReturn(Future.succeededFuture(new CreatedRepository(99L, "acme/demo", "main")));
         when(apiClient.createBlob(eq("repo-token"), eq("acme/demo"), any()))
                 .thenReturn(Future.succeededFuture("blob-sha"));
@@ -98,6 +98,7 @@ class GitHubProjectRepoProvisionerTest {
         assertEquals("acme/demo", project.getRepoFullName());
         assertEquals(99L, project.getRepoId());
         assertEquals("main", project.getRepoDefaultBranch());
+        assertEquals("commit-sha", project.getStarterCommitSha(), "the push of the template is told apart from the project's own");
         assertEquals(RepositoryConnectionStatus.CONNECTED, project.getRepoConnectionStatus());
 
         @SuppressWarnings("unchecked")

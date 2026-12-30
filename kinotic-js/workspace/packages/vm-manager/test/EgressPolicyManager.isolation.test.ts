@@ -41,7 +41,7 @@ describe.skipIf(!chainIsWritable)('EgressPolicyManager keeps workloads out of ea
     })
 
     function applyAll(): void {
-        IDS.forEach((id, index) => egress.apply(id, addressOf(index), ['203.0.113.0/24']))
+        IDS.forEach((id, index) => egress.apply(id, addressOf(index), ['203.0.113.0/24'], []))
     }
 
     it('gives every workload its own rules', () => {
@@ -70,7 +70,7 @@ describe.skipIf(!chainIsWritable)('EgressPolicyManager keeps workloads out of ea
     it('re-applying a workload replaces its own rules and leaves the rest alone', () => {
         applyAll()
 
-        egress.apply('iso-3', addressOf(5), ['203.0.113.0/24', '203.0.113.128/25'])
+        egress.apply('iso-3', addressOf(5), ['203.0.113.0/24', '203.0.113.128/25'], [])
 
         expect(ruleCount('iso-3')).toBe(3)
         expect(ruleCount('iso-30')).toBe(2)

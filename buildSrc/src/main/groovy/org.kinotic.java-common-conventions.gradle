@@ -82,8 +82,8 @@ configurations {
 
 dependencyManagement {
     imports {
-        mavenBom "io.opentelemetry:opentelemetry-bom:${otelBomVersion}"
         mavenBom "io.opentelemetry.instrumentation:opentelemetry-instrumentation-bom:${otelInstrumentationBomVersion}"
+        mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
         mavenBom("org.springframework.boot:spring-boot-dependencies:${springBootVersion}") {
             // Raised above the Boot-managed versions to clear known vulnerabilities; Vert.x also requires Netty 4.2.17
             bomProperty 'httpclient5.version', httpclient5Version
@@ -92,6 +92,7 @@ dependencyManagement {
             bomProperty 'jackson-bom.version', jacksonVersion
             bomProperty 'log4j2.version', log4j2Version
             bomProperty 'netty.version', nettyVersion
+            bomProperty 'opentelemetry.version', otelVersion
         }
         mavenBom "org.testcontainers:testcontainers-bom:${testcontainersBomVersion}"
     }
@@ -111,11 +112,6 @@ dependencyManagement {
         dependency "com.stripe:stripe-java:${stripeJavaVersion}"
 
         dependency "commons-io:commons-io:${commonsIoVersion}"
-
-        // JWT and OIDC dependencies
-        dependency "io.jsonwebtoken:jjwt-api:${jsonwebtokenVersion}"
-        dependency "io.jsonwebtoken:jjwt-impl:${jsonwebtokenVersion}"
-        dependency "io.jsonwebtoken:jjwt-jackson:${jsonwebtokenVersion}"
 
         dependency "io.vertx:vertx-auth-common:${vertxVersion}"
         dependency "io.vertx:vertx-auth-jwt:${vertxVersion}"
@@ -147,13 +143,15 @@ dependencyManagement {
 
         dependency "org.apache.groovy:groovy:${groovyVersion}"
 
-        dependency "org.apache.ignite:ignite-calcite:${igniteVersion}"
         dependency "org.apache.ignite:ignite-core:${igniteVersion}"
         dependency "org.apache.ignite:ignite-kubernetes:${igniteVersion}"
         dependency "org.apache.ignite:ignite-slf4j:${igniteVersion}"
         dependency "org.apache.ignite:ignite-spring:${igniteVersion}"
 
         dependency "org.apache.maven:maven-artifact:${mavenArtifactVersion}"
+
+        dependency "org.graalvm.polyglot:js-community:${graalvmPolyglotVersion}"
+        dependency "org.graalvm.polyglot:polyglot:${graalvmPolyglotVersion}"
 
         dependency "org.kinotic:vertx-jackson3-codec:${vertxJackson3CodecVersion}"
         dependency "org.kinotic:vertx-stomp-lite:${vertxStompLiteVersion}"
@@ -172,16 +170,16 @@ if (project.name != 'kinotic-idl') {
     }
 }
 
-// Kinotic RPC, the modules LICENSE.md licenses under the Apache License 2.0, is usable without Kinotic OS, so none of
-// its modules may declare a project dependency on a module outside it
-def kinoticRpcModules = ['kinotic-core', 'kinotic-api-gateway', 'kinotic-client', 'kinotic-idl'] as Set
-project.ext.kinoticRpc = project.name in kinoticRpcModules
-if (project.ext.kinoticRpc) {
+// Kinotic RPC and kinotic-common, the modules LICENSE.md licenses under the Apache License 2.0, are usable without
+// Kinotic OS, so none of them may declare a project dependency on a module outside them
+def apacheLicensedModules = ['kinotic-core', 'kinotic-api-gateway', 'kinotic-client', 'kinotic-idl', 'kinotic-common'] as Set
+project.ext.apacheLicensed = project.name in apacheLicensedModules
+if (project.ext.apacheLicensed) {
     configurations.configureEach { configuration ->
         configuration.dependencies.withType(ProjectDependency).configureEach { dependency ->
-            if (!(dependency.path.substring(1) in kinoticRpcModules)) {
-                throw new GradleException("${project.path} is part of Kinotic RPC and may not depend on ${dependency.path}"
-                                                  + " (${configuration.name})")
+            if (!(dependency.path.substring(1) in apacheLicensedModules)) {
+                throw new GradleException("${project.path} is licensed under the Apache License 2.0 and may not depend on"
+                                                  + " ${dependency.path} (${configuration.name})")
             }
         }
     }
@@ -195,15 +193,15 @@ if (project.ext.kinoticRpc) {
 }
 
 // A module with an ee package holds Enterprise Implementations, which LICENSE.md licenses under the Kinotic Enterprise
-// License; Kinotic RPC must stay usable under the Apache License 2.0 alone, so it may hold none
+// License; an Apache-licensed module must stay usable under the Apache License 2.0 alone, so it may hold none
 def mainJavaDir = file('src/main/java')
 project.ext.kinoticEnterprise = mainJavaDir.isDirectory() && java.nio.file.Files.walk(mainJavaDir.toPath()).withCloseable { paths ->
     paths.anyMatch { path -> path.fileName.toString() == 'ee' && java.nio.file.Files.isDirectory(path) }
 }
-if (project.ext.kinoticRpc && project.ext.kinoticEnterprise) {
-    throw new GradleException("${project.path} is part of Kinotic RPC and may not hold an ee package")
+if (project.ext.apacheLicensed && project.ext.kinoticEnterprise) {
+    throw new GradleException("${project.path} is licensed under the Apache License 2.0 and may not hold an ee package")
 }
-if (!project.ext.kinoticRpc) {
+if (!project.ext.apacheLicensed) {
     // Every published jar, the sources and javadoc jars included, carries the root LICENSE.md that routes its
     // packages, and the Kinotic Enterprise License when it holds Enterprise Implementations
     tasks.withType(Jar).configureEach {

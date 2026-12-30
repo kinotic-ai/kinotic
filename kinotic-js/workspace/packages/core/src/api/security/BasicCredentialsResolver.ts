@@ -5,8 +5,7 @@ import type {CredentialsResolver, ResolvedCredentials} from '@/api/security/Cred
  * Kinotic client credentials: a clientId/clientSecret pair presented as upgrade headers —
  * a user's email and password, or a machine identity's id and provisioned secret. Scope is
  * structural, determined by which ids are given: neither → SYSTEM, organizationId only →
- * ORGANIZATION, both → APPLICATION. For machines the ids are optional; when supplied they
- * must agree with the machine's own scope.
+ * ORGANIZATION, both → APPLICATION. A machine acts in its own scope, so it needs neither id.
  */
 export class BasicCredentialsResolver implements CredentialsResolver {
 

@@ -453,6 +453,11 @@ export class AlloyManager {
   // Docker's json-file driver wraps every line as {"log":..,"stream":..,"time":..}; without
   // this the envelope is shipped as the log line and the workload's own message is buried
   stage.docker {}
+  // the json-file driver keeps each line's line ending inside the message
+  stage.replace {
+    expression = "(\\\\r?\\\\n)$"
+    replace    = ""
+  }
   forward_to = [loki.process.workloads.receiver]
 }
 `]

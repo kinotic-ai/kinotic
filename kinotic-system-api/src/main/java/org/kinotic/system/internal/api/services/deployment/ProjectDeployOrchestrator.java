@@ -1,14 +1,16 @@
 package org.kinotic.system.internal.api.services.deployment;
 
 import io.vertx.core.Future;
-import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.annotations.KinoticConsumer;
 import org.kinotic.domain.api.model.ReconcileState;
+import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.model.Requeue;
+import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedParent;
@@ -16,6 +18,7 @@ import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.model.deployment.MicroserviceDeployment;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectPushEvent;
@@ -27,42 +30,49 @@ import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
-import org.kinotic.management.api.repositories.VulnerabilityAlertRepository;
+import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
+import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunHandle;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.services.JobService;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Deploys a project whenever a commit lands on its repository's default branch, and keeps it
  * deployed. Consumes the verified {@link ProjectPushEvent}s the management module publishes to
  * every node, so a push is recorded no matter which node received the webhook, as what the
  * project's {@link ProjectDeployment} should be: the commit, running. The reconcile master then
- * calls this worker, on one node, which runs each qualifying commit as a grind job created by
- * {@link ProjectDeployJobDefinitionFactory}, made by the record so a change to the run reaches this
- * worker, and reports the outcome on the record. The project's
- * own repository has no CI, this job is it, so a commit whose build fails never reaches the runtime
- * workloads.
+ * calls this worker, on one node, which starts each qualifying commit as a grind job created by
+ * {@link ProjectDeployJobDefinitionFactory} and returns. The run is made by the record, so the master
+ * calls the worker again when the run ends, and the worker reports the run's outcome on the record:
+ * the commit running when the run completed, the failure when it failed, and a new run when the run
+ * ended because its node left the cluster. A run that failed because a workload was refused a place
+ * leaves the deployment marked {@link StatusConditionType#NO_ROOM}, and the worker starts a new run of
+ * the same commit once there is room; any other failure waits for the next push or a redeploy. The
+ * project's own repository has no CI, this job is it, so a commit whose build fails never reaches the
+ * runtime workloads.
  * <p>
  * Pushes arriving while a deployment runs collapse to the newest commit, which deploys next: the
- * record holds only the latest intent, and the master calls the worker once more when the run ends.
+ * record holds only the latest intent, and the worker starts its run once the outcome is reported.
  * Intermediate commits are skipped, and GitHub redeliveries of the same commit are harmless because
  * an intent already in place is not written twice.
  * <p>
  * A deployment whose removal was asked for, which a project's deletion asks, is finalized bottom-up:
  * the removal of its microservice and UI deployments is asked for and their workers carry it out,
- * then the sync, publish and SBOM workloads are stopped, the sync machine removed, and the SBOM and
- * the record deleted.
+ * then the sync, publish and SBOM workloads are stopped, the records and logs of the workloads it made
+ * that have ended deleted with the project's service directory entries, the sync machine removed, and
+ * the SBOM and the record deleted.
  */
 @Slf4j
 @Component
@@ -72,23 +82,25 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
     /** How long between looks at children whose removal is under way. */
     private static final Duration CHILDREN_WAIT = Duration.ofSeconds(5);
 
+    /** How long a deployment refused a place waits before each look for room. */
+    private static final Duration ROOM_WAIT = Duration.ofSeconds(30);
+
     private final JobService jobService;
     private final ProjectDeployJobDefinitionFactory jobDefinitionFactory;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final ProjectDependenciesRepository projectDependenciesRepository;
-    private final VulnerabilityAlertRepository vulnerabilityAlertRepository;
+    private final AlertRepository alertRepository;
     private final ProjectRepository projectRepository;
     private final MicroserviceDeploymentRepository microserviceDeploymentRepository;
     private final UiDeploymentRepository uiDeploymentRepository;
     private final WorkloadRepository workloadRepository;
     private final WorkloadOrchestrationService workloadOrchestrationService;
+    private final WorkloadRemovalService workloadRemovalService;
+    private final ServiceDirectoryEntryRepository serviceDirectoryEntryRepository;
     private final ParticipantIdentityService participantIdentityService;
     private final JobRunRepository jobRunRepository;
-
-    // The projects whose deployment job this node is running, by organization and project since a
-    // project id is unique within its organization alone, so a record left DEPLOYING by a master that
-    // died mid-run is told apart from one this master is running without a read of the run
-    private final Set<String> running = ConcurrentHashMap.newKeySet();
+    private final VmNodeRepository vmNodeRepository;
+    private final Vertx vertx;
 
     /**
      * Records that the given commit of the project should be deployed. The deployment itself runs
@@ -141,55 +153,121 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
         ReconcileState<DeploymentState> state = current.getState();
         DeploymentState desired = state.getDesired();
         DeploymentState observed = state.getObserved();
-        boolean intentSeen = state.getObservedGeneration() >= state.getGeneration();
-        boolean deploying = observed != null && observed.phase() == DeploymentStatusType.DEPLOYING;
         Future<Requeue> ret;
         if (state.getDeletionRequested() != null) {
             ret = finalizeRemoval(current);
         } else if (desired == null || desired.commitSha() == null) {
             ret = Future.succeededFuture(Requeue.NONE);
-        } else if (intentSeen && !deploying) {
-            // deployed, or failed and waiting for the next push: a build that failed is not retried
-            ret = Future.succeededFuture(Requeue.NONE);
-        } else if (deploying && running.contains(runKey(current.getOrganizationId(), current.getId()))) {
-            ret = Future.succeededFuture(Requeue.NONE);
+        } else if (observed != null && observed.phase() == DeploymentStatusType.DEPLOYING) {
+            ret = followRun(current).map(Requeue.NONE);
+        } else if (state.isIntentAnswered()) {
+            // deployed, or failed: a build that failed waits for the next push or a redeploy, and only a
+            // run refused a place is tried again
+            ret = StatusConditions.find(state.getConditions(), StatusConditionType.NO_ROOM)
+                                  .map(refused -> deployOnceThereIsRoom(current, refused))
+                                  .orElseGet(() -> Future.succeededFuture(Requeue.NONE));
         } else {
-            // a record left DEPLOYING by a run this node is not running is deployed again once that run
-            // is known to be dead: the master that ran it is gone with its node
-            Future<Boolean> abandoned = deploying ? runDead(current.getLastJobRunId()) : Future.succeededFuture(true);
-            ret = abandoned.compose(dead -> {
-                Future<Requeue> decided;
-                if (!dead) {
-                    decided = Future.succeededFuture(Requeue.NONE);
-                } else {
-                    decided = projectRepository.findById(current.getId(), current.getOrganizationId())
-                            .compose(project -> project == null
-                                    ? Future.succeededFuture(Requeue.NONE)
-                                    : runDeployJob(project, current, desired.commitSha()).map(Requeue.NONE));
+            ret = deploy(current).map(Requeue.NONE);
+        }
+        return ret;
+    }
+
+    private Future<Requeue> deployOnceThereIsRoom(ProjectDeployment current, StatusCondition refused) {
+        Duration remaining = ROOM_WAIT.minus(Duration.between(refused.since().toInstant(), Instant.now()));
+        return remaining.isPositive()
+                ? Future.succeededFuture(Requeue.after(remaining))
+                : hasRoomFor(current).compose(room -> room
+                        ? deploy(current).map(Requeue.NONE)
+                        : Future.succeededFuture(Requeue.after(ROOM_WAIT)));
+    }
+
+    private Future<Boolean> hasRoomFor(ProjectDeployment current) {
+        return vmNodeRepository.findUnlessLost(current.getNodeId())
+                               .compose(node -> node == null
+                                       // the run gives the project a node, which it is new to
+                                       ? vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom())
+                                       : microserviceWaitsForRoom(current).compose(waits -> waits
+                                               ? Future.succeededFuture(false)
+                                               : vmNodeRepository.hasRoom(node.getId(), ProjectWorkloadSizes.syncRoom())));
+    }
+
+    // A microservice of this commit refused a place is started again by its own worker, and until it has one a
+    // new run would build the commit only to be refused again. One an earlier commit asked for says nothing
+    // about this one, which may fix or drop it
+    private Future<Boolean> microserviceWaitsForRoom(ProjectDeployment current) {
+        String commitSha = current.getState().getDesired().commitSha();
+        return microserviceDeploymentRepository.findAllForProject(current.getId(), current.getOrganizationId())
+                .map(microservices -> microservices.stream()
+                                                   .filter(row -> row.getState().getDesired() != null
+                                                           && commitSha.equals(row.getState().getDesired().commitSha()))
+                                                   .anyMatch(row -> StatusConditions.has(row.getState().getConditions(), StatusConditionType.NO_ROOM)));
+    }
+
+    // A deployment that is DEPLOYING answers for its run: nothing while the run executes, its outcome
+    // once it has ended. Reporting the outcome is a write to the record, which brings the master back
+    // for an intent that arrived meanwhile.
+    private Future<Void> followRun(ProjectDeployment current) {
+        String projectId = current.getId();
+        String jobRunId = current.getLastJobRunId();
+        return jobRunRepository.findRun(jobRunId).compose(run -> {
+            Future<Void> ret;
+            if (run == null || abandoned(run)) {
+                // the run was never recorded or ended with its node, so the commit asked for is deployed by a new one
+                log.warn("Deployment run {} of project {} is gone, deploying again", jobRunId, projectId);
+                ret = deploy(current);
+            } else if (run.getStatus() == ExecutionStatus.RUNNING) {
+                ret = Future.succeededFuture();
+            } else if (run.getStatus() == ExecutionStatus.COMPLETED) {
+                ret = recordDeployed(current);
+            } else {
+                String failure = run.getStatus() == ExecutionStatus.CANCELLED ? "The deployment was cancelled" : run.getError();
+                log.error("Deployment run {} of project {} failed: {}", jobRunId, projectId, failure);
+                if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NO_ROOM)) {
+                    failure += "; the commit is deployed again once there is room";
                 }
-                return decided;
-            });
-        }
-        return ret;
+                // the run's failure is the record's, not the worker's, which starts another only for a run refused a place
+                ret = recordOutcome(current,
+                                    new DeploymentState(DeploymentStatusType.FAILED, DeploymentState.commitOf(current.getState().getObserved())),
+                                    failure);
+            }
+            return ret;
+        });
     }
 
-    // A run is dead when its record is gone or ended without the outcome reaching the deployment, or
-    // when the node running it left the cluster; one still executing on a live node is left to finish
-    private Future<Boolean> runDead(String jobRunId) {
-        Future<Boolean> ret;
-        if (jobRunId == null) {
-            ret = Future.succeededFuture(true);
-        } else {
-            ret = jobRunRepository.findRun(jobRunId)
-                                  .map(run -> run == null
-                                          || run.getStatus() != ExecutionStatus.RUNNING
-                                          || StatusConditions.has(run.getState().getConditions(), StatusConditionType.SERVER_NODE_LEFT));
-        }
-        return ret;
+    // A run completes only after it resolved the artifacts of the commit it deployed. It may have
+    // written them since the worker's copy of the record was read, so the commit is read from the
+    // record as it stands.
+    private Future<Void> recordDeployed(ProjectDeployment current) {
+        String projectId = current.getId();
+        return projectDeploymentRepository.find(projectId, current.getOrganizationId()).compose(deployed -> {
+            Future<Void> ret;
+            if (deployed == null) {
+                // removed since the worker was called, so there is no record to report on
+                ret = Future.succeededFuture();
+            } else {
+                String commitSha = deployed.getArtifacts().commitSha();
+                log.debug("Deployed project {} at commit {}", projectId, commitSha);
+                ret = recordOutcome(current, new DeploymentState(DeploymentStatusType.RUNNING, commitSha), null);
+            }
+            return ret;
+        });
     }
 
-    private Future<Void> runDeployJob(Project project, ProjectDeployment existing, String commitSha) {
+    private static boolean abandoned(JobRun run) {
+        return StatusConditions.has(run.getState().getConditions(), StatusConditionType.SERVER_NODE_LEFT);
+    }
+
+    // Starts a run deploying the commit the record asks for, and completes once the run is recorded
+    private Future<Void> deploy(ProjectDeployment existing) {
+        return projectRepository.findById(existing.getId(), existing.getOrganizationId())
+                                .compose(project -> project == null
+                                        ? Future.succeededFuture()
+                                        : startRun(project, existing));
+    }
+
+    private Future<Void> startRun(Project project, ProjectDeployment existing) {
         String projectId = project.getId();
+        String commitSha = existing.getState().getDesired().commitSha();
         long generation = existing.getState().getGeneration();
         JobDefinition definition = jobDefinitionFactory.createJobDefinition(project, existing, commitSha);
         JobRunHandle handle = jobService.run(definition,
@@ -198,53 +276,37 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                                                                     projectId),
                                              new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, project.getOrganizationId(), projectId));
         String jobRunId = handle.getJobRunId();
-        String runKey = runKey(project.getOrganizationId(), projectId);
         log.debug("Deploying project {} at commit {} in job run {}", projectId, commitSha, jobRunId);
-        running.add(runKey);
-
-        Promise<Void> outcome = Promise.promise();
-        recordDeploying(existing, jobRunId, generation)
-                .onFailure(error -> {
-                    running.remove(runKey);
-                    outcome.fail(error);
-                })
-                // The job starts when its events are subscribed, so the DEPLOYING record
-                // is in place before any task runs
-                .onSuccess(unused -> handle.getEvents().subscribe(
-                        ignored -> {
-                        },
-                        error -> {
-                            log.error("Deployment of project {} at commit {} failed", projectId, commitSha, error);
-                            recordOutcome(existing, jobRunId, generation,
-                                          new DeploymentState(DeploymentStatusType.FAILED, DeploymentState.commitOf(existing.getState().getObserved())),
-                                          error.getMessage())
-                                    .onComplete(recorded -> {
-                                        running.remove(runKey);
-                                        // the run's failure is the record's, not the worker's: a retry waits for the next push
-                                        outcome.complete();
-                                    });
-                        },
-                        () -> {
-                            log.debug("Deployed project {} at commit {}", projectId, commitSha);
-                            recordOutcome(existing, jobRunId, generation,
-                                          new DeploymentState(DeploymentStatusType.RUNNING, commitSha), null)
-                                    .onComplete(recorded -> {
-                                        running.remove(runKey);
-                                        outcome.handle(recorded);
-                                    });
-                        }));
-        return outcome.future();
+        // The job starts when its events are subscribed, so the DEPLOYING record is in place before
+        // any task runs. The run is recorded before its first event, so the worker's next call for
+        // this record, which waits for this one to return, finds the run.
+        // A failure to record leaves the run unstarted, and the worker's next call deploys again.
+        return recordDeploying(existing, jobRunId, generation)
+                // before the run starts, which may be refused a place in turn
+                .compose(v -> projectDeploymentRepository.clearCondition(projectId, project.getOrganizationId(),
+                                                                         StatusConditionType.NO_ROOM, "deploy job " + jobRunId))
+                .compose(v -> Future.fromCompletionStage(handle.getEvents().next().toFuture(), vertx.getOrCreateContext()))
+                .compose(v -> recordFirstDeployed(project, existing, commitSha));
     }
 
-    // an organization id holds no "--", so the key names one (organization, project)
-    private static String runKey(String organizationId, String projectId) {
-        return organizationId + "--" + projectId;
+    // The starter template is deployed like any commit, but is not yet something the organization built
+    private Future<Void> recordFirstDeployed(Project project, ProjectDeployment existing, String commitSha) {
+        return existing.getFirstDeployed() != null || project.isStarterCommit(commitSha)
+                ? Future.succeededFuture()
+                : projectDeploymentRepository.recordFirstDeployed(project.getId(), project.getOrganizationId(), new Date())
+                                             // the date is only reported on, and the project's next deployment records it instead
+                                             .recover(err -> {
+                                                 log.warn("Could not record the first deployment of project {}", project.getId(), err);
+                                                 return Future.succeededFuture();
+                                             });
     }
 
     /**
      * Asks for the removal of every microservice and UI deployment of the project and waits for their
-     * workers to finish, then stops the sync, publish and SBOM workloads, removes the sync machine and
-     * deletes the SBOM, its vulnerability alerts and the record. What is already gone is not a failure.
+     * workers to finish, then stops the sync, publish and SBOM workloads, deletes the records and logs of
+     * the workloads the deployment made that have ended, the project's service directory entries, removes
+     * the sync machine and deletes the SBOM, its vulnerability alerts and the record. What is already gone
+     * is not a failure.
      */
     private Future<Requeue> finalizeRemoval(ProjectDeployment current) {
         String projectId = current.getId();
@@ -260,22 +322,21 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                         ret = stop(current.getSyncWorkloadId())
                                 .compose(v -> stop(current.getUiPublishWorkloadId()))
                                 .compose(v -> stop(current.getSbomWorkloadId()))
+                                .compose(v -> workloadRemovalService.deleteEndedMadeBy(
+                                        new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, current.getOrganizationId(), projectId)))
+                                // a microservice registers its services for as long as it runs, so they go once its VM has
+                                .compose(v -> serviceDirectoryEntryRepository.deleteAllForProject(projectId, current.getOrganizationId()))
                                 .compose(v -> removeMachine(current.getSyncMachineIdentityId()))
                                 // gone from search before the alerts, so an advisory scan running alongside raises none again
                                 .compose(v -> projectDependenciesRepository.deleteByIdSync(projectId, current.getOrganizationId()))
-                                .compose(v -> vulnerabilityAlertRepository.deleteAllForProject(projectId, current.getOrganizationId()))
+                                .compose(v -> alertRepository.deleteAllForProject(projectId, current.getOrganizationId()))
                                 .compose(v -> projectDeploymentRepository.deleteByIdSync(projectId, current.getOrganizationId()))
                                 .map(Requeue.NONE);
                     } else {
                         // asked once each; a child whose removal was already asked for keeps its request
-                        Future<Void> asked = Future.succeededFuture();
-                        for (MicroserviceDeployment microservice : microservices) {
-                            asked = asked.compose(v -> microserviceDeploymentRepository.requestDeletion(microservice.getId(), source));
-                        }
-                        for (UiDeployment ui : uis) {
-                            asked = asked.compose(v -> uiDeploymentRepository.requestDeletion(ui.getId(), source));
-                        }
-                        ret = asked.map(Requeue.after(CHILDREN_WAIT));
+                        ret = FutureUtil.forEachSequentially(microservices, microservice -> microserviceDeploymentRepository.requestDeletion(microservice.getId(), source))
+                                .compose(v -> FutureUtil.forEachSequentially(uis, ui -> uiDeploymentRepository.requestDeletion(ui.getId(), source)))
+                                .map(Requeue.after(CHILDREN_WAIT));
                     }
                     return ret;
                 });
@@ -320,18 +381,15 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
     }
 
     // The run's own tasks write the record's entity fields as they go, so the outcome is written field
-    // by field rather than from the copy captured before the job started
-    private Future<Void> recordOutcome(ProjectDeployment deployment,
-                                       String jobRunId,
-                                       long generation,
-                                       DeploymentState observed,
-                                       String failure) {
+    // by field rather than from the copy the worker was called with. It answers the generation of
+    // intent the run was started for, which the DEPLOYING report recorded as seen.
+    private Future<Void> recordOutcome(ProjectDeployment deployment, DeploymentState observed, String failure) {
         String projectId = deployment.getId();
         String organizationId = deployment.getOrganizationId();
         return projectDeploymentRepository.recordFailure(projectId, organizationId, failure)
-                  .compose(v -> projectDeploymentRepository.reportObserved(projectId, organizationId, observed, generation,
-                                                                           "deploy job " + jobRunId))
-                  .onFailure(error -> log.error("Failed to record deployment outcome for project {}", projectId, error));
+                  .compose(v -> projectDeploymentRepository.reportObserved(projectId, organizationId, observed,
+                                                                           deployment.getState().getObservedGeneration(),
+                                                                           "deploy job " + deployment.getLastJobRunId()));
     }
 
 }

@@ -2,6 +2,7 @@ import {FunctionDefinition, ServiceDefinition} from '@kinotic-ai/idl'
 import {Observable, of, Subject} from 'rxjs'
 import {afterEach, describe, expect, it} from 'vitest'
 import {
+    type ConnectedInfo,
     declareServiceDefinitions,
     Event,
     EventConstants,
@@ -25,6 +26,7 @@ class RecordingEventBus {
     public connected = false
     public readonly sent: IEvent[] = []
     public readonly connectionEnded = new Subject<Error | null>()
+    public readonly connectionEstablished = new Subject<ConnectedInfo>()
 
     isConnected(): boolean {
         return this.connected

@@ -9,7 +9,9 @@ import org.kinotic.domain.api.model.Reconcilable;
 import org.kinotic.domain.api.model.ReconcileState;
 import org.kinotic.domain.api.model.OrganizationScoped;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 /**
  * The standing deployment of one microservice artifact of a {@link Project}: the VM running
@@ -63,15 +65,24 @@ public class MicroserviceDeployment implements Reconcilable<DeploymentState>, Or
     private String entryPoint;
 
     /**
+     * The destinations beyond the app server the workload was started allowed to reach, the
+     * {@link MicroserviceArtifact#allowedHosts()} it was deployed from. A commit that changes them
+     * replaces the workload.
+     */
+    private List<String> allowedHosts = new ArrayList<>();
+
+    /**
      * Why the microservice is not running as it should, or {@code null} when it is: the failure
-     * of its last deployment, or the exit of a VM that is being started again.
+     * of its last deployment, the exit of a VM that is being started again, or that it ends every
+     * time it is started.
      */
     private String failureMessage;
 
     /**
      * When a VM that exited is started again, or {@code null} while none is waiting: each failure
-     * since the last deployment doubles the wait, from thirty seconds to ten minutes, and a new
-     * deployment or a restart starts it at once.
+     * since the last deployment doubles the wait, from thirty seconds to ten minutes, a
+     * microservice that ends every time it is started waits an hour, and a new deployment or a
+     * restart starts it at once.
      */
     private Date restartAt;
 

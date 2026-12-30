@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
@@ -24,7 +25,7 @@ import java.util.stream.Stream;
  * {@code Origin}, the origin of its {@code Referer}. A request that names no page, as a client outside a
  * browser sends, has its own login slot.
  *
- * <p>{@link #handler(String)} resolves the binding for each request and must be mounted directly behind
+ * <p>{@link #handler(String, SecurityService)} resolves the binding for each request and must be mounted directly behind
  * the {@code SessionHandler} of every route that reads or writes a login; the other methods read what it
  * resolved.
  */
@@ -35,41 +36,79 @@ public final class SessionBinding {
     private static final String ORIGIN_KEY = SessionBinding.class.getName() + ".origin";
     private static final String PRESENTED_KEY = SessionBinding.class.getName() + ".presented";
     private static final String LOGIN_KEY = SessionBinding.class.getName() + ".login";
+    // The time of the latest activity a realtime connection recorded in the session, and the lastAccessed that
+    // recording wrote, which tells it apart from a request: a request writes a later lastAccessed
+    private static final String LAST_ACTIVITY_AT_KEY = SessionBinding.class.getName() + ".lastActivityAt";
+    private static final String ACTIVITY_RECORDED_AT_KEY = SessionBinding.class.getName() + ".activityRecordedAt";
 
     private SessionBinding() {}
 
     /**
      * The handler that resolves each request's binding, for routes whose {@code SessionHandler} issues
      * {@code sessionCookieName}. It fails the request with {@code 401} and destroys the session when the
-     * session holds a login established on another host.
+     * session holds a login established on another host. The calling page's login is re-established with
+     * {@link SecurityService#reauthenticate} on every request, so every reader of it sees the participant its
+     * identity acts as at the time of the request: a login whose identity may no longer act ends, and the request
+     * proceeds as one from a page with no login. A security service that cannot answer fails the request with
+     * {@code 503}.
      */
-    public static Handler<RoutingContext> handler(String sessionCookieName) {
+    public static Handler<RoutingContext> handler(String sessionCookieName, SecurityService securityService) {
         return ctx -> {
             String origin = pageOrigin(ctx.request());
             if (origin != null) {
                 ctx.put(ORIGIN_KEY, origin);
             }
             boolean hostMatches = true;
+            ConnectedInfo login = null;
             // reading the session stores it, so a request without the cookie reads nothing
             if (ctx.request().getCookie(sessionCookieName) != null) {
                 ctx.put(PRESENTED_KEY, Boolean.TRUE);
                 Session session = ctx.session();
                 String host = requestHost(ctx);
-                hostMatches = logins(session).allMatch(login -> host != null && host.equalsIgnoreCase(login.getHost()));
+                hostMatches = logins(session).allMatch(bound -> host != null && host.equalsIgnoreCase(bound.getHost()));
                 if (!hostMatches) {
                     // a cookie replayed against a host that did not issue it
                     session.destroy();
-                } else if (session.get(loginKey(origin)) instanceof ConnectedInfo login) {
-                    ctx.put(LOGIN_KEY, login);
+                } else if (session.get(loginKey(origin)) instanceof ConnectedInfo bound && bound.getParticipant() != null) {
+                    login = bound;
                 }
             }
-            if (hostMatches) {
-                ctx.next();
-            } else {
+            if (!hostMatches) {
                 log.warn("The session was not issued by this host");
                 ctx.fail(401, new AuthenticationException("The session is not valid"));
+            } else if (login == null) {
+                ctx.next();
+            } else if (ctx.request().canUpgradeToWebSocket()) {
+                // HttpServerRequest#toWebSocket hangs on a request whose login was verified first, so an upgrade
+                // takes the login as the session holds it; the page verified it on /api/auth/me before
+                // connecting, and a revocation of the identity ends the connection
+                ctx.put(LOGIN_KEY, login);
+                ctx.next();
+            } else {
+                verify(ctx, login, securityService);
             }
         };
+    }
+
+    // The session outlives the disabling or removal of the identity it signed in, so the login is resolved against
+    // the identity on each request rather than trusted for the session's life
+    private static void verify(RoutingContext ctx, ConnectedInfo login, SecurityService securityService) {
+        securityService.reauthenticate(login.getParticipant())
+                       .onSuccess(participant -> {
+                           login.setParticipant(participant);
+                           ctx.put(LOGIN_KEY, login);
+                           ctx.next();
+                       })
+                       .onFailure(error -> {
+                           if (error instanceof AuthenticationException) {
+                               log.debug("The login of {} ended with its identity", login.getParticipant().getId());
+                               unbind(ctx);
+                               ctx.next();
+                           } else {
+                               log.warn("The security service could not re-establish a session login", error);
+                               ctx.fail(503, error);
+                           }
+                       });
     }
 
     /** The origin of the page that sent the request, or {@code null} when it names none. */
@@ -89,15 +128,43 @@ public final class SessionBinding {
 
     /**
      * Binds {@code connectedInfo} to the page at {@code origin} in the request's session, stamped with the
-     * host the request was addressed to. {@code origin} is the calling page's for a login the page makes
-     * directly, and the page that started the flow for a login completed by a redirect.
+     * host the request was addressed to and a new {@link ConnectedInfo#getLoginId() login id}. {@code origin}
+     * is the calling page's for a login the page makes directly, and the page that started the flow for a
+     * login completed by a redirect.
      */
     public static void bind(RoutingContext ctx, String origin, ConnectedInfo connectedInfo) {
         connectedInfo.setHost(requestHost(ctx));
+        connectedInfo.setLoginId(UUID.randomUUID().toString());
         ctx.session().put(loginKey(origin), connectedInfo);
         if (Objects.equals(origin, origin(ctx))) {
             ctx.put(LOGIN_KEY, connectedInfo);
         }
+    }
+
+    /**
+     * Signs {@code participant} in to the page at {@code origin}: binds it as {@link #bind} does, under a new
+     * session id, so an id issued before the sign-in cannot ride the signed-in session.
+     */
+    public static void establish(RoutingContext ctx, String origin, Participant participant) {
+        ctx.session().regenerateId();
+        ConnectedInfo connectedInfo = new ConnectedInfo();
+        connectedInfo.setParticipant(participant);
+        bind(ctx, origin, connectedInfo);
+    }
+
+    /**
+     * The path within a page that a completed sign-in returns to, or {@code null} when {@code referer} is
+     * {@code null} or is not a path within the page.
+     */
+    public static String safeReturnPath(String referer) {
+        String ret = null;
+        // concatenated onto the page's URL, so a value that could open an authority ("//host") or break out of
+        // the Location header is dropped rather than sanitized
+        if (referer != null && referer.startsWith("/") && !referer.startsWith("//")
+                && referer.indexOf('\\') < 0 && referer.chars().noneMatch(Character::isISOControl)) {
+            ret = referer;
+        }
+        return ret;
     }
 
     /**
@@ -109,10 +176,41 @@ public final class SessionBinding {
             Session session = ctx.session();
             session.remove(loginKey(origin(ctx)));
             ctx.remove(LOGIN_KEY);
-            if (session.isEmpty()) {
+            // the activity a connection recorded is no state of a page's, so it keeps no session alive
+            if (session.data().keySet().stream().allMatch(key -> key.equals(LAST_ACTIVITY_AT_KEY)
+                                                                  || key.equals(ACTIVITY_RECORDED_AT_KEY))) {
                 session.destroy();
             }
         }
+    }
+
+    /**
+     * Records in {@code session} that a realtime connection on it was last active at {@code activityAt}, so
+     * {@link #lastUse} counts that activity wherever the session is read next. Marks the session accessed, as a
+     * write of it to the store requires.
+     */
+    public static void recordActivity(Session session, long activityAt) {
+        session.setAccessed();
+        session.put(ACTIVITY_RECORDED_AT_KEY, session.lastAccessed());
+        session.put(LAST_ACTIVITY_AT_KEY, activityAt);
+    }
+
+    /**
+     * When {@code session} was last used: the latest request that wrote it, or the latest activity a connection
+     * recorded with {@link #recordActivity}, whichever is later.
+     */
+    public static long lastUse(Session session) {
+        Long lastActivityAt = session.get(LAST_ACTIVITY_AT_KEY);
+        Long recordedAt = session.get(ACTIVITY_RECORDED_AT_KEY);
+        // activity is recorded only when it is later than every use before it, so the lastAccessed the recording
+        // wrote stands for no request
+        long lastRequest = recordedAt == null || session.lastAccessed() != recordedAt ? session.lastAccessed() : 0;
+        return Math.max(lastRequest, lastActivityAt != null ? lastActivityAt : 0);
+    }
+
+    /** Whether {@code session} holds the login identified by {@code loginId}, for any page. */
+    public static boolean holdsLogin(Session session, String loginId) {
+        return logins(session).anyMatch(login -> loginId.equals(login.getLoginId()));
     }
 
     private static String pageOrigin(HttpServerRequest request) {

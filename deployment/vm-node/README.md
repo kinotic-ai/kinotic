@@ -4,8 +4,8 @@ Provisioning for a node that runs Kinotic workloads with the `CLOUD_HYPERVISOR` 
 each workload is a [Kata Containers](https://katacontainers.io/) micro VM on
 [Cloud Hypervisor](https://www.cloudhypervisor.org/), driven through the Docker Engine API by
 the vm-manager. The same kit provisions the development server's nodes (bare-metal machines
-beside the Proxmox host, configured from `deployment/terraform/proxmox`'s `vm_manager_env`
-output) and any other node, cloud or bare metal.
+beside the Proxmox host, configured from their stack's `vm_manager_env` in
+`deployment/terraform/proxmox`'s `stacks` output) and any other node, cloud or bare metal.
 
 ```bash
 sudo ./setup-node.sh            # provision; idempotent, safe to re-run
@@ -132,8 +132,8 @@ under `/opt/kinotic/vm-manager`, and registers `kinotic-vm-manager.service`. The
 
 | File | Holds |
 |---|---|
-| `/etc/kinotic/vm-manager.env` | Everything but credentials: provider, node id, where the system server is, the workload data directory, the resolver workloads are given (the bridge address dnsmasq listens on), the Loki/Tempo/Mimir endpoints. The installer writes a template to fill in; the development server's cloud-init writes it complete |
-| `/etc/kinotic/vm-manager.secrets.env` | `KINOTIC_CLIENT_ID` and `KINOTIC_CLIENT_SECRET` of the SYSTEM machine the node connects as, created in the system console, or for the development server's nodes by the Proxmox root's `bootstrap-identities.sh`. The service does not start until this file exists |
+| `/etc/kinotic/vm-manager.env` | Everything but credentials: provider, where the system server is, the workload data directory, the resolver workloads are given (the bridge address dnsmasq listens on), the Loki/Tempo/Mimir endpoints. The installer writes a template to fill in; the development server's cloud-init writes it complete |
+| `/etc/kinotic/vm-manager.secrets.env` | `KINOTIC_CLIENT_ID` and `KINOTIC_CLIENT_SECRET` of the SYSTEM machine the node connects as, which is the node: its id is the node's id and its name the node's name. Created in the system console, or for the development server's nodes by the Proxmox root's `bootstrap-identities.sh`. The service does not start until this file exists |
 
 Every variable is documented under [VM provider](https://kinotic.ai/platform/configuration#vm-provider)
 and [Workload egress](https://kinotic.ai/platform/configuration#workload-egress). Set

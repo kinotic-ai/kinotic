@@ -88,6 +88,24 @@ describe('buildBoxOptions', () => {
             .toEqual({ outbound: { mode: 'enabled', allowNet: ['api.github.com'] } })
     })
 
+    it('admits a public address the workload may reach only at public addresses', () => {
+        const w = workload()
+        w.network.allowedHosts = ['api.github.com']
+        w.network.publicHosts = ['8.8.8.8', '198.41.128.0/17']
+
+        expect(BoxliteProvider.buildBoxOptions(w, '/logs/wl-1').network)
+            .toEqual({ outbound: { mode: 'enabled', allowNet: ['api.github.com', '8.8.8.8', '198.41.128.0/17'] } })
+    })
+
+    it('refuses a hostname the workload may reach only at public addresses', () => {
+        const w = workload()
+        w.network.publicHosts = ['api.stripe.com']
+
+        // boxlite admits whatever it resolves a name to, so it cannot keep one off private addresses
+        expect(() => BoxliteProvider.buildBoxOptions(w, '/logs/wl-1'))
+            .toThrow(/'api.stripe.com' only at public addresses/)
+    })
+
     it('denies every destination when the network is disabled', () => {
         const w = workload()
         w.network.mode = NetworkMode.DISABLED
