@@ -133,8 +133,9 @@ public interface TenantAdministrationService {
     Future<TenantOidcConfiguration> saveSignInProvider(TenantOidcConfiguration configuration, String clientSecret);
 
     /**
-     * Deletes the tenant's sign-in provider {@code id} and the client secret held for it; nothing happens for an
-     * id the tenant has no configuration by.
+     * Deletes the tenant's sign-in provider {@code id} and the client secret held for it, which
+     * {@link #findSignInProviders} no longer lists once this completes; nothing happens for an id the tenant has no
+     * configuration by.
      */
     @AuthzCheck(permission = AuthzConstants.CAN_MANAGE_ACCESS, consistent = true)
     Future<Void> deleteSignInProvider(String id);

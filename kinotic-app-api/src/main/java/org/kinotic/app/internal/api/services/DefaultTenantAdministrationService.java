@@ -212,7 +212,7 @@ public class DefaultTenantAdministrationService implements TenantAdministrationS
         // looked up as the tenant's own first, so an id of another owner's row is a no-op rather than a refusal
         return signInProvider(caller, id).compose(found -> found == null
                 ? Future.succeededFuture()
-                : oidcConfigurations.deleteById(id));
+                : oidcConfigurations.deleteByIdSync(id));
     }
 
     // the tenant's configuration by that id, or null
