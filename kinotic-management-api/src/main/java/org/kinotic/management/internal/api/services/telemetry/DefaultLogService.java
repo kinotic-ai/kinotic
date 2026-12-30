@@ -3,12 +3,10 @@ package org.kinotic.management.internal.api.services.telemetry;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
-import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.management.api.model.telemetry.LogQuery;
 import org.kinotic.management.api.model.telemetry.LogStream;
 import org.kinotic.management.api.model.telemetry.ServerLogQuery;
@@ -35,7 +33,6 @@ import java.util.regex.Pattern;
  * Default {@link LogService} that reads a workload's logs from the Loki tenant of the organization named
  * by each call, and a server's from the system's tenant, provided {@link TenantAccess} admits the caller.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultLogService implements LogService {
@@ -100,8 +97,6 @@ public class DefaultLogService implements LogService {
                                     .compose(workload -> {
                                         if (workload == null) {
                                             // answered as another organization's workload is, so an id says nothing of what exists
-                                            log.error("The log of workload {} was asked for, which does not exist",
-                                                      KinoticUtil.singleLine(workloadId));
                                             throw new AuthorizationException("Access denied");
                                         }
                                         String tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());
