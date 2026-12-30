@@ -35,6 +35,7 @@ public class OrganizationNameTests extends KinoticTestBase {
         Organization organization = await(organizations.create(new Organization().setName(name)));
 
         assertTrue(organization.getId().matches("[a-z][a-z0-9]{11}"), organization.getId());
+        assertEquals("name-tests-" + name.substring("Name Tests ".length()), organization.getSlug());
         assertEquals(organization.getId(), await(organizations.findByName(name.toLowerCase())).getId());
         assertEquals(organization.getId(), await(organizations.findByName(name.toUpperCase().replace(' ', '-'))).getId());
 
@@ -42,18 +43,18 @@ public class OrganizationNameTests extends KinoticTestBase {
                                                 () -> await(organizations.create(new Organization().setName(name.toLowerCase()))));
         assertInstanceOf(AlreadyExistsException.class, taken.getCause());
 
-        await(organizations.deleteById(organization.getId()));
+        await(organizations.deleteByIdSync(organization.getId()));
         assertNull(await(organizations.findByName(name)));
 
         Organization again = await(organizations.create(new Organization().setName(name)));
         assertNotEquals(organization.getId(), again.getId());
         assertEquals(again.getId(), await(organizations.findByName(name)).getId());
-        await(organizations.deleteById(again.getId()));
+        await(organizations.deleteByIdSync(again.getId()));
     }
 
     @Test
-    public void anOrganizationWhoseIdIsItsSlugHoldsItsName() throws Exception {
-        // the fixture organization's id is the slug of its name
+    public void anOrganizationFromBeforeRandomIdsHoldsItsName() throws Exception {
+        // the fixture organization predates random ids: the migration gave it its slug and its claim
         assertEquals(TEST_ORG_ID, await(organizations.findByName("Test Org")).getId());
 
         ExecutionException taken = assertThrows(ExecutionException.class,
