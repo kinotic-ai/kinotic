@@ -101,6 +101,19 @@ public class JobMonitoringServiceTests extends KinoticTestBase {
     }
 
     @Test
+    public void anotherOrganizationsRunIsNotFoundAsOneThatDoesNotExistIs() throws Exception {
+        for (String id : List.of(seed("another-organization", ExecutionStatus.COMPLETED, 1), "no-such-run-" + suffix())) {
+            ExecutionException run = assertThrows(ExecutionException.class,
+                    () -> await(runAs(TEST_ORGANIZATION_PARTICIPANT, () -> jobMonitoring.findJobRun(id))));
+            ExecutionException tasks = assertThrows(ExecutionException.class,
+                    () -> await(runAs(TEST_ORGANIZATION_PARTICIPANT, () -> jobMonitoring.findTasks(id, Pageable.create(0, 10, null)))));
+
+            assertEquals("JobRun not found: " + id, run.getCause().getMessage());
+            assertEquals("JobRun not found: " + id, tasks.getCause().getMessage());
+        }
+    }
+
+    @Test
     public void aPageCarriesTheTotalTheFilterMatches() throws Exception {
         seed(TEST_ORG_ID, ExecutionStatus.COMPLETED, 1);
         seed(TEST_ORG_ID, ExecutionStatus.COMPLETED, 2);

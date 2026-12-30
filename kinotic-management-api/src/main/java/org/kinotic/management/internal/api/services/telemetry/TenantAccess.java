@@ -54,8 +54,8 @@ public class TenantAccess {
             ret = organizationId;
         } else {
             // Log the mismatch server-side; surface only a generic message to the caller
-            log.error("A {} of another scope may not read the telemetry of organization {}",
-                      participant.getClass().getSimpleName(), KinoticUtil.singleLine(organizationId));
+            log.error("Possibly malicious request refused, the portal never sends it: a participant of organization {} asked for the telemetry of organization {}",
+                      participant instanceof OrganizationParticipant op ? op.getOrganizationId() : null, KinoticUtil.singleLine(organizationId));
             throw new AuthorizationException("Access denied");
         }
         return ret;
