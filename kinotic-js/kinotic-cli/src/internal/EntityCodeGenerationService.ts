@@ -60,6 +60,11 @@ export class EntityCodeGenerationService {
                                      entityProcessor?: GeneratedEntityProcessor,
                                      force: boolean = false){
 
+        if (!projectConfig.entitiesPaths) {
+            throw new Error('entitiesPaths is not set in kinotic.config.ts. Set it to the directories holding your entities, '
+                + 'or to [] if the project has none.')
+        }
+
         const changeDetector = new GitChangeDetector(this.logger)
 
         // Resolve all entity paths for change detection
