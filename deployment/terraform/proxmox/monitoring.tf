@@ -57,7 +57,20 @@ locals {
       for       = "0s"
       # store-down reports a Loki that does not answer
       exec_error = "OK"
-      summary    = "{{ $labels.service_name }} refused {{ printf \"%.0f\" $values.A.Value }} messages to Kin in 10 minutes: it ran as many turns at once as kinotic.domain.use.maxRunningTurns allows. Raise it if the container has memory to spare, or add a server."
+      summary    = "{{ $labels.service_name }} refused {{ printf \"%.0f\" $values.A.Value }} messages to Kin in 10 minutes: it ran as many turns at once as kinotic.domain.use.maxRunningTurns allows. Raise it if the container has memory to spare, or add a server. To open the conversations, run this in Grafana's Explore on Loki: {service_name=\"{{ $labels.service_name }}\"} |= \"refused: the server runs\""
+    }
+    server-errors = {
+      title      = "A Kinotic server logged an error"
+      severity   = "urgent"
+      datasource = "loki"
+      # Counted for each class that logged one, so an error of another class is sent while the first still fires.
+      # The errors kin-at-capacity reports are left to it
+      expr       = "sum by (service_name, scope_name) (count_over_time({service_name=~\"kinotic-server-.*\"} | severity_text=\"ERROR\" != \"refused: the server runs\" [10m]))"
+      breach     = "gt"
+      threshold  = 0
+      for        = "0s"
+      exec_error = "OK"
+      summary    = "{{ $labels.service_name }} logged {{ printf \"%.0f\" $values.A.Value }} errors from {{ $labels.scope_name }} in 10 minutes. To read them, open Explore in Grafana, choose Loki, and run: {service_name=\"{{ $labels.service_name }}\"} | severity_text=\"ERROR\""
     }
     elasticsearch-health = {
       title     = "Elasticsearch is not green"
@@ -280,11 +293,21 @@ locals {
     "provisioning/datasources/loki.yaml" = yamlencode({
       apiVersion = 1
       datasources = [{
-        uid            = "loki"
-        name           = "Loki"
-        type           = "loki"
-        url            = "http://${split("/", var.loki_ip)[0]}:3100"
-        jsonData       = { httpHeaderName1 = "X-Scope-OrgID" }
+        uid  = "loki"
+        name = "Loki"
+        type = "loki"
+        url  = "http://${split("/", var.loki_ip)[0]}:3100"
+        jsonData = {
+          httpHeaderName1 = "X-Scope-OrgID"
+          # A link beside each message Kin refused, to its conversation in the system console, which has a page
+          # for a conversation that builds an application and has had an answer. Grafana reads $$ as $
+          derivedFields = [{
+            name            = "conversation"
+            matcherRegex    = "Chat turn of conversation (\\S+) refused"
+            url             = "https://${local.stacks["production"].azure.console_hostname}/builder-reviews/$$${__value.raw}"
+            urlDisplayLabel = "Open the conversation"
+          }]
+        }
         secureJsonData = { httpHeaderValue1 = "kinotic-system" }
       }]
     })

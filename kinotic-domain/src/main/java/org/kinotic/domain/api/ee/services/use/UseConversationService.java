@@ -363,9 +363,10 @@ public class UseConversationService {
             heldConversations.remove(conversationKey(conversation));
             turn.recordFailure(SERVER_BUSY);
             turn.end();
-            // the kin-at-capacity alert of deployment/terraform/proxmox/monitoring.tf finds this line by "refused: the server runs"
-            log.error("Chat turn of conversation {} of participant {} refused: the server runs {} turns, and kinotic.domain.use.maxRunningTurns is {}",
-                      conversationKey(conversation), turn.getParticipant().getId(), runningTurns.size(),
+            // deployment/terraform/proxmox/monitoring.tf reads this line: the kin-at-capacity alert finds it by
+            // "refused: the server runs", and Grafana links the conversation to its page in the system console
+            log.error("Chat turn of conversation {}/{} refused: the server runs {} turns, and kinotic.domain.use.maxRunningTurns is {}",
+                      conversation.getOrganizationId(), conversation.getId(), runningTurns.size(),
                       properties.getDomain().getUse().getMaxRunningTurns());
             ret = Flux.just(UseEvent.error(SERVER_BUSY));
         }
