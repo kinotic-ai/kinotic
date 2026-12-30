@@ -28,7 +28,7 @@
       </GrantsTable>
 
       <EndUserGrantDrawer v-model:visible="grantDrawerVisible" :application-id="applicationId" :roles="roles" :users="members" :search-users="searchMembers" :machines="machines"
-                          :groups="groups" :tenants="tenants" :definitions="definitions" :initial-resource="resource" @granted="grantsTable?.refresh()" />
+                          :groups="groups" :subjects-loading="subjectsLoading" :tenants="tenants" :definitions="definitions" :initial-resource="resource" @granted="grantsTable?.refresh()" />
     </div>
   </div>
 </template>
@@ -59,7 +59,7 @@ const props = defineProps<{
   applicationId: string
 }>()
 
-const { members, machines, groups, load: loadSubjects, searchMembers, labelOf: identityLabelOf } = useSubjects(() => props.applicationId)
+const { members, machines, groups, loading: subjectsLoading, load: loadSubjects, searchMembers, labelOf: identityLabelOf } = useSubjects(() => props.applicationId)
 const { definitions, tenants: tenantRecords, failure: resourcesFailure } = useApplicationResources(() => props.applicationId)
 const canManageAccess = useManagesAccess(() => props.applicationId)
 

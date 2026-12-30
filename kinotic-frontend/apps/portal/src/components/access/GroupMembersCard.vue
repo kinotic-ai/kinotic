@@ -83,6 +83,7 @@ const addable = computed<SubjectSource>(() => {
   return {
     label: props.candidates?.label ?? '',
     options: outside(props.candidates?.options ?? []),
+    loading: props.candidates?.loading,
     search: search ? async text => outside(await search(text)) : undefined
   }
 })

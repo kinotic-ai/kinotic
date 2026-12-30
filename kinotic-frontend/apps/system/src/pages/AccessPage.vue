@@ -18,7 +18,7 @@
 
       <AccessCheckPanel :tint="TINTS.ink"
                         description="Ask whether a system user or a machine holds one of the system's permissions, and which grants give it."
-                        :subject-groups="[{ label: 'System users', options: systemUsers, search: searchSystemUsers }, { label: 'Machines', options: machines }]"
+                        :subject-groups="[{ label: 'System users', options: systemUsers, loading: subjectsLoading, search: searchSystemUsers }, { label: 'Machines', options: machines, loading: subjectsLoading }]"
                         subject-placeholder="System user or machine" :permission-options="permissionOptions" :roles="roles"
                         :label-of="labelOf" :initial-subject="subjectFilter ?? undefined"
                         held-without-grant="Held, but no grant on the system accounts for it." no-grant="No grant on the system gives the permission."
@@ -56,7 +56,7 @@ import { SYSTEM_USER_STATE } from '@/states/SystemUserState'
  */
 const route = useRoute()
 const router = useRouter()
-const { systemUsers, machines, load: loadSubjects, searchSystemUsers, optionOf, labelOf } = useSubjects()
+const { systemUsers, machines, loading: subjectsLoading, load: loadSubjects, searchSystemUsers, optionOf, labelOf } = useSubjects()
 
 const roles = ref<RoleDefinition[]>([])
 const canManageAccess = ref(false)
@@ -76,8 +76,8 @@ const permissionOptions = computed(() => permissionsOf(roles.value, 'system')
     .map(name => ({ name, label: permissionLabel(splitPermission(name).permission) })))
 
 const grantTabs = computed<SubjectPickerTab[]>(() => [
-  { label: 'System user', options: systemUsers.value, search: searchSystemUsers, placeholder: 'Name or email of a system user', emptyMessage: 'No system user matches' },
-  { label: 'Machine', options: machines.value, placeholder: 'Choose a machine', emptyMessage: 'No machines yet' }
+  { label: 'System user', options: systemUsers.value, loading: subjectsLoading.value, search: searchSystemUsers, placeholder: 'Name or email of a system user', emptyMessage: 'No system user matches' },
+  { label: 'Machine', options: machines.value, loading: subjectsLoading.value, placeholder: 'Choose a machine', emptyMessage: 'No machines yet' }
 ])
 
 // the page is kept while another is shown, so a load may start while an earlier one is in flight; only the
