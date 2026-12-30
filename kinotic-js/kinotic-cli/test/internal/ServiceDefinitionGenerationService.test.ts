@@ -652,6 +652,78 @@ export class GreetingService {
         })
     }
 
+    // A service of a type under the given parent, whose one function takes the given parameters
+    function memoSource(parent: string, parameters: string, decorator = ''): string {
+        return `import {AuthzCheck, AuthzResource, AuthzUnchecked, Context, Publish, type ServiceContext} from '@kinotic-ai/core'
+
+export class Memo {
+    id: string = ''
+    tenantId: string = ''
+}
+
+@Publish('com.acme.memos')
+@AuthzResource({resourceType: 'memo', parent: ${parent}})
+export class MemoService {
+    ${decorator}
+    save(${parameters}): Promise<void> {
+        return Promise.resolve()
+    }
+}
+`
+    }
+
+    it('refuses a function given the tenant to act in when it is checked in the caller\'s own', async () => {
+        for (const [parameters, decorator] of [['id: string, tenantId: string', ''],
+                                               ['tenantId: string[]', ''],
+                                               ['tenantId?: string', ''],
+                                               ['customerId: string', `@AuthzCheck({resourceType: 'tenant', resourceId: '{customerId}'})`],
+                                               ['filter: {customer: string}', `@AuthzCheck({resourceType: 'tenant', resourceId: '{filter.customer}'})`]]) {
+            writeService(memoSource(`'tenant'`, parameters, decorator))
+            expect(await generateError(true), parameters).to.contain(`save on com.acme.memos.MemoService takes a tenant, but 'memo'`)
+            // sync asks before it writes the project's entities to the server
+            expect(() => new ServiceDefinitionGenerationService(projectConfig.applicationId, new ConsoleLogger(), true).checkAuthz(projectConfig))
+                .to.throw('takes a tenant')
+            const warned: string[] = []
+            await generate(warned)
+            expect(warned.some(warning => warning.includes('takes a tenant')), 'a warning').to.equal(true)
+        }
+        writeService(memoSource(`'application'`, 'entityDefinitionId: string, tenantId: string', `@AuthzCheck({resourceType: 'entity_definition'})`))
+        expect(await generateError(true)).to.contain(`takes a tenant, but 'entity_definition'`)
+    })
+
+    it('takes a tenant for a type of the application, for an unchecked function and in an object', async () => {
+        for (const source of [memoSource(`'application'`, 'id: string, tenantId: string'),
+                              memoSource(`'application'`, 'tenantId: string[]'),
+                              memoSource(`'tenant'`, 'memo: Memo'),
+                              memoSource(`'tenant'`, 'id: string, tenantId: string', '@AuthzUnchecked'),
+                              memoSource(`'tenant'`, 'id: string, tenantId: ServiceContext', '@Context()'),
+                              memoSource(`'tenant'`, 'id: string', `@AuthzCheck({resourceType: 'tenant', resourceId: '{@tenantId}'})`),
+                              // another project may declare what these are inside, which the server knows
+                              memoSource(`'store'`, 'id: string, tenantId: string'),
+                              memoSource('null', 'id: string, tenantId: string')]) {
+            writeService(source)
+            expect(await generateError(true), source).to.equal('')
+        }
+    })
+
+    it('follows a type through the types containing it to the tenant', async () => {
+        const store = (parent: string) => `import {AuthzResource, Publish} from '@kinotic-ai/core'
+
+@Publish('com.acme.memos')
+@AuthzResource({resourceType: 'store', parent: '${parent}'})
+export class StoreService {
+    findById(id: string): Promise<string> {
+        return Promise.resolve(id)
+    }
+}
+`
+        writeService(memoSource(`'store'`, 'id: string, tenantId: string'))
+        writeService(store('application'), 'StoreService.ts')
+        expect(await generateError(true)).to.equal('')
+        writeService(store('tenant'), 'StoreService.ts')
+        expect(await generateError(true)).to.contain(`takes a tenant, but 'memo'`)
+    })
+
     it('refuses services paths without a generated path', async () => {
         projectConfig.generatedPath = undefined
 

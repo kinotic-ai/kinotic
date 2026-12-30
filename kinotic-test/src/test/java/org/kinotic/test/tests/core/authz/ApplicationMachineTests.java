@@ -34,6 +34,7 @@ import org.kinotic.domain.api.services.security.CredentialAuthenticationService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.StringC3Type;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
@@ -279,6 +280,9 @@ public class ApplicationMachineTests extends KinoticTestBase {
 
         assertTrue(awaitUntil(() -> admitted(reports, "findById", viewer, List.of("r-1"))), "the viewer was never admitted");
         assertRefused(reports, "generate", viewer, List.of("r-1"), generateReports);
+        // the machine is in no tenant, so an object says none; a service of the application's own type is what takes one
+        authorize(reports, "search", viewer, List.of(Map.of("tenantId", "")));
+        assertRefused(reports, "search", viewer, List.of(Map.of("tenantId", "acme")), "carries the tenantId acme");
         assertRefused(invoices, "findById", viewer, List.of("i-1"), AuthzUtil.permissionName("invoice", AuthzConstants.CAN_READ));
 
         assertTrue(awaitUntil(() -> admitted(reports, "generate", generator, List.of("r-1"))), "the generator was never admitted");
@@ -362,7 +366,10 @@ public class ApplicationMachineTests extends KinoticTestBase {
                                  AuthzGraphUtil.authzApplication(TEST_ORG_ID, applicationId)));
         ServiceDefinition definition = new ServiceDefinition().setNamespace("com.acme.machines").setName(name);
         definition.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(AuthzConstants.TENANT_TYPE)));
+        ObjectC3Type example = new ObjectC3Type().setNamespace("com.acme.machines").setName("Example");
+        example.addProperty("tenantId", new StringC3Type());
         definition.addFunction(new FunctionDefinition().setName("findById").addParameter("id", new StringC3Type()))
+                  .addFunction(new FunctionDefinition().setName("search").addParameter("example", example))
                   .addFunction(function("generate", new AuthzCheckC3Decorator().setPermission("can_generate")).addParameter("id", new StringC3Type()))
                   .addFunction(function("ping", new AuthzCheckC3Decorator().setUnchecked(true)));
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, applicationId);

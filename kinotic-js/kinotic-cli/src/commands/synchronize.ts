@@ -35,7 +35,7 @@ export class Synchronize extends Command {
         verbose:    Flags.boolean({char: 'v', description: 'Enable verbose logging'}),
         dryRun:     Flags.boolean({description: 'Dry run enables verbose logging and does not save any changes to the server'}),
         force:      Flags.boolean({description: 'Force full regeneration, ignoring incremental change detection', default: false}),
-        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked, or one of its functions has no permission, declared or derived from its name; without it such a service is generated with a warning, and a server that checks requests refuses to register it', default: false})
+        requireAuthz: Flags.boolean({description: 'Fail when a published service declares neither @AuthzResource nor @AuthzUnchecked, one of its functions has no permission, declared or derived from its name, or one takes a tenant and is checked in the caller\'s own; without it such a service is generated with a warning, and a server that checks requests refuses to register it', default: false})
     }
 
 

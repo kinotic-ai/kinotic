@@ -197,12 +197,12 @@ function resolveEffectiveZone(constructor: Function): string | null {
  * `create` needs `can_edit` of this type on the parent. The resource's id is the parameter named `id` or
  * `<type>Id` (`reportId` for the type `report`), else the `id` of the first object parameter; a function with
  * neither is checked on the parent, whose id is found the same way with the parent's name, else on the caller's
- * own scope.
+ * own scope. A type of an application's own is checked where it is declared: one inside `tenant` on the caller's own
+ * tenant, which its functions act in and so take no `tenantId` parameter, and any other on the application.
  *
  * Example: with `@AuthzResource({resourceType: 'report', parent: 'tenant'})`, `findById(id: string)` is checked for
- * `report_can_read` on the report `id` names, `save(report: Report)` for `report_can_edit` on the report
- * `report.id` names, and `findReports()` for `report_can_read` on the caller's tenant, with nothing declared on
- * them. A runtime holding no definition for a service declaring a resource refuses to serve it.
+ * `report_can_read`, `save(report: Report)` for `report_can_edit` and `findReports()` for `report_can_read`, each on
+ * the caller's tenant, with nothing declared on them. A runtime holding no definition for a service declaring a resource refuses to serve it.
  * @param declaration the resource type, or the type with its parent, resource id, permission and roles
  */
 export function AuthzResource(declaration: AuthzResourceDeclaration | string) {

@@ -22,6 +22,8 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.persistence.EntityDefinition;
+import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.security.AccessOwner;
 import org.kinotic.domain.api.model.security.Group;
 import org.kinotic.domain.api.model.TenantManagement;
@@ -147,7 +149,7 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     private Future<Void> requireDefinitions(Application application, Set<String> definitionIds) {
         Future<Void> ret = Future.succeededFuture();
         for (String definitionId : definitionIds) {
-            ret = ret.compose(v -> requireDefinition(application, definitionId));
+            ret = ret.compose(v -> requireDefinition(application, definitionId)).mapEmpty();
         }
         return ret;
     }
@@ -235,7 +237,14 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     @Override
     public Future<List<Grant>> findGrants(String applicationId, Resource resource) {
         validate(applicationId, resource);
-        return requireApplication(applicationId).compose(application -> grantsOn(application, resource))
+        return requireApplication(applicationId).compose(application -> checkedOn(application, resource).compose(checked -> {
+            List<Resource> places = reaching(application, checked);
+            if (!checked.equals(resource)) {
+                // one made here gives nothing, and is listed to be revoked
+                places.addFirst(resource);
+            }
+            return grantsOn(application, places);
+        }))
                                                 .map(grants -> grants.stream().map(AuthzGraphUtil::localGrant).toList());
     }
 
@@ -266,22 +275,46 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
         validate(applicationId, resource);
         validate(subject);
         Validate.notBlank(permission, "permission cannot be blank");
-        return requireApplication(applicationId).compose(application -> {
-            String store = storeOf(application);
-            RelationshipTuple holds = new RelationshipTuple(AuthzNameUtil.userset(subject), permission, objectOf(application, resource));
-            return requireSubject(application, subject)
-                    .compose(v -> Future.all(modelOf(application, List.of(), List.of(permission)), grantsOn(application, resource)))
-                    .compose(both -> accessChecks.explain(store, both.resultAt(0), holds, edgesOf(resource), both.resultAt(1)))
-                    .map(AuthzGraphUtil::localExplanation);
-        });
+        return requireApplication(applicationId).compose(application -> requireSubject(application, subject)
+                .compose(v -> modelOf(application, List.of(), List.of(permission)))
+                .compose(model -> checkedOn(application, model, permission, resource).compose(checked -> {
+                    RelationshipTuple holds = new RelationshipTuple(AuthzNameUtil.userset(subject), permission, objectOf(application, checked));
+                    return grantsOn(application, reaching(application, checked))
+                            .compose(grants -> accessChecks.explain(storeOf(application), model, holds, edgesOf(checked), grants));
+                }))
+                .map(AuthzGraphUtil::localExplanation));
     }
 
-    // The grants made on the resource, then on each resource above it, as the store holds them
-    private Future<List<Grant>> grantsOn(Application application, Resource resource) {
+    // The resource a request needing the permission is checked on, as DefaultRequestAuthorizer does: the application
+    // for a permission on data of its own services that belongs to no tenant
+    private Future<Resource> checkedOn(Application application, AuthzModel model, String permission, Resource resource) {
+        return model.isOfApplicationData(permission)
+                ? Future.succeededFuture(new Resource(AuthzConstants.APPLICATION_TYPE, application.getId()))
+                : checkedOn(application, resource);
+    }
+
+    // The resource a request for the given one is checked on: the definition alone for one whose rows belong to the
+    // application, which a request from any tenant is checked on, as DefaultRequestAuthorizer does
+    private Future<Resource> checkedOn(Application application, Resource resource) {
+        String definitionId = AuthzNameUtil.definitionOf(resource);
+        return definitionId == null || AuthzNameUtil.tenantOf(resource) == null
+                ? Future.succeededFuture(resource)
+                : entityDefinitions.findById(definitionId, application.getOrganizationId())
+                                   .map(definition -> belongsToApplication(definition)
+                                           ? new Resource(AuthzConstants.ENTITY_DEFINITION_TYPE, definitionId)
+                                           : resource);
+    }
+
+    private static boolean belongsToApplication(EntityDefinition definition) {
+        return definition != null && definition.getMultiTenancyType() == MultiTenancyType.NONE;
+    }
+
+    // The grants made on each of the places, in their order, as the store holds them
+    private Future<List<Grant>> grantsOn(Application application, List<Resource> places) {
         String store = storeOf(application);
         Future<List<Grant>> ret = Future.succeededFuture(new ArrayList<>());
-        for (Resource reached : reaching(application, resource)) {
-            ret = ret.compose(all -> relationships.findGrants(store, objectOf(application, reached)).map(grants -> {
+        for (Resource place : places) {
+            ret = ret.compose(all -> relationships.findGrants(store, objectOf(application, place)).map(grants -> {
                 all.addAll(grants);
                 return all;
             }));
@@ -311,7 +344,14 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     private Future<Void> contained(Application application, Resource resource) {
         String definitionId = AuthzNameUtil.definitionOf(resource);
         String tenantId = AuthzNameUtil.tenantOf(resource);
-        Future<Void> ret = definitionId == null ? Future.succeededFuture() : requireDefinition(application, definitionId);
+        Future<Void> ret = Future.succeededFuture();
+        if (definitionId != null) {
+            ret = requireDefinition(application, definitionId).map(definition -> {
+                Validate.isTrue(tenantId == null || !belongsToApplication(definition),
+                                "The rows of %s belong to the whole application and to no tenant; grant the role on the entity itself", definition.getName());
+                return null;
+            });
+        }
         if (tenantId != null) {
             ret = ret.compose(v -> placed(application, tenantId));
         }
@@ -349,12 +389,12 @@ public class DefaultApplicationAccessService implements ApplicationAccessService
     }
 
     // A grant on a definition is made on one the application holds, which placed it in the store when it was created
-    private Future<Void> requireDefinition(Application application, String definitionId) {
+    private Future<EntityDefinition> requireDefinition(Application application, String definitionId) {
         return entityDefinitions.findById(definitionId, application.getOrganizationId()).map(definition -> {
             if (definition == null || !application.getId().equals(definition.getApplicationId())) {
                 throw new IllegalArgumentException("No entity definition of the application has id " + definitionId);
             }
-            return null;
+            return definition;
         });
     }
 

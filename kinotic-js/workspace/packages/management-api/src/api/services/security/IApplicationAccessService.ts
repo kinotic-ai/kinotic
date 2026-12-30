@@ -99,7 +99,9 @@ export interface IApplicationAccessService {
      * those rows alone, one on a tenant every definition's rows in that tenant, one on a definition its rows in
      * every tenant, and one on the application the rows of every definition in every tenant. A definition named
      * must be one the application holds, and a tenant named one the application has where its administrators
-     * manage its tenants. An application's user is asked about within its own tenant alone, so a role granted to
+     * manage its tenants. The rows of a definition with MultiTenancyType.NONE belong to the application and to no
+     * tenant, so a grant on a tenant reaches none of them, and one on such a definition within a tenant is refused.
+     * An application's user is checked within its own tenant, so a role granted to
      * the application's default group on the application is the role each user starts with in its own tenant.
      * @param subject a user naming the identity id of one of the application's users or machines, a group naming
      *                the id of one of its groups, whose every member then holds the grant, or a tenant naming the
@@ -113,7 +115,10 @@ export interface IApplicationAccessService {
 
     /**
      * Whether a user or a machine of the application, every member of one of its groups or every user of one of
-     * its tenants holds a permission on a resource, and the grants it holds the permission through.
+     * its tenants holds a permission on a resource, and the grants it holds the permission through. It is
+     * answered for where a call needing the permission is checked: a definition with MultiTenancyType.NONE named within
+     * a tenant as the definition itself, and a permission of a type an application's service declares outside the
+     * tenant on the application.
      * @param permission the permission's model name, such as entity_definition_can_read
      */
     explain(applicationId: string, subject: Subject, permission: string, resource: Resource): Promise<AccessExplanation>

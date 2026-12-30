@@ -15,19 +15,25 @@ import org.kinotic.authz.api.model.RelationshipTuple;
 import org.kinotic.authz.api.model.Resource;
 import org.kinotic.authz.api.services.AccessCheckService;
 import org.kinotic.authz.api.services.AuthzStoreService;
+import org.kinotic.core.api.annotations.KinoticConsumer;
 import org.kinotic.core.api.directory.ServiceDirectory;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.EventConstants;
+import org.kinotic.core.api.event.EventDelivery;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
+import org.kinotic.core.api.security.RequestAuthorizer;
 import org.kinotic.core.api.security.SecurityExceptionFactory;
 import org.kinotic.core.api.utils.KinoticUtil;
+import org.kinotic.domain.api.cache.CacheEvictionEvent;
+import org.kinotic.domain.api.cache.EvictionSourceType;
 import org.kinotic.domain.api.model.ApplicationKey;
+import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
-import org.kinotic.core.api.security.RequestAuthorizer;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.services.security.NamedQueryAuthorizer;
 import org.kinotic.domain.api.services.security.RequestPermissionResolver;
@@ -36,6 +42,7 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.model.CheckedCall;
 import org.kinotic.domain.internal.api.model.FunctionSpec;
 import org.kinotic.domain.internal.api.model.ParameterReference;
+import org.kinotic.domain.internal.api.model.ServiceType;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ParameterDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
@@ -57,11 +64,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
 
@@ -79,12 +88,13 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  *       and machines in the application's store.</li>
  *   <li>Where a check names the caller's scope, the caller is checked on the innermost level its scope names: its
  *       tenant, its application, its organization, or the system itself.</li>
- *   <li>A definition's rows are checked on the definition within the caller's tenant for an application's user, and
- *       on the definition itself for every other caller and for a function its contract declares acting across
- *       tenants.</li>
- *   <li>A resource of a type an application's own services declare is checked on the caller's tenant, or on the
- *       application for a caller in no tenant: the caller must hold the permission there, and the service
- *       decides which of the type's resources belong to that tenant.</li>
+ *   <li>A definition's rows are checked on the definition within the caller's tenant for an application's user where
+ *       each tenant has its own, and on the definition itself where they belong to the application, for every other
+ *       caller, and for a function its contract declares acting across tenants.</li>
+ *   <li>A resource of a type an application's own services declare is checked where the type is declared, whatever
+ *       the request carries. A type inside the tenant is checked on the caller's own tenant, or on the application for
+ *       a caller in no tenant, and a request carrying the {@code tenantId} of any other tenant is refused; the service
+ *       decides which of the type's resources belong to the tenant. Any other type is checked on the application.</li>
  * </ul>
  * A refusal is answered "Not authorized", followed by its reason when {@code kinotic.debug} is on.
  */
@@ -100,11 +110,14 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // bytes, and an application runs thousands of services
     private static final long FUNCTION_CAPACITY = 250_000;
     private static final long SERVICE_TYPE_CAPACITY = 50_000;
+    private static final long MULTI_TENANCY_CAPACITY = 50_000;
 
+    private static final Resource CALLERS_TENANT = new Resource(AuthzConstants.TENANT_TYPE, "{" + AuthzConstants.TENANT_ID_REFERENCE + "}");
+    private static final Resource CALLERS_APPLICATION = new Resource(AuthzConstants.APPLICATION_TYPE, "{" + AuthzConstants.APPLICATION_ID_REFERENCE + "}");
     // the scope levels a check can be made on, each named by the template of its id, innermost first: a caller
     // missing one is checked on the next, and one missing them all on the system
-    private static final List<Resource> SCOPE_LEVELS = List.of(new Resource(AuthzConstants.TENANT_TYPE, "{" + AuthzConstants.TENANT_ID_REFERENCE + "}"),
-                                                               new Resource(AuthzConstants.APPLICATION_TYPE, "{" + AuthzConstants.APPLICATION_ID_REFERENCE + "}"),
+    private static final List<Resource> SCOPE_LEVELS = List.of(CALLERS_TENANT,
+                                                               CALLERS_APPLICATION,
                                                                new Resource(AuthzConstants.ORGANIZATION_TYPE, "{" + AuthzConstants.ORGANIZATION_ID_REFERENCE + "}"));
     private static final String CAN_REGISTER_SERVICES = AuthzUtil.permissionName(AuthzConstants.APPLICATION_TYPE, AuthzConstants.CAN_REGISTER_SERVICES);
     private static final Resource SYSTEM_LEVEL = new Resource(AuthzConstants.SYSTEM_TYPE, AuthzConstants.SYSTEM_OBJECT_ID);
@@ -118,6 +131,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     private final ObjectProvider<RequestPermissionResolver> permissionResolvers;
     private final AccessCheckService accessChecks;
     private final AuthzModelService models;
+    private final EntityDefinitionRepository entityDefinitions;
     private final JsonMapper jsonMapper;
     private final Vertx vertx;
     private final SecurityExceptionFactory securityExceptions;
@@ -127,13 +141,17 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                                     .weigher((String entryId, Map<String, FunctionSpec> functions) -> Math.max(1, functions.size()))
                                                                                     .expireAfterWrite(DEFINITION_RETENTION)
                                                                                     .buildAsync();
-    // The roles holding each permission of one type of an application's own services, by serviceTypeKey: all a check
-    // needs of the model the services deciding the type make, which is tens of kilobytes for each type. Read once
-    // and kept until the directory announces the type decided again, with the retention a contract is kept by
-    private final AsyncCache<String, Map<String, Set<String>>> serviceTypes = Caffeine.newBuilder()
-                                                                                      .maximumSize(SERVICE_TYPE_CAPACITY)
-                                                                                      .expireAfterWrite(DEFINITION_RETENTION)
-                                                                                      .buildAsync();
+    // Each type of an application's own services, by serviceTypeKey: all a check needs of the model the services
+    // deciding the type make, which is tens of kilobytes for each type. Read once and kept until the directory announces the type decided again, with the retention a contract is kept by
+    private final AsyncCache<String, ServiceType> serviceTypes = Caffeine.newBuilder()
+                                                                         .maximumSize(SERVICE_TYPE_CAPACITY)
+                                                                         .expireAfterWrite(DEFINITION_RETENTION)
+                                                                         .buildAsync();
+    // whether each tenant has rows of its own of a definition, by multiTenancyKey, dropped when the definition changes
+    private final AsyncCache<String, MultiTenancyType> multiTenancies = Caffeine.newBuilder()
+                                                                                .maximumSize(MULTI_TENANCY_CAPACITY)
+                                                                                .expireAfterWrite(DEFINITION_RETENTION)
+                                                                                .buildAsync();
 
     /**
      * Listens for the directory announcing a contract written, and drops what is kept of it, so a function's
@@ -149,19 +167,29 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         });
     }
 
+    /**
+     * Drops what is kept of an entity definition that changed.
+     */
+    @KinoticConsumer(delivery = EventDelivery.CONFIRMED)
+    public void handleCacheEviction(CacheEvictionEvent event) {
+        if (event.getEvictionSourceType() == EvictionSourceType.ENTITY_DEFINITION) {
+            multiTenancies.synchronous().invalidate(multiTenancyKey(event.getApplicationKey().organizationId(), event.getEntityDefinitionId()));
+        }
+    }
+
     private void forget(String entryId) {
         definitions.synchronous().invalidate(entryId);
     }
 
     @Override
     public Future<Void> authorize(CRI cri, Participant participant, String contentType, byte[] body) {
-        return authorize(cri, participant, reference -> located(contentType, body, reference));
+        return authorize(cri, participant, reference -> located(contentType, body, reference), () -> tenantsIn(contentType, body));
     }
 
     @Override
     public Future<Void> authorize(CRI cri, Participant participant, ObjectNode arguments) {
         Validate.notNull(arguments, "arguments cannot be null");
-        return authorize(cri, participant, reference -> named(arguments, reference));
+        return authorize(cri, participant, reference -> named(arguments, reference), () -> tenantsIn(jsonMapper.treeAsTokens(arguments)));
     }
 
     @Override
@@ -172,13 +200,13 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                  .setPermissionResource(AuthzConstants.ENTITY_DEFINITION_TYPE)
                                                                  .setResourceId(STATEMENT_DEFINITION_ID)
                                                                  .setAcrossTenants(acrossTenants);
-        FunctionSpec spec = new FunctionSpec(check, STATEMENT_DEFINITION_REFERENCES, null, List.of());
-        return withStore(participant, (scoped, store) -> check(new CheckedCall(spec, scoped, store, reference -> entityDefinitionId),
+        FunctionSpec spec = new FunctionSpec(check, STATEMENT_DEFINITION_REFERENCES, null, List.of(), false);
+        return withStore(participant, (scoped, store) -> check(new CheckedCall(spec, scoped, store, reference -> entityDefinitionId, Set::of),
                                                                 NamedQueryPermissionResolver.permissionOf(statement)));
     }
 
-    // Authorizes the request, reading a parameter the check names with the given function
-    private Future<Void> authorize(CRI cri, Participant participant, Function<ParameterReference, String> arguments) {
+    // Authorizes the request, reading a parameter the check names and the tenants its objects carry with the given functions
+    private Future<Void> authorize(CRI cri, Participant participant, Function<ParameterReference, String> arguments, Supplier<Set<String>> tenants) {
         Validate.notNull(cri, "cri cannot be null");
         return withStore(participant, (scoped, store) -> spec(cri).compose(spec -> {
             Future<Void> ret;
@@ -188,7 +216,8 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
             } else if (spec.check() == null) {
                 ret = Future.succeededFuture();
             } else {
-                CheckedCall call = new CheckedCall(spec, scoped, store, arguments);
+                // Kinotic's own services decide themselves what a tenant given to them means
+                CheckedCall call = new CheckedCall(spec, scoped, store, arguments, application == null ? Set::of : tenants);
                 ret = permissionOf(call).compose(permission -> check(call, permission));
             }
             return ret;
@@ -270,7 +299,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                     } else {
                         ret.put(function.getName(), check.isUnchecked()
                                 ? FunctionSpec.UNCHECKED
-                                : specOf(check, parameters, entryId + "/" + function.getName()));
+                                : specOf(function, check, parameters, entryId + "/" + function.getName()));
                     }
                 }
             }
@@ -278,7 +307,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         });
     }
 
-    private FunctionSpec specOf(AuthzCheckC3Decorator check, List<String> parameters, String function) {
+    private FunctionSpec specOf(FunctionDefinition definition, AuthzCheckC3Decorator check, List<String> parameters, String function) {
         RequestPermissionResolver resolver = null;
         List<ParameterReference> resolverArguments = List.of();
         if (check.getPermissionResolver() != null) {
@@ -293,7 +322,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                 resolverArguments = argumentsOf(resolver, parameters, function);
             }
         }
-        return new FunctionSpec(check, referencesOf(check, parameters, function), resolver, resolverArguments);
+        return new FunctionSpec(check, referencesOf(check, parameters, function), resolver, resolverArguments, AuthzUtil.takesTenant(definition));
     }
 
     // Where each parameter the resolver reads is read from, resolved once per contract rather than per request
@@ -382,67 +411,132 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
 
     private Future<Void> check(CheckedCall call, AuthzPermissionChoice permission) {
         AuthzCheckC3Decorator check = call.spec().check();
-        ScopedParticipant participant = call.participant();
-        ParticipantScope scope = participant.getScope();
         Future<Void> ret;
         try {
-            requireWithinTenant(participant, check, permission.getPermission());
-            requireWithinCeiling(participant, check.getPermissionResource(), permission.getPermission());
-            Resource checked = checkedOn(check, scope, call.store());
-            String resourceId = authzIdOf(checked.type(), resolve(checked.id(), call), scope);
-            if (!AuthzNameUtil.isObjectId(resourceId)) {
-                throw securityExceptions.notAuthorized("The request names the {} '{}', which names no resource", checked.type(), resourceId);
+            requireWithinTenant(call.participant(), check, permission.getPermission());
+            requireWithinCeiling(call.participant(), check.getPermissionResource(), permission.getPermission());
+            if (AuthzStoreService.places(call.store(), check.getPermissionResource())) {
+                ret = checkPlaced(call, permission);
+            } else {
+                ret = serviceType(call.participant().getScope(), call.store(), check.getPermissionResource())
+                        .compose(type -> checkServiceType(call, permission, type));
             }
-            // An application's user is checked on the definition within its tenant, an object no store holds tuples
-            // for: its two edges come with the check, the tenant's from the caller's scope and the definition's from
-            // the request, and the model reaches it through a grant on the tenant only for a definition placed in the
-            // application. A caller in no tenant is checked on the definition itself: an application's machine, and
-            // an organization's member or runtime, which a function acting on every tenant's rows admits alone
-            boolean withinTenant = AuthzConstants.ENTITY_DEFINITION_TYPE.equals(checked.type()) && scope.tenantId() != null;
-            String object = withinTenant
-                    ? AuthzNameUtil.object(AuthzConstants.TENANT_DEFINITION_TYPE, AuthzNameUtil.tenantDefinitionId(resourceId, scope.tenantId()))
-                    : AuthzNameUtil.object(checked.type(), resourceId);
-            List<RelationshipTuple> edges = withinTenant ? AuthzGraphUtil.tenantDefinitionEdges(resourceId, scope.tenantId()) : List.of();
-            RelationshipTuple relationship = new RelationshipTuple(AuthzGraphUtil.authzUser(participant),
-                                                                   AuthzUtil.permissionName(check.getPermissionResource(), permission.getPermission()),
-                                                                   object);
-            ret = held(call, relationship, edges).compose(allowed -> allowed
-                    ? Future.succeededFuture()
-                    : Future.failedFuture(refusal(relationship, permission.getReason())));
         } catch (AuthorizationException e) {
             ret = Future.failedFuture(e);
         }
         return ret;
     }
 
-    // Whether the caller holds the permission the relationship names, with the edges of an object no store holds
-    private Future<Boolean> held(CheckedCall call, RelationshipTuple relationship, List<RelationshipTuple> edges) {
+    // Checks a permission of a type the store has resources of, on the resource the request names
+    private Future<Void> checkPlaced(CheckedCall call, AuthzPermissionChoice permission) {
         AuthzCheckC3Decorator check = call.spec().check();
-        String store = call.store();
-        Consistency consistency = check.isConsistent() ? Consistency.HIGHER_CONSISTENCY : Consistency.MINIMIZE_LATENCY;
-        Future<Boolean> ret;
-        if (AuthzStoreService.places(store, check.getPermissionResource())) {
-            ret = accessChecks.check(store, relationship, consistency, edges);
-        } else {
-            // an application's store has no relation for a permission of the application's own services: a role
-            // holds one by its name, which the check asks for
-            ret = rolesHolding(call.participant().getScope(), store, check.getPermissionResource(), relationship.relation())
-                    .compose(roles -> accessChecks.checkServicePermission(store, relationship.user(), relationship.relation(), relationship.object(),
-                                                                           roles, consistency));
+        ParticipantScope scope = call.participant().getScope();
+        if (AuthzConstants.ENTITY_DEFINITION_TYPE.equals(check.getPermissionResource())) {
+            requireOwnTenant(call);
+        }
+        Resource checked = scopeLevelOf(new Resource(check.getResourceType(), check.getResourceId()), scope);
+        String resourceId = resourceIdOf(checked, call);
+        // A caller in no tenant is checked on the definition itself: an application's machine, and an organization's
+        // member or runtime, which a function acting on every tenant's rows admits alone
+        Future<Boolean> withinTenant = AuthzConstants.ENTITY_DEFINITION_TYPE.equals(checked.type()) && scope.tenantId() != null
+                ? tenantsHaveTheirOwn(scope.organizationId(), resourceId)
+                : Future.succeededFuture(false);
+        return withinTenant.compose(within -> {
+            // An application's user is checked on the definition within its tenant, an object no store holds tuples
+            // for: its two edges come with the check, the tenant's from the caller's scope and the definition's from
+            // the request, and the model reaches it through a grant on the tenant only for a definition placed in the
+            // application
+            String object = within
+                    ? AuthzNameUtil.object(AuthzConstants.TENANT_DEFINITION_TYPE, AuthzNameUtil.tenantDefinitionId(resourceId, scope.tenantId()))
+                    : AuthzNameUtil.object(checked.type(), resourceId);
+            List<RelationshipTuple> edges = within ? AuthzGraphUtil.tenantDefinitionEdges(resourceId, scope.tenantId()) : List.of();
+            RelationshipTuple relationship = relationshipOf(call, permission, object);
+            return requireHeld(accessChecks.check(call.store(), relationship, consistencyOf(check), edges), relationship, permission);
+        });
+    }
+
+    // Whether each tenant has rows of its own of a definition, rather than the application having them all. A
+    // definition the organization lacks has no rows, and is checked within the tenant until it is created
+    private Future<Boolean> tenantsHaveTheirOwn(String organizationId, String definitionId) {
+        return KinoticUtil.toFuture(multiTenancies.get(multiTenancyKey(organizationId, definitionId),
+                                                       (key, executor) -> entityDefinitions.findById(definitionId, organizationId)
+                                                                                           .map(definition -> definition == null ? null : definition.getMultiTenancyType())
+                                                                                           .toCompletionStage()
+                                                                                           .toCompletableFuture()))
+                          .map(multiTenancy -> multiTenancy != MultiTenancyType.NONE);
+    }
+
+    private static String multiTenancyKey(String organizationId, String definitionId) {
+        return organizationId + "|" + definitionId;
+    }
+
+    // Checks a permission of a type of the application's own services, on the caller's tenant for a type inside the
+    // tenant and on the application for any other: each carries every type of the application, and the caller holds the
+    // type's permissions there through its grants. An application's store has no relation for such a permission: a role
+    // holds it by its name, which the check asks for
+    private Future<Void> checkServiceType(CheckedCall call, AuthzPermissionChoice permission, ServiceType type) {
+        if (type.ofTenant()) {
+            // a contract stored before its type moved into the tenant may still take one
+            if (call.spec().takesTenant()) {
+                throw securityExceptions.notAuthorized("The function takes a tenant, but {} is checked in the caller's own",
+                                                       call.spec().check().getPermissionResource());
+            }
+            requireOwnTenant(call);
+        }
+        Resource checked = scopeLevelOf(type.ofTenant() ? CALLERS_TENANT : CALLERS_APPLICATION, call.participant().getScope());
+        RelationshipTuple relationship = relationshipOf(call, permission, AuthzNameUtil.object(checked.type(), resourceIdOf(checked, call)));
+        Set<String> roles = type.rolesHolding().getOrDefault(relationship.relation(), Set.of());
+        return requireHeld(accessChecks.checkServicePermission(call.store(), relationship.user(), relationship.relation(), relationship.object(),
+                                                               roles, consistencyOf(call.spec().check())),
+                           relationship, permission);
+    }
+
+    // A service working in the caller's tenant may keep what an object says its tenant is, so an object of another
+    // tenant is refused; one left empty is the service's to fill
+    private void requireOwnTenant(CheckedCall call) {
+        String own = call.participant().getScope().tenantId();
+        for (String tenant : call.tenants().get()) {
+            if (!tenant.equals(own)) {
+                throw securityExceptions.notAuthorized("The request carries the tenantId {}, but {} is checked in the caller's own tenant, {}",
+                                                       tenant, call.spec().check().getPermissionResource(), own);
+            }
+        }
+    }
+
+    private static RelationshipTuple relationshipOf(CheckedCall call, AuthzPermissionChoice permission, String object) {
+        return new RelationshipTuple(AuthzGraphUtil.authzUser(call.participant()),
+                                     AuthzUtil.permissionName(call.spec().check().getPermissionResource(), permission.getPermission()),
+                                     object);
+    }
+
+    private static Consistency consistencyOf(AuthzCheckC3Decorator check) {
+        return check.isConsistent() ? Consistency.HIGHER_CONSISTENCY : Consistency.MINIMIZE_LATENCY;
+    }
+
+    private Future<Void> requireHeld(Future<Boolean> held, RelationshipTuple relationship, AuthzPermissionChoice permission) {
+        return held.compose(allowed -> allowed
+                ? Future.succeededFuture()
+                : Future.failedFuture(refusal(relationship, permission.getReason())));
+    }
+
+    // The id the engine knows the checked resource by, read from the request where the check names a parameter
+    private String resourceIdOf(Resource checked, CheckedCall call) {
+        String ret = authzIdOf(checked.type(), resolve(checked.id(), call), call.participant().getScope());
+        if (!AuthzNameUtil.isObjectId(ret)) {
+            throw securityExceptions.notAuthorized("The request names the {} '{}', which names no resource", checked.type(), ret);
         }
         return ret;
     }
 
-    // The roles holding a permission of a type of the application's own services by declaration, which the contracts
-    // of the services deciding the type say and no store holds
-    private Future<Set<String>> rolesHolding(ParticipantScope scope, String store, String type, String permission) {
+    // A type of the application's own services, as the contracts of the services deciding it say
+    private Future<ServiceType> serviceType(ParticipantScope scope, String store, String type) {
         return KinoticUtil.toFuture(serviceTypes.get(serviceTypeKey(store, type),
                                                      (k, executor) -> models.findApplicationModelOf(scope.organizationId(), scope.applicationId(),
                                                                                                     List.of(type), List.of())
-                                                                            .map(model -> model.rolesHoldingEach(type))
+                                                                            .map(model -> new ServiceType(model.rolesHoldingEach(type),
+                                                                                                          model.isInside(type, AuthzConstants.TENANT_TYPE)))
                                                                             .toCompletionStage()
-                                                                            .toCompletableFuture()))
-                          .map(held -> held.getOrDefault(permission, Set.of()));
+                                                                            .toCompletableFuture()));
     }
 
     private static String serviceTypeKey(String store, String type) {
@@ -473,14 +567,6 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         return reason == null
                 ? securityExceptions.notAuthorized("{} on {} for {}", relationship.relation(), relationship.object(), relationship.user())
                 : securityExceptions.notAuthorized("{} on {} for {}: {}", relationship.relation(), relationship.object(), relationship.user(), reason);
-    }
-
-    // The resource the check is made on: the one it declares, or, for a resource of an application's own type, the
-    // caller's tenant, which carries every type of its application and where the caller holds the type's permissions
-    // through its grants; either way a scope level is then the caller's own, as scopeLevelOf decides
-    private Resource checkedOn(AuthzCheckC3Decorator check, ParticipantScope scope, String store) {
-        Resource declared = new Resource(check.getResourceType(), check.getResourceId());
-        return scopeLevelOf(AuthzStoreService.places(store, declared.type()) ? declared : SCOPE_LEVELS.getFirst(), scope);
     }
 
     /**
@@ -571,6 +657,41 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
         } catch (JacksonException e) {
             // a malformed body and one past the parser's limits on length and nesting are refused alike
             throw securityExceptions.notAuthorized("The request's body cannot be read for its check: {}", e.getOriginalMessage());
+        }
+        return ret;
+    }
+
+    private Set<String> tenantsIn(String contentType, byte[] body) {
+        Set<String> ret = Set.of();
+        if (body != null && body.length > 0) {
+            if (!EventConstants.CONTENT_TYPE_JSON.equals(contentType)) {
+                throw securityExceptions.notAuthorized("The request's body is {}, in which no tenant can be located", contentType);
+            }
+            try {
+                ret = tenantsIn(jsonMapper.createParser(body));
+            } catch (JacksonException e) {
+                throw securityExceptions.notAuthorized("The request's body cannot be read for its check: {}", e.getOriginalMessage());
+            }
+        }
+        return ret;
+    }
+
+    // The value of every property named tenantId, at any depth, whatever type the contract gives the object holding
+    // it. A property named twice is read each time, since the service binds one of them
+    private Set<String> tenantsIn(JsonParser arguments) {
+        Set<String> ret = new HashSet<>();
+        try (JsonParser parser = arguments) {
+            for (JsonToken token = parser.nextToken(); token != null; token = parser.nextToken()) {
+                if (token == JsonToken.PROPERTY_NAME && AuthzUtil.TENANT_ID.equals(parser.currentName())) {
+                    token = parser.nextToken();
+                    if (!token.isScalarValue()) {
+                        throw securityExceptions.notAuthorized("The request carries a tenantId that is no single id");
+                    }
+                    if (token != JsonToken.VALUE_NULL && !parser.getValueAsString().isEmpty()) {
+                        ret.add(parser.getValueAsString());
+                    }
+                }
+            }
         }
         return ret;
     }

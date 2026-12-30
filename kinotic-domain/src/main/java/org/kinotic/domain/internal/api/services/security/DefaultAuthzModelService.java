@@ -21,8 +21,11 @@ import org.kinotic.domain.api.services.security.AuthzModelService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.internal.api.model.ServiceDirectoryRecord;
 import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
+import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
+import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
 import org.kinotic.idl.api.utils.AuthzConstants;
+import org.kinotic.idl.api.utils.AuthzUtil;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -160,6 +163,7 @@ public class DefaultAuthzModelService implements AuthzModelService {
                                // only once they declare fewer
                                .map(model -> {
                                    model.requireCheckableServicePermissions();
+                                   candidates.forEach(candidate -> requireOwnTenantOnly(model, candidate.getServiceDefinition()));
                                    return model;
                                })
                                .onSuccess(model -> ret.put(store, model.permissions().keySet()))
@@ -170,6 +174,24 @@ public class DefaultAuthzModelService implements AuthzModelService {
                                                         KinoticUtil.singleLine(e.getMessage()))));
         });
         return Future.all(trials).map(ret);
+    }
+
+    // A function of a type inside the tenant, or of an entity's rows, acts in the caller's own tenant, where its check
+    // is made, so one given the tenant to act in could act in another that no check was made on. Required of the
+    // contract being written alone, so a type may move into the tenant while the contracts naming it are written one by
+    // one; until each of them is, DefaultRequestAuthorizer refuses its functions that take one
+    private static void requireOwnTenantOnly(AuthzModel model, ServiceDefinition definition) {
+        for (FunctionDefinition function : definition.getFunctions()) {
+            if (AuthzUtil.takesTenant(function)) {
+                String type = function.findDecorator(AuthzCheckC3Decorator.class).getPermissionResource();
+                if (AuthzConstants.ENTITY_DEFINITION_TYPE.equals(type) || model.isInside(type, AuthzConstants.TENANT_TYPE)) {
+                    throw new IllegalArgumentException(("%s on %s takes a tenant, but '%s' is checked in the caller's own tenant, where the function"
+                            + " has to stay. Remove the parameter, or move the function to a service of a type with parent: 'application',"
+                            + " which needs a role on the whole application")
+                                                               .formatted(function.getName(), definition.getQualifiedName(), type));
+                }
+            }
+        }
     }
 
     // The entries are stored whether or not a store's renewal lands; a store left behind is regenerated when the

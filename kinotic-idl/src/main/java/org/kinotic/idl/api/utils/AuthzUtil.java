@@ -1,5 +1,8 @@
 package org.kinotic.idl.api.utils;
 
+import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -13,6 +16,8 @@ import java.util.regex.Pattern;
 public final class AuthzUtil {
 
     private static final Pattern TEMPLATE_REFERENCE = Pattern.compile("\\{([^{}]+)}");
+    /** The name of the parameter, and of the property of an object, that holds the id of a tenant. */
+    public static final String TENANT_ID = "tenantId";
     private static final Pattern IDENTIFIER = Pattern.compile("[a-z][a-z0-9_]*");
 
     private AuthzUtil() {
@@ -63,6 +68,29 @@ public final class AuthzUtil {
      */
     public static boolean isIdentifier(String name) {
         return name != null && IDENTIFIER.matcher(name).matches();
+    }
+
+    /**
+     * Whether a checked function is given the tenant to act in: in a parameter named {@code tenantId}, or in one
+     * its check declares the tenant's id. A {@code tenantId} an object carries is a value of the object, not the
+     * tenant to act in.
+     *
+     * @param function the function, with its derived check
+     * @return true when a caller chooses the tenant; false for a function with no check or marked unchecked
+     */
+    public static boolean takesTenant(FunctionDefinition function) {
+        AuthzCheckC3Decorator check = function.findDecorator(AuthzCheckC3Decorator.class);
+        boolean ret = false;
+        if (check != null && !check.isUnchecked()) {
+            ret = function.getParameters() != null
+                    && function.getParameters().stream().anyMatch(parameter -> TENANT_ID.equals(parameter.getName()));
+            if (!ret && AuthzConstants.TENANT_TYPE.equals(check.getResourceType())) {
+                ret = templateReferences(check.getResourceId()).stream()
+                                                               .anyMatch(reference -> referencedParameter(reference) != null
+                                                                       && !reference.endsWith("." + TENANT_ID));
+            }
+        }
+        return ret;
     }
 
 }
