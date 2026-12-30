@@ -5,6 +5,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadProcess;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 
 /**
@@ -35,6 +36,11 @@ public class WorkloadStatusReport {
      * Why the run failed, or null for a run that has not failed.
      */
     private WorkloadFailure failure;
+
+    /**
+     * What the process in the VM is doing, or null when the guest has reported nothing of it in this run.
+     */
+    private WorkloadProcess process;
 
     /**
      * How many times the node has started the workload's VM again; the report is of that run.

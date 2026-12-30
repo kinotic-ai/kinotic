@@ -43,8 +43,8 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     // The run's fields are the node's; the state the platform keeps is touched the way every other
     // write touches it, in the same shard operation. A write that keeps the run and its status only adds
     // detail to it, an exit code or the node's account of a failure, so updated stays the time the run
-    // reached the status. A later run starts with no outcome, so its first write replaces the exit code
-    // and failure of the run before it, absent ones included
+    // reached the status. A later run starts with no outcome, so its first write replaces the exit code,
+    // failure and process of the run before it, absent ones included
     private static final String RECORD_RUN = """
             boolean laterRun = params.restartCount != null
                     && params.restartCount > (ctx._source.restartCount == null ? 0 : ctx._source.restartCount);
@@ -57,6 +57,10 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             }
             if (laterRun || params.failure != null) {
                 ctx._source.failure = params.failure;
+            }
+            if (laterRun || (params.process != null && params.process != ctx._source.process)) {
+                ctx._source.process = params.process;
+                ctx._source.processUpdated = params.updated;
             }
             if (params.restartCount != null) {
                 ctx._source.restartCount = params.restartCount;
@@ -308,6 +312,15 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
             failed.put("message", run.failure().message());
             params.put("failure", failed);
         }
+        if (run.process() != null) {
+            // a HashMap, since the commit and the exit code may be null
+            Map<String, Object> process = new HashMap<>();
+            process.put("commitSha", run.process().commitSha());
+            process.put("up", run.process().up());
+            process.put("exitCode", run.process().exitCode());
+            process.put("crashCount", run.process().crashCount());
+            params.put("process", process);
+        }
         params.put("restartCount", run.restartCount());
         params.put("restartAt", run.restartAt() == null ? null : run.restartAt().toInstant().toString());
         params.put("updated", Instant.now().toString());
@@ -317,6 +330,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
         recorded.put("status", run.status());
         recorded.put("exitCode", run.exitCode());
         recorded.put("failure", run.failure());
+        recorded.put("process", run.process());
         recorded.put("restartCount", run.restartCount());
         recorded.put("restartAt", run.restartAt());
         return watchedStateRepository.write(document(workloadId), script, params,
@@ -334,6 +348,9 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
         }
         if (run.failure() != null) {
             ret.append(": ").append(run.failure().describe());
+        }
+        if (run.process() != null && run.process().crashCount() > 0) {
+            ret.append("; its process ended ").append(run.process().crashCount()).append(" time(s) in a row");
         }
         if (run.restartAt() != null) {
             ret.append("; started again at ").append(run.restartAt().toInstant());

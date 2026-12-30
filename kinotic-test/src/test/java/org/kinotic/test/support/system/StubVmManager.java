@@ -7,7 +7,9 @@ import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
+import org.kinotic.management.api.model.workload.WorkloadProcess;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -28,7 +30,8 @@ import java.util.function.Supplier;
  * Stand-in for the vm-manager of one node, as the server's contract with a node agent has it: asked to
  * reconcile, it reads the workloads assigned to its node and makes its own view match, calling the
  * server as the node's machine. A workload it does not hold is started with the secrets the server
- * issues for that start and reported RUNNING, one being stopped is reported STOPPED, and one no longer
+ * issues for that start and reported RUNNING, a microservice's with its process up from
+ * {@link #commitSha}, one being stopped is reported STOPPED, and one no longer
  * assigned is removed. A foreground run stays RUNNING until the test ends it with {@link #completeRun}.
  * The node's own restarts are not modelled: a test reports them as the node would.
  */
@@ -58,6 +61,9 @@ public class StubVmManager implements VmManager {
 
     /** Runs once the node has reported a start RUNNING; the pass that made the start waits for it. */
     public volatile Function<Workload, Future<Void>> onStart;
+
+    /** The commit the checkout is at, which the process of every microservice is started from. */
+    public volatile String commitSha;
 
     /** While set, the node leaves the workloads it is asked to stop running. */
     public volatile boolean holdStops;
@@ -116,6 +122,39 @@ public class StubVmManager implements VmManager {
         return report(run.getId(), status, exitCode, null, run.getRestartCount());
     }
 
+    /**
+     * Ends the most recently started run as the node reports one that ended with it: a host that
+     * restarted, or a VM that vanished.
+     */
+    public Future<Void> loseRun(String message) {
+        Workload run = lastStarted;
+        WorkloadFailure lost = new WorkloadFailure(WorkloadFailureType.NODE_LOST, message);
+        run.setStatus(WorkloadStatus.FAILED).setFailure(lost);
+        return report(run.getId(), WorkloadStatus.FAILED, null, lost, run.getRestartCount());
+    }
+
+    /**
+     * Brings the checkout to the given commit, which the running microservices load: each is reported up
+     * from it.
+     */
+    public Future<Void> load(String commitSha) {
+        this.commitSha = commitSha;
+        Future<Void> ret = Future.succeededFuture();
+        for (Workload run : List.copyOf(held.values())) {
+            if (run.getType() == WorkloadType.MICROSERVICE && run.getStatus() == WorkloadStatus.RUNNING) {
+                ret = ret.compose(v -> reportProcess(run.getId(), new WorkloadProcess(commitSha, true, null, 0)));
+            }
+        }
+        return ret;
+    }
+
+    /** Reports what the process of the running workload does, as the runner in its VM says. */
+    public Future<Void> reportProcess(String workloadId, WorkloadProcess process) {
+        Workload run = held.get(workloadId);
+        run.setProcess(process);
+        return report(workloadId, run.getStatus(), null, null, run.getRestartCount());
+    }
+
     private Future<Void> matchAssigned(List<Workload> assigned) {
         Set<String> assignedIds = new HashSet<>();
         assigned.forEach(workload -> assignedIds.add(workload.getId()));
@@ -171,6 +210,9 @@ public class StubVmManager implements VmManager {
                             if (issued.succeeded()) {
                                 issuedSecrets.put(assigned.getId(), issued.result());
                                 assigned.setStatus(WorkloadStatus.RUNNING);
+                                if (assigned.getType() == WorkloadType.MICROSERVICE) {
+                                    assigned.setProcess(new WorkloadProcess(commitSha, true, null, 0));
+                                }
                                 reported = report(assigned.getId(), WorkloadStatus.RUNNING, null, null, assigned.getRestartCount())
                                         .compose(v -> onStart == null ? Future.succeededFuture() : onStart.apply(assigned));
                             } else {
@@ -188,10 +230,12 @@ public class StubVmManager implements VmManager {
     }
 
     private Future<Void> report(String workloadId, WorkloadStatus status, Integer exitCode, WorkloadFailure failure, int restartCount) {
+        Workload run = held.get(workloadId);
         WorkloadStatusReport report = new WorkloadStatusReport().setWorkloadId(workloadId)
                                                                 .setStatus(status)
                                                                 .setExitCode(exitCode)
                                                                 .setFailure(failure)
+                                                                .setProcess(run == null ? null : run.getProcess())
                                                                 .setRestartCount(restartCount)
                                                                 .setUpdated(System.currentTimeMillis());
         return asNode(() -> nodeOrchestration.reportWorkloadStatus(List.of(report)));

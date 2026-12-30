@@ -17,6 +17,7 @@ import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.system.api.exceptions.PlacementRefusedException;
+import org.kinotic.system.api.exceptions.WorkloadInterruptedException;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.services.workload.VmManagerProxy;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
@@ -114,7 +115,7 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                         ret = Future.succeededFuture(workload);
                     } else if (StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
                         ret = stopWorkload(workloadId)
-                                .transform(_ -> Future.failedFuture(new IllegalStateException(
+                                .transform(_ -> Future.failedFuture(new WorkloadInterruptedException(
                                         "Node " + workload.getNodeId() + " stopped answering while workload " + workloadId
                                                 + " ran; the workload is asked to stop")));
                     } else if (workload.getStatus() == WorkloadStatus.STARTING && workload.getCreated() != null

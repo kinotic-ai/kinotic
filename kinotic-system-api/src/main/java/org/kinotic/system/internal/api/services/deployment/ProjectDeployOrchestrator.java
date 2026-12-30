@@ -60,8 +60,10 @@ import java.util.stream.Stream;
  * calls the worker again when the run ends, and the worker reports the run's outcome on the record:
  * the commit running when the run completed, the failure when it failed, and a new run when the run
  * ended because its node left the cluster. A run that failed because a workload was refused a place
- * leaves the deployment marked {@link StatusConditionType#NO_ROOM}, and the worker starts a new run of
- * the same commit once there is room; any other failure waits for the next push or a redeploy. The
+ * leaves the deployment marked {@link StatusConditionType#NO_ROOM}, one that failed because its node cut
+ * a workload off leaves it marked {@link StatusConditionType#NODE_LOST}, and the worker starts a new run
+ * of the same commit once a node takes its workloads and has room for them; any other failure waits for
+ * the next push or a redeploy. The
  * project's own repository has no CI, this job is it, so a commit whose build fails never reaches the
  * runtime workloads.
  * <p>
@@ -84,8 +86,11 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
     /** How long between looks at children whose removal is under way. */
     private static final Duration CHILDREN_WAIT = Duration.ofSeconds(5);
 
-    /** How long a deployment refused a place waits before each look for room. */
-    private static final Duration ROOM_WAIT = Duration.ofSeconds(30);
+    /** How long a deployment that failed for want of a node waits before each look for one. */
+    private static final Duration NODE_WAIT = Duration.ofSeconds(30);
+
+    /** What marks a deployment whose last run failed for want of a node, which is run again. */
+    private static final List<StatusConditionType> RUN_AGAIN = List.of(StatusConditionType.NO_ROOM, StatusConditionType.NODE_LOST);
 
     private final JobService jobService;
     private final ProjectDeployJobDefinitionFactory jobDefinitionFactory;
@@ -164,23 +169,25 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
             ret = followRun(current).map(Requeue.NONE);
         } else if (state.isIntentAnswered()) {
             // deployed, or failed: a build that failed waits for the next push or a redeploy, and only a
-            // run refused a place is tried again
-            ret = StatusConditions.find(state.getConditions(), StatusConditionType.NO_ROOM)
-                                  .map(refused -> deployOnceThereIsRoom(current, refused))
-                                  .orElseGet(() -> Future.succeededFuture(Requeue.NONE));
+            // run refused a place or cut off by its node is tried again
+            ret = RUN_AGAIN.stream()
+                           .flatMap(type -> StatusConditions.find(state.getConditions(), type).stream())
+                           .findFirst()
+                           .map(failed -> deployOnceANodeTakesIt(current, failed))
+                           .orElseGet(() -> Future.succeededFuture(Requeue.NONE));
         } else {
             ret = deploy(current).map(Requeue.NONE);
         }
         return ret;
     }
 
-    private Future<Requeue> deployOnceThereIsRoom(ProjectDeployment current, StatusCondition refused) {
-        Duration remaining = ROOM_WAIT.minus(Duration.between(refused.since().toInstant(), Instant.now()));
+    private Future<Requeue> deployOnceANodeTakesIt(ProjectDeployment current, StatusCondition failed) {
+        Duration remaining = NODE_WAIT.minus(Duration.between(failed.since().toInstant(), Instant.now()));
         return remaining.isPositive()
                 ? Future.succeededFuture(Requeue.after(remaining))
                 : hasRoomFor(current).compose(room -> room
                         ? deploy(current).map(Requeue.NONE)
-                        : Future.succeededFuture(Requeue.after(ROOM_WAIT)));
+                        : Future.succeededFuture(Requeue.after(NODE_WAIT)));
     }
 
     private Future<Boolean> hasRoomFor(ProjectDeployment current) {
@@ -188,9 +195,19 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                                .compose(node -> node == null
                                        // the run gives the project a node, which it is new to
                                        ? vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom())
-                                       : microserviceWaitsForRoom(current).compose(waits -> waits
+                                       // a build its node was cut off from may still run there, and two never share the checkout
+                                       : Future.all(microserviceWaitsForRoom(current),
+                                                    workloadOrchestrationService.stopWorkloads(runWorkloads(current)))
+                                               .compose(waits -> waits.<Boolean>list().contains(true)
                                                ? Future.succeededFuture(false)
                                                : vmNodeRepository.hasRoom(node.getId(), ProjectWorkloadSizes.syncRoom())));
+    }
+
+    // The foreground workloads of the deployment's last run
+    private static List<String> runWorkloads(ProjectDeployment deployment) {
+        return Stream.of(deployment.getSyncWorkloadId(), deployment.getUiPublishWorkloadId(), deployment.getSbomWorkloadId())
+                     .filter(Objects::nonNull)
+                     .toList();
     }
 
     // A microservice of this commit refused a place is started again by its own worker, and until it has one a
@@ -226,8 +243,10 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                 log.error("Deployment run {} of project {} failed: {}", jobRunId, projectId, failure);
                 if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NO_ROOM)) {
                     failure += "; the commit is deployed again once there is room";
+                } else if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NODE_LOST)) {
+                    failure += "; the commit is deployed again once its node takes workloads, or another does";
                 }
-                // the run's failure is the record's, not the worker's, which starts another only for a run refused a place
+                // the run's failure is the record's, not the worker's, which starts another only for want of a node
                 ret = recordOutcome(current,
                                     new DeploymentState(DeploymentStatusType.FAILED, DeploymentState.commitOf(current.getState().getObserved())),
                                     failure);
@@ -284,9 +303,9 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
         // this record, which waits for this one to return, finds the run.
         // A failure to record leaves the run unstarted, and the worker's next call deploys again.
         return recordDeploying(existing, jobRunId, generation)
-                // before the run starts, which may be refused a place in turn
-                .compose(v -> projectDeploymentRepository.clearCondition(projectId, project.getOrganizationId(),
-                                                                         StatusConditionType.NO_ROOM, "deploy job " + jobRunId))
+                // before the run starts, which may be refused a place or cut off in turn
+                .compose(v -> FutureUtil.forEachSequentially(RUN_AGAIN, type -> projectDeploymentRepository.clearCondition(
+                        projectId, project.getOrganizationId(), type, "deploy job " + jobRunId)))
                 .compose(v -> Future.fromCompletionStage(handle.getEvents().next().toFuture(), vertx.getOrCreateContext()))
                 .compose(v -> recordFirstDeployed(project, existing, commitSha));
     }
@@ -323,10 +342,7 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                     if (microservices.isEmpty() && uis.isEmpty()) {
                         log.info("Removing the deployment of project {}: its children are gone", projectId);
                         // a stop the node has yet to carry out holds the removal, so every record and log goes with it
-                        ret = workloadOrchestrationService.stopWorkloads(Stream.of(current.getSyncWorkloadId(), current.getUiPublishWorkloadId(),
-                                                                                   current.getSbomWorkloadId())
-                                                                               .filter(Objects::nonNull)
-                                                                               .toList())
+                        ret = workloadOrchestrationService.stopWorkloads(runWorkloads(current))
                                 .compose(stopping -> stopping
                                         ? Future.succeededFuture(Requeue.after(CHILDREN_WAIT))
                                         : deleteRemains(current));

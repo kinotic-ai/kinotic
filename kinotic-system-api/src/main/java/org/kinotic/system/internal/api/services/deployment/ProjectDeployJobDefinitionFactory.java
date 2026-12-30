@@ -24,6 +24,7 @@ import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.model.deployment.SbomGeneration;
 import org.kinotic.management.api.model.deployment.UiDeployment;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadLog;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.model.workload.WorkloadType;
@@ -34,6 +35,7 @@ import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.ProjectRepoTokenProvider;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.exceptions.PlacementRefusedException;
+import org.kinotic.system.api.exceptions.WorkloadInterruptedException;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
 import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
@@ -154,7 +156,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
                 // resume must replay the recorded choice from the run's own records, never
                 // re-derive it and risk landing on a different node
                 .task(Tasks.fromCallable("Resolve deployment target",
-                                         () -> markingRefusal(project, resolveTarget(project, existing))
+                                         () -> markingRetry(project, resolveTarget(project, existing))
                                                  .compose(target -> recordTarget(project, existing, target))
                                                  .toCompletionStage().toCompletableFuture())
                            .icon("crosshair")
@@ -166,7 +168,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
 
                     @Override
                     public CompletableFuture<String> call() {
-                        return markingRefusal(project, syncSource(project, target, commitSha)).toCompletionStage().toCompletableFuture();
+                        return markingRetry(project, syncSource(project, target, commitSha)).toCompletionStage().toCompletableFuture();
                     }
                 })
                            .icon("folder-git-2")
@@ -187,7 +189,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
 
                     @Override
                     public CompletableFuture<MicroserviceDeployments> call() {
-                        return markingRefusal(project, ensureRuntimeWorkloads(project, artifacts, commitSha))
+                        return markingRetry(project, ensureRuntimeWorkloads(project, artifacts, commitSha))
                                 .toCompletionStage().toCompletableFuture();
                     }
                 })
@@ -202,7 +204,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
 
                     @Override
                     public CompletableFuture<UiDeployments> call() {
-                        return markingRefusal(project, publishUis(project, target, artifacts, commitSha)).toCompletionStage().toCompletableFuture();
+                        return markingRetry(project, publishUis(project, target, artifacts, commitSha)).toCompletionStage().toCompletableFuture();
                     }
                 })
                            .icon("globe")
@@ -217,7 +219,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
 
                     @Override
                     public CompletableFuture<Boolean> call() {
-                        return markingRefusal(project, generateSbom(project, target, artifacts)).toCompletionStage().toCompletableFuture();
+                        return markingRetry(project, generateSbom(project, target, artifacts)).toCompletionStage().toCompletableFuture();
                     }
                 })
                            .icon("list-tree")
@@ -228,19 +230,31 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
     }
 
     /**
-     * The step's outcome unchanged, with the project's deployment marked {@link StatusConditionType#NO_ROOM}
-     * when it failed because a workload was refused a place: the run fails, and the deployment's worker
-     * deploys the commit again once there is room.
+     * The step's outcome unchanged, with the project's deployment marked when it failed for a reason that
+     * is not the commit's: {@link StatusConditionType#NO_ROOM} when a workload was refused a place, and
+     * {@link StatusConditionType#NODE_LOST} when one was cut off by its node. The run fails, and the
+     * deployment's worker deploys the commit again once a node takes its workloads.
      */
-    private <T> Future<T> markingRefusal(Project project, Future<T> step) {
-        return step.recover(error -> error instanceof PlacementRefusedException
-                ? projectDeploymentRepository.setCondition(project.getId(), project.getOrganizationId(),
-                                                           new StatusCondition(StatusConditionType.NO_ROOM, error.getMessage(), new Date()),
-                                                           "placement refused")
-                                             .onFailure(unmarked -> log.error("Could not mark the deployment of project {} as waiting for room",
-                                                                              project.getId(), unmarked))
-                                             .transform(_ -> Future.failedFuture(error))
-                : Future.failedFuture(error));
+    private <T> Future<T> markingRetry(Project project, Future<T> step) {
+        return step.recover(error -> {
+            Future<T> ret;
+            if (error instanceof PlacementRefusedException) {
+                ret = marked(project, StatusConditionType.NO_ROOM, "placement refused", error);
+            } else if (error instanceof WorkloadInterruptedException) {
+                ret = marked(project, StatusConditionType.NODE_LOST, "workload cut off by its node", error);
+            } else {
+                ret = Future.failedFuture(error);
+            }
+            return ret;
+        });
+    }
+
+    private <T> Future<T> marked(Project project, StatusConditionType type, String source, Throwable error) {
+        return projectDeploymentRepository.setCondition(project.getId(), project.getOrganizationId(),
+                                                        new StatusCondition(type, error.getMessage(), new Date()), source)
+                                          .onFailure(unmarked -> log.error("Could not mark the deployment of project {} to be deployed again",
+                                                                           project.getId(), unmarked))
+                                          .transform(_ -> Future.failedFuture(error));
     }
 
     /**
@@ -325,7 +339,8 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
      * Passes a foreground workload's run only when it exited cleanly, and otherwise fails naming the
      * workload and how it ended, followed by the reason the workload reported for itself, or else the
      * failure its node recorded, when there is one. The node has removed the VM either way; the
-     * workload's record and logs stay as the run's outcome.
+     * workload's record and logs stay as the run's outcome. A run its node lost fails as interrupted,
+     * since it says nothing of the commit.
      */
     private Future<String> requireSucceeded(Workload finished, String role) {
         Future<String> ret;
@@ -338,7 +353,10 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
             if (reason == null && finished.getFailure() != null) {
                 reason = finished.getFailure().describe();
             }
-            ret = Future.failedFuture(new IllegalStateException(reason != null ? ended + ": " + reason : ended));
+            String message = reason != null ? ended + ": " + reason : ended;
+            ret = Future.failedFuture(finished.getFailure() != null && finished.getFailure().type() == WorkloadFailureType.NODE_LOST
+                                              ? new WorkloadInterruptedException(message)
+                                              : new IllegalStateException(message));
         }
         return ret;
     }
@@ -400,7 +418,7 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
      * then waits for the removals and for the microservices' workers to answer: a running VM is kept
      * and picks the new commit up through the reload sentinel the sync workload wrote, one whose run
      * ended or whose entry module moved gets a new VM, and a microservice without a deployment gets
-     * one. A microservice that cannot be left running is recorded failed and the others still deploy;
+     * one. A microservice that does not come up is recorded with why and the others still deploy;
      * the task then fails naming the failed ones, or the ones that were not removed or whose worker
      * gave no answer in time.
      */
@@ -409,9 +427,9 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
         Function<MicroserviceArtifact, Future<Void>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
                         deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source)
-                // an earlier run of the same commit left the intent in place, and a microservice that failed or
-                // waits to be started again is started now
-                .compose(row -> row.getState().isIntentAnswered() && (failed(row) || row.getRestartAt() != null)
+                // an earlier run of the same commit left the intent in place, so one that is not up answers it
+                // anew, and one that failed or waits to be started again is started now
+                .compose(row -> row.getState().isIntentAnswered() && row.getState().getObserved().phase() != DeploymentStatusType.DEPLOYED
                         ? microserviceDeploymentRepository.renewDesired(row.getId(), source)
                         : Future.succeededFuture());
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());
@@ -589,8 +607,13 @@ public class ProjectDeployJobDefinitionFactory implements WorkloadSecretIssuer {
         return ret;
     }
 
+    // Whether the microservice's answer to the commit is that it is not up, even where it is tried again:
+    // the deployment that asked for it did not succeed
     private static boolean failed(MicroserviceDeployment deployment) {
-        return deployment.getState().getObserved().phase() == DeploymentStatusType.FAILED;
+        return switch (deployment.getState().getObserved().phase()) {
+            case FAILED, RESTARTING, WAITING_FOR_ROOM -> true;
+            default -> false;
+        };
     }
 
 }

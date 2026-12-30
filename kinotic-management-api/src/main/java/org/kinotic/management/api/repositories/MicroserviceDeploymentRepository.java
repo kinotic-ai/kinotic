@@ -115,22 +115,13 @@ public class MicroserviceDeploymentRepository extends AbstractReconcilableReposi
     }
 
     /**
-     * Records why the microservice is not running as it should, or clears it with null, and clears
-     * any wait for a restart, leaving every other field as it is.
+     * Records why the microservice is not running as it should and when its VM is started again,
+     * leaving every other field as it is.
+     *
+     * @param message   why, or null when it is running as it should
+     * @param restartAt when the VM is started again, or null while none is waiting
      */
-    public Future<Void> recordFailure(String id, String message) {
-        Map<String, Object> fields = new HashMap<>();
-        fields.put("failureMessage", message);
-        fields.put("restartAt", null);
-        return partial(id, fields);
-    }
-
-    /**
-     * Records why the microservice's VM failed and when it is started again, leaving every other
-     * field as it is.
-     */
-    public Future<Void> recordRestartWait(String id, String message, Date restartAt) {
-        Validate.notNull(restartAt, "restartAt cannot be null");
+    public Future<Void> recordFailure(String id, String message, Date restartAt) {
         Map<String, Object> fields = new HashMap<>();
         fields.put("failureMessage", message);
         fields.put("restartAt", restartAt);

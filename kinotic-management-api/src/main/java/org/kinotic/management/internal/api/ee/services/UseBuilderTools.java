@@ -328,7 +328,8 @@ public class UseBuilderTools {
     }
 
     // the project's deployment once it has finished deploying the commit, or null when it has not by the deadline;
-    // one waiting for room on its node deploys the commit by itself, so it is waited for, and returned at the deadline;
+    // one waiting for room, or for the node that cut it off, deploys the commit by itself, so it is waited for, and
+    // returned at the deadline;
     // fails when no deployment of the commit has started DEPLOYMENT_START_TIMEOUT into the wait
     private Future<ProjectDeployment> awaitDeployment(Project project, String commitSha, long deadline, UseTurn turn,
                                                       DeploymentStatusType reported) {
@@ -338,14 +339,18 @@ public class UseBuilderTools {
             DeploymentStatusType phase = intended && state.getObserved() != null ? state.getObserved().phase() : reported;
             boolean waitingForRoom = intended && phase == DeploymentStatusType.FAILED
                                      && StatusConditions.has(state.getConditions(), StatusConditionType.NO_ROOM);
+            boolean waitingForNode = intended && phase == DeploymentStatusType.FAILED
+                                     && StatusConditions.has(state.getConditions(), StatusConditionType.NODE_LOST);
+            boolean waiting = waitingForRoom || waitingForNode;
             if (phase != reported) {
-                turn.reportProgress("Deploying: " + (waitingForRoom ? "waiting for room" : phase.name().toLowerCase()));
+                turn.reportProgress("Deploying: " + (waitingForRoom ? "waiting for room"
+                                                         : waitingForNode ? "waiting for its node" : phase.name().toLowerCase()));
             }
             Future<ProjectDeployment> ret;
             // the observation answers this commit's push once the deployment has seen that intent and stopped
             // deploying; a FAILED observation names the commit still served, not the one that failed
             if (intended && state.isIntentAnswered() && state.getObserved() != null
-                && state.getObserved().phase() != DeploymentStatusType.DEPLOYING && !waitingForRoom) {
+                && state.getObserved().phase() != DeploymentStatusType.DEPLOYING && !waiting) {
                 ret = Future.succeededFuture(deployment);
             } else if (!intended && reported != null) {
                 ret = Future.failedFuture(new IllegalStateException(
@@ -354,7 +359,7 @@ public class UseBuilderTools {
             } else if (!intended && System.nanoTime() >= deadline - DEPLOYMENT_TIMEOUT.minus(DEPLOYMENT_START_TIMEOUT).toNanos()) {
                 ret = Future.failedFuture(new IllegalStateException(notStarted(commitSha, state)));
             } else if (System.nanoTime() >= deadline) {
-                ret = Future.succeededFuture(waitingForRoom ? deployment : null);
+                ret = Future.succeededFuture(waiting ? deployment : null);
             } else {
                 ret = vertx.timer(DEPLOYMENT_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)
                            .compose(waited -> awaitDeployment(project, commitSha, deadline, turn, phase));

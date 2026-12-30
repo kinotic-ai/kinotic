@@ -132,6 +132,16 @@ public class Workload implements Watched {
     private WorkloadFailure failure;
 
     /**
+     * What the process in the VM is doing, or null for a run whose guest has reported nothing of it.
+     */
+    private WorkloadProcess process;
+
+    /**
+     * When {@link #process} last changed.
+     */
+    private Date processUpdated;
+
+    /**
      * How many times the node has started the VM again after it ended; zero for the first run.
      */
     private int restartCount;

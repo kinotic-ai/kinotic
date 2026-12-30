@@ -304,7 +304,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     // Records the report, which the repository declines when the record is past it, and returns the
     // workload's room when the report is what ended it
     private Future<Void> applyReport(String nodeId, Workload workload, WorkloadStatusReport report) {
-        WorkloadRun run = new WorkloadRun(report.getStatus(), report.getExitCode(), report.getFailure(), report.getRestartCount(),
+        WorkloadRun run = new WorkloadRun(report.getStatus(), report.getExitCode(), report.getFailure(), report.getProcess(),
+                                          report.getRestartCount(),
                                           report.getRestartAt() == null ? null : new Date(report.getRestartAt()));
         Future<Void> ret;
         if (report.getStatus().isComplete()) {

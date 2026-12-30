@@ -128,6 +128,11 @@ export class Workload implements Watched {
     public process: WorkloadProcess | null = null
 
     /**
+     * When {@link process} last changed, or null while there is none.
+     */
+    public processUpdated: string | null = null
+
+    /**
      * How many times the node has started the VM again after it ended; zero for the first run.
      */
     public restartCount: number = 0

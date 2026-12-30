@@ -23,8 +23,25 @@ public enum DeploymentStatusType {
     RUNNING,
 
     /**
-     * A microservice's VM is up, running the artifact as of the commit the deployment was
-     * last ensured for.
+     * A microservice's VM is starting, or the process in it is, from the commit it was asked to run.
+     */
+    STARTING,
+
+    /**
+     * A microservice ended or could not be started, and is started again: the failure message says
+     * why it is not up.
+     */
+    RESTARTING,
+
+    /**
+     * A microservice has no VM until its node takes workloads and has room for it, and is started
+     * once it does.
+     */
+    WAITING_FOR_ROOM,
+
+    /**
+     * A microservice is up, running the artifact as of the commit the deployment was last
+     * ensured for.
      */
     DEPLOYED,
 
@@ -40,7 +57,8 @@ public enum DeploymentStatusType {
     ORPHANED,
 
     /**
-     * The last attempt failed; the status message says why.
+     * The last attempt failed and nothing tries it again on its own; the status message says why.
+     * A microservice stays failed until its next deployment or a restart.
      */
     FAILED
 }

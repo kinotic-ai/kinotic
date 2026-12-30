@@ -8,3 +8,8 @@ ALTER TABLE kinotic_workload ADD COLUMN failure OBJECT (type KEYWORD, message TE
 ALTER TABLE kinotic_workload ADD COLUMN type KEYWORD;
 ALTER TABLE kinotic_workload ADD COLUMN restartCount INTEGER;
 ALTER TABLE kinotic_workload ADD COLUMN restartAt DATE;
+
+-- What the process inside a workload's VM is doing, as its guest reports it, and when that last changed:
+-- a microservice's process is started again many times over in one VM.
+ALTER TABLE kinotic_workload ADD COLUMN process OBJECT (commitSha KEYWORD, up BOOLEAN, exitCode INTEGER, crashCount INTEGER);
+ALTER TABLE kinotic_workload ADD COLUMN processUpdated DATE;
