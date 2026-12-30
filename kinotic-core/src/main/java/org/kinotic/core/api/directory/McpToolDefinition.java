@@ -49,7 +49,7 @@ public class McpToolDefinition {
     private String cri;
 
     /**
-     * The behavior hints served as the MCP tool annotations.
+     * The display title and behavior hints served as the MCP tool annotations.
      */
     private McpToolAnnotations annotations;
 

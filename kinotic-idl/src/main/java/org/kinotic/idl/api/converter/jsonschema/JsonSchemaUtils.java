@@ -17,11 +17,14 @@ final class JsonSchemaUtils {
     }
 
     /**
-     * Builds a {@code {"$ref":"#/$defs/<definitionName>"}} node pointing at a definition in the schema's {@code $defs}.
+     * Builds a {@code {"$ref":"#/$defs/<definitionName>","type":"object"}} node pointing at an object definition in the
+     * schema's {@code $defs}.
      */
     static ObjectNode ref(String definitionName) {
         ObjectNode node = FACTORY.objectNode();
         node.put("$ref", "#/$defs/" + definitionName);
+        // MCP directories validate that every argument states its type without following the reference
+        node.put("type", "object");
         return node;
     }
 

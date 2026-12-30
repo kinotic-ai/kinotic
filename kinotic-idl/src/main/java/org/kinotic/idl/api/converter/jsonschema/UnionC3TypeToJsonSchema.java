@@ -10,7 +10,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Converts a {@link UnionC3Type} to a JSON Schema {@code oneOf} of {@code $ref}s, one per member type.
+ * Converts a {@link UnionC3Type} to a JSON Schema object with a {@code oneOf} of {@code $ref}s, one per member type.
  * Ported from the OpenAPI {@code UnionC3TypeToOpenApi}.
  * Created by Navíd Mitchell 🤪 on 5/27/23.
  */
@@ -36,6 +36,7 @@ public class UnionC3TypeToJsonSchema implements C3TypeConverter<ObjectNode, Unio
         }
 
         ObjectNode schema = FACTORY.objectNode();
+        schema.put("type", "object");
         schema.set("oneOf", oneOf);
         return schema;
     }
