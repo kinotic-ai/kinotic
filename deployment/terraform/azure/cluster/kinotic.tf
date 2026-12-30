@@ -36,6 +36,7 @@ resource "helm_release" "kinotic" {
     # Where the portal and the console live — post-OIDC redirects and the emailed links — and
     # where each server's REST endpoints live, the OIDC redirect_uri
     { name = "kinotic.domain.portalBaseUrl", value = "https://portal.${local.global.dns_zone_name}" },
+    { name = "kinotic.domain.consoleBaseUrl", value = "https://console.${local.global.dns_zone_name}" },
     { name = "kinotic.managementApi.apiBaseUrl", value = "https://api.${local.global.dns_zone_name}" },
     # Kin is answered through the system's LLM account here, so each user's messages are capped
     { name = "kinotic.domain.use.memberDailyMessageLimit", value = "100" },
@@ -51,7 +52,6 @@ resource "helm_release" "kinotic" {
     # The Turnstile site the portal's sign-up and find-my-organizations forms present; the management server verifies its
     # tokens with the secret the global root stores
     { name = "servers.kinotic-server-management.managementServer.turnstile.siteKey", value = var.turnstile_site_key },
-    { name = "servers.kinotic-server-system.systemServer.consoleBaseUrl", value = "https://console.${local.global.dns_zone_name}" },
     { name = "servers.kinotic-server-system.systemServer.apiBaseUrl", value = "https://system-api.${local.global.dns_zone_name}" },
     # Every application's API host, <organizationId>--<applicationId>.apps-api.<cloudflare zone>
     { name = "kinotic.domain.appApiBaseUrl", value = "https://${local.apps_api_domain}" },

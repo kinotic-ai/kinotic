@@ -29,6 +29,8 @@ kinotic:
     # Under kinotic.localhost, as the sites are, so a site and its application's API host are one site to the
     # browser and the SameSite=Lax session cookie travels between them, as both do under kinotic.ai in production
     appApiBaseUrl: http://apps-api.kinotic.localhost:58505
+    # The system console kinotic-ui serves
+    consoleBaseUrl: http://localhost:9091
   appServer:
     # An application UI's vite dev server on any local port signs its users in to the application
     # whose API host its proxy addresses
