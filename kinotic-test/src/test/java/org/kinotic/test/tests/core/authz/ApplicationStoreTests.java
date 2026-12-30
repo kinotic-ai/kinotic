@@ -39,6 +39,8 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.idl.api.schema.FunctionDefinition;
+import org.kinotic.idl.api.schema.AnyC3Type;
+import org.kinotic.idl.api.schema.ArrayC3Type;
 import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.AuthzCheckC3Decorator;
@@ -547,8 +549,9 @@ public class ApplicationStoreTests extends KinoticTestBase {
         for (String tenant : List.of(other, own, madeUp)) {
             assertRefused(reportService, "findReportsForTenant", nowhere, List.of(tenant), readReportsOf(tenant));
         }
-        // a blank tenant is refused wherever nothing is created: a service may read it as every tenant
-        assertRefused(reportService, "findReportsForTenant", everywhere, List.of(""), "names no tenantId");
+        // a service may read a blank tenant as every one, which only a role on the application reaches
+        authorize(reportService, "findReportsForTenant", everywhere, List.of(""));
+        assertRefused(reportService, "findReportsForTenant", ownTenant, List.of(""), AuthzNameUtil.object(AuthzConstants.APPLICATION_TYPE, TEST_ORG_ID + "." + appId));
 
         // a create is checked on the tenant its argument carries, and on the caller's own when that is left blank
         authorize(reportService, "createReport", ownTenant, List.of(Map.of("id", "r-1", "tenantId", own)));
@@ -634,6 +637,84 @@ public class ApplicationStoreTests extends KinoticTestBase {
             }
         }
 
+        assertAll(decisions);
+
+        await(runAsOrganization(() -> applicationService.deleteById(appId)));
+    }
+
+    @Test
+    public void aCallNotClearlyNamingOneTenantNeedsTheRoleOnTheApplication() throws Exception {
+        String appId = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Several tenants " + suffix(), "several tenants", TenantManagement.SYSTEM))).getId();
+        String zone = DomainUtil.applicationZone(TEST_ORG_ID, appId);
+        Participant runtime = organizationMachine();
+        grantRuntime(runtime, appId);
+        ObjectC3Type value = new ObjectC3Type().setNamespace("com.acme.reports").setName("Value");
+        value.addProperty("id", new StringC3Type());
+        value.addProperty("tenantId", new StringC3Type());
+        FunctionDefinition ofTicket = new FunctionDefinition().setName("findTicket").addParameter("ticketId", new StringC3Type()).addParameter("tenantId", new StringC3Type());
+        ofTicket.setDecorators(List.of(new AuthzCheckC3Decorator().setResourceType("ticket")));
+        FunctionDefinition ofCustomer = new FunctionDefinition().setName("findForCustomer").addParameter("customerId", new StringC3Type());
+        ofCustomer.setDecorators(List.of(new AuthzCheckC3Decorator().setResourceType(AuthzConstants.TENANT_TYPE).setResourceId("{customerId}")));
+        ServiceDefinition reports = ownTypeService("report", "report", AuthzConstants.TENANT_TYPE)
+                .addFunction(new FunctionDefinition().setName("updateFrom").addParameter("report", value).addParameter("changes", value))
+                .addFunction(new FunctionDefinition().setName("saveAll").addParameter("reports", new ArrayC3Type().setContains(value)))
+                .addFunction(new FunctionDefinition().setName("saveAny").addParameter("report", new AnyC3Type()))
+                .addFunction(new FunctionDefinition().setName("search").addParameter("example", value))
+                .addFunction(new FunctionDefinition().setName("deleteMatching").addParameter("example", value))
+                .addFunction(new FunctionDefinition().setName("findForTenants").addParameter("tenantId", new ArrayC3Type().setContains(new StringC3Type())))
+                .addFunction(ofTicket)
+                .addFunction(ofCustomer);
+        for (ServiceDefinition service : List.of(ownTypeService("ticket", "ticket", AuthzConstants.TENANT_TYPE), reports)) {
+            await(runAs(runtime, () -> applicationServiceDirectory.register(new ServiceDirectoryEntry().setApplicationId(appId)
+                                                                                                       .setZone(zone)
+                                                                                                       .setVersion("1.0.0")
+                                                                                                       .setServiceDefinition(service))));
+        }
+        ApplicationParticipantIdentity everywhereIdentity = endUser(appId, null);
+        ApplicationParticipantIdentity ownTenantIdentity = endUser(appId, null);
+        Participant everywhere = applicationUser(appId, everywhereIdentity);
+        Participant ownTenant = applicationUser(appId, ownTenantIdentity);
+        String own = ownTenantIdentity.getTenantId();
+        String other = everywhereIdentity.getTenantId();
+        for (String type : List.of("report", "ticket")) {
+            grantOnceDefined(appId, everywhereIdentity, type + ".admin", new Resource(AuthzConstants.APPLICATION_TYPE, appId));
+            grantOnceDefined(appId, ownTenantIdentity, type + ".admin", new Resource(AuthzConstants.TENANT_TYPE, own));
+        }
+        String service = zone + "~com.acme.reports.report";
+        assertTrue(awaitUntil(() -> admitted(service, "findTicket", everywhere, List.of("t-1", own)) && admitted(service, "findTicket", ownTenant, List.of("t-1", own))
+                           && admitted(service, "findById", everywhere, List.of("r-1")) && admitted(service, "findById", ownTenant, List.of("r-1"))),
+                   "the grants never reached their holders");
+        Map<String, Object> bare = Map.of("id", "r-1");
+        Map<String, Object> unset = Map.of("id", "r-1", "tenantId", "");
+        Map<String, Object> mine = Map.of("id", "r-1", "tenantId", own);
+        Map<String, Object> theirs = Map.of("id", "r-1", "tenantId", other);
+
+        List<Executable> decisions = new ArrayList<>();
+        // clearly one tenant, or an object saved without one: the caller's own tenant is enough
+        Map.<String, List<List<Object>>>of("updateFrom", List.of(List.of(bare, bare), List.of(bare, mine), List.of(mine, mine), List.of(unset, unset)),
+                                           "saveAll", List.of(List.of(List.of(mine, mine)), List.of(List.of(bare))),
+                                           "saveAny", List.of(List.of(mine), List.of(bare), List.of(unset)),
+                                           "search", List.of(List.of(mine)),
+                                           "deleteMatching", List.of(List.of(mine)),
+                                           "findTicket", List.of(List.of("t-1", own)),
+                                           "findForCustomer", List.of(List.of(own)))
+           .forEach((function, calls) -> calls.forEach(arguments -> {
+               decisions.add(() -> assertDecided(true, service, function, ownTenant, arguments));
+               decisions.add(() -> assertDecided(true, service, function, everywhere, arguments));
+           }));
+        // another tenant wherever it is carried, several, a list, or an empty one that could select every tenant
+        Map.<String, List<List<Object>>>of("updateFrom", List.of(List.of(bare, theirs), List.of(unset, theirs), List.of(mine, theirs), List.of(mine, unset)),
+                                           "saveAll", List.of(List.of(List.of(mine, theirs)), List.of(List.of(theirs))),
+                                           "saveAny", List.of(List.of(theirs), List.of(Map.of("report", theirs))),
+                                           "search", List.of(List.of(theirs), List.of(unset), List.of(bare)),
+                                           "deleteMatching", List.of(List.of(theirs), List.of(unset), List.of(bare)),
+                                           "findForTenants", List.of(List.of(List.of(own)), List.of(List.of(own, other)), List.of(List.of())),
+                                           "findTicket", List.of(List.of("t-1", other), List.of("t-1", "")),
+                                           "findForCustomer", List.of(List.of(other)))
+           .forEach((function, calls) -> calls.forEach(arguments -> {
+               decisions.add(() -> assertDecided(false, service, function, ownTenant, arguments));
+               decisions.add(() -> assertDecided(true, service, function, everywhere, arguments));
+           }));
         assertAll(decisions);
 
         await(runAsOrganization(() -> applicationService.deleteById(appId)));

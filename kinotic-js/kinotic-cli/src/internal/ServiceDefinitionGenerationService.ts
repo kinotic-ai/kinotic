@@ -31,7 +31,7 @@ export const SERVICE_DEFINITIONS_MODULE = 'ServiceDefinitions.ts'
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
-// The leading words of a function's name the server derives its permission from; AuthzDecorators.derivedPermission of
+// The leading words of a function's name the server derives its permission from; AuthzUtil.derivedPermission of
 // kinotic-idl holds the same list
 const PERMISSION_VERBS = new Set(['find', 'get', 'count', 'search', 'list', 'save', 'update', 'set', 'create', 'delete', 'remove'])
 

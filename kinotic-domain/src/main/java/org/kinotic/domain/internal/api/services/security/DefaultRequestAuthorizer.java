@@ -35,6 +35,7 @@ import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.internal.api.model.CheckedCall;
 import org.kinotic.domain.internal.api.model.FunctionSpec;
+import org.kinotic.domain.internal.api.model.NamedTenants;
 import org.kinotic.domain.internal.api.model.ParameterReference;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.ParameterDefinition;
@@ -57,11 +58,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 
 import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
 
@@ -84,8 +87,9 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  *       tenants.</li>
  *   <li>A resource of a type an application's own services declare is checked on the caller's tenant, or on the
  *       application for a caller in no tenant: the caller must hold the permission there, and the service
- *       decides which of the type's resources belong to that tenant. A request naming a tenant is checked on the
- *       tenant it names, whatever else it names.</li>
+ *       decides which of the type's resources belong to that tenant. A request carrying one tenant is checked on
+ *       that tenant, whatever else it names, and one carrying several, or a tenant it leaves empty where that could
+ *       select every one, on the application.</li>
  * </ul>
  * A refusal is answered "Not authorized", followed by its reason when {@code kinotic.debug} is on.
  */
@@ -104,9 +108,13 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
 
     // the scope levels a check can be made on, each named by the template of its id, innermost first: a caller
     // missing one is checked on the next, and one missing them all on the system
-    private static final List<Resource> SCOPE_LEVELS = List.of(new Resource(AuthzConstants.TENANT_TYPE, "{" + AuthzConstants.TENANT_ID_REFERENCE + "}"),
-                                                               new Resource(AuthzConstants.APPLICATION_TYPE, "{" + AuthzConstants.APPLICATION_ID_REFERENCE + "}"),
+    private static final Resource CALLERS_TENANT = new Resource(AuthzConstants.TENANT_TYPE, "{" + AuthzConstants.TENANT_ID_REFERENCE + "}");
+    private static final Resource CALLERS_APPLICATION = new Resource(AuthzConstants.APPLICATION_TYPE, "{" + AuthzConstants.APPLICATION_ID_REFERENCE + "}");
+    private static final List<Resource> SCOPE_LEVELS = List.of(CALLERS_TENANT,
+                                                               CALLERS_APPLICATION,
                                                                new Resource(AuthzConstants.ORGANIZATION_TYPE, "{" + AuthzConstants.ORGANIZATION_ID_REFERENCE + "}"));
+    // the parameter and the property a request carries a tenant in
+    private static final String TENANT_ID = "tenantId";
     private static final String CAN_REGISTER_SERVICES = AuthzUtil.permissionName(AuthzConstants.APPLICATION_TYPE, AuthzConstants.CAN_REGISTER_SERVICES);
     private static final Resource SYSTEM_LEVEL = new Resource(AuthzConstants.SYSTEM_TYPE, AuthzConstants.SYSTEM_OBJECT_ID);
     // the check of a named query's statement names its definition as a function's check names a parameter
@@ -156,13 +164,15 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
 
     @Override
     public Future<Void> authorize(CRI cri, Participant participant, String contentType, byte[] body) {
-        return authorize(cri, participant, reference -> located(contentType, body, reference));
+        return authorize(cri, participant, reference -> located(contentType, body, reference),
+                         tenantParameter -> tenantsIn(contentType, body, tenantParameter));
     }
 
     @Override
     public Future<Void> authorize(CRI cri, Participant participant, ObjectNode arguments) {
         Validate.notNull(arguments, "arguments cannot be null");
-        return authorize(cri, participant, reference -> named(arguments, reference));
+        return authorize(cri, participant, reference -> named(arguments, reference),
+                         tenantParameter -> tenantsIn(jsonMapper.treeAsTokens(arguments), tenantParameter));
     }
 
     @Override
@@ -173,13 +183,16 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                  .setPermissionResource(AuthzConstants.ENTITY_DEFINITION_TYPE)
                                                                  .setResourceId(STATEMENT_DEFINITION_ID)
                                                                  .setAcrossTenants(acrossTenants);
-        FunctionSpec spec = new FunctionSpec(check, STATEMENT_DEFINITION_REFERENCES, null, List.of(), false);
-        return withStore(participant, (scoped, store) -> check(new CheckedCall(spec, scoped, store, reference -> entityDefinitionId),
+        FunctionSpec spec = new FunctionSpec(check, STATEMENT_DEFINITION_REFERENCES, null, List.of(), -1, false);
+        return withStore(participant, (scoped, store) -> check(new CheckedCall(spec, scoped, store, reference -> entityDefinitionId, tenantParameter -> NamedTenants.NONE),
                                                                 NamedQueryPermissionResolver.permissionOf(statement)));
     }
 
-    // Authorizes the request, reading a parameter the check names with the given function
-    private Future<Void> authorize(CRI cri, Participant participant, Function<ParameterReference, String> arguments) {
+    // Authorizes the request, reading a parameter the check names and the tenants it carries with the given functions
+    private Future<Void> authorize(CRI cri,
+                                   Participant participant,
+                                   Function<ParameterReference, String> arguments,
+                                   IntFunction<NamedTenants> tenants) {
         Validate.notNull(cri, "cri cannot be null");
         return withStore(participant, (scoped, store) -> spec(cri).compose(spec -> {
             Future<Void> ret;
@@ -189,7 +202,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
             } else if (spec.check() == null) {
                 ret = Future.succeededFuture();
             } else {
-                CheckedCall call = new CheckedCall(spec, scoped, store, arguments);
+                CheckedCall call = new CheckedCall(spec, scoped, store, arguments, tenants);
                 ret = permissionOf(call).compose(permission -> check(call, permission));
             }
             return ret;
@@ -295,7 +308,12 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                 resolverArguments = argumentsOf(resolver, parameters, function);
             }
         }
-        return new FunctionSpec(check, referencesOf(check, parameters, function), resolver, resolverArguments, AuthzUtil.isCreate(functionName));
+        return new FunctionSpec(check, referencesOf(check, parameters, function), resolver, resolverArguments, parameters.indexOf(TENANT_ID),
+                                selects(check.getPermission()) || selects(AuthzUtil.derivedPermission(functionName)));
+    }
+
+    private static boolean selects(String permission) {
+        return AuthzConstants.CAN_READ.equals(permission) || AuthzConstants.CAN_DELETE.equals(permission);
     }
 
     // Where each parameter the resolver reads is read from, resolved once per contract rather than per request
@@ -318,11 +336,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
     // request; a reference to the caller's scope names no parameter
     private static List<ParameterReference> referencesOf(AuthzCheckC3Decorator check, List<String> parameters, String function) {
         List<ParameterReference> ret = new ArrayList<>();
-        List<String> named = new ArrayList<>(AuthzUtil.templateReferences(check.getResourceId()));
-        if (check.getTenantId() != null) {
-            named.addAll(AuthzUtil.templateReferences(check.getTenantId()));
-        }
-        for (String reference : named) {
+        for (String reference : AuthzUtil.templateReferences(check.getResourceId())) {
             String parameter = AuthzUtil.referencedParameter(reference);
             if (parameter != null) {
                 int position = parameters.indexOf(parameter);
@@ -395,7 +409,7 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
             requireWithinTenant(participant, check, permission.getPermission());
             requireWithinCeiling(participant, check.getPermissionResource(), permission.getPermission());
             Resource checked = checkedOn(call);
-            String resourceId = authzIdOf(checked.type(), resolve(checked.id(), call), scope);
+            String resourceId = authzIdOf(checked.type(), checked.id(), scope);
             if (!AuthzNameUtil.isObjectId(resourceId)) {
                 throw securityExceptions.notAuthorized("The request names the {} '{}', which names no resource", checked.type(), resourceId);
             }
@@ -481,41 +495,50 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                 : securityExceptions.notAuthorized("{} on {} for {}: {}", relationship.relation(), relationship.object(), relationship.user(), reason);
     }
 
-    // The resource the check is made on: the one it declares, or, for a resource of an application's own type, the
-    // caller's tenant, which carries every type of its application and where the caller holds the type's permissions
-    // through its grants; either way a scope level is then the caller's own, as scopeLevelOf decides
+    // The resource the check is made on, with its id read from the request: the one it declares, or, for a resource of
+    // an application's own type, the one the tenants the request carries decide
     private Resource checkedOn(CheckedCall call) {
         AuthzCheckC3Decorator check = call.spec().check();
-        Resource ret = check.getTenantId() == null || AuthzStoreService.places(call.store(), check.getPermissionResource())
-                ? null
-                : tenantNamed(call);
-        if (ret == null) {
-            Resource declared = new Resource(check.getResourceType(), check.getResourceId());
-            ret = scopeLevelOf(AuthzStoreService.places(call.store(), declared.type()) ? declared : SCOPE_LEVELS.getFirst(),
-                               call.participant().getScope());
+        Resource declared = new Resource(check.getResourceType(), check.getResourceId());
+        return AuthzStoreService.places(call.store(), check.getPermissionResource())
+                ? resolved(declared, call)
+                : checkedWithin(declared, call);
+    }
+
+    /**
+     * Where a permission of an application's own type is checked: on the one tenant the request carries, on the
+     * caller's own when it carries none, and on the application when what it carries is not clearly one tenant, since
+     * the service may then reach several or all of them.
+     */
+    private Resource checkedWithin(Resource declared, CheckedCall call) {
+        FunctionSpec spec = call.spec();
+        String taken = spec.check().getTenantId();
+        NamedTenants tenants = call.tenants().apply(spec.tenantParameter());
+        Set<String> ids = new HashSet<>(tenants.ids());
+        boolean onTenant = AuthzConstants.TENANT_TYPE.equals(declared.type());
+        // a check may declare a parameter of another name the tenant's id
+        if (onTenant && !declared.id().equals(taken) && !declared.equals(CALLERS_TENANT)) {
+            ids.add(resolve(declared.id(), call));
+        }
+        boolean leftEmpty = ids.isEmpty() && (tenants.empty() || taken != null || spec.tenantParameter() >= 0);
+        Resource ret;
+        if (tenants.unreadable() || ids.size() > 1 || (!ids.isEmpty() && tenants.empty()) || (leftEmpty && spec.selecting())) {
+            ret = resolved(CALLERS_APPLICATION, call);
+        } else if (!ids.isEmpty()) {
+            ret = new Resource(AuthzConstants.TENANT_TYPE, ids.iterator().next());
+        } else if (leftEmpty && (spec.tenantParameter() >= 0 || call.participant().getScope().tenantId() == null)) {
+            // an object leaving its tenant empty means the caller's own, which nothing else does
+            throw securityExceptions.notAuthorized("The request names no {}, which its check needs", TENANT_ID);
+        } else {
+            boolean declaresItsPlace = !onTenant && AuthzStoreService.places(call.store(), declared.type());
+            ret = resolved(declaresItsPlace ? declared : CALLERS_TENANT, call);
         }
         return ret;
     }
 
-    /**
-     * The tenant a request for a resource of an application's own type names, or null for one naming none, which is
-     * checked as a function taking no tenant is. An object may leave its tenant empty; a parameter of its own may
-     * not, and neither may an object that is all a listing is confined by, since the service may read an empty one
-     * as every tenant. Those are answered the empty reference, which its resolution refuses.
-     */
-    private Resource tenantNamed(CheckedCall call) {
-        AuthzCheckC3Decorator check = call.spec().check();
-        ParameterReference reference = call.spec().reference(AuthzUtil.templateReferences(check.getTenantId()).getFirst());
-        String tenantId = call.arguments().apply(reference);
-        Resource ret = new Resource(AuthzConstants.TENANT_TYPE, check.getTenantId());
-        if ((tenantId == null || tenantId.isEmpty()) && !reference.path().isEmpty()) {
-            if (!AuthzConstants.TENANT_TYPE.equals(check.getResourceType())) {
-                ret = null;
-            } else if (call.spec().create() && call.participant().getScope().tenantId() != null) {
-                ret = SCOPE_LEVELS.getFirst();
-            }
-        }
-        return ret;
+    private Resource resolved(Resource declared, CheckedCall call) {
+        Resource ret = scopeLevelOf(declared, call.participant().getScope());
+        return new Resource(ret.type(), resolve(ret.id(), call));
     }
 
     /**
@@ -614,6 +637,66 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
             throw securityExceptions.notAuthorized("The request's body cannot be read for its check: {}", e.getOriginalMessage());
         }
         return ret;
+    }
+
+    // Every tenant a positional body carries
+    private NamedTenants tenantsIn(String contentType, byte[] body, int tenantParameter) {
+        NamedTenants ret = NamedTenants.NONE;
+        if (body != null && body.length > 0) {
+            if (!EventConstants.CONTENT_TYPE_JSON.equals(contentType)) {
+                throw securityExceptions.notAuthorized("The request's body is {}, in which no tenant can be located", contentType);
+            }
+            try {
+                ret = tenantsIn(jsonMapper.createParser(body), tenantParameter);
+            } catch (JacksonException e) {
+                throw securityExceptions.notAuthorized("The request's body cannot be read for its check: {}", e.getOriginalMessage());
+            }
+        }
+        return ret;
+    }
+
+    /**
+     * Every tenant the arguments carry: the element at the position given, when the arguments are positional, and the
+     * value of each property named {@code tenantId}, at any depth. A property repeated is read each time, since the
+     * service binds one of them.
+     */
+    private static NamedTenants tenantsIn(JsonParser arguments, int tenantParameter) {
+        Set<String> ids = new HashSet<>();
+        boolean empty = false;
+        boolean unreadable = false;
+        try (JsonParser parser = arguments) {
+            boolean positional = parser.nextToken() == JsonToken.START_ARRAY;
+            // the arguments' own array or object is open, and an element of it is a parameter
+            int open = 1;
+            int position = 0;
+            for (JsonToken token = parser.nextToken(); token != null; token = parser.nextToken()) {
+                boolean parameter = positional && open == 1 && token != JsonToken.END_ARRAY;
+                boolean tenant = parameter && position == tenantParameter;
+                if (parameter) {
+                    position++;
+                }
+                if (token == JsonToken.PROPERTY_NAME && TENANT_ID.equals(parser.currentName())) {
+                    token = parser.nextToken();
+                    tenant = true;
+                }
+                if (tenant && token.isScalarValue()) {
+                    String id = token == JsonToken.VALUE_NULL ? "" : parser.getValueAsString();
+                    if (id.isEmpty()) {
+                        empty = true;
+                    } else {
+                        ids.add(id);
+                    }
+                } else if (tenant) {
+                    unreadable = true;
+                    parser.skipChildren();
+                } else if (token.isStructStart()) {
+                    open++;
+                } else if (token.isStructEnd()) {
+                    open--;
+                }
+            }
+        }
+        return new NamedTenants(ids, empty, unreadable);
     }
 
     // A service may bind a value of an unexpected shape to an id the check never saw, so it is refused rather than
