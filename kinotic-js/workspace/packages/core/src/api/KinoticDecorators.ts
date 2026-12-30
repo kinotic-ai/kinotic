@@ -198,8 +198,9 @@ function resolveEffectiveZone(constructor: Function): string | null {
  * `<type>Id` (`reportId` for the type `report`), else the `id` of the first object parameter; a function with
  * neither is checked on the parent, whose id is found the same way with the parent's name, else on the caller's
  * own scope. A type of an application's own is checked where its data lives. One inside `tenant` is checked on the
- * tenant the call names, in a `tenantId` parameter or in that field of an object parameter, else on the caller's
- * own. Any other is checked on the application, and none of its functions may take a `tenantId`.
+ * one tenant the call carries, in a `tenantId` parameter or in a field of that name, else on the caller's own, or on
+ * the application when it carries several. Any other is checked on the application, and none of its functions may
+ * take a `tenantId`.
  *
  * Example: with `@AuthzResource({resourceType: 'report', parent: 'tenant'})`, `findById(id: string)` is checked for
  * `report_can_read` on the report `id` names, `save(report: Report)` for `report_can_edit` on the report

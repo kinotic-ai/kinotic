@@ -306,10 +306,17 @@ public class ApplicationMachineTests extends KinoticTestBase {
         assertTrue(awaitUntil(() -> admitted(reports, "saveReport", editor, List.of(Map.of("id", "r-1", "tenantId", tenantId)))), "the editor was never admitted");
         authorize(reports, "createReport", editor, List.of(Map.of("id", "r-1", "tenantId", tenantId)));
         for (Map<String, String> report : List.of(Map.of("id", "r-1", "tenantId", ""), Map.of("id", "r-1"))) {
-            assertRefused(reports, "saveReport", editor, List.of(report), "names no report.tenantId");
-            assertRefused(reports, "createReport", editor, List.of(report), "names no report.tenantId");
+            assertRefused(reports, "saveReport", editor, List.of(report), "names no tenantId");
+            assertRefused(reports, "createReport", editor, List.of(report), "names no tenantId");
         }
         assertRefused(reports, "findReportsForTenant", unprivileged, List.of(tenantId), readReports);
+        authorize(reports, "findReportsForTenant", viewer, List.of(""));
+        // a role on one tenant reaches it where a call names it, and nothing where the machine's lack of one is what is left
+        ApplicationParticipant ofOneTenant = signIn(create(appId));
+        grant(appId, ofOneTenant, "report.viewer", new Resource(AuthzConstants.TENANT_TYPE, tenantId));
+        assertTrue(awaitUntil(() -> admitted(reports, "findForTenant", ofOneTenant, List.of("r-1", tenantId))), "the tenant's viewer was never admitted");
+        assertRefused(reports, "findById", ofOneTenant, List.of("r-1"), readReports);
+        assertRefused(reports, "findReportsForTenant", ofOneTenant, List.of(""), readReports);
         assertRefused(invoices, "findById", viewer, List.of("i-1"), AuthzUtil.permissionName("invoice", AuthzConstants.CAN_READ));
 
         assertTrue(awaitUntil(() -> admitted(reports, "generate", generator, List.of("r-1"))), "the generator was never admitted");

@@ -91,9 +91,9 @@ public class CheckDerivationTest {
         assertEquals("{tenantId}", check(service, "findById").getTenantId());
         assertNull(check(service, "findReports").getTenantId());
         assertEquals("{tenantId}", check(service, "archive").getTenantId());
-        // a function declaring the tenant it is checked on is checked on that one
+        // a function declaring what it is checked on takes the tenant all the same
         assertEquals("tenant:{@tenantId}", at(check(service, "audit")));
-        assertNull(check(service, "audit").getTenantId());
+        assertEquals("{tenantId}", check(service, "audit").getTenantId());
     }
 
     @Test

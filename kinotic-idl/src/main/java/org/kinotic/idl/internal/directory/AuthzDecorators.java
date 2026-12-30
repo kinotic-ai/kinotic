@@ -27,8 +27,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Derives the authorization declarations of a service while its definition is created: the
@@ -40,12 +38,6 @@ import java.util.regex.Pattern;
  */
 final class AuthzDecorators {
 
-    private static final Pattern LEADING_WORD = Pattern.compile("^[a-z]+");
-    // the CLI warns of the functions these derive no permission for, from the same list, PERMISSION_VERBS of
-    // kinotic-cli's ServiceDefinitionGenerationService
-    private static final Set<String> READ_VERBS = Set.of("find", "get", "count", "search", "list");
-    private static final Set<String> EDIT_VERBS = Set.of("save", "update", "set");
-    private static final Set<String> DELETE_VERBS = Set.of("delete", "remove");
     private static final Set<String> SCOPED_PARENTS = Set.of(AuthzConstants.ORGANIZATION_TYPE, AuthzConstants.APPLICATION_TYPE,
                                                              AuthzConstants.TENANT_TYPE);
     // the levels of the roles the model defines for every type, which a declared role would redefine
@@ -301,7 +293,7 @@ final class AuthzDecorators {
             ret = new AuthzCheckC3Decorator()
                     .setResourceType(checked.resourceType())
                     .setResourceId(checked.resourceId())
-                    .setTenantId(tenantIdOf(resource, declared, parameters, conversionContext))
+                    .setTenantId(namedId(AuthzConstants.TENANT_TYPE, parameters, conversionContext))
                     .setPermissionResource(checked.permissionResource())
                     .setPermission(permission)
                     .setImplies(implies)
@@ -317,7 +309,7 @@ final class AuthzDecorators {
     private static String permissionOf(String where, AuthzResourceC3Decorator resource, String functionName, AuthzCheckC3Decorator declared) {
         String ret = declared == null ? null : present(declared.getPermission());
         if (ret == null) {
-            ret = resource.getPermission() != null ? resource.getPermission() : derivedPermission(functionName);
+            ret = resource.getPermission() != null ? resource.getPermission() : AuthzUtil.derivedPermission(functionName);
         }
         if (ret == null) {
             throw new IllegalStateException("The function " + where + " derives no permission from its name;"
@@ -376,17 +368,6 @@ final class AuthzDecorators {
                                                     + " is not a lowercase identifier");
         }
         return ret;
-    }
-
-    // The tenant the parameters name; a function declaring a resource of another type is checked on that one alone
-    private static String tenantIdOf(AuthzResourceC3Decorator resource,
-                                     AuthzCheckC3Decorator declared,
-                                     List<ParameterDefinition> parameters,
-                                     ConversionContext conversionContext) {
-        String declaredType = declared == null ? null : present(declared.getResourceType());
-        return declaredType == null || declaredType.equals(resource.getResourceType())
-                ? namedId(AuthzConstants.TENANT_TYPE, parameters, conversionContext)
-                : null;
     }
 
     // A permission becomes the relation <type>_<permission> of the model, whose name the engine caps
@@ -469,26 +450,6 @@ final class AuthzDecorators {
                                                     + ", which is checked on the parent, but its @AuthzResource declares none");
         }
         return parent;
-    }
-
-    private static String derivedPermission(String functionName) {
-        String verb = leadingWord(functionName);
-        String ret;
-        if (READ_VERBS.contains(verb)) {
-            ret = AuthzConstants.CAN_READ;
-        } else if (EDIT_VERBS.contains(verb) || AuthzUtil.isCreate(functionName)) {
-            ret = AuthzConstants.CAN_EDIT;
-        } else if (DELETE_VERBS.contains(verb)) {
-            ret = AuthzConstants.CAN_DELETE;
-        } else {
-            ret = null;
-        }
-        return ret;
-    }
-
-    private static String leadingWord(String functionName) {
-        Matcher matcher = LEADING_WORD.matcher(functionName);
-        return matcher.find() ? matcher.group() : "";
     }
 
     /**
