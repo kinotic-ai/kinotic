@@ -115,6 +115,16 @@ public class KinoticUtil {
     }
 
     /**
+     * Whether an RPC failure means the service could not be reached: it was not there to receive the request,
+     * or it left before it answered. After a {@link RpcServiceUnavailableException} the request may have run.
+     * @param error the failure the call completed with
+     * @return true when the service could not be reached, false when the failure is any other
+     */
+    public static boolean isServiceUnreachable(Throwable error) {
+        return error instanceof RpcMissingServiceException || error instanceof RpcServiceUnavailableException;
+    }
+
+    /**
      * The identity a service interface addresses: its zone, namespace, name and version as declared on the
      * interface, with no scope. A scoped call adds the scope per invocation. The interface is either a
      * {@link Proxy} for a service published elsewhere or the {@link Publish}ed interface itself, whose proxies

@@ -2,6 +2,7 @@ package org.kinotic.management.api.services.telemetry;
 
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import org.jspecify.annotations.Nullable;
 import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.model.telemetry.LogQuery;
@@ -53,13 +54,13 @@ public interface LogService {
      *
      * @param workloadId the workload, as a deployment record, the view of a job run's task, or a
      *                   deployment's history names it
-     * @param before     the {@code before} of the page read last, or null for the run's last lines
+     * @param before     the {@code before} of the page read last, left out for the run's last lines
      * @param limit      the most lines to return, 1 to 500
      * @return a {@link Future} emitting the page, failing when the participant may read no workload of
      *         that id
      */
     @McpTool
-    Future<WorkloadLogPage> findWorkloadLog(String workloadId, String before, int limit);
+    Future<WorkloadLogPage> findWorkloadLog(String workloadId, @Nullable String before, int limit);
 
     /**
      * Opens a live tail of a Kinotic server's logs, one node's or every node's together, from start:

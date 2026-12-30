@@ -12,7 +12,7 @@ public interface CrudService<T, ID> {
      * Saves a given entity. Use the returned instance for further operations as the save operation might have changed the
      * entity instance completely.
      *
-     * @param entity must not be {@literal null}
+     * @param entity the whole entity, as it is to be stored; must not be {@literal null}
      * @return {@link Future} emitting the saved entity
      * @throws IllegalArgumentException in case the given {@literal entity} is {@literal null}
      */
@@ -22,7 +22,7 @@ public interface CrudService<T, ID> {
      * Saves a given entity and waits for the changes to be visible in search results before returning.
      * Use this when you need read-your-write consistency.
      *
-     * @param entity must not be {@literal null}
+     * @param entity the whole entity, as it is to be stored; must not be {@literal null}
      * @return {@link Future} emitting the saved entity after it is searchable
      * @throws IllegalArgumentException in case the given {@literal entity} is {@literal null}
      */
@@ -31,7 +31,7 @@ public interface CrudService<T, ID> {
     /**
      * Retrieves an entity by its id.
      *
-     * @param id must not be {@literal null}
+     * @param id the id of the entity, must not be {@literal null}
      * @return {@link Future} emitting the entity with the given id or {@link Future} emitting null if none found
      * @throws IllegalArgumentException in case the given {@literal id} is {@literal null}
      */
@@ -47,7 +47,7 @@ public interface CrudService<T, ID> {
     /**
      * Deletes the entity with the given id.
      *
-     * @param id must not be {@literal null}
+     * @param id the id of the entity, must not be {@literal null}
      * @return {@link Future} signaling when operation has completed
      * @throws IllegalArgumentException in case the given {@literal id} is {@literal null}
      */
@@ -57,7 +57,7 @@ public interface CrudService<T, ID> {
      * Deletes the entity with the given id and waits for the deletion to be visible in search results
      * before returning. Use this when you need read-your-write consistency.
      *
-     * @param id must not be {@literal null}
+     * @param id the id of the entity, must not be {@literal null}
      * @return {@link Future} signaling when the deletion is visible to search
      * @throws IllegalArgumentException in case the given {@literal id} is {@literal null}
      */

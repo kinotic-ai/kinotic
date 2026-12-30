@@ -83,6 +83,7 @@ import type { SignUpRequest } from '@kinotic-ai/management-api'
 import { apiUrl, PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '@kinotic-ai/frontend-common'
 import { AuthPageShell } from '@kinotic-ai/frontend-common'
 import { SocialAuthButton } from '@kinotic-ai/frontend-common'
+import { keepSignUpLinkTags, readCampaign } from '@/composables/useAdAttribution'
 import { useSignUpAnalytics } from '@/composables/useSignUpAnalytics'
 import { useSignUpProviders } from '@/composables/useSignUpProviders'
 import { useTurnstile } from '@/composables/useTurnstile'
@@ -104,6 +105,7 @@ const turnstileEl = ref<HTMLElement | null>(null)
 const turnstile = useTurnstile(turnstileEl)
 
 onMounted(() => {
+  keepSignUpLinkTags()
   void presentChallenge()
 })
 
@@ -130,7 +132,8 @@ async function handleSubmit() {
     const response = await fetch(apiUrl('/api/auth/org/signup'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...request.value, turnstileToken: turnstile.token.value || undefined }),
+      // the emailed link may open in another browser, so the server keeps the campaign until then
+      body: JSON.stringify({ ...request.value, turnstileToken: turnstile.token.value || undefined, adAttribution: readCampaign() }),
     })
 
     const data = await response.json()

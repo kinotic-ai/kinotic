@@ -18,7 +18,7 @@ import java.util.List;
 
 /**
  * The functions the service directory lists as MCP tools, as tools of the assistant: one for every function the
- * users of a scope may call. A scope's tools are built once and kept until {@link #invalidate} forgets them.
+ * users of a scope may call. A scope's tools, once there are any, are kept until {@link #invalidate} forgets them.
  */
 @Component
 @RequiredArgsConstructor
@@ -46,8 +46,13 @@ public class UseDirectoryTools {
     public Future<List<UseTool>> findTools(String organizationId, String applicationId) {
         ParticipantScope scope = new ParticipantScope(organizationId, applicationId, null);
         Future<List<UseTool>> ret = tools.get(scope, key -> loadTools(key, null, new ArrayList<>()));
-        // a failed load is not kept, so the next turn loads the tools again
-        ret.onFailure(e -> tools.asMap().remove(scope, ret));
+        // a failed load is not kept, nor an empty one: a server that just started lists its services in the directory
+        // only once it is ready, so the next turn loads the tools again
+        ret.onComplete(loaded -> {
+            if (loaded.failed() || loaded.result().isEmpty()) {
+                tools.asMap().remove(scope, ret);
+            }
+        });
         return ret;
     }
 

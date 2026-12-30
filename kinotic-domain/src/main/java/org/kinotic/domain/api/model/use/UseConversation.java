@@ -12,7 +12,8 @@ import java.util.List;
 
 /**
  * One conversation between a user and Kin, the assistant of the User Specific Experience. A conversation belongs
- * to the user who started it, and only that user reads or continues it.
+ * to the user who started it, and only that user continues it. No other user reads it; a conversation in which an
+ * application is built is also read by the system's reviewers.
  */
 @Getter
 @Setter

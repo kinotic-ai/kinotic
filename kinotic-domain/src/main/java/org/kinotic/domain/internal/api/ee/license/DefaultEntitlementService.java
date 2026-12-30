@@ -1,7 +1,5 @@
 package org.kinotic.domain.internal.api.ee.license;
 
-import io.jsonwebtoken.ExpiredJwtException;
-import io.jsonwebtoken.JwtException;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import jakarta.annotation.PostConstruct;
@@ -64,7 +62,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
     private final KinoticDomainProperties properties;
 
     // verifies keys for this cluster, replaced once the cluster's id is read
-    private volatile LicenseVerifier verifier = LicenseVerifier.trusted(null);
+    private volatile LicenseVerifier verifier;
     private volatile String clusterId;
     // whether the cluster's id was read, or found to be absent outside Kubernetes
     private volatile boolean clusterIdRead;
@@ -86,6 +84,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
     // to start over its license
     @PostConstruct
     void start() {
+        verifier = LicenseVerifier.create(vertx, null);
         try {
             await(readClusterId());
         } catch (InterruptedException e) {
@@ -199,7 +198,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
         License installing;
         try {
             installing = verifyInstallable(trimmed);
-        } catch (JwtException | IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
             return Future.failedFuture(e);
         }
         return write.apply(trimmed)
@@ -232,8 +231,8 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
         License ret = verifier.verify(key);
         ret.setStatus(statusAt(ret, Instant.now()));
         if (ret.getStatus() == LicenseStatus.EXPIRED) {
-            throw new ExpiredJwtException(null, null, "The license key expired at " + ret.getExpiresAt().toInstant()
-                    + " and its grace period ended at " + ret.getGraceEndsAt().toInstant());
+            throw new IllegalArgumentException("The license key expired at " + ret.getExpiresAt().toInstant()
+                                                       + " and its grace period ended at " + ret.getGraceEndsAt().toInstant());
         }
         if (properties.getDomain().getSecretStorage().getBackend() == SecretStorageBackendType.AZURE
                 && !ret.getFeatures().contains(EnterpriseFeature.AZURE_KEY_VAULT)) {
@@ -268,7 +267,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
 
     private synchronized void useClusterId(String id) {
         clusterId = id;
-        verifier = LicenseVerifier.trusted(id);
+        verifier = LicenseVerifier.create(vertx, id);
         clusterIdRead = true;
         if (id != null) {
             log.info("This cluster's id is {}", id);
@@ -354,7 +353,7 @@ public class DefaultEntitlementService implements EntitlementService, SmartIniti
         if (!key.isEmpty()) {
             try {
                 ret = verifier.verify(key);
-            } catch (JwtException | IllegalArgumentException e) {
+            } catch (IllegalArgumentException e) {
                 log.error("The installed Kinotic Enterprise License key is not valid: {}", e.getMessage());
             }
         }

@@ -28,8 +28,8 @@ describe('supervise entrypoint', () => {
     })
 
     /** Runs the supervisor the way its workload does: as a process over a checkout dir. */
-    function startSupervisor(env: Record<string, string> = {}): void {
-        supervisor = spawn('bun', [SUPERVISE], {
+    function startSupervisor(env: Record<string, string> = {}, bunOptions: string[] = []): void {
+        supervisor = spawn('bun', [...bunOptions, SUPERVISE], {
             env: {
                 ...process.env,
                 KINOTIC_APP_DIR: appDir,
@@ -120,6 +120,25 @@ describe('supervise entrypoint', () => {
         // Two starts prove the crash respawn; the first backoff is one second
         await waitForStarts(2, 10_000)
     }, 40_000)
+
+    it('ends the workload when the microservice ends every time it is started, whatever its exit code', async () => {
+        // The backoffs add up to five minutes, so the supervisor's own timers run a thousand times faster
+        const preload = join(appDir, 'fast-timers.ts')
+        writeFileSync(preload,
+                      `const setTimer = globalThis.setTimeout
+                       globalThis.setTimeout = ((callback: () => void, ms: number) => setTimer(callback, ms / 1000)) as typeof setTimeout`)
+        writeFileSync(join(appDir, 'service.ts'),
+                      `import { appendFileSync } from 'node:fs'
+                       appendFileSync('starts.log', 'start\\n')
+                       process.exit(0)`)
+        startSupervisor({}, ['--preload', preload])
+
+        const exitCode = await new Promise<number | null>(resolve => supervisor!.once('exit', code => resolve(code)))
+        supervisor = null
+
+        expect(exitCode).toBe(70)
+        expect(startCount()).toBe(15)
+    }, 60_000)
 
     it('reports a project whose OpenTelemetry API is newer than the one its SDK is registered with', async () => {
         const logDir = join(appDir, 'logs')

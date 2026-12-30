@@ -175,6 +175,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         entity.setDeleting(false);
         return findById(entity.getId()).compose(stored -> {
             Validate.validState(stored == null || !stored.isDeleting(), "Application %s is being deleted", entity.getId());
+            entity.setCreated(stored != null ? stored.getCreated() : entity.getUpdated());
             requireUseEntitlement(entity, stored);
             return requireRoomForApplication(stored).compose(v -> resolvePrimaryUiUrl(entity, stored, applicationKey));
         });

@@ -23,7 +23,9 @@ import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
 import org.kinotic.domain.api.ee.repositories.UseMessageCountRepository;
+import org.kinotic.domain.api.ee.repositories.UseTurnTranscriptRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
@@ -95,6 +97,8 @@ public class DeleteJobRunner {
     private final UseViewRepository useViewRepository;
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
+    private final UseConversationReviewRepository useConversationReviewRepository;
+    private final UseTurnTranscriptRepository useTurnTranscriptRepository;
     private final UsePreferenceRepository usePreferenceRepository;
     private final UseMessageCountRepository useMessageCountRepository;
     private final GitHubAppInstallationService gitHubAppInstallationService;
@@ -428,6 +432,8 @@ public class DeleteJobRunner {
                                           .mapEmpty())
                 .compose(v -> useViewHistoryRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> useConversationRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> useConversationReviewRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> useTurnTranscriptRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> usePreferenceRepository.deleteAllForApplication(applicationId, organizationId));
     }
 

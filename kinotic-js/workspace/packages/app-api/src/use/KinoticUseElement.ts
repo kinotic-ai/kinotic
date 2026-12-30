@@ -29,7 +29,32 @@ const ICON_VIEW: string = 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'
 const ICON_PIN: string = 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9'
                          + 'A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'
 const ICON_UNDO: string = 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'
+const ICON_MIC: string = 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3'
+const ICON_RELOAD: string = 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5'
+const ICON_EYE: string = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'
+const ICON_DESKTOP: string = 'M3 4h18v12H3zM8 20h8M12 16v4'
+const ICON_PHONE: string = 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2'
+// What the message box asks for in the builder layout, where the conversation is about one application
+const BUILDER_PLACEHOLDER: string = 'Ask Kin to change something'
+const ICON_EXTERNAL: string = 'M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'
 const ICON_DELETE: string = 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'
+
+// the browser's speech recognition, where it has one
+interface Dictation {
+    lang: string
+    interimResults: boolean
+    continuous: boolean
+    onresult: ((event: { resultIndex: number, results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null
+    onend: (() => void) | null
+    start(): void
+    stop(): void
+}
+
+function createDictation(): Dictation | null {
+    const scope = globalThis as unknown as Record<string, (new () => Dictation) | undefined>
+    const Recognition = scope['SpeechRecognition'] ?? scope['webkitSpeechRecognition']
+    return Recognition ? new Recognition() : null
+}
 
 // a line icon drawn from one path
 
@@ -79,7 +104,11 @@ function iconButton(path: string, label: string, onClick: () => void): HTMLButto
  * assistant of the User Specific Experience, in a drawer that slides out over the page. The drawer opens on
  * the right, or on the left with side="left". The element talks to the application's User Specific
  * Experience through the Kinotic connection the page has already made, as the signed-in user, and shows the
- * views Kin builds for the user inside the chat.
+ * views Kin builds for the user inside the chat. With layout="builder" the element is the chat itself, filling
+ * the place it is put in, beside the page Kin last asked to show: the application it deployed.
+ *
+ * The element fires a cancelable "expand" event, whose detail is the conversation shown, when the user asks for
+ * the whole window; a page that shows that conversation its own way cancels it.
  */
 export class KinoticUseElement extends HTMLElement {
 
@@ -91,6 +120,9 @@ export class KinoticUseElement extends HTMLElement {
     private readonly messages: HTMLElement
     private readonly input: HTMLTextAreaElement
     private readonly send: HTMLButtonElement
+    private readonly preview: HTMLElement
+    private readonly dictation: Dictation | null = createDictation()
+    private dictating: boolean = false
     private conversation: UseConversation | null = null
     private loaded: boolean = false
     // counts the conversations shown and messages sent, so a load that returns after one of them is told apart
@@ -112,6 +144,7 @@ export class KinoticUseElement extends HTMLElement {
         this.root.innerHTML = `<style>${USE_STYLES}</style>
 <button class="open" type="button" aria-haspopup="dialog">${kinoticMark(22, false)}Kin</button>
 <section class="drawer" role="dialog" aria-label="Kin" aria-hidden="true">${KINOTIC_GRADIENTS}
+ <div class="chat">
   <header>
     <button class="icon menu-toggle" type="button" aria-label="Chats, views and preferences" title="Chats, views and preferences" aria-expanded="false">${icon(ICON_MENU)}</button>
     <h2>${kinoticMark(20, true)}Kin</h2>
@@ -123,9 +156,23 @@ export class KinoticUseElement extends HTMLElement {
   <div class="messages" role="log" aria-live="polite"></div>
   <div class="composer">
     <form><textarea rows="1" placeholder="Ask Kin" aria-label="Message Kin"></textarea>
-      <button class="send" type="submit" aria-label="Send" disabled>${icon(ICON_SEND)}</button></form>
+      <div class="tools"><span class="hint">Enter to send</span><button class="icon mic" type="button" aria-label="Dictate" title="Dictate" aria-pressed="false" hidden>${icon(ICON_MIC, 15)}</button>
+        <button class="send" type="submit" aria-label="Send" disabled>${icon(ICON_SEND, 18)}</button></div></form>
     <p class="note">Kin can make mistakes. Review changes it applies.</p>
   </div>
+ </div>
+ <aside class="preview" aria-label="Preview">
+  <header><span class="tab">${icon(ICON_EYE)}Preview</span><span class="address" hidden></span>
+    <button class="icon desktop" type="button" aria-label="Desktop size" title="Desktop size" aria-pressed="true">${icon(ICON_DESKTOP, 18)}</button>
+    <button class="icon phone" type="button" aria-label="Phone size" title="Phone size" aria-pressed="false">${icon(ICON_PHONE, 18)}</button>
+    <button class="icon reload" type="button" aria-label="Reload" title="Reload">${icon(ICON_RELOAD, 17)}</button>
+    <a class="icon external" target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab">${icon(ICON_EXTERNAL, 18)}</a>
+  </header>
+  <div class="stage">
+    <iframe title="Preview" hidden></iframe>
+    <div class="waiting">${kinoticMark(28, true)}<p>Your application shows here once Kin has deployed it.</p></div>
+  </div>
+ </aside>
 </section>`
         this.drawer = this.root.querySelector('.drawer')!
         this.menu = this.root.querySelector('.menu')!
@@ -133,6 +180,21 @@ export class KinoticUseElement extends HTMLElement {
         this.messages = this.root.querySelector('.messages')!
         this.input = this.root.querySelector('textarea')!
         this.send = this.root.querySelector('.send')!
+        this.preview = this.root.querySelector('.preview')!
+        this.preview.querySelector('.reload')!.addEventListener('click', () => {
+            const frame = this.preview.querySelector('iframe')!
+            frame.src = frame.src
+        })
+        const desktop = this.preview.querySelector('.desktop')!
+        const phone = this.preview.querySelector('.phone')!
+        const showPhoneSize = (shown: boolean): void => {
+            this.preview.classList.toggle('phone-size', shown)
+            desktop.setAttribute('aria-pressed', String(!shown))
+            phone.setAttribute('aria-pressed', String(shown))
+        }
+        desktop.addEventListener('click', () => showPhoneSize(false))
+        phone.addEventListener('click', () => showPhoneSize(true))
+        this.setUpDictation()
         this.root.querySelector('.open')!.addEventListener('click', () => this.open())
         this.root.querySelector('.close')!.addEventListener('click', () => this.close())
         this.menuToggle.addEventListener('click', () => this.showMenu(this.menu.hidden))
@@ -142,8 +204,11 @@ export class KinoticUseElement extends HTMLElement {
             this.input.focus()
         })
         this.root.querySelector('.expand')!.addEventListener('click', event => {
-            const expanded = this.drawer.classList.toggle('expanded');
-            (event.currentTarget as HTMLElement).setAttribute('aria-pressed', String(expanded))
+            const button = event.currentTarget as HTMLElement
+            if (this.dispatchEvent(new CustomEvent('expand', { cancelable: true, detail: this.conversation }))) {
+                const expanded = this.drawer.classList.toggle('expanded')
+                button.setAttribute('aria-pressed', String(expanded))
+            }
         })
         this.root.querySelector('form')!.addEventListener('submit', event => {
             event.preventDefault()
@@ -190,7 +255,93 @@ export class KinoticUseElement extends HTMLElement {
         return 'findViews' in this.chatService ? this.chatService as IUseService : null
     }
 
+    /**
+     * The address of the page shown beside the conversation, or null while there is none. Kin sets it when it
+     * deploys an application; a page sets it to show one from the start.
+     */
+    public get previewUrl(): string | null {
+        return this.preview.querySelector('iframe')!.getAttribute('src')
+    }
+
+    public set previewUrl(value: string | null) {
+        // a page is framed and linked only at a web address, never at one that runs script in this page
+        const url = value && /^https?:\/\//i.test(value) ? value : null
+        const frame = this.preview.querySelector('iframe')!
+        const external = this.preview.querySelector('.external') as HTMLAnchorElement
+        frame.hidden = !url;
+        (this.preview.querySelector('.waiting') as HTMLElement).hidden = !!url
+        const address = this.preview.querySelector('.address') as HTMLElement
+        address.hidden = !url
+        // the address without its scheme, as a browser's address bar shows it
+        address.textContent = (url ?? '').replace(/^https?:\/\//, '').replace(/\/$/, '')
+        this.drawer.classList.toggle('previewing', !!url)
+        if (url) {
+            frame.src = url
+            external.href = url
+        } else {
+            frame.removeAttribute('src')
+            external.removeAttribute('href')
+        }
+    }
+
+    /**
+     * Shows the conversation in the chat, opening the drawer when it is closed, and sends the message in it
+     * when one is given.
+     */
+    public openConversation(conversation: UseConversation, message?: string): void {
+        this.loaded = true
+        this.open()
+        this.showMenu(false)
+        this.showConversation(conversation)
+        if (message) {
+            this.input.value = message
+            this.sendInput()
+        }
+    }
+
+    connectedCallback(): void {
+        if (this.getAttribute('layout') === 'builder' && !this.loaded) {
+            this.input.placeholder = BUILDER_PLACEHOLDER
+            this.open()
+        }
+    }
+
+    // the microphone button writes what the user says into the message, where the browser recognizes speech
+    private setUpDictation(): void {
+        const mic = this.root.querySelector('.mic') as HTMLButtonElement
+        const dictation = this.dictation
+        if (dictation) {
+            mic.hidden = false
+            dictation.lang = navigator.language
+            dictation.interimResults = false
+            dictation.continuous = true
+            dictation.onresult = event => {
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const result = event.results[i]!
+                    if (result.isFinal) {
+                        this.input.value = (this.input.value + ' ' + result[0]!.transcript.trim()).trim()
+                    }
+                }
+                this.updateSend()
+            }
+            dictation.onend = () => {
+                this.dictating = false
+                mic.setAttribute('aria-pressed', 'false')
+            }
+            mic.addEventListener('click', () => {
+                if (this.dictating) {
+                    dictation.stop()
+                } else {
+                    this.dictating = true
+                    mic.setAttribute('aria-pressed', 'true')
+                    dictation.start()
+                }
+            })
+        }
+    }
+
     disconnectedCallback(): void {
+        this.dictation?.stop()
         this.turn?.unsubscribe()
         this.turn = null
         this.disposeViews()
@@ -269,6 +420,10 @@ export class KinoticUseElement extends HTMLElement {
                     }
                 }
             }
+        }
+        const waitingOn = messages[messages.length - 1]?.approval
+        if (waitingOn) {
+            this.showApproval(waitingOn)
         }
         if (conversation) {
             this.follow(this.service.followRunningTurn(conversation.id), false)
@@ -402,10 +557,27 @@ export class KinoticUseElement extends HTMLElement {
                     this.showApproval(event.approval)
                 } else if (event.type === UseEventType.VIEW && event.view) {
                     this.showView(event.view)
+                } else if (event.type === UseEventType.PREVIEW && event.text) {
+                    this.showPreview(event.text)
                 } else if (event.type === UseEventType.ERROR) {
                     this.showError(event.text ?? '', retry)
                 }
             }
+        }
+    }
+
+    // shows the page beside the conversation where the chat has the room, and links to it in the chat
+    private showPreview(url: string): void {
+        this.previewUrl = url
+        const shown = this.previewUrl
+        if (shown) {
+            const card = element('a', 'card served') as HTMLAnchorElement
+            card.href = shown
+            card.target = '_blank'
+            card.rel = 'noopener'
+            card.innerHTML = icon(ICON_EXTERNAL, 14)
+            card.append(element('span', '', shown))
+            this.add(card)
         }
     }
 
@@ -443,24 +615,22 @@ export class KinoticUseElement extends HTMLElement {
                            element('span', 'value', typeof value === 'string' ? value : JSON.stringify(value)))
         }
         const actions = element('div', 'actions')
-        const decide = async (approved: boolean): Promise<void> => {
-            const result = element('div', 'result' + (approved ? ' approved' : ''))
-            try {
-                await this.service.decideApproval(this.conversation!.id, approval.id, approved)
+        // the reply carries on in the turn the decision starts, which says so when Kin no longer waits on it
+        const decide = (approved: boolean): void => {
+            if (!this.busy) {
+                const result = element('div', 'result' + (approved ? ' approved' : ''))
                 if (approved) {
                     result.innerHTML = icon(ICON_CHECK, 14)
                     result.append('Approved')
                 } else {
                     result.textContent = 'Declined. Nothing was changed.'
                 }
-            } catch (error) {
-                result.className = 'result'
-                result.textContent = 'Kin is no longer waiting on this decision.'
+                actions.replaceWith(result)
+                this.follow(this.service.decideApproval(this.conversation!.id, approval.id, approved), true)
             }
-            actions.replaceWith(result)
         }
-        actions.append(button(approval.destructive ? 'danger' : 'primary', 'Approve', () => void decide(true)),
-                       button('', 'Cancel', () => void decide(false)))
+        actions.append(button(approval.destructive ? 'danger' : 'primary', 'Approve', () => decide(true)),
+                       button('', 'Cancel', () => decide(false)))
         card.append(head, details, actions)
         this.add(card)
     }

@@ -5,8 +5,8 @@ import type { WatchEvent } from '@/api/model/reconcile/WatchEvent'
 
 /**
  * The microservice deployments of the caller's organization's projects, as the console shows
- * and acts on them. Removal is the one path that destroys a microservice's VM and identity; a
- * deployment whose microservice a commit dropped stays orphaned until it is removed here.
+ * and acts on them. Removal stops a microservice's VM and removes its deployment and identity, as
+ * deploying a commit that no longer contains the microservice does.
  */
 export interface IMicroserviceDeploymentService {
 

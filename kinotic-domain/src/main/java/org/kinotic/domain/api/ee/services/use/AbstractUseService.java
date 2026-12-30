@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.ee.exceptions.UseUnavailableException;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
 import org.kinotic.domain.api.model.use.UseEvent;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The conversations and preferences of a published User Specific Experience service, for the user who calls it.
@@ -41,9 +43,9 @@ public abstract class AbstractUseService<P extends ScopedParticipant> {
     protected abstract Future<Void> requireOffered(P caller);
 
     /**
-     * @return the model, the prompt and the tools a turn of the caller is answered with
+     * @return the model, the prompt and the tools a turn of the caller's conversation is answered with
      */
-    protected abstract Future<UseAssistant> assistantFor(P caller);
+    protected abstract Future<UseAssistant> assistantFor(P caller, UseConversation conversation);
 
     public Future<UseConversation> createConversation() {
         P caller = caller();
@@ -67,24 +69,25 @@ public abstract class AbstractUseService<P extends ScopedParticipant> {
     }
 
     public Flux<UseEvent> chat(String conversationId, String message) {
-        P caller = caller();
-        return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
-                   .thenMany(Flux.defer(() -> conversationService.chat(caller, conversationId, message,
-                                                                       () -> assistantFor(caller))))
-                   .onErrorResume(e -> UseConversationService.failure(conversationId, e));
+        return turnEvents(conversationId, caller -> conversationService.chat(caller, conversationId, message,
+                                                                             conversation -> assistantFor(caller, conversation)));
     }
 
     public Flux<UseEvent> followRunningTurn(String conversationId) {
-        P caller = caller();
-        return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
-                   .thenMany(Flux.defer(() -> conversationService.followRunningTurn(caller, conversationId)))
-                   .onErrorResume(e -> UseConversationService.failure(conversationId, e));
+        return turnEvents(conversationId, caller -> conversationService.followRunningTurn(caller, conversationId));
     }
 
-    public Future<Void> decideApproval(String conversationId, String approvalId, boolean approved) {
+    public Flux<UseEvent> decideApproval(String conversationId, String approvalId, boolean approved) {
+        return turnEvents(conversationId, caller -> conversationService.decideApproval(caller, conversationId, approvalId, approved,
+                                                                                       conversation -> assistantFor(caller, conversation)));
+    }
+
+    // the events of a turn of the caller's conversation, or the one event that says why there are none
+    private Flux<UseEvent> turnEvents(String conversationId, Function<P, Flux<UseEvent>> events) {
         P caller = caller();
-        return requireOffered(caller)
-                .compose(v -> conversationService.decideApproval(caller, conversationId, approvalId, approved));
+        return Mono.fromCompletionStage(() -> requireOffered(caller).toCompletionStage())
+                   .thenMany(Flux.defer(() -> events.apply(caller)))
+                   .onErrorResume(e -> UseConversationService.failure(conversationId, e));
     }
 
     public Future<List<UsePreference>> findPreferences() {

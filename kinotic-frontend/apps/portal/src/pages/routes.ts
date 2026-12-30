@@ -52,6 +52,14 @@ const pageRoutes: RouteRecordRaw[] = [
     meta: { sidebar: organizationItem('Onboarding', Zap, 5, 'Getting started') } as RouteMeta
   },
 
+  {
+    // full screen, so it has no layout record; the application's pages and Kin's chat lead to it
+    name: 'application-builder',
+    path: '/application/:applicationId/build',
+    component: () => import('@/pages/ApplicationBuilderPage.vue'),
+    props: true
+  },
+
   organizationPage('/applications', organizationItem('Applications', LayoutGrid, 10, 'Organization'), [
     {
       name: 'applications',

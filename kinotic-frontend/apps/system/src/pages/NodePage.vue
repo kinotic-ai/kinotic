@@ -25,7 +25,8 @@
         <b>Unreachable.</b> {{ unreachable?.message }}, {{ formatRelativeDate(unreachable?.since) }}.
         Last heartbeat {{ node.lastSeen ? formatRelativeDate(node.lastSeen) : 'never' }}. The orchestrator places nothing new here;
         its {{ workloads.length }} workloads keep their last reported status until the node's next
-        heartbeat, which makes it reachable again, or its deregistration, which records the open ones as failed.
+        heartbeat, which makes it reachable again. After three minutes the open ones are recorded as failed and the
+        node's projects are deployed on other nodes.
       </Message>
       <Message v-else-if="health === NodeHealth.DRAINING" severity="warn" :closable="false" class="mb-4">
         <b>Draining.</b> {{ node.healthMessage ?? 'The node reported a problem.' }}
