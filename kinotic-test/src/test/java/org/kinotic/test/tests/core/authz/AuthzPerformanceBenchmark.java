@@ -80,6 +80,7 @@ import org.kinotic.sql.parsers.MigrationParser;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -134,8 +135,8 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     private static final List<Integer> DELETION_STAGES = intsEnv("KINOTIC_AUTHZ_BENCHMARK_DELETION_TENANTS", "100,1000,5000");
     private static final String READING_ROWS = AuthzUtil.permissionName(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.CAN_READ);
     private static final String REPORT_NAMESPACE = "org.kinotic.benchmark";
-    private static final String REPORT_SERVICE_NAME = REPORT_NAMESPACE + ".ReportService";
-    private static final List<Integer> CONCURRENCY =intsEnv("KINOTIC_AUTHZ_BENCHMARK_CONCURRENCY", "1,8,32,64");
+    private static final List<Integer> BODY_STAGES = intsEnv("KINOTIC_AUTHZ_BENCHMARK_BODY_KB", "1,10,100,1000,1900");
+    private static final List<Integer> CONCURRENCY = intsEnv("KINOTIC_AUTHZ_BENCHMARK_CONCURRENCY", "1,8,32,64");
     // a measurement stops issuing requests once this much time has passed, after at least MINIMUM_ITERATIONS
     private static final long BUDGET_NANOS = TimeUnit.SECONDS.toNanos(intEnv("KINOTIC_AUTHZ_BENCHMARK_BUDGET_SECONDS", 30));
     private static final int MINIMUM_ITERATIONS = 20;
@@ -190,6 +191,8 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     private AuthzStoreService authzStores;
     @Autowired
     private AuthzModelService authzModels;
+    @Autowired
+    private AutowireCapableBeanFactory beans;
 
     private final StringBuilder report = new StringBuilder();
     private Path out;
@@ -213,7 +216,8 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     // application tier fixtures
     private String tenant;
     private String appStore;
-    private String reportService;
+    private String reportService;      // of a type inside the tenant
+    private String supportService;     // of a type of the application
     private ScopedParticipant erin;   // the definitions' viewer and report.viewer on the tenant
     private ScopedParticipant frank;  // a user of the tenant with no grant
     private int tenantUsersSeeded;
@@ -297,6 +301,84 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
         }
         applicationTierThroughput();
         metrics("app-final");
+    }
+
+    /**
+     * Measures what deciding where a request is checked costs: a function of a service inside the tenant, whose whole
+     * body is read for a tenant, beside one of a service of the application and one of the entities repository, whose
+     * bodies are not, as the body grows to the largest the gateway takes; then a request on an entity whose rows each
+     * tenant has and on one whose rows the application has, the first a node decides, the ones after it, and requests
+     * naming an entity that does not exist.
+     */
+    @Test
+    @Timeout(value = 1, unit = TimeUnit.HOURS)
+    public void measurePlacement() throws Exception {
+        out = Path.of(System.getenv().getOrDefault("KINOTIC_AUTHZ_BENCHMARK_OUT", "build/authz-benchmark"));
+        Files.createDirectories(out);
+        line("# Placement benchmark " + Instant.now());
+        line("");
+        line("warmup " + WARMUP + ", iterations " + ITERATIONS + ", cpus " + Runtime.getRuntime().availableProcessors());
+        applicationTierFixtures();
+        EntityDefinition shared = personDefinition(MultiTenancyType.NONE);
+        String editor = AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.EDITOR);
+        Subject subject = new Subject(SubjectType.USER, erin.getId());
+        Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, TEST_APP_ID);
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, editor, onApplication)));
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, "report.editor", onApplication)));
+        require(once(() -> await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, "support.editor", onApplication)))),
+                "support.editor was never grantable in the application's store");
+        for (String service : List.of(reportService, supportService)) {
+            criOf(service, "save", erin);
+            require(awaitUntil(() -> admitted(service, "save", erin, List.of(Map.of("id", "r-1")))), "erin never saved to " + service);
+        }
+        criOf(ENTITIES_SERVICE, "save", erin);
+        for (EntityDefinition definition : List.of(person, shared)) {
+            require(awaitUntil(() -> admitted(ENTITIES_SERVICE, "save", erin, List.of(definition.getId(), Map.of("id", "r-1")))), "erin never saved the rows");
+        }
+
+        for (int kilobytes : BODY_STAGES) {
+            Map<String, Object> value = valueOf(kilobytes);
+            byte[] alone = body(List.of(value));
+            byte[] ofEntity = body(List.of(person.getId(), value));
+            section("A body of " + alone.length / 1024 + " KB");
+            header();
+            for (int concurrency : List.of(1, 32)) {
+                row(measure("request: save in a service of the tenant c=" + concurrency, concurrency, () -> request(reportService, "save", erin, alone)));
+                row(measure("request: save in a service of the application c=" + concurrency, concurrency, () -> request(supportService, "save", erin, alone)));
+                row(measure("request: save of an entity c=" + concurrency, concurrency, () -> request(ENTITIES_SERVICE, "save", erin, ofEntity)));
+            }
+        }
+
+        section("Where an entity's rows are checked");
+        header();
+        for (EntityDefinition definition : List.of(person, shared)) {
+            String rows = definition == person ? "rows each tenant has" : "rows the application has";
+            byte[] count = body(List.of(definition.getId()));
+            row(measure("request: entities count, " + rows, 1, () -> request(ENTITIES_SERVICE, "count", erin, count)));
+            row(measure("request: entities count, " + rows + " c=32", 32, () -> request(ENTITIES_SERVICE, "count", erin, count)));
+            row(measure("first request a node decides: entities count, " + rows, 1, 200,
+                        () -> freshAuthorizer().authorize(criOf(ENTITIES_SERVICE, "count", erin), erin, EventConstants.CONTENT_TYPE_JSON, count)));
+        }
+        AtomicInteger next = new AtomicInteger();
+        for (int concurrency : List.of(1, 32)) {
+            row(measure("request: entities count, no such entity (deny) c=" + concurrency, concurrency,
+                        () -> refusal(request(ENTITIES_SERVICE, "count", frank, body(List.of(TEST_APP_ID + ".nosuch" + next.getAndIncrement()))))));
+        }
+        metrics("placement");
+    }
+
+    // An authorizer that has decided nothing yet, as a node that has just started has
+    private RequestAuthorizer freshAuthorizer() {
+        return (RequestAuthorizer) beans.autowire(requestAuthorizer.getClass(), AutowireCapableBeanFactory.AUTOWIRE_CONSTRUCTOR, false);
+    }
+
+    // An object as a user saves one, of about the size, whose lines each name a few properties
+    private static Map<String, Object> valueOf(int kilobytes) {
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (int i = 0; i < kilobytes * 1024 / 128; i++) {
+            lines.add(Map.of("sku", "item-" + i, "description", "One of the lines this order has", "quantity", i % 10, "price", 19.99, "taxed", true));
+        }
+        return Map.of("id", "r-1", "lines", lines);
     }
 
     /**
@@ -652,13 +734,17 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
                                  AuthzNameUtil.object(AuthzConstants.USER_TYPE, runtime.getId()),
                                  AuthzGraphUtil.authzApplication(TEST_ORG_ID, TEST_APP_ID)));
         String zone = DomainUtil.applicationZone(TEST_ORG_ID, TEST_APP_ID);
-        ServiceDirectoryEntry entry = new ServiceDirectoryEntry().setApplicationId(TEST_APP_ID)
-                                                                 .setZone(zone)
-                                                                 .setVersion("1.0.0")
-                                                                 .setServiceDefinition(registeredReportService());
-        require(once(() -> await(runAs(runtime, () -> applicationServiceDirectory.register(entry)))),
-                "the runtime never registered the report service");
-        reportService = zone + "~" + REPORT_SERVICE_NAME;
+        for (ServiceDefinition service : List.of(registeredService("ReportService", "report", AuthzConstants.TENANT_TYPE),
+                                                 registeredService("SupportService", "support", AuthzConstants.APPLICATION_TYPE))) {
+            ServiceDirectoryEntry entry = new ServiceDirectoryEntry().setApplicationId(TEST_APP_ID)
+                                                                     .setZone(zone)
+                                                                     .setVersion("1.0.0")
+                                                                     .setServiceDefinition(service);
+            require(once(() -> await(runAs(runtime, () -> applicationServiceDirectory.register(entry)))),
+                    "the runtime never registered the " + service.getName());
+        }
+        reportService = zone + "~" + REPORT_NAMESPACE + ".ReportService";
+        supportService = zone + "~" + REPORT_NAMESPACE + ".SupportService";
 
         Resource onTenant = new Resource(AuthzConstants.TENANT_TYPE, tenant);
         await(runAsOrganization(() -> access.grant(TEST_APP_ID, new Subject(SubjectType.USER, erinIdentity.getId()),
@@ -774,12 +860,13 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     }
 
     // A service an application's runtime registers, as kinotic sync generates it from a class declaring
-    // @AuthzResource({resourceType: 'report', parent: 'tenant'}): each function's check is derived when it registers
-    private static ServiceDefinition registeredReportService() {
-        ServiceDefinition ret = new ServiceDefinition().setNamespace(REPORT_NAMESPACE).setName("ReportService");
-        ret.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType("report").setParent("tenant")));
+    // @AuthzResource({resourceType, parent}): each function's check is derived when it registers
+    private static ServiceDefinition registeredService(String name, String type, String parent) {
+        ServiceDefinition ret = new ServiceDefinition().setNamespace(REPORT_NAMESPACE).setName(name);
+        ret.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(parent)));
         ret.addFunction(new FunctionDefinition().setName("findReports"));
         ret.addFunction(new FunctionDefinition().setName("findById").addParameter("id", new StringC3Type()));
+        ret.addFunction(new FunctionDefinition().setName("save").addParameter("value", new ObjectC3Type().setName("Value").addProperty("id", new StringC3Type())));
         return ret;
     }
 
@@ -1434,13 +1521,17 @@ public class AuthzPerformanceBenchmark extends KinoticTestBase {
     }
 
     private EntityDefinition personDefinition() throws Exception {
+        return personDefinition(MultiTenancyType.SHARED);
+    }
+
+    private EntityDefinition personDefinition(MultiTenancyType multiTenancyType) throws Exception {
         EntityDefinition definition = new EntityDefinition();
         definition.setName("BenchmarkPerson" + suffix());
         definition.setOrganizationId(TestDataService.SAMPLE_ORG_ID);
         definition.setApplicationId(TestDataService.SAMPLE_APP_ID);
         definition.setProjectId(TestDataService.SAMPLE_PROJECT_ID);
         definition.setDescription("A person the authorization benchmark reads");
-        definition.setSchema(testDataService.createPersonSchema(MultiTenancyType.SHARED));
+        definition.setSchema(testDataService.createPersonSchema(multiTenancyType));
         EntityDefinition saved = await(runAsOrganization(() -> testDataService.createSampleProjectIfNotExist()
                                                                               .compose(v -> entityDefinitionService.create(definition))
                                                                               .compose(created -> entityDefinitionService.publish(created.getId()).map(created))));

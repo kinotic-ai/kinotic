@@ -142,7 +142,8 @@ public class DefaultRequestAuthorizer implements RequestAuthorizer, NamedQueryAu
                                                                                     .expireAfterWrite(DEFINITION_RETENTION)
                                                                                     .buildAsync();
     // Each type of an application's own services, by serviceTypeKey: all a check needs of the model the services
-    // deciding the type make, which is tens of kilobytes for each type. Read once and kept until the directory announces the type decided again, with the retention a contract is kept by
+    // deciding the type make, which is tens of kilobytes for each type. Read once and kept until the directory
+    // announces the type decided again, with the retention a contract is kept by
     private final AsyncCache<String, ServiceType> serviceTypes = Caffeine.newBuilder()
                                                                          .maximumSize(SERVICE_TYPE_CAPACITY)
                                                                          .expireAfterWrite(DEFINITION_RETENTION)
