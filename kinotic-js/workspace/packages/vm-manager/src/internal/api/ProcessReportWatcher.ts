@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readSync, type StatsListener, unwatchFile, watchFile } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
 import { type Workload, type WorkloadProcess, WorkloadStatus } from '@kinotic-ai/management-api'
 
 const POLL_MS = 1_000
@@ -7,11 +7,6 @@ const POLL_MS = 1_000
 const MAX_REPORT_BYTES = 4_096
 
 const COMMIT_SHA = /^[0-9a-f]{7,64}$/
-
-interface WatchedReport {
-    file: string
-    listener: StatsListener
-}
 
 /**
  * Follows what the software in each guest reports of its process, through a file the guest writes in a
@@ -22,7 +17,7 @@ interface WatchedReport {
  */
 export class ProcessReportWatcher {
 
-    private readonly watched = new Map<string, WatchedReport>()
+    private readonly watched = new Map<string, ReturnType<typeof setInterval>>()
     private readonly onRecorded: (workload: Workload) => void
 
     /**
@@ -41,10 +36,9 @@ export class ProcessReportWatcher {
      */
     public watch(workload: Workload, file: string): void {
         this.unwatch(workload.id!)
-        const listener = (): void => this.record(workload, file)
-        this.watched.set(workload.id!, { file, listener })
-        // polled, since not every filesystem shared with a guest raises events on the host
-        watchFile(file, { interval: POLL_MS }, listener)
+        // read each time, since not every filesystem shared with a guest raises events on the host, and
+        // fs.watchFile misses a report written before its first look at the file
+        this.watched.set(workload.id!, setInterval(() => this.record(workload, file), POLL_MS))
         this.record(workload, file)
     }
 
@@ -52,11 +46,8 @@ export class ProcessReportWatcher {
      * Stops following the workload's report. Does nothing for a workload that is not watched.
      */
     public unwatch(workloadId: string): void {
-        const watched = this.watched.get(workloadId)
-        if (watched !== undefined) {
-            unwatchFile(watched.file, watched.listener)
-            this.watched.delete(workloadId)
-        }
+        clearInterval(this.watched.get(workloadId))
+        this.watched.delete(workloadId)
     }
 
     private record(workload: Workload, file: string): void {
