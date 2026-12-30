@@ -532,6 +532,8 @@ public class ApplicationStoreTests extends KinoticTestBase {
         Participant everywhere = applicationUser(appId, everywhereIdentity);
         Participant ownTenant = applicationUser(appId, ownTenantIdentity);
         Participant nowhere = applicationUser(appId, nowhereIdentity);
+        Participant stranger = organizationMachine();
+        grantRuntime(stranger, TEST_APP_ID);
         String own = ownTenantIdentity.getTenantId();
         String everywheres = everywhereIdentity.getTenantId();
         String other = nowhereIdentity.getTenantId();
@@ -578,6 +580,11 @@ public class ApplicationStoreTests extends KinoticTestBase {
                 decisions.add(() -> assertDecided(false, service, "saveOne", nowhere, List.of(object)));
             }
             decisions.add(() -> assertDecided(false, service, "findAll", nowhere, List.of()));
+            // the application's own microservices are served whatever tenant they name, and another's nothing
+            for (Object object : List.of(bare, unset, theirs)) {
+                decisions.add(() -> assertDecided(true, service, "saveOne", runtime, List.of(object)));
+                decisions.add(() -> assertDecided(false, service, "saveOne", stranger, List.of(object)));
+            }
             decisions.add(() -> assertRefused(service, "saveOne", everywhere, List.of(theirs), "carries the tenantId " + other));
         }
         // a tool call names its arguments
@@ -686,6 +693,7 @@ public class ApplicationStoreTests extends KinoticTestBase {
                    decisions.add(() -> assertDecided(true, service, function, everywhere, arguments));
                    // naming its own tenant takes a caller no further than its role on it does
                    decisions.add(() -> assertDecided(false, service, function, ownTenant, arguments));
+                   decisions.add(() -> assertDecided(true, service, function, runtime, arguments));
                }));
             // asked about in a tenant, the answer is the one a call gets
             Resource itsTenant = new Resource(AuthzConstants.TENANT_TYPE, own);
@@ -755,6 +763,14 @@ public class ApplicationStoreTests extends KinoticTestBase {
         // asked about the rows within a tenant, what reaches them is what reaches the entity
         assertEquals(List.of(viewing), await(runAsOrganization(() -> access.explain(TEST_APP_ID, subject, canRead, inItsTenant))).through());
         assertEquals(await(runAsOrganization(() -> access.findGrants(TEST_APP_ID, itsEntity))), await(runAsOrganization(() -> access.findGrants(TEST_APP_ID, inItsTenant))));
+
+        // a grant on the entity may be made to everyone in a tenant, who hold it whichever tenant that is
+        ApplicationParticipantIdentity carol = endUser(TEST_APP_ID, createTenant(TEST_APP_ID));
+        Participant neighbour = applicationParticipant(carol.getTenantId(), carol.getId());
+        assertRefused(ENTITIES_SERVICE, "findById", neighbour, row, canRead + onEntity);
+        await(runAsOrganization(() -> access.grant(TEST_APP_ID, new Subject(SubjectType.TENANT, carol.getTenantId()), viewer, itsEntity)));
+        assertTrue(awaitUntil(() -> admitted(ENTITIES_SERVICE, "findById", neighbour, row)), "the grant to the tenant never reached its user");
+        assertRefused(ENTITIES_SERVICE, "bulkSave", neighbour, rows, onEntity);
 
         Resource application = new Resource(AuthzConstants.APPLICATION_TYPE, TEST_APP_ID);
         Grant everything = await(runAsOrganization(() -> access.grant(TEST_APP_ID, subject, admin, application)));

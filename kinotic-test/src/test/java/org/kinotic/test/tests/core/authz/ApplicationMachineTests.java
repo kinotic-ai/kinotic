@@ -261,11 +261,13 @@ public class ApplicationMachineTests extends KinoticTestBase {
         Resource application = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
         String reports = publish(appId, "ReportService", "report");
         String invoices = publish(appId, "InvoiceService", "invoice");
+        String support = publish(appId, "SupportService", "support", AuthzConstants.APPLICATION_TYPE);
         String readReports = AuthzUtil.permissionName("report", AuthzConstants.CAN_READ);
         String generateReports = AuthzUtil.permissionName("report", "can_generate");
         ApplicationParticipant unprivileged = signIn(create(appId));
         ApplicationParticipant viewer = signIn(create(appId));
         ApplicationParticipant generator = signIn(create(appId));
+        ApplicationParticipant supporter = signIn(create(appId));
 
         assertRefused(reports, "findById", unprivileged, List.of("r-1"), readReports);
         assertRefused(reports, "generate", unprivileged, List.of("r-1"), generateReports);
@@ -283,6 +285,12 @@ public class ApplicationMachineTests extends KinoticTestBase {
         // the machine is in no tenant, so an object says none; a service of the application's own type is what takes one
         authorize(reports, "search", viewer, List.of(Map.of("tenantId", "")));
         assertRefused(reports, "search", viewer, List.of(Map.of("tenantId", "acme")), "carries the tenantId acme");
+        String readSupport = AuthzUtil.permissionName("support", AuthzConstants.CAN_READ);
+        assertRefused(support, "search", viewer, List.of(Map.of("tenantId", "acme")), readSupport);
+        assertTrue(awaitUntil(() -> granted(appId, supporter, "support.viewer", application)), "the support service's role was never grantable");
+        assertTrue(awaitUntil(() -> admitted(support, "search", supporter, List.of(Map.of("tenantId", "acme")))), "the supporter was never admitted");
+        authorize(support, "search", supporter, List.of(Map.of("tenantId", "globex")));
+        assertRefused(reports, "findById", supporter, List.of("r-1"), readReports);
         assertRefused(invoices, "findById", viewer, List.of("i-1"), AuthzUtil.permissionName("invoice", AuthzConstants.CAN_READ));
 
         assertTrue(awaitUntil(() -> admitted(reports, "generate", generator, List.of("r-1"))), "the generator was never admitted");
@@ -358,6 +366,10 @@ public class ApplicationMachineTests extends KinoticTestBase {
 
     // a service of the application's own type, registered by a runtime of the application
     private String publish(String applicationId, String name, String type) throws Exception {
+        return publish(applicationId, name, type, AuthzConstants.TENANT_TYPE);
+    }
+
+    private String publish(String applicationId, String name, String type, String parent) throws Exception {
         Participant runtime = new DefaultOrganizationParticipant(UUID.randomUUID().toString(), TEST_ORG_ID,
                                                                  Map.of(ParticipantConstants.PARTICIPANT_TYPE_METADATA_KEY,
                                                                         ParticipantConstants.PARTICIPANT_TYPE_MACHINE),
@@ -365,7 +377,7 @@ public class ApplicationMachineTests extends KinoticTestBase {
         await(relationships.bind(AuthzStoreService.SYSTEM, AuthzConstants.APPLICATION_RUNTIME_ROLE, AuthzGraphUtil.authzUser(runtime),
                                  AuthzGraphUtil.authzApplication(TEST_ORG_ID, applicationId)));
         ServiceDefinition definition = new ServiceDefinition().setNamespace("com.acme.machines").setName(name);
-        definition.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(AuthzConstants.TENANT_TYPE)));
+        definition.setDecorators(List.of(new AuthzResourceC3Decorator().setResourceType(type).setParent(parent)));
         ObjectC3Type example = new ObjectC3Type().setNamespace("com.acme.machines").setName("Example");
         example.addProperty("tenantId", new StringC3Type());
         definition.addFunction(new FunctionDefinition().setName("findById").addParameter("id", new StringC3Type()))
