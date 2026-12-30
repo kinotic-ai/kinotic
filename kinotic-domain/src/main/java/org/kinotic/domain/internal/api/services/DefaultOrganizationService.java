@@ -14,8 +14,10 @@ import org.kinotic.domain.api.model.security.identity.ParticipantIdentity;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
 @Slf4j
@@ -100,15 +102,41 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
                                                             ? new AlreadyExistsException("An organization named '" + entity.getName() + "' already exists")
                                                             : err)))
                 .compose(v -> write.apply(entity)
-                                   .recover(err -> organizationRepository.releaseSlugs(entity.getId())
-                                                                         .onFailure(releaseErr -> log.warn("Could not release the name of organization {}, which was not created: {}",
-                                                                                                           entity.getId(), releaseErr.getMessage()))
-                                                                         .transform(released -> Future.failedFuture(err))));
+                                   .recover(err -> writeRefused(err)
+                                           ? organizationRepository.releaseSlugs(entity.getId())
+                                                                   .onFailure(releaseErr -> log.warn("Could not release the name of organization {}, which was not created: {}",
+                                                                                                     entity.getId(), releaseErr.getMessage()))
+                                                                   .transform(released -> Future.failedFuture(err))
+                                           : Future.failedFuture(err)));
     }
 
+    // A write that got no answer, a lost connection or a timeout, may still have stored the organization, so its
+    // claim stays: freeing the name would let a retry create a second organization of it. A claim whose organization
+    // never appears is taken over as abandoned by the next create of the name
+    private static boolean writeRefused(Throwable err) {
+        boolean ret = true;
+        for (Throwable cause = err; cause != null && ret; cause = cause.getCause()) {
+            ret = !(cause instanceof IOException || cause instanceof TimeoutException);
+        }
+        return ret;
+    }
+
+    /** Deletes the organization and frees its name. Deleting an organization that is gone frees any name it still holds. */
     @Override
-    protected Future<Void> beforeDelete(String id) {
-        return organizationRepository.releaseSlugs(id);
+    public Future<Void> deleteById(String id) {
+        return releasedAfter(id, super.deleteById(id));
+    }
+
+    /** As {@link #deleteById}, and the organization is gone from searches once the future completes. */
+    @Override
+    public Future<Void> deleteByIdSync(String id) {
+        return releasedAfter(id, super.deleteByIdSync(id));
+    }
+
+    // the name is freed only once the organization is gone, so a delete that fails leaves it found by its name
+    private Future<Void> releasedAfter(String id, Future<Void> deletion) {
+        return deletion.recover(err -> CrudServiceTemplate.isMissingDocument(err) ? Future.succeededFuture() : Future.failedFuture(err))
+                       .compose(v -> organizationRepository.releaseSlugs(id));
     }
 
     @Override
