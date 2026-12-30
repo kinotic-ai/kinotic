@@ -41,6 +41,8 @@ kinotic:
   domain:
     # The portal kinotic-ui serves
     portalBaseUrl: http://localhost:9090
+    # The system console kinotic-ui serves
+    consoleBaseUrl: http://localhost:9091
     email:
       # No mail service: each link a person must open is logged and shown in the UI that asked for it: a
       # sign-up's verification link, an invitation's accept link, the organizations an address belongs to

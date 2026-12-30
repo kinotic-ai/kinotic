@@ -1,6 +1,7 @@
 package org.kinotic.test.support.kinotic;
 
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.http.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,8 @@ public abstract class UseChatTestBase extends KinoticTestBase {
     private final Map<String, String> toolCalls = new ConcurrentHashMap<>();
     // the messages the model's first answer to is cut off at its output limit
     private final Set<String> cutOffs = ConcurrentHashMap.newKeySet();
+    // completed when the model is first asked a message, with what has it answer, by the message
+    private final Map<String, Promise<Runnable>> waits = new ConcurrentHashMap<>();
     // the completion the model was last sent a tool's answer in
     private volatile String toolAnswerCompletion;
     private HttpServer model;
@@ -66,7 +69,15 @@ public abstract class UseChatTestBase extends KinoticTestBase {
                                    }
                                    chunks = chunk("You have three ", null) + chunk("late orders.", null) + chunk(null, "stop");
                                }
-                               request.response().putHeader("Content-Type", "text/event-stream").end(chunks + "data: [DONE]\n\n");
+                               Runnable answer = () -> request.response().putHeader("Content-Type", "text/event-stream")
+                                                              .end(chunks + "data: [DONE]\n\n");
+                               Promise<Runnable> wait = waits.entrySet().stream()
+                                                             .filter(waiting -> completion.contains(waiting.getKey()))
+                                                             .map(Map.Entry::getValue)
+                                                             .findFirst().orElse(null);
+                               if (wait == null || !wait.tryComplete(answer)) {
+                                   answer.run();
+                               }
                            }))
                            .listen(0, "localhost"));
         configureModel(LLM_CONFIGURATION_NAME);
@@ -115,6 +126,18 @@ public abstract class UseChatTestBase extends KinoticTestBase {
      */
     protected void modelIsCutOff(String message) {
         cutOffs.add(message);
+    }
+
+    /**
+     * Has the served model hold its first answer to a message.
+     *
+     * @param message text of the user's message
+     * @return completes once the model is asked the message, with what has the model answer it
+     */
+    protected Future<Runnable> modelWaits(String message) {
+        Promise<Runnable> ret = Promise.promise();
+        waits.put(message, ret);
+        return ret.future();
     }
 
     /**

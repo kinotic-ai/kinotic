@@ -103,11 +103,15 @@ KINOTIC_APIGATEWAY_STOMPPORT: "{{ $server.gatewayPort }}"
 # ── Public URLs + email ───────────────────────────────────
 KINOTIC_DOMAIN_APPAPIBASEURL: "{{ $root.Values.kinotic.domain.appApiBaseUrl }}"
 KINOTIC_DOMAIN_PORTALBASEURL: "{{ $root.Values.kinotic.domain.portalBaseUrl }}"
+KINOTIC_DOMAIN_CONSOLEBASEURL: "{{ $root.Values.kinotic.domain.consoleBaseUrl }}"
 {{- with $root.Values.kinotic.domain.use.memberDailyMessageLimit }}
 KINOTIC_DOMAIN_USE_MEMBERDAILYMESSAGELIMIT: "{{ . }}"
 {{- end }}
 {{- with $root.Values.kinotic.domain.use.applicationDailyMessageLimit }}
 KINOTIC_DOMAIN_USE_APPLICATIONDAILYMESSAGELIMIT: "{{ . }}"
+{{- end }}
+{{- with $root.Values.kinotic.domain.use.maxRunningTurns }}
+KINOTIC_DOMAIN_USE_MAXRUNNINGTURNS: "{{ . }}"
 {{- end }}
 {{- range $name, $value := $root.Values.kinotic.domain.use.build }}
 {{- if not (kindIs "invalid" $value) }}
@@ -124,7 +128,6 @@ KINOTIC_MANAGEMENTSERVER_METACONVERSIONS_DATASETID: "{{ .datasetId }}"
 {{- end }}
 {{- with $server.systemServer }}
 KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL: "{{ .apiBaseUrl }}"
-KINOTIC_SYSTEMSERVER_CONSOLEBASEURL: "{{ .consoleBaseUrl }}"
 {{- end }}
 KINOTIC_DOMAIN_EMAIL_ENABLED: "{{ $root.Values.kinotic.domain.email.enabled }}"
 {{- if $root.Values.kinotic.domain.email.enabled }}

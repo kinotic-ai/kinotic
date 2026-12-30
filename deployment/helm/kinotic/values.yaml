@@ -58,13 +58,10 @@ servers:
       repository: kinoticai/kinotic-server-system
       sha: ""
     gatewayPort: 58504
-    # the URLs this server is reached at (no trailing slashes): kinotic.managementApi.systemApiBaseUrl and
-    # kinotic.systemServer.consoleBaseUrl
+    # the URL this server is reached at (no trailing slash): kinotic.managementApi.systemApiBaseUrl
     systemServer:
       # this server's REST endpoints, the base of its OIDC redirect_uris and its OAuth issuer
       apiBaseUrl: "http://localhost:58504"
-      # the system console, where browser flows return
-      consoleBaseUrl: "http://localhost:5174"
     tlsSecretName: kinotic-server-system-tls
     turnstile: false
     githubApp: true
@@ -133,6 +130,9 @@ kinotic:
     # kinotic.domain.portalBaseUrl: the portal (no trailing slash), where the management server's
     # browser flows return and where the emailed verification and invite links open
     portalBaseUrl: "http://localhost:9090"
+    # kinotic.domain.consoleBaseUrl: the system console (no trailing slash), where the system server's
+    # browser flows return and which the links in the servers' logs open
+    consoleBaseUrl: "http://localhost:5174"
     # kinotic.domain.use.* — the User Specific Experience
     use:
       # The most messages one member of an organization may send Kin in its portal on one
@@ -142,6 +142,8 @@ kinotic:
       # The most messages the users of all of one organization's applications may send Kin
       # together on one UTC day. Empty sets no limit.
       applicationDailyMessageLimit:
+      # The most turns one server runs at once, sized to its heap. Empty keeps the default of 100.
+      maxRunningTurns:
       # kinotic.domain.use.build.* — what the installation spends on Kin building applications
       build:
         # The US dollars all organizations together may spend on builds in one week. Empty sets

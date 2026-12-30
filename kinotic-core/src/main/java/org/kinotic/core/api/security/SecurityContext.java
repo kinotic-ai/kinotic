@@ -60,10 +60,9 @@ public class SecurityContext {
         if (!type.isInstance(participant)) {
             // Log the mismatch server-side for diagnostics; surface only a generic message
             // to the caller so the response can't be probed to discover scope details.
-            log.error("Participant type mismatch: {} required, got {} (participant id={})",
+            log.error("Participant type mismatch: {} required, got {}",
                       type.getSimpleName(),
-                      participant.getClass().getSimpleName(),
-                      participant.getId());
+                      participant.getClass().getSimpleName());
             throw new AuthorizationException("Access denied");
         }
         return type.cast(participant);
