@@ -46,32 +46,18 @@ locals {
       for       = "5m"
       summary   = "{{ $labels.name }} has failed its health check for 5 minutes."
     }
-    kin-at-capacity = {
-      title      = "Kin is turning people away"
-      severity   = "urgent"
-      datasource = "loki"
-      # The words and the link are those UseConversationService logs when it refuses a turn. Teams takes no message
-      # over 28 KB, so only the five conversations refused most are sent
-      expr      = "topk(5, sum by (service_name, conversation) (count_over_time({service_name=~\"kinotic-server-.*\"} |= \"refused: the server runs\" | regexp `conversation (?P<conversation>https?://\\S+) refused` [10m])))"
-      breach    = "gt"
-      threshold = 0
-      for       = "0s"
-      # store-down reports a Loki that does not answer
-      exec_error = "OK"
-      summary    = "{{ $labels.service_name }} refused {{ printf \"%.0f\" $values.A.Value }} messages to Kin in 10 minutes in {{ $labels.conversation }}: it ran as many turns at once as kinotic.domain.use.maxRunningTurns allows. Raise it if the container has memory to spare, or add a server."
-    }
     server-errors = {
       title      = "A Kinotic server logged an error"
       severity   = "urgent"
       datasource = "loki"
-      # Counted for each class that logged one, so an error of another class is sent while the first still fires.
-      # The errors kin-at-capacity reports are left to it
-      expr       = "sum by (service_name, scope_name) (count_over_time({service_name=~\"kinotic-server-.*\"} | severity_text=\"ERROR\" != \"refused: the server runs\" [10m]))"
-      breach     = "gt"
-      threshold  = 0
-      for        = "0s"
-      exec_error = "OK"
-      summary    = "{{ $labels.service_name }} logged {{ printf \"%.0f\" $values.A.Value }} errors from {{ $labels.scope_name }} in 10 minutes. To read them, open Explore in Grafana, choose Loki, and run: {service_name=\"{{ $labels.service_name }}\"} | severity_text=\"ERROR\""
+      # Counted for each text, which the alert carries. Teams takes no message over 28 KB, so a text is cut at 400
+      # characters and the five logged most are sent
+      expr      = "topk(5, sum by (service_name, error) (count_over_time({service_name=~\"kinotic-server-.*\"} | severity_text=\"ERROR\" | label_format error=`{{ __line__ | trunc 400 }}` [10m])))"
+      breach    = "gt"
+      threshold = 0
+      for       = "0s"
+      # Loki answers with an error for more than 500 texts, and the alert then fires with no text
+      summary = "{{ if $labels.error }}{{ $labels.service_name }} logged this {{ printf \"%.0f\" $values.A.Value }} times in 10 minutes: {{ $labels.error }}{{ else }}The servers logged over 500 different errors in 10 minutes, or Loki did not answer. Their logs are in /var/log/kinotic on the host.{{ end }}"
     }
     elasticsearch-health = {
       title     = "Elasticsearch is not green"
@@ -244,7 +230,7 @@ locals {
     condition    = "B"
     for          = alert.for
     noDataState  = try(alert.no_data, "OK")
-    execErrState = try(alert.exec_error, "Alerting")
+    execErrState = "Alerting"
     labels       = { severity = alert.severity }
     annotations  = { summary = alert.summary }
     data = [
