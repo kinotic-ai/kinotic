@@ -41,7 +41,7 @@ public enum DeploymentStatusType {
 
     /**
      * A microservice has no VM until its node takes workloads and has room for it, and is started
-     * once it does.
+     * once it does, or on another node its project is moved to.
      */
     WAITING_FOR_ROOM,
 

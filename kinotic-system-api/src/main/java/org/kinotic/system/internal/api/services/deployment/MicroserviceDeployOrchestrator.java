@@ -208,8 +208,10 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private Future<Requeue> ensureWorkload(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                            ProjectDeployment target, MicroserviceArtifact artifact) {
         boolean open = workload != null && workload.getStatus().isOpen();
+        // a VM on the node its project left serves until the checkout on the new one is built, and is replaced there
+        boolean onTarget = workload == null || target.getNodeId().equals(workload.getNodeId());
         Future<Requeue> ret;
-        if (open && startedAs(current, artifact) && !waitedForEarlierIntent(current, workload)) {
+        if (open && onTarget && startedAs(current, artifact) && !waitedForEarlierIntent(current, workload)) {
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
             ret = answerFrom(current, desired, workload);
         } else if (open) {

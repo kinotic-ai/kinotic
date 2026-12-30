@@ -49,6 +49,7 @@ import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.system.api.model.deployment.MicroserviceDeployments;
 import org.kinotic.system.api.model.deployment.ProjectDeployResultNames;
 import org.kinotic.system.api.model.deployment.UiDeployments;
+import org.kinotic.system.api.model.workload.VmNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -230,9 +231,9 @@ public class ProjectDeployJobDefinitionFactory {
     }
 
     /**
-     * Reuses the node and checkout directory of an existing deployment. A first deployment, or one whose
-     * node is lost or was removed, picks a node with the capacity the project needs and derives the checkout
-     * directory from the node's advertised workload data directory. Either way the run's workloads get
+     * Reuses the node and checkout directory of an existing deployment. A deployment tied to no node, or
+     * whose node is lost or was removed, picks a node with the capacity the project needs and derives the
+     * checkout directory from the node's advertised workload data directory. Either way the run's workloads get
      * fresh ids.
      */
     private Future<DeployTarget> resolveTarget(Project project, ProjectDeployment existing) {
@@ -248,11 +249,14 @@ public class ProjectDeployJobDefinitionFactory {
 
     private Future<DeployTarget> pickTarget(Project project) {
         String projectId = project.getId();
-        PlacementRequest needed = ProjectWorkloadSizes.newProjectRoom();
-        log.debug("Resolving deploy target for project {}: asking for a node with {} cpus, {}MB memory, {}MB disk",
-                 projectId, needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb());
+        PlacementRequest needed = ProjectWorkloadSizes.newProjectRoom(0);
 
-        return vmNodeOrchestrationService.findAvailableNode(needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb())
+        return microserviceDeploymentRepository.findAllForProject(projectId, project.getOrganizationId())
+                // a node with room for the build alone is better than none, but may leave microservices waiting
+                .compose(microservices -> findNode(projectId, ProjectWorkloadSizes.newProjectRoom(microservices.size()))
+                        .compose(node -> node != null || microservices.isEmpty()
+                                ? Future.succeededFuture(node)
+                                : findNode(projectId, needed)))
                 .onFailure(error -> log.error("Placement query failed for project {}", projectId, error))
                 .compose(node -> {
                     log.info("Placement query for project {} returned {}", projectId,
@@ -282,12 +286,18 @@ public class ProjectDeployJobDefinitionFactory {
                 });
     }
 
+    private Future<VmNode> findNode(String projectId, PlacementRequest needed) {
+        log.debug("Resolving deploy target for project {}: asking for a node with {} cpus, {}MB memory, {}MB disk",
+                  projectId, needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb());
+        return vmNodeOrchestrationService.findAvailableNode(needed.getCpus(), needed.getMemoryMb(), needed.getDiskMb());
+    }
+
     // The microservice workers read the target from the project's deployment, and this run's
     // "Ensure runtime workloads" waits on them, so the target is written before any workload runs. The
     // checkout of a project given another node is empty until the sync, and the artifacts of the last one
     // would have a microservice's worker start a VM from it
     private Future<DeployTarget> recordTarget(Project project, ProjectDeployment existing, DeployTarget target) {
-        boolean moved = existing != null && existing.getNodeId() != null && !existing.getNodeId().equals(target.nodeId());
+        boolean moved = existing != null && !target.nodeId().equals(existing.getNodeId());
         Future<Void> cleared = moved
                 ? projectDeploymentRepository.clearArtifacts(project.getId(), project.getOrganizationId())
                 : Future.succeededFuture();
@@ -389,8 +399,8 @@ public class ProjectDeployJobDefinitionFactory {
      * the deployed commit should be, running the commit with one VM and one machine identity each,
      * then waits for the removals and for the microservices' workers to answer: a running VM is kept
      * and picks the new commit up through the reload sentinel the sync workload wrote, one whose run
-     * ended or whose entry module moved gets a new VM, and a microservice without a deployment gets
-     * one. A microservice that does not come up is recorded with why and the others still deploy;
+     * ended, whose entry module moved or that runs on another node gets a new VM, and a microservice
+     * without a deployment gets one. A microservice that does not come up is recorded with why and the others still deploy;
      * the task then fails naming the failed ones, or the ones that were not removed or whose worker
      * gave no answer in time.
      */
@@ -399,9 +409,9 @@ public class ProjectDeployJobDefinitionFactory {
         Supplier<Future<List<MicroserviceDeployment>>> listing = () -> microserviceDeploymentRepository.findAllForProject(project.getId(), project.getOrganizationId());
         Function<MicroserviceArtifact, Future<Void>> ensure = artifact -> microserviceDeploymentRepository.updateDesired(
                         deploymentId(project, artifact), new DeploymentState(DeploymentStatusType.DEPLOYED, commitSha), newDeployment(project, artifact), source)
-                // an earlier run of the same commit left the intent in place, so one that is not up answers it
-                // anew, and one that failed or waits to be started again is started now
-                .compose(row -> row.getState().isIntentAnswered() && row.getState().getObserved().phase() != DeploymentStatusType.DEPLOYED
+                // an earlier run of the same commit left the intent in place, so it is answered anew: one that is
+                // not up is started now, and one that is on the node the project left is started on its new one
+                .compose(row -> row.getState().isIntentAnswered()
                         ? microserviceDeploymentRepository.renewDesired(row.getId(), source)
                         : Future.succeededFuture());
         Set<String> contained = artifacts.microservices().stream().map(MicroserviceArtifact::name).collect(Collectors.toSet());

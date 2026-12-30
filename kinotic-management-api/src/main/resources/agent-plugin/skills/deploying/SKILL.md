@@ -205,7 +205,8 @@ Each microservice and each UI has a deployment record of its own, in the same `s
   `restartAt`. `state.observed.phase` is `STARTING`, `DEPLOYED` (the microservice is up at
   `observed.commitSha`), `RESTARTING` (it ended or could not be started, and is started again),
   `CRASH_LOOPING` (its process keeps ending, and is still started again),
-  `WAITING_FOR_ROOM` (it is started once its node has room) or `FAILED` (nothing starts it again
+  `WAITING_FOR_ROOM` (it is started once its node has room; after three minutes the whole project is
+  moved to another node that has room for it, if there is one, so wait and do not push again) or `FAILED` (nothing starts it again
   until a push or a restart); `failureMessage` says why it is not up.
   `state.conditions` carries
   `NODE_UNREACHABLE` while the platform cannot reach the node.

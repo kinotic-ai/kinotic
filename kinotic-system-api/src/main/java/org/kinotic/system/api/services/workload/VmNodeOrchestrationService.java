@@ -77,6 +77,17 @@ public interface VmNodeOrchestrationService {
     Future<Void> reportWorkloadStatus(List<WorkloadStatusReport> reports);
 
     /**
+     * Tells which of the project checkouts the calling machine's node holds belong to no project deployed
+     * there: the project was deleted, or moved to another node. The node deletes those.
+     *
+     * @param hostDirs the checkouts on the node, each a directory {@code <organizationId>/<projectId>} below
+     *                 its workload data directory's {@code projects}
+     * @return a future that will complete with the directories to delete, or fail with an
+     *         {@code AuthorizationException} when the caller is not a system machine
+     */
+    Future<List<String>> findUnusedCheckouts(List<String> hostDirs);
+
+    /**
      * Asks for a node's removal. A node marked {@code NODE_UNREACHABLE} is taken as not coming back:
      * every run still open on it is recorded {@code FAILED} and the node is removed with its capacity
      * ledger. Any other node must have no running workloads. Each project whose checkout is on the node

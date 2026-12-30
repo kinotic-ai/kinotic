@@ -477,7 +477,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     public void aProjectItsNodeHasNoRoomForIsDeployedOnceThereIsRoom() throws Exception {
         String projectId = "worker-project-no-room";
         ProjectDeployment refused = refusedForRoom(projectId);
-        assertTrue(refused.getFailureMessage().contains("deployed again once there is room"), refused.getFailureMessage());
+        assertTrue(refused.getFailureMessage().contains("deployed again once its node has room, or another does"), refused.getFailureMessage());
         String refusedRun = refused.getLastJobRunId();
         assertTrue(vmManager.started.isEmpty());
 
@@ -683,6 +683,92 @@ public class DeployWorkerTests extends KinoticTestBase {
         MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
         assertEquals(OTHER_NODE_ID, await(workloads.findById(deployed.getWorkloadId())).getNodeId());
         assertFalse(StatusConditions.has(deployed.getState().getConditions(), StatusConditionType.NO_ROOM), describe(deployed));
+    }
+
+    @Test
+    @Timeout(300)
+    public void aProjectWhoseMicroserviceWaitsTooLongForRoomIsMovedToANodeWithRoomForAllOfIt() throws Exception {
+        String projectId = "worker-move-for-room";
+        // room for one microservice beside the room kept for deployments
+        deployable(projectId, 2560);
+        ProjectArtifacts artifacts = new ProjectArtifacts(COMMIT,
+                                                          List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of()),
+                                                                  new MicroserviceArtifact("jobs", "services/jobs", "index.ts", List.of())),
+                                                          List.of(), "dependencies");
+        await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID, artifacts, true));
+        // the project has no repository yet, so the run its record started has failed
+        String firstRun = awaitRunEnded(projectId).getLastJobRunId();
+        jobRunIds.add(firstRun);
+        withRepository(projectId);
+        MicroserviceDeployment api = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.DEPLOYED, COMMIT));
+        String served = awaitDeployed(api.getId(), null).getWorkloadId();
+        MicroserviceDeployment jobs = microservice(projectId, "jobs", new DeploymentState(DeploymentStatusType.DEPLOYED, COMMIT));
+        awaitPhase(jobs.getId(), DeploymentStatusType.WAITING_FOR_ROOM);
+        // the project is live at the commit, so nothing on its own record says that a microservice waits
+        await(projectDeployments.clearCondition(projectId, TEST_ORG_ID, StatusConditionType.NO_ROOM, "test"));
+        await(projectDeployments.reportObserved(projectId, TEST_ORG_ID, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT),
+                                                await(projectDeployments.findById(projectId, TEST_ORG_ID)).getState().getGeneration(), "test"));
+        otherNode();
+        otherVmManager.onStart = workload -> workload.isDetached()
+                ? Future.succeededFuture()
+                : projectDeployments.recordArtifacts(projectId, TEST_ORG_ID, artifacts, true)
+                                    .onSuccess(v -> otherVmManager.completeRun(WorkloadStatus.STOPPED, 0));
+
+        assertEquals(Requeue.after(Duration.ofSeconds(30)),
+                     await(projectWorker.reconcile(await(projectDeployments.findById(projectId, TEST_ORG_ID)))),
+                     "room may still come free on its own node");
+        assertEquals(firstRun, await(projectDeployments.findById(projectId, TEST_ORG_ID)).getLastJobRunId());
+
+        MicroserviceDeployment waiting = await(microservices.findById(jobs.getId()));
+        waiting.getState().setDesiredAt(fourMinutesAgo().getTime());
+        waitingSince(waiting.getState().getConditions());
+        await(microservices.saveSync(waiting));
+
+        ProjectDeployment moved = awaitUntil(() -> runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of()))
+                                                     .compose(v -> runAsNode(OTHER_NODE_ID, () -> nodeOrchestration.heartbeat(List.of())))
+                                                     .compose(v -> projectDeployments.findById(projectId, TEST_ORG_ID)),
+                                             found -> !firstRun.equals(found.getLastJobRunId())
+                                                     && found.getState().getObserved().phase() != DeploymentStatusType.DEPLOYING,
+                                             120_000);
+        jobRunIds.add(moved.getLastJobRunId());
+        assertEquals(DeploymentStatusType.RUNNING, moved.getState().getObserved().phase(), moved.getFailureMessage());
+        assertEquals(OTHER_NODE_ID, moved.getNodeId());
+        assertTrue(moved.getHostDir().startsWith("/var/lib/kinotic/" + OTHER_NODE_ID + "/"), moved.getHostDir());
+        for (String id : List.of(api.getId(), jobs.getId())) {
+            MicroserviceDeployment deployed = await(microservices.findById(id));
+            assertEquals(DeploymentStatusType.DEPLOYED, deployed.getState().getObserved().phase(), describe(deployed));
+            assertFalse(StatusConditions.has(deployed.getState().getConditions(), StatusConditionType.NO_ROOM), describe(deployed));
+            assertEquals(OTHER_NODE_ID, await(workloads.findById(deployed.getWorkloadId())).getNodeId());
+        }
+        assertFalse(await(workloads.findById(otherVmManager.started.getFirst())).isDetached(), "nothing starts from the new checkout before its sync");
+        assertEquals(List.of(served), vmManager.stopped, "no VM of the project stays on the node it left");
+        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(served)).getStatus());
+        assertEquals(2560, await(nodes.findById(NODE_ID)).getFreeMemoryMb(), "the node has its room back");
+
+        String checkout = "/var/lib/kinotic/workloads/projects/" + TEST_ORG_ID + "/" + projectId;
+        String deleted = "/var/lib/kinotic/workloads/projects/" + TEST_ORG_ID + "/worker-never-existed";
+        assertEquals(List.of(checkout, deleted), await(runAsNode(NODE_ID, () -> nodeOrchestration.findUnusedCheckouts(List.of(checkout, deleted)))));
+        assertEquals(List.of(deleted), await(runAsNode(OTHER_NODE_ID, () -> nodeOrchestration.findUnusedCheckouts(List.of(checkout, deleted)))));
+    }
+
+    @Test
+    public void aProjectItsNodeHasNoRoomToBuildIsMovedOnceItHasWaitedTooLong() throws Exception {
+        String projectId = "worker-move-to-build";
+        ProjectDeployment refused = refusedForRoom(projectId);
+        otherNode();
+        ProjectDeployment waiting = await(projectDeployments.findById(projectId, TEST_ORG_ID));
+        waitingSince(waiting.getState().getConditions());
+        await(projectDeployments.saveSync(waiting, TEST_ORG_ID));
+
+        ProjectDeployment moved = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                             found -> OTHER_NODE_ID.equals(found.getNodeId()),
+                                             60_000);
+        jobRunIds.add(moved.getLastJobRunId());
+        assertNotEquals(refused.getLastJobRunId(), moved.getLastJobRunId());
+        assertEquals(OTHER_NODE_ID, moved.getNodeId());
+        awaitUntil(() -> Future.succeededFuture(otherVmManager.started.size()), started -> started == 1);
+        otherVmManager.completeRun(WorkloadStatus.FAILED, 1);
+        awaitRunEnded(projectId);
     }
 
     // The server counts a node's silence from its own start at the earliest, which may be seconds ago here
@@ -1317,6 +1403,17 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     private static WorkloadProcessEnd ended(int exitCode) {
         return new WorkloadProcessEnd(WorkloadProcessEndType.EXITED, exitCode, "error: the database refused the connection");
+    }
+
+    /** The mark for room among the conditions was set longer ago than a project waits for its own node. */
+    private static void waitingSince(List<StatusCondition> conditions) {
+        conditions.replaceAll(condition -> condition.type() == StatusConditionType.NO_ROOM
+                ? new StatusCondition(condition.type(), condition.message(), fourMinutesAgo())
+                : condition);
+    }
+
+    private static Date fourMinutesAgo() {
+        return Date.from(Instant.now().minus(Duration.ofMinutes(4)));
     }
 
     /** The node registers, again when it already has, with the given memory. */

@@ -8,6 +8,7 @@ import { BoxliteProvider } from '@/internal/api/providers/BoxliteProvider'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 import { EgressPolicyManager } from '@/internal/api/EgressPolicyManager'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
+import { CheckoutRepository } from '@/internal/api/storage/CheckoutRepository'
 import { VmManagerConfig } from '@/api/VmManagerConfig'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import type { IWorkloadSecretRepository } from '@/internal/api/storage/IWorkloadSecretRepository'
@@ -213,7 +214,8 @@ async function start() {
     } else {
         secrets = new InMemoryWorkloadSecretRepository()
     }
-    vmManager = new DefaultVmManager(nodeId, provider, nodeOrchestrator, secrets, alloyManager)
+    vmManager = new DefaultVmManager(nodeId, provider, nodeOrchestrator, secrets,
+                                     new CheckoutRepository(config.workloadDataDir), alloyManager)
 
     // Resume shipping the recovered workloads' telemetry, which also downloads and launches
     // Alloy here rather than inside whichever start comes first

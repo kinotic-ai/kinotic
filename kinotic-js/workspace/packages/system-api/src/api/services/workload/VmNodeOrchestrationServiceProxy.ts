@@ -55,6 +55,17 @@ export class VmNodeOrchestrationServiceProxy {
     }
 
     /**
+     * Tells which of the project checkouts on this node belong to no project deployed here, since the
+     * project was deleted or moved to another node.
+     * @param hostDirs the checkouts on this node, each a directory `<organizationId>/<projectId>` below the
+     *        workload data directory's `projects`
+     * @return a Promise resolving to the directories to delete
+     */
+    public findUnusedCheckouts(hostDirs: string[]): Promise<string[]> {
+        return this.serviceProxy.invoke('findUnusedCheckouts', [hostDirs])
+    }
+
+    /**
      * Asks for a node's removal from the orchestrator. Every run still open on an unreachable node is
      * recorded failed; any other node must have no running workloads. The node's projects are deployed
      * again on another node.

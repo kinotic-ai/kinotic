@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Workload, WorkloadFailureType, WorkloadProcessEndType, WorkloadStatus, type WorkloadFailure, type WorkloadProcess } from '@kinotic-ai/management-api'
 import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
 import { DefaultVmManager } from '@/internal/api/DefaultVmManager'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
 import { InMemoryWorkloadSecretRepository } from '@/internal/api/storage/InMemoryWorkloadSecretRepository'
+import { CheckoutRepository } from '@/internal/api/storage/CheckoutRepository'
 
 // A provider whose VMs are records alone, which passes on every status it records as the real ones do
 class RecordingProvider {
@@ -77,6 +81,9 @@ describe('DefaultVmManager', () => {
 
     const exited: WorkloadFailure = { type: WorkloadFailureType.EXITED, message: null }
     let provider: RecordingProvider
+    let dataDir: string
+    let unused: string[]
+    let askedAbout: string[]
     let assigned: Workload[]
     let reports: WorkloadStatusReport[]
     let rejectReports: boolean
@@ -84,6 +91,9 @@ describe('DefaultVmManager', () => {
     let manager: DefaultVmManager
 
     beforeEach(() => {
+        dataDir = mkdtempSync(join(tmpdir(), 'vm-manager-'))
+        unused = []
+        askedAbout = []
         provider = new RecordingProvider()
         assigned = []
         reports = []
@@ -91,6 +101,10 @@ describe('DefaultVmManager', () => {
         secrets = new InMemoryWorkloadSecretRepository()
         const server = {
             findAssignedWorkloads: async () => structuredClone(assigned),
+            findUnusedCheckouts: async (hostDirs: string[]) => {
+                askedAbout.push(...hostDirs)
+                return hostDirs.filter(hostDir => unused.includes(hostDir))
+            },
             reportWorkloadStatus: async (reported: WorkloadStatusReport[]) => {
                 if (rejectReports) {
                     throw new Error('the server is gone')
@@ -98,12 +112,49 @@ describe('DefaultVmManager', () => {
                 reports.push(...reported)
             },
         } as unknown as VmNodeOrchestrationServiceProxy
-        manager = new DefaultVmManager('node-1', provider as unknown as IVmProvider, server, secrets)
+        manager = new DefaultVmManager('node-1', provider as unknown as IVmProvider, server, secrets, new CheckoutRepository(dataDir))
         provider.onStatusChanged = workload => manager.onStatusChanged(workload)
     })
 
     // clears the restart timers a test leaves behind
-    afterEach(() => manager.endAll(10))
+    afterEach(async () => {
+        await manager.endAll(10)
+        rmSync(dataDir, { recursive: true, force: true })
+    })
+
+    function checkout(organizationId: string, projectId: string): string {
+        const ret = join(dataDir, 'projects', organizationId, projectId)
+        mkdirSync(ret, { recursive: true })
+        writeFileSync(join(ret, 'package.json'), '{}')
+        return ret
+    }
+
+    it('deletes the checkouts of projects that are no longer on the node, and what an earlier removal left', async () => {
+        const kept = checkout('acme', 'shop')
+        const left = checkout('acme', 'blog')
+        unused = [left]
+        mkdirSync(join(dataDir, 'removed-projects', 'half-deleted'), { recursive: true })
+
+        await manager.requestPass()
+
+        expect(existsSync(left)).toBe(false)
+        expect(existsSync(join(kept, 'package.json'))).toBe(true)
+        await until(() => !existsSync(join(dataDir, 'removed-projects')))
+        expect(readdirSync(dataDir)).toEqual(['projects'])
+    })
+
+    it('keeps the checkout a workload still mounts, and does not ask about it', async () => {
+        const mounted = checkout('acme', 'shop')
+        const other = checkout('acme', 'blog')
+        unused = [mounted, other]
+        assign('w1').volumeMounts = [{ hostPath: mounted, guestPath: '/workspace', readOnly: true }]
+
+        await manager.requestPass()
+
+        expect(askedAbout).toEqual([other])
+        expect(existsSync(mounted)).toBe(true)
+        expect(existsSync(other)).toBe(false)
+    })
 
     function assign(id: string, detached = true): Workload {
         const workload = new Workload('api', 'acme/api:1.0')

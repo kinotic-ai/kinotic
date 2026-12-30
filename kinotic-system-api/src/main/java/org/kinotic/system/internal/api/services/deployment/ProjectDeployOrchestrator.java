@@ -15,6 +15,7 @@ import org.kinotic.domain.api.model.StatusConditionType;
 import org.kinotic.domain.api.model.StatusConditions;
 import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
@@ -45,9 +46,11 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -63,7 +66,8 @@ import java.util.stream.Stream;
  * leaves the deployment marked {@link StatusConditionType#NO_ROOM}, one that failed because its node cut
  * a workload off leaves it marked {@link StatusConditionType#NODE_LOST}, and the worker starts a new run
  * of the same commit once a node takes its workloads and has room for them; any other failure waits for
- * the next push or a redeploy. The
+ * the next push or a redeploy. A project whose run or microservice has waited for its node for some
+ * minutes is deployed on another with room for all of it, where its microservices then start. The
  * project's own repository has no CI, this job is it, so a commit whose build fails never reaches the
  * runtime workloads.
  * <p>
@@ -88,6 +92,12 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
 
     /** How long a deployment that failed for want of a node waits before each look for one. */
     private static final Duration NODE_WAIT = Duration.ofSeconds(30);
+
+    /**
+     * How long a project waits for room on its own node, or for its node to take workloads, before it is
+     * deployed on another: as long as a node may be silent before its projects are.
+     */
+    private static final Duration MOVE_AFTER = Duration.ofMinutes(3);
 
     /** What marks a deployment whose last run failed for want of a node, which is run again. */
     private static final List<StatusConditionType> RUN_AGAIN = List.of(StatusConditionType.NO_ROOM, StatusConditionType.NODE_LOST);
@@ -168,37 +178,95 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
         } else if (observed != null && observed.phase() == DeploymentStatusType.DEPLOYING) {
             ret = followRun(current).map(Requeue.NONE);
         } else if (state.isIntentAnswered()) {
-            // deployed, or failed: a build that failed waits for the next push or a redeploy, and only a
-            // run refused a place or cut off by its node is tried again
-            ret = RUN_AGAIN.stream()
-                           .flatMap(type -> StatusConditions.find(state.getConditions(), type).stream())
-                           .findFirst()
-                           .map(failed -> deployOnceANodeTakesIt(current, failed))
-                           .orElseGet(() -> Future.succeededFuture(Requeue.NONE));
+            ret = findNodeFor(current);
         } else {
             ret = deploy(current).map(Requeue.NONE);
         }
         return ret;
     }
 
-    private Future<Requeue> deployOnceANodeTakesIt(ProjectDeployment current, StatusCondition failed) {
+    /**
+     * Deploys the commit again when that gives the project what it has no room for: on its own node once
+     * that takes the run that failed for want of it, or on another once the run, or a microservice of the
+     * commit, has waited {@link #MOVE_AFTER} and another node has room for the whole project. A run that
+     * failed for any other reason waits for the next push or a redeploy, on whichever node.
+     */
+    private Future<Requeue> findNodeFor(ProjectDeployment current) {
+        ReconcileState<DeploymentState> state = current.getState();
+        Optional<StatusCondition> failed = RUN_AGAIN.stream()
+                                                    .flatMap(type -> StatusConditions.find(state.getConditions(), type).stream())
+                                                    .findFirst();
+        Future<Requeue> ret;
+        if (failed.isEmpty() && state.getObserved().phase() != DeploymentStatusType.RUNNING) {
+            ret = Future.succeededFuture(Requeue.NONE);
+        } else {
+            ret = microserviceDeploymentRepository.findAllForProject(current.getId(), current.getOrganizationId())
+                    .compose(microservices -> {
+                        List<Instant> refused = microservices.stream()
+                                                             .flatMap(row -> waitsForRoomSince(current, row).stream())
+                                                             .toList();
+                        return Stream.concat(failed.map(condition -> condition.since().toInstant()).stream(), refused.stream())
+                                     .min(Comparator.naturalOrder())
+                                     .map(since -> move(current, since, microservices.size(), refused.size())
+                                             .compose(moved -> moved
+                                                     ? Future.succeededFuture(Requeue.NONE)
+                                                     : failed.map(condition -> deployOnceANodeTakesIt(current, condition, !refused.isEmpty()))
+                                                             .orElseGet(() -> Future.succeededFuture(Requeue.after(NODE_WAIT)))))
+                                     .orElseGet(() -> Future.succeededFuture(Requeue.NONE));
+                    });
+        }
+        return ret;
+    }
+
+    // Deploys the project on another node when it has waited long enough for its own and only another has
+    // room for it
+    private Future<Boolean> move(ProjectDeployment current, Instant waitingSince, int microservices, int refused) {
+        return current.getNodeId() == null || Duration.between(waitingSince, Instant.now()).compareTo(MOVE_AFTER) < 0
+                ? Future.succeededFuture(false)
+                : leavesNode(current, microservices, refused).compose(moves -> {
+                    Future<Boolean> ret;
+                    if (moves) {
+                        log.info("Moving project {} off node {}, where it has waited since {}", current.getId(), current.getNodeId(), waitingSince);
+                        // tied to no node, the run gives the project one as it does a new project
+                        ret = deploy(current.setNodeId(null)).map(true);
+                    } else {
+                        ret = Future.succeededFuture(false);
+                    }
+                    return ret;
+                });
+    }
+
+    // The project's own node needs room only for what waits, which is then started there at its worker's next
+    // look; another needs it for all of the project
+    private Future<Boolean> leavesNode(ProjectDeployment current, int microservices, int refused) {
+        PlacementRequest waiting = refused == 0 ? ProjectWorkloadSizes.syncRoom() : ProjectWorkloadSizes.newProjectRoom(refused);
+        return Future.all(vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom(microservices)),
+                          vmNodeRepository.hasRoom(current.getNodeId(), waiting))
+                     .compose(room -> room.<Boolean>resultAt(0) && !room.<Boolean>resultAt(1)
+                             // the new run records workloads of its own, so those of the last one are stopped while they are known
+                             ? workloadOrchestrationService.stopWorkloads(runWorkloads(current)).map(stopping -> !stopping)
+                             : Future.succeededFuture(false));
+    }
+
+    private Future<Requeue> deployOnceANodeTakesIt(ProjectDeployment current, StatusCondition failed, boolean microserviceWaits) {
         Duration remaining = NODE_WAIT.minus(Duration.between(failed.since().toInstant(), Instant.now()));
         return remaining.isPositive()
                 ? Future.succeededFuture(Requeue.after(remaining))
-                : hasRoomFor(current).compose(room -> room
+                : hasRoomFor(current, microserviceWaits).compose(room -> room
                         ? deploy(current).map(Requeue.NONE)
                         : Future.succeededFuture(Requeue.after(NODE_WAIT)));
     }
 
-    private Future<Boolean> hasRoomFor(ProjectDeployment current) {
+    // A microservice of this commit refused a place is started again by its own worker, and until it has one a
+    // new run on the same node would build the commit only to be refused again
+    private Future<Boolean> hasRoomFor(ProjectDeployment current, boolean microserviceWaits) {
         return vmNodeRepository.findUnlessLost(current.getNodeId())
                                .compose(node -> node == null
                                        // the run gives the project a node, which it is new to
-                                       ? vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom())
+                                       ? vmNodeRepository.hasRoom(null, ProjectWorkloadSizes.newProjectRoom(0))
                                        // a build its node was cut off from may still run there, and two never share the checkout
-                                       : Future.all(microserviceWaitsForRoom(current),
-                                                    workloadOrchestrationService.stopWorkloads(runWorkloads(current)))
-                                               .compose(waits -> waits.<Boolean>list().contains(true)
+                                       : workloadOrchestrationService.stopWorkloads(runWorkloads(current))
+                                               .compose(stopping -> stopping || microserviceWaits
                                                ? Future.succeededFuture(false)
                                                : vmNodeRepository.hasRoom(node.getId(), ProjectWorkloadSizes.syncRoom())));
     }
@@ -210,16 +278,15 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                      .toList();
     }
 
-    // A microservice of this commit refused a place is started again by its own worker, and until it has one a
-    // new run would build the commit only to be refused again. One an earlier commit asked for says nothing
-    // about this one, which may fix or drop it
-    private Future<Boolean> microserviceWaitsForRoom(ProjectDeployment current) {
-        String commitSha = current.getState().getDesired().commitSha();
-        return microserviceDeploymentRepository.findAllForProject(current.getId(), current.getOrganizationId())
-                .map(microservices -> microservices.stream()
-                                                   .filter(row -> row.getState().getDesired() != null
-                                                           && commitSha.equals(row.getState().getDesired().commitSha()))
-                                                   .anyMatch(row -> StatusConditions.has(row.getState().getConditions(), StatusConditionType.NO_ROOM)));
+    // Since when the microservice has been refused a place for the commit the project is to run, counted from
+    // its latest intent so a run that moved the project starts the wait over. One an earlier commit asked for
+    // says nothing about this one, which may fix or drop it
+    private static Optional<Instant> waitsForRoomSince(ProjectDeployment project, MicroserviceDeployment microservice) {
+        ReconcileState<DeploymentState> state = microservice.getState();
+        return StatusConditions.find(state.getConditions(), StatusConditionType.NO_ROOM)
+                               .filter(refused -> state.getDeletionRequested() == null && state.getDesired() != null
+                                       && project.getState().getDesired().commitSha().equals(state.getDesired().commitSha()))
+                               .map(refused -> Instant.ofEpochMilli(Math.max(refused.since().getTime(), state.getDesiredAt())));
     }
 
     // A deployment that is DEPLOYING answers for its run: nothing while the run executes, its outcome
@@ -242,7 +309,7 @@ public class ProjectDeployOrchestrator implements Reconciler<ProjectDeployment> 
                 String failure = run.getStatus() == ExecutionStatus.CANCELLED ? "The deployment was cancelled" : run.getError();
                 log.error("Deployment run {} of project {} failed: {}", jobRunId, projectId, failure);
                 if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NO_ROOM)) {
-                    failure += "; the commit is deployed again once there is room";
+                    failure += "; the commit is deployed again once its node has room, or another does";
                 } else if (StatusConditions.has(current.getState().getConditions(), StatusConditionType.NODE_LOST)) {
                     failure += "; the commit is deployed again once its node takes workloads, or another does";
                 }

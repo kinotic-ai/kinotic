@@ -1,7 +1,9 @@
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
 import type { IVmManager } from '@/api/IVmManager'
+import type { CheckoutRepository } from '@/internal/api/storage/CheckoutRepository'
 import type { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import type { IWorkloadSecretRepository } from '@/internal/api/storage/IWorkloadSecretRepository'
+import { resolve } from 'node:path'
 import { Publish, Scope } from '@kinotic-ai/core'
 import { WorkloadFailureType, WorkloadStatus, type Workload } from '@kinotic-ai/management-api'
 import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
@@ -17,6 +19,8 @@ const BACKOFF_RESET_AFTER_MS = 10 * 60_000
 // The server hands a workload's secrets over before it records the workload as assigned, so secrets
 // with no assigned workload are kept this long before they are taken for left over
 const UNASSIGNED_SECRETS_GRACE_MS = 5 * 60_000
+// How often the node looks for checkouts of projects it no longer has
+const CHECKOUT_CHECK_INTERVAL_MS = 10 * 60_000
 
 /** A restart the node has scheduled for a detached workload whose run ended. */
 interface PendingRestart {
@@ -59,6 +63,7 @@ export class DefaultVmManager implements IVmManager {
     private readonly provider: IVmProvider
     private readonly nodeOrchestrator: VmNodeOrchestrationServiceProxy
     private readonly secrets: IWorkloadSecretRepository
+    private readonly checkouts: CheckoutRepository
     private readonly alloyManager: AlloyManager | null
 
     private readonly restarts = new Map<string, PendingRestart>()
@@ -72,6 +77,9 @@ export class DefaultVmManager implements IVmManager {
     // The starts a pass made and has not awaited, by workload id. A workload is removed only once its start
     // has settled, and endAll waits for them all before it lists what to stop
     private readonly starts = new Map<string, Promise<void>>()
+    // When the checkouts were last looked over, and the removal of the unused ones while it runs
+    private checkoutsCheckedAt = 0
+    private removingCheckouts: Promise<void> | null = null
     // Set by endAll, after which no pass runs
     private ending = false
 
@@ -84,16 +92,19 @@ export class DefaultVmManager implements IVmManager {
      * @param provider the provider every workload on this node runs on, chosen by the node's
      *        configuration rather than by the workloads it is given
      * @param secrets where this node keeps the secrets of the workloads assigned to it
+     * @param checkouts the project checkouts on this node, of which it keeps those its projects use
      */
     constructor(nodeId: string,
                 provider: IVmProvider,
                 nodeOrchestrator: VmNodeOrchestrationServiceProxy,
                 secrets: IWorkloadSecretRepository,
+                checkouts: CheckoutRepository,
                 alloyManager: AlloyManager | null = null) {
         this.nodeId = nodeId
         this.provider = provider
         this.nodeOrchestrator = nodeOrchestrator
         this.secrets = secrets
+        this.checkouts = checkouts
         this.alloyManager = alloyManager
     }
 
@@ -227,6 +238,8 @@ export class DefaultVmManager implements IVmManager {
                 await this.stopAssigned(workload, held.get(workload.id!))
             }
         }
+        // Before the starts, so no VM is being given a checkout while this decides which are unused
+        await this.removeUnusedCheckouts([...assigned, ...held.values()])
         for (const workload of assigned) {
             if (workload.status !== WorkloadStatus.STOPPING) {
                 await this.runAssigned(workload, held.get(workload.id!))
@@ -238,6 +251,32 @@ export class DefaultVmManager implements IVmManager {
             }
         }
         await this.refreshShipping()
+    }
+
+    /**
+     * Deletes the checkouts of projects that were deleted or moved to another node, looking every
+     * {@link CHECKOUT_CHECK_INTERVAL_MS}. One a workload still mounts stays until that workload is gone.
+     */
+    // Disk left in use must never fail a pass, so errors are logged and the next look tries again
+    private async removeUnusedCheckouts(workloads: Workload[]): Promise<void> {
+        if (this.removingCheckouts !== null || Date.now() - this.checkoutsCheckedAt < CHECKOUT_CHECK_INTERVAL_MS) {
+            return
+        }
+        this.checkoutsCheckedAt = Date.now()
+        try {
+            const mounted = new Set(workloads.flatMap(workload => workload.volumeMounts.map(mount => resolve(mount.hostPath))))
+            const candidates = this.checkouts.findAll().filter(hostDir => !mounted.has(hostDir))
+            const unused = candidates.length > 0 ? await this.nodeOrchestrator.findUnusedCheckouts(candidates) : []
+            if (unused.length > 0) {
+                console.log(`[vm-manager] removing the checkouts of projects no longer on this node: ${unused.join(', ')}`)
+            }
+            // not awaited, since deleting a checkout's files can take longer than a start should wait
+            this.removingCheckouts = this.checkouts.removeAll(unused)
+                .catch(error => console.error('Failed to remove unused checkouts:', error))
+                .finally(() => { this.removingCheckouts = null })
+        } catch (error) {
+            console.error('Failed to look for unused checkouts:', error)
+        }
     }
 
     // The server no longer has the workload open, so it holds the run's outcome and nothing of it stays on the node

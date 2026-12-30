@@ -43,12 +43,14 @@ import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.springframework.stereotype.Component;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 /**
  * Keeps the record of each node true to what the node says and to what the system can infer, serves
@@ -208,6 +210,22 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                                                           .map(report -> applyStatusReport(machine.getId(), report))
                                                           .toList())
                                               .mapEmpty());
+    }
+
+    @Override
+    public Future<List<String>> findUnusedCheckouts(List<String> hostDirs) {
+        Validate.notNull(hostDirs, "Host dirs cannot be null");
+        return asNodeMachine(machine -> FutureUtil.collectSequentially(hostDirs, hostDir -> isUsed(machine.getId(), hostDir))
+                                                  .map(used -> IntStream.range(0, hostDirs.size())
+                                                                        .filter(i -> !used.get(i))
+                                                                        .mapToObj(hostDirs::get)
+                                                                        .toList()));
+    }
+
+    private Future<Boolean> isUsed(String nodeId, String hostDir) {
+        Path checkout = Path.of(hostDir);
+        return projectDeploymentRepository.findById(checkout.getFileName().toString(), checkout.getParent().getFileName().toString())
+                                          .map(deployment -> deployment != null && nodeId.equals(deployment.getNodeId()));
     }
 
     // an operator removes any node; a node's machine asks for no other node's removal. null when the caller may remove it
