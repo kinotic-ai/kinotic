@@ -31,7 +31,7 @@ export const SERVICE_DEFINITIONS_MODULE = 'ServiceDefinitions.ts'
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
-// The leading words of a function's name the server derives its permission from; AuthzDecorators.derivedPermission of
+// The leading words of a function's name the server derives its permission from; AuthzUtil.derivedPermission of
 // kinotic-idl holds the same list
 const PERMISSION_VERBS = new Set(['find', 'get', 'count', 'search', 'list', 'save', 'update', 'set', 'create', 'delete', 'remove'])
 
@@ -165,17 +165,20 @@ export class ServiceDefinitionGenerationService {
             }
         }
         for (const [{declaration, publish}, resource] of resources) {
-            if (belongsToApplication(resource.resourceType, parents)) {
-                for (const method of servedMethods(declaration)) {
-                    if (takesTenant(method, resource.resourceType)) {
-                        const problem = `${method.getName()} on ${qualifiedName(serviceNameOf(declaration, publish))} takes a tenantId, but `
-                            + `'${resource.resourceType}' is not inside 'tenant', so its data belongs to the whole application and to no tenant. `
+            for (const method of servedMethods(declaration)) {
+                const type = checkedTypeOf(method, resource)
+                const ofEntity = type === 'entity_definition'
+                if ((ofEntity || belongsToApplication(type, parents)) && takesTenant(method)) {
+                    const taken = `${method.getName()} on ${qualifiedName(serviceNameOf(declaration, publish))} takes a tenantId, but `
+                    const problem = ofEntity
+                        ? `${taken}a check on '${type}' is made in the caller's own tenant. `
+                            + `Declare a type of your own with parent: 'tenant', or remove the tenantId`
+                        : `${taken}'${type}' is not inside 'tenant', so its data belongs to the whole application and to no tenant. `
                             + `Declare parent: 'tenant' if each tenant has its own, or remove the tenantId`
-                        if (this.requireAuthz) {
-                            throw new Error(problem)
-                        }
-                        this.logger.warn(`${problem}. A server that checks requests refuses to register the service as it is.`)
+                    if (this.requireAuthz) {
+                        throw new Error(problem)
                     }
+                    this.logger.warn(`${problem}. A server that checks requests refuses to register the service as it is.`)
                 }
             }
         }
@@ -443,16 +446,20 @@ function belongsToApplication(resourceType: string, parents: Map<string, string 
     return !PLACED_TYPES.has(resourceType) && (type === null || type === 'application')
 }
 
-// Whether a call of the function is checked for the service's own type and names a tenant, in a tenantId parameter or in
-// that field of an object, as the server reads one
-function takesTenant(method: MethodDeclaration, resourceType: string): boolean {
+// The type whose permission a call of the function needs: the one its check declares, which stands for the service's own
+// when it is that one's parent
+function checkedTypeOf(method: MethodDeclaration, resource: AuthzResourceDecorator): string {
     const check = method.getDecorator('AuthzCheck')
-    const checkedType = check ? (authzDecorator(check, method.getName()) as AuthzCheckDecorator).resourceType : null
+    const declared = check ? (authzDecorator(check, method.getName()) as AuthzCheckDecorator).resourceType : null
+    return declared && declared !== resource.parent ? declared : resource.resourceType
+}
+
+// Whether a checked call of the function names a tenant, in a tenantId parameter or in that field of an object
+function takesTenant(method: MethodDeclaration): boolean {
     return !method.getDecorator('AuthzUnchecked')
-        && (!checkedType || checkedType === resourceType)
         && carriedParameters(method).some(parameter => {
             const type = parameter.getType().getNonNullableType()
             const object = (type.isObject() || type.isIntersection()) && !type.isArray()
-            return object ? type.getProperty('tenantId') !== undefined : parameter.getName() === 'tenantId'
+            return parameter.getName() === 'tenantId' || (object && type.getProperty('tenantId') !== undefined)
         })
 }

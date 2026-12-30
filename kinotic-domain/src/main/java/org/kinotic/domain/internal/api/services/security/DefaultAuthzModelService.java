@@ -175,20 +175,33 @@ public class DefaultAuthzModelService implements AuthzModelService {
         return Future.all(trials).map(ret);
     }
 
-    // What a type not inside the tenant names lives in the application, in no tenant, so a function of one taking a
-    // tenant is a mistake: the tenant would be read by the service and by no check. Required of the contract being
-    // written alone, so a type may move in or out of the tenant while the contracts naming it are written one by one
+    // What a type not inside the tenant names lives in the application, in no tenant, and an entity's rows are checked
+    // in the caller's own, so a function of either taking a tenant is a mistake: the tenant would be read by the service
+    // and by no check. Required of the contract being written alone, so a type may move in or out of the tenant while
+    // the contracts naming it are written one by one
     private static void requireTenantOnlyInside(AuthzModel model, ServiceDefinition definition) {
         for (FunctionDefinition function : definition.getFunctions()) {
             AuthzCheckC3Decorator check = function.findDecorator(AuthzCheckC3Decorator.class);
-            if (check != null && check.getTenantId() != null
-                    && !AuthzModelGenerator.APPLICATION_TYPES.contains(check.getPermissionResource())
-                    && !model.isInside(check.getPermissionResource(), AuthzConstants.TENANT_TYPE)) {
-                throw new IllegalArgumentException(("%s on %s takes a tenantId, but '%s' is not inside 'tenant', so its data belongs to the whole"
-                        + " application and to no tenant. Declare parent: 'tenant' if each tenant has its own, or remove the tenantId")
-                                                           .formatted(function.getName(), definition.getQualifiedName(), check.getPermissionResource()));
+            if (check != null && takesTenant(function, check)) {
+                String type = check.getPermissionResource();
+                if (AuthzConstants.ENTITY_DEFINITION_TYPE.equals(type)) {
+                    throw new IllegalArgumentException(("%s on %s takes a tenantId, but a check on '%s' is made in the caller's own tenant."
+                            + " Declare a type of your own with parent: 'tenant', or remove the tenantId")
+                                                               .formatted(function.getName(), definition.getQualifiedName(), type));
+                } else if (!AuthzModelGenerator.APPLICATION_TYPES.contains(type) && !model.isInside(type, AuthzConstants.TENANT_TYPE)) {
+                    throw new IllegalArgumentException(("%s on %s takes a tenantId, but '%s' is not inside 'tenant', so its data belongs to the whole"
+                            + " application and to no tenant. Declare parent: 'tenant' if each tenant has its own, or remove the tenantId")
+                                                               .formatted(function.getName(), definition.getQualifiedName(), type));
+                }
             }
         }
+    }
+
+    // The check records a tenant given as one id; a parameter of that name takes one whatever its type
+    private static boolean takesTenant(FunctionDefinition function, AuthzCheckC3Decorator check) {
+        return check.getTenantId() != null
+                || (!check.isUnchecked() && function.getParameters() != null
+                    && function.getParameters().stream().anyMatch(parameter -> "tenantId".equals(parameter.getName())));
     }
 
     // The entries are stored whether or not a store's renewal lands; a store left behind is regenerated when the

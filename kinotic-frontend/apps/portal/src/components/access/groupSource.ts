@@ -57,7 +57,7 @@ export function groupSourceOf(applicationId?: string): GroupSource {
 }
 
 /** Which tenants an application's user reaches with a role held on the whole application. */
-export const TENANT_REACH = 'They apply within the user\'s own tenant, and to any tenant in a service function that takes one.'
+export const TENANT_REACH = 'They apply within the user\'s own tenant. A role on one of your services also reaches any tenant in a function that takes one.'
 
 /** What holding a role through a group gives its members, said under the group's Roles card. */
 export function groupRolesHint(group: Group | null, applicationId?: string): string {

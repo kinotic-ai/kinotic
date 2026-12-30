@@ -646,7 +646,7 @@ export class CatalogService {
 
     it('refuses a tenant named for data that belongs to the whole application when authorization is required', async () => {
         for (const parent of [`'application'`, 'null']) {
-            for (const parameter of ['id: string, tenantId: string', 'catalog: Catalog', 'catalog?: Catalog']) {
+            for (const parameter of ['id: string, tenantId: string', 'catalog: Catalog', 'catalog?: Catalog', 'tenantId: string[]']) {
                 writeService(catalogSource(parent, parameter))
                 expect(await generateError(true), `${parent} ${parameter}`)
                     .to.contain(`save on com.acme.catalogs.CatalogService takes a tenantId, but 'catalog' is not inside 'tenant'`)
@@ -658,6 +658,11 @@ export class CatalogService {
                 expect(warned.some(warning => warning.includes('takes a tenantId')), 'a warning').to.equal(true)
             }
         }
+    })
+
+    it('refuses a tenant given to a function checked on an entity, whose rows are checked in the caller\'s own', async () => {
+        writeService(catalogSource(`'tenant'`, 'entityDefinitionId: string, tenantId: string', `@AuthzCheck({resourceType: 'entity_definition'})`))
+        expect(await generateError(true)).to.contain('save on com.acme.catalogs.CatalogService takes a tenantId, but a check on \'entity_definition\'')
     })
 
     it('takes a tenant named for data each tenant has its own of, and for a function not checked on its type', async () => {
