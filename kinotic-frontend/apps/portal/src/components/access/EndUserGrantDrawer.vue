@@ -78,18 +78,26 @@ const tabs = computed<SubjectPickerTab[]>(() => [
   { label: 'Tenant', options: props.tenants.map(tenantOption), placeholder: 'Everyone in a tenant', emptyMessage: 'No tenant matches' }
 ])
 
-/** The resource the grant is made on, or null while a tenant or a definition chosen is not named yet. */
+/** Whether the form names one tenant's rows of a definition whose rows belong to no tenant, which no grant is made on. */
+const outsideTenant = computed(() => scope.value === 'One tenant' && rows.value === 'One definition'
+    && props.definitions.some(definition => definition.id === definitionId.value && definition.ofApplication))
+
+/** The resource the grant is made on, or null while the tenant and the definition chosen name none. */
 const resource = computed<Resource | null>(() => {
   const tenant = scope.value === 'One tenant' ? tenantId.value?.trim() ?? '' : ''
   const definition = rows.value === 'One definition' ? definitionId.value ?? '' : ''
   const named = (scope.value !== 'One tenant' || tenant.length > 0) && (rows.value !== 'One definition' || definition.length > 0)
-  return named ? resourceOf(props.applicationId, tenant, definition) : null
+  return named && !outsideTenant.value ? resourceOf(props.applicationId, tenant, definition) : null
 })
 
 const reach = computed(() => {
   let ret: string
-  if (scope.value === 'One tenant') {
-    ret = rows.value === 'One definition' ? 'The role reaches those rows in that tenant alone.' : 'The role reaches the rows of every definition in that tenant.'
+  if (outsideTenant.value) {
+    ret = 'These rows belong to the whole application and to no tenant. Choose Whole application above to grant a role on them.'
+  } else if (scope.value === 'One tenant') {
+    ret = rows.value === 'One definition'
+        ? 'The role reaches those rows in that tenant alone.'
+        : 'The role reaches the rows of every definition in that tenant, and none that belong to the whole application.'
   } else {
     ret = rows.value === 'One definition'
         ? 'The role reaches those rows in every tenant, including ones created later.'

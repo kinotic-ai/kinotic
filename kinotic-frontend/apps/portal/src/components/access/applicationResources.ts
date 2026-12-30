@@ -5,6 +5,8 @@ import type { SubjectOption } from '@kinotic-ai/frontend-common/management'
 export interface DefinitionOption {
   id: string
   name: string
+  /** Whether its rows belong to the whole application, so that a role on one tenant reaches none of them. */
+  ofApplication: boolean
 }
 
 /** A choice of a tenant or definition picker. */

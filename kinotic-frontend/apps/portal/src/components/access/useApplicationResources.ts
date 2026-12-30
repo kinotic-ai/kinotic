@@ -42,7 +42,7 @@ export function useApplicationResources(applicationId: () => string | undefined)
           pickable(Kinotic.tenants.findAllForApplication(id, Pageable.create(0, PICKER_PAGE_SIZE)))
         ])
         if (isLatest()) {
-          definitions.value = published.flatMap(entity => entity.id ? [{ id: entity.id, name: entity.name }] : [])
+          definitions.value = published.flatMap(entity => entity.id ? [{ id: entity.id, name: entity.name, ofApplication: entity.multiTenancyType === 'NONE' }] : [])
           tenants.value = created.flatMap(tenant => tenant.id ? [tenant.id] : [])
         }
       } catch (err) {
