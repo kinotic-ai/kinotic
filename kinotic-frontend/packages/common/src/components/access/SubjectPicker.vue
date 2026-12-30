@@ -2,7 +2,7 @@
   <AutoComplete v-model="entered" :input-id="inputId" :suggestions="suggestions" option-label="label"
                 :option-group-label="grouped ? 'label' : undefined" :option-group-children="grouped ? 'options' : undefined"
                 :placeholder="placeholder" :empty-search-message="emptyText" dropdown fluid
-                @complete="complete($event.query)" @hide="closed" @keydown.esc="keepEscape">
+                @complete="complete($event.query)" @clear="cleared" @hide="closed" @keydown.esc="keepEscape">
     <template #option="{ option }">
       <SubjectOptionItem :option="option" />
     </template>
@@ -78,6 +78,12 @@ watch(waiting, value => {
 function closed(): void {
   listed.value = null
   emptyText.value = BLANK
+}
+
+// emptying the input drops the search under way, whose answer would be for text no longer there
+function cleared(): void {
+  startSearch()
+  closed()
 }
 
 // Escape closes the open list and stops there: left to bubble, it would also close a drawer the picker is in.
