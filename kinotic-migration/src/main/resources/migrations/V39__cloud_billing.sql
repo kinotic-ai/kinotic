@@ -77,5 +77,12 @@ CREATE TABLE IF NOT EXISTS kinotic_billable_resource (
     created DATE,
     updated DATE
 );
+-- Billing settlement: how far billing has settled usage, the start of the oldest hour not yet settled, under the id
+-- 'settlement'. Written only where kinotic.managementApi.billing.enabled.
+CREATE TABLE IF NOT EXISTS kinotic_billing_settlement (
+    id KEYWORD,
+    nextToSettle DATE NOT INDEXED,
+    updated DATE NOT INDEXED
+);
 
 ALTER TABLE kinotic_organization ADD COLUMN deactivated DATE;

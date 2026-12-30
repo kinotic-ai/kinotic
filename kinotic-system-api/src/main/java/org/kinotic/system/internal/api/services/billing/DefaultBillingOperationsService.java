@@ -83,7 +83,7 @@ public class DefaultBillingOperationsService implements BillingOperationsService
     // how long payment may be due before the organization is deactivated
     private static final Duration GRACE_PERIOD = Duration.ofDays(14);
     // how long an ended subscription's period is kept; longer than BillingJob.CATCH_UP, so every hour it covers settles first
-    private static final Duration ENDED_PERIOD_RETENTION = Duration.ofDays(7);
+    private static final Duration ENDED_PERIOD_RETENTION = BillingJob.CATCH_UP.plusDays(1);
     private static final int PAGE_SIZE = 200;
 
     private final BillingAccountRepository accountRepository;
