@@ -1,7 +1,7 @@
 import { ref, type ComputedRef, type Ref } from 'vue'
 import { type IterablePage, Kinotic, type Page, Pageable } from '@kinotic-ai/core'
 import { type Group, type Subject, SubjectType } from '@kinotic-ai/management-api'
-import { createDebug, isAuthorizationError, latestOnly } from '@kinotic-ai/frontend-common'
+import { createDebug, isAuthorizationError, latestOnly, settleAll } from '@kinotic-ai/frontend-common'
 import { SUBJECT_PAGE_SIZE, SUBJECT_SEARCH_PAGE_SIZE, type SubjectOption, machineOption, useSubjectNames, userOption } from '@kinotic-ai/frontend-common/management'
 import { groupSourceOf } from './groupSource'
 
@@ -54,24 +54,16 @@ export function useSubjects(applicationId: () => string | null = () => null): {
     const application = applicationId()
     const groupsRead = read(isLatest, 'groups', groupSourceOf(application ?? undefined).findGroups(), groups, groupOption)
     if (application === null) {
-      await everyRead([
+      await settleAll([
         read(isLatest, 'members', firstPage(Kinotic.members.findMembers(Pageable.create(0, SUBJECT_PAGE_SIZE))), members, userOption),
         groupsRead
       ])
     } else {
-      await everyRead([
+      await settleAll([
         read(isLatest, 'users', firstPage(Kinotic.members.findApplicationUsers(application, Pageable.create(0, SUBJECT_PAGE_SIZE))), members, userOption),
         read(isLatest, 'machines', everyPage(Kinotic.machines.findMachines(application, Pageable.create(0, SUBJECT_PAGE_SIZE))), machines, machineOption),
         groupsRead
       ])
-    }
-  }
-
-  // waits for the other lists when one fails, since the pickers offer those that are read
-  async function everyRead(reads: Promise<void>[]): Promise<void> {
-    const failed = (await Promise.allSettled(reads)).find(result => result.status === 'rejected')
-    if (failed) {
-      throw failed.reason
     }
   }
 
