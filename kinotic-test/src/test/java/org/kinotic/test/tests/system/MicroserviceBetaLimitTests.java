@@ -35,7 +35,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -170,11 +169,17 @@ public class MicroserviceBetaLimitTests extends KinoticTestBase {
         ProjectDeployment deployment = await(projectDeployments.findById(projectId, TEST_ORG_ID));
         // the master calls the project's worker within seconds, and again once the run it started has ended
         long deadline = System.currentTimeMillis() + 60_000;
-        while (deployment.getFailureMessage() == null && System.currentTimeMillis() < deadline) {
+        // the observed phase is written after the failure message, so a deployment that reports FAILED has both
+        while (!hasFailed(deployment) && System.currentTimeMillis() < deadline) {
             Thread.sleep(250);
             deployment = await(projectDeployments.findById(projectId, TEST_ORG_ID));
         }
-        assertEquals(DeploymentStatusType.FAILED, deployment.getState().getObserved().phase());
+        assertTrue(hasFailed(deployment), "The deployment did not fail within a minute");
         return deployment.getFailureMessage();
+    }
+
+    private static boolean hasFailed(ProjectDeployment deployment) {
+        DeploymentState observed = deployment.getState().getObserved();
+        return observed != null && observed.phase() == DeploymentStatusType.FAILED;
     }
 }
