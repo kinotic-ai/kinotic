@@ -22,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -188,13 +189,13 @@ public class RunRecorder implements RunListener {
     }
 
     @Override
-    public void taskCompleted(String taskPath, Store store, String storedName,
+    public void taskCompleted(String taskPath, ExecutionStatus status, Store store, String storedName,
                               Object storedValue, SerializedState serializedState, JsonNode view) {
         TaskRecord record = recordsByPath.get(taskPath);
         if (record == null) {
             log.warn("Task completed for unknown task path {} in run {}", taskPath, jobRunId);
         } else {
-            record.setStatus(ExecutionStatus.COMPLETED)
+            record.setStatus(status)
                   .setFinished(new Date())
                   .setStoreType(store.getType())
                   .setStoredName(storedName);
@@ -235,8 +236,8 @@ public class RunRecorder implements RunListener {
     }
 
     @Override
-    public void runCompleted() {
-        recordOutcome(ExecutionStatus.COMPLETED, null);
+    public void runCompleted(ExecutionStatus status) {
+        recordOutcome(status, status == ExecutionStatus.WARNING ? firstTaskFailure() : null);
     }
 
     @Override
@@ -252,6 +253,14 @@ public class RunRecorder implements RunListener {
     public void runCancelled() {
         cancelRemainingRecords();
         recordOutcome(ExecutionStatus.CANCELLED, null);
+    }
+
+    private String firstTaskFailure() {
+        return recordsByPath.values().stream()
+                            .filter(record -> record.getStatus() == ExecutionStatus.FAILED)
+                            .min(Comparator.comparing(TaskRecord::getFinished))
+                            .map(TaskRecord::getError)
+                            .orElse(null);
     }
 
     /**

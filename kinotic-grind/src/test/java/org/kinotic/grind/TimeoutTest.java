@@ -27,8 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A definition with a time limit fails once it passes, whatever its task in flight waits on: the
- * run is FAILED and the task CANCELLED, the job can run again, and one that continues on failure
- * leaves the tasks after it to run.
+ * run is FAILED and the task CANCELLED, the job can run again, and a parent continuing on failure
+ * runs the tasks after it.
  */
 public class TimeoutTest extends AbstractGrindTest {
 
@@ -68,16 +68,16 @@ public class TimeoutTest extends AbstractGrindTest {
 
     @Test
     public void theTasksAfterATimedOutDefinitionStillAwaitTheirFutures() throws Exception {
-        JobDefinition job = JobDefinition.create("Each source").name("each").version("1")
-                                         .jobDefinition(JobDefinition.create("Hangs").timeout(LIMIT).continueOnFailure()
-                                                                     .task(Tasks.fromCallable("stuck", () -> Future.future(promise -> { }).await())))
+        JobDefinition job = JobDefinition.create("Each source").name("each").version("1").continueOnFailure()
+                                         .task(Tasks.fromJobDefinition(JobDefinition.create("Hangs").timeout(LIMIT)
+                                                                                    .task(Tasks.fromCallable("stuck", () -> Future.future(promise -> { }).await()))))
                                          .task(Tasks.fromCallable("after", () -> vertx.timer(20, TimeUnit.MILLISECONDS)))
                                          .task(Tasks.fromCallable("awaits in place", () -> vertx.timer(20, TimeUnit.MILLISECONDS).await()));
 
         JobRunHandle handle = jobService.run(job, JobOwner.system());
-        RunResult result = await(handle);
 
-        assertInstanceOf(TimeoutException.class, result.error());
+        assertNull(await(handle).error());
+        assertEquals(ExecutionStatus.WARNING, repository.savedRuns.get(handle.getJobRunId()).getStatus());
         assertEquals(ExecutionStatus.FAILED, repository.taskAt(handle.getJobRunId(), "0/1").getStatus());
         assertEquals(ExecutionStatus.CANCELLED, repository.taskAt(handle.getJobRunId(), "0/1/1").getStatus());
         assertEquals(ExecutionStatus.COMPLETED, repository.taskAt(handle.getJobRunId(), "0/2").getStatus());
@@ -88,10 +88,10 @@ public class TimeoutTest extends AbstractGrindTest {
     public void aTaskItsLimitStoppedIsRecordedCancelledWhileTheRunGoesOn() throws Exception {
         AtomicReference<String> runId = new AtomicReference<>();
         List<ExecutionStatus> seen = new CopyOnWriteArrayList<>();
-        JobDefinition job = JobDefinition.create("Each source").name("each").version("1")
-                                         .jobDefinition(JobDefinition.create("Hangs").timeout(LIMIT).continueOnFailure()
-                                                                     .jobDefinition(JobDefinition.create("Nested")
-                                                                                                 .task(Tasks.fromCallable("stuck", CompletableFuture::new))))
+        JobDefinition job = JobDefinition.create("Each source").name("each").version("1").continueOnFailure()
+                                         .task(Tasks.fromJobDefinition(JobDefinition.create("Hangs").timeout(LIMIT)
+                                                                                    .task(Tasks.fromJobDefinition(JobDefinition.create("Nested")
+                                                                                                                               .task(Tasks.fromCallable("stuck", CompletableFuture::new))))))
                                          .task(Tasks.fromRunnable("after", () -> {
                                              for (String path : List.of("0/1", "0/1/1", "0/1/1/1")) {
                                                  seen.add(repository.taskAt(runId.get(), path).getStatus());

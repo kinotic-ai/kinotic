@@ -2,6 +2,7 @@ package org.kinotic.grind.internal.api.services;
 
 import org.kinotic.grind.internal.api.model.DefaultJobContext;
 import org.kinotic.grind.internal.api.model.DefaultJobDefinition;
+import org.kinotic.grind.internal.api.model.JobDefinitionTask;
 import org.kinotic.grind.internal.model.DefinitionNode;
 import org.kinotic.grind.internal.model.ReplayEntry;
 import org.kinotic.grind.internal.model.RunCancelledException;
@@ -102,10 +103,9 @@ public class JobInterpreter {
         try {
             notifyRunStarted();
             List<TaskRecord> staticTree = new ArrayList<>();
-            collectRecords("", new DefinitionNode(0, rootDefinition), staticTree);
+            collectRecords("", new DefinitionNode(0, JobDefinitionTask.of(rootDefinition)), staticTree);
             notifyTasksDiscovered("0", staticTree, false);
-            executeDefinition("0", rootScope, rootDefinition);
-            notifyRunCompleted();
+            notifyRunCompleted(executeDefinition("0", rootScope, rootDefinition));
         } catch (RunCancelledException e) {
             notifyRunCancelled();
         } catch (Throwable t) {
@@ -115,11 +115,14 @@ public class JobInterpreter {
         }
     }
 
-    private void executeDefinition(String path, DefaultJobContext parentScope, DefaultJobDefinition definition) {
+    // Each execute method returns how what it executed ended: COMPLETED, or WARNING when a node the
+    // definition goes on after failed at any depth of it. Any other failure it throws
+    private ExecutionStatus executeDefinition(String path, DefaultJobContext parentScope, DefaultJobDefinition definition) {
         notifyTaskStarted(path, definition.getDescription(), null);
         // what is created for the definition, the scope its tasks store in first
         Deque<DefaultJobContext> created = new ArrayDeque<>();
         DefaultJobContext scope = parentScope;
+        ExecutionStatus ret;
         try {
             // only a definition with a scope of its own takes inputs
             if (definition.getScope() == JobScope.CHILD) {
@@ -136,24 +139,27 @@ public class JobInterpreter {
                 created.push(scope);
             }
             if (definition.getTimeout() != null) {
-                executeChildrenWithinTimeout(path, scope, definition);
+                ret = executeChildrenWithinTimeout(path, scope, definition);
             } else {
-                executeChildren(path, scope, definition);
+                ret = executeChildren(path, scope, definition);
             }
-            notifyTaskCompleted(path, Store.none(), null, null, null, null);
+            notifyTaskCompleted(path, ret, Store.none(), null, null, null, null);
         } catch (Throwable t) {
-            handleTaskFailure(path, t);
+            throw handleTaskFailure(path, t);
         } finally {
             created.forEach(DefaultJobContext::destroy);
         }
+        return ret;
     }
 
-    private void executeChildren(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
+    private ExecutionStatus executeChildren(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
+        ExecutionStatus ret;
         if (definition.isParallel()) {
-            executeChildrenParallel(path, scope, definition.getTasks());
+            ret = executeChildrenParallel(path, scope, definition);
         } else {
-            executeChildrenInTurn(path, scope, definition.getTasks());
+            ret = executeChildrenInTurn(path, scope, definition);
         }
+        return ret;
     }
 
     /**
@@ -161,13 +167,14 @@ public class JobInterpreter {
      * time limit passes. The definition carries the failure, and the tasks that were in flight are
      * recorded CANCELLED with it.
      */
-    private void executeChildrenWithinTimeout(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
-        // A run thread stays cancelled once it is, so what executes after a timeout, the tasks after a
-        // definition that continues on failure, needs another
+    private ExecutionStatus executeChildrenWithinTimeout(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
+        // A run thread stays cancelled once it is, so what executes after a timeout, the tasks of a
+        // parent continuing on failure, needs another
+        AtomicReference<ExecutionStatus> ret = new AtomicReference<>();
         AtomicReference<Throwable> error = new AtomicReference<>();
         RunThread thread = runThreads.start("grind-" + runId + "-" + path, () -> {
             try {
-                executeChildren(path, scope, definition);
+                ret.set(executeChildren(path, scope, definition));
             } catch (Throwable t) {
                 error.set(t);
             }
@@ -193,44 +200,59 @@ public class JobInterpreter {
         if (failure != null) {
             rethrow(failure);
         }
+        return ret.get();
     }
 
-    private void executeChild(String parentPath, DefaultJobContext scope, JobNode child) {
+    private ExecutionStatus executeChild(String parentPath, DefaultJobContext scope, DefaultJobDefinition definition, JobNode child) {
         // a cancellation is recorded before its interrupt lands, so a child that follows a failed one
         // checks both
         if (Thread.currentThread().isInterrupted() || RunThread.cancelled()) {
             throw new RunCancelledException();
         }
         String childPath = parentPath + "/" + child.sequence();
-        if (child instanceof TaskNode taskNode) {
-            executeTask(childPath, scope, taskNode);
-        } else if (child instanceof DefinitionNode definitionNode) {
-            executeDefinition(childPath, scope, definitionNode.definition());
+        ExecutionStatus ret;
+        try {
+            ret = switch (child) {
+                case TaskNode taskNode -> executeTask(childPath, scope, taskNode);
+                case DefinitionNode definitionNode -> executeDefinition(childPath, scope, definitionNode.definition());
+            };
+        } catch (RunCancelledException e) {
+            throw e;
+        } catch (Throwable t) {
+            if (!definition.continuesAfterFailureOf(child)) {
+                rethrow(t);
+            }
+            ret = ExecutionStatus.WARNING;
         }
+        return ret;
     }
 
-    private void executeTask(String path, DefaultJobContext scope, TaskNode node) {
+    private ExecutionStatus executeTask(String path, DefaultJobContext scope, TaskNode node) {
         ReplayEntry entry = replay.get(path);
         // A task that produced dynamic tasks must re-execute so they are regenerated;
         // the regenerated tasks then consult the replay entries at their own paths
         boolean completedInOriginal = entry != null && !entry.dynamicTasks();
 
+        ExecutionStatus ret;
         if (completedInOriginal && node.store().getType() == StoreType.NONE) {
             // a skipped task keeps what it showed and what it published when the original run completed it
             SerializedState wired = entry.wireValue() != null ? new SerializedState(null, entry.wireValue()) : null;
             notifyTaskStarted(path, node.description(), null);
-            notifyTaskCompleted(path, node.store(), null, null, wired, entry.view());
-            return;
-        }
-        try {
-            if (completedInOriginal && node.store().getType() == StoreType.STATE && entry.value() != null) {
-                replayState(path, scope, node, entry);
-            } else {
-                runTask(path, scope, node, completedInOriginal);
+            ret = ExecutionStatus.COMPLETED;
+            notifyTaskCompleted(path, ret, node.store(), null, null, wired, entry.view());
+        } else {
+            try {
+                if (completedInOriginal && node.store().getType() == StoreType.STATE && entry.value() != null) {
+                    replayState(path, scope, node, entry);
+                    ret = ExecutionStatus.COMPLETED;
+                } else {
+                    ret = runTask(path, scope, node, completedInOriginal);
+                }
+            } catch (Throwable t) {
+                throw handleTaskFailure(path, t);
             }
-        } catch (Throwable t) {
-            handleTaskFailure(path, t);
         }
+        return ret;
     }
 
     /**
@@ -245,10 +267,10 @@ public class JobInterpreter {
         JsonNode view = node.resultView() != null
                 ? buildView(node, node.resultView(), entry.value(), scope)
                 : entry.view();
-        notifyTaskCompleted(path, node.store(), storedName, entry.value(), state, view);
+        notifyTaskCompleted(path, ExecutionStatus.COMPLETED, node.store(), storedName, entry.value(), state, view);
     }
 
-    private void runTask(String path, DefaultJobContext scope, TaskNode node, boolean completedInOriginal) throws Exception {
+    private ExecutionStatus runTask(String path, DefaultJobContext scope, TaskNode node, boolean completedInOriginal) throws Exception {
         // RESULT reloads from its source of truth: the declared reload task when there is one,
         // otherwise the task itself, which must then be safe to re-run
         Task<?> taskToRun = completedInOriginal && node.store().getReloadTask() != null
@@ -269,23 +291,26 @@ public class JobInterpreter {
             inFlight.set(false);
             TASK_CONTEXTS.remove(context);
         }
+        ExecutionStatus ret;
         if (raw instanceof Task<?> dynamicTask) {
             // A dynamic task that declares no store of its own keeps the value as this task's store does
             Store dynamicStore = dynamicTask.getStore() != null ? dynamicTask.getStore() : node.store();
             TaskNode dynamicNode = new TaskNode(1, dynamicTask, dynamicStore);
             discoverDynamic(path, dynamicNode);
-            executeTask(path + "/1", scope, dynamicNode);
-            notifyTaskCompleted(path, Store.none(), null, null, null, null);
+            ret = executeTask(path + "/1", scope, dynamicNode);
+            notifyTaskCompleted(path, ret, Store.none(), null, null, null, null);
         } else if (raw instanceof JobDefinition dynamicDefinition) {
-            DefinitionNode dynamicNode = new DefinitionNode(1, (DefaultJobDefinition) dynamicDefinition);
+            DefinitionNode dynamicNode = new DefinitionNode(1, JobDefinitionTask.of(dynamicDefinition));
             discoverDynamic(path, dynamicNode);
-            executeDefinition(path + "/1", scope, dynamicNode.definition());
-            notifyTaskCompleted(path, Store.none(), null, null, null, null);
+            ret = executeDefinition(path + "/1", scope, dynamicNode.definition());
+            notifyTaskCompleted(path, ret, Store.none(), null, null, null, null);
         } else {
             JsonNode view = buildView(node, node.resultView(), result, scope);
             String storedName = ScopeWriter.store(scope, node.store().getType(), node.store().getName(), result);
-            notifyTaskCompleted(path, node.store(), storedName, result, serializeIfNeeded(node, result), view);
+            ret = ExecutionStatus.COMPLETED;
+            notifyTaskCompleted(path, ret, node.store(), storedName, result, serializeIfNeeded(node, result), view);
         }
+        return ret;
     }
 
     /**
@@ -374,55 +399,43 @@ public class JobInterpreter {
         return ret;
     }
 
-    // Runs the children one after another. A child that fails stops those after it unless it continues on
-    // failure, and the first failure is the definition's either way
-    private void executeChildrenInTurn(String parentPath, DefaultJobContext scope, List<JobNode> children) {
-        Throwable firstError = null;
-        for (JobNode child : children) {
-            try {
-                executeChild(parentPath, scope, child);
-            } catch (RunCancelledException e) {
-                throw e;
-            } catch (Throwable t) {
-                if (firstError == null) {
-                    firstError = t;
-                }
-                if (!child.continueOnFailure()) {
-                    break;
-                }
+    private ExecutionStatus executeChildrenInTurn(String parentPath, DefaultJobContext scope, DefaultJobDefinition definition) {
+        ExecutionStatus ret = ExecutionStatus.COMPLETED;
+        for (JobNode child : definition.getTasks()) {
+            if (executeChild(parentPath, scope, definition, child) == ExecutionStatus.WARNING) {
+                ret = ExecutionStatus.WARNING;
             }
         }
-        if (firstError != null) {
-            rethrow(firstError);
-        }
+        return ret;
     }
 
-    private void executeChildrenParallel(String parentPath, DefaultJobContext scope, List<JobNode> children) {
+    private ExecutionStatus executeChildrenParallel(String parentPath, DefaultJobContext scope, DefaultJobDefinition definition) {
         // each child gets its own virtual-thread context, so context-locals never cross siblings
         List<RunThread> threads = new CopyOnWriteArrayList<>();
+        AtomicReference<ExecutionStatus> ret = new AtomicReference<>(ExecutionStatus.COMPLETED);
         AtomicReference<Throwable> firstError = new AtomicReference<>();
-        AtomicBoolean stopped = new AtomicBoolean();
         Map<String, String> storedBy = new ConcurrentHashMap<>();
-        for (JobNode child : children) {
+        for (JobNode child : definition.getTasks()) {
             String childPath = parentPath + "/" + child.sequence();
             threads.add(runThreads.start("grind-" + runId + "-" + childPath,
                                          () -> {
                                              try {
-                                                 executeChild(parentPath, scope.createParallelScope(childPath, storedBy), child);
+                                                 DefaultJobContext childScope = scope.createParallelScope(childPath, storedBy);
+                                                 if (executeChild(parentPath, childScope, definition, child) == ExecutionStatus.WARNING) {
+                                                     ret.set(ExecutionStatus.WARNING);
+                                                 }
                                              } catch (Throwable t) {
-                                                 // the first failure is the definition's; the siblings are
-                                                 // cancelled by the first child to fail that does not continue on
-                                                 // failure. A sibling's own RunCancelledException from that
-                                                 // interrupt is swallowed here. Interrupting the failed child
-                                                 // itself is harmless - its body is already unwinding
-                                                 firstError.compareAndSet(null, t);
-                                                 if (!child.continueOnFailure() && stopped.compareAndSet(false, true)) {
+                                                 // first failure wins and cancels the siblings; a sibling's
+                                                 // own RunCancelledException from that interrupt is
+                                                 // swallowed here. Interrupting the failed child itself is
+                                                 // harmless - its body is already unwinding
+                                                 if (firstError.compareAndSet(null, t)) {
                                                      threads.forEach(RunThread::interrupt);
                                                  }
                                              }
                                          }));
         }
-        if (stopped.get()) {
+        if (firstError.get() != null) {
             // an early failure may have run before later siblings were added to the list
             threads.forEach(RunThread::interrupt);
         }
@@ -431,6 +444,7 @@ public class JobInterpreter {
         if (error != null) {
             rethrow(error);
         }
+        return ret.get();
     }
 
     private void joinAll(List<RunThread> threads) {
@@ -512,9 +526,10 @@ public class JobInterpreter {
      * Reports the failure and rethrows it. Cancellation passes through unreported: the
      * recorder marks in-flight tasks CANCELLED when a definition above them fails or the run
      * terminates.
+     * @return never, declared so that a caller can throw the call
      */
     @SneakyThrows
-    private void handleTaskFailure(String path, Throwable error) {
+    private RuntimeException handleTaskFailure(String path, Throwable error) {
         // a task whose blocking call the cancellation interrupted fails with an exception of its own,
         // and is cancelled all the same
         if (!(error instanceof RunCancelledException) && RunThread.cancelled()) {
@@ -544,9 +559,9 @@ public class JobInterpreter {
                                             .setJobRunId(runId)
                                             .setTaskPath(path)
                                             .setDescription(node.description())
+                                            .setIcon(node.icon())
                                             .setStatus(ExecutionStatus.PENDING);
         if (node instanceof TaskNode taskNode) {
-            record.setIcon(taskNode.icon());
             // A store named in the definition is a fact of the task, not of its completion:
             // recorded now so a watcher can tell the tasks apart by what they will store
             if (taskNode.store().getName() != null) {
@@ -592,10 +607,10 @@ public class JobInterpreter {
         }
     }
 
-    private void notifyTaskCompleted(String taskPath, Store store, String storedName,
+    private void notifyTaskCompleted(String taskPath, ExecutionStatus status, Store store, String storedName,
                                      Object storedValue, SerializedState serializedState, JsonNode view) {
         synchronized (dispatchLock) {
-            listeners.forEach(listener -> listener.taskCompleted(taskPath, store, storedName,
+            listeners.forEach(listener -> listener.taskCompleted(taskPath, status, store, storedName,
                                                                  storedValue, serializedState, view));
         }
     }
@@ -606,9 +621,9 @@ public class JobInterpreter {
         }
     }
 
-    private void notifyRunCompleted() {
+    private void notifyRunCompleted(ExecutionStatus status) {
         synchronized (dispatchLock) {
-            listeners.forEach(RunListener::runCompleted);
+            listeners.forEach(listener -> listener.runCompleted(status));
         }
     }
 

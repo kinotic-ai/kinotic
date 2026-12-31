@@ -119,13 +119,12 @@ public class DefaultJobDefinition implements JobDefinition {
     @Override
     public JobDefinition task(Task<?> task) {
         Validate.notNull(task, "task cannot be null");
-        tasks.add(new TaskNode(tasks.size() + 1, task, task.getStore() != null ? task.getStore() : Store.none()));
-        return this;
-    }
-
-    @Override
-    public JobDefinition jobDefinition(JobDefinition jobDefinition) {
-        tasks.add(new DefinitionNode(tasks.size() + 1, (DefaultJobDefinition) jobDefinition));
+        int sequence = tasks.size() + 1;
+        if (task instanceof JobDefinitionTask nested) {
+            tasks.add(new DefinitionNode(sequence, nested));
+        } else {
+            tasks.add(new TaskNode(sequence, task, task.getStore() != null ? task.getStore() : Store.none()));
+        }
         return this;
     }
 
@@ -134,6 +133,15 @@ public class DefaultJobDefinition implements JobDefinition {
      */
     public List<JobNode> getTasks() {
         return Collections.unmodifiableList(tasks);
+    }
+
+    /**
+     * Whether this definition goes on when the given one of its nodes fails.
+     * @param node one of this definition's nodes
+     * @return true when this definition needs none of its nodes to complete, or not that one
+     */
+    public boolean continuesAfterFailureOf(JobNode node) {
+        return continueOnFailure || node.continueOnFailure();
     }
 
     /**

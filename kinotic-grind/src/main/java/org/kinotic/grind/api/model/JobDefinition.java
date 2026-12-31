@@ -50,9 +50,9 @@ public interface JobDefinition {
     boolean isParallel();
 
     /**
-     * True if the other tasks of the definition this one is nested in run though this one fails,
-     * as {@link #continueOnFailure()} declares it.
-     * @return true when its failure leaves the others to run
+     * True if this definition needs none of its tasks to complete, as {@link #continueOnFailure()}
+     * declares it.
+     * @return true when no task's failure fails the definition
      */
     boolean isContinueOnFailure();
 
@@ -92,9 +92,10 @@ public interface JobDefinition {
     JobDefinition version(String version);
 
     /**
-     * Lets the other tasks of the definition this one is nested in run when this one fails, the way
-     * {@link Task#continueOnFailure()} does for a task. Each task of this definition declares it for
-     * itself.
+     * Lets this definition go on after the failure of any of its tasks, as
+     * {@link Task#continueOnFailure()} does for one. The tasks of a nested definition follow that
+     * definition's own setting. A definition in which such a task failed ends as
+     * {@link ExecutionStatus#WARNING}, and so does the one it is nested in.
      * @return this for fluent use
      */
     JobDefinition continueOnFailure();
@@ -149,17 +150,12 @@ public interface JobDefinition {
     /**
      * Adds a {@link Task}, its result kept as the task's {@link Task#getStore() Store} declares, or
      * not kept when it declares none.
+     * {@link Tasks#fromJobDefinition(JobDefinition)} makes the task that nests another
+     * definition.
      * @param task to add
      * @return this for fluent use
      */
     JobDefinition task(Task<?> task);
-
-    /**
-     * Adds a nested {@link JobDefinition} executed as one task of this definition.
-     * @param jobDefinition to nest
-     * @return this for fluent use
-     */
-    JobDefinition jobDefinition(JobDefinition jobDefinition);
 
     /**
      * Creates a new sequential {@link JobDefinition} with a {@link JobScope#CHILD} scope.

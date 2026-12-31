@@ -233,9 +233,9 @@ public class LedgerWriteTest extends AbstractGrindTest {
         try {
             JobDefinition job = JobDefinition.create("broken")
                                              .name("broken").version("1")
-                                             .jobDefinition(JobDefinition.create("nested").task(Tasks.fromRunnable("work", () -> {
+                                             .task(Tasks.fromJobDefinition(JobDefinition.create("nested").task(Tasks.fromRunnable("work", () -> {
                                                  throw failure;
-                                             })));
+                                             }))));
             assertSame(failure, await(jobService.run(job, JobOwner.system())).error());
         } finally {
             recorderLog.detachAppender(logged);

@@ -78,9 +78,9 @@ public class ParallelTest extends AbstractGrindTest {
         JobDefinition fan = JobDefinition.create("fan", JobScope.PARENT, true)
                 .task(Tasks.fromCallable("left", () -> new Widget("left")).store(Store.result()))
                 // nested, and still a sibling of the task beside it
-                .jobDefinition(JobDefinition.create("right", JobScope.PARENT, true)
-                                            .task(Tasks.fromCallable("inner", () -> new Widget("right")).store(Store.result())));
-        JobDefinition job = JobDefinition.create("one name").name("one-name").version("1").jobDefinition(fan);
+                .task(Tasks.fromJobDefinition(JobDefinition.create("right", JobScope.PARENT, true)
+                                                           .task(Tasks.fromCallable("inner", () -> new Widget("right")).store(Store.result()))));
+        JobDefinition job = JobDefinition.create("one name").name("one-name").version("1").task(Tasks.fromJobDefinition(fan));
 
         RunResult result = await(jobService.run(job, JobOwner.system()));
 
@@ -94,9 +94,9 @@ public class ParallelTest extends AbstractGrindTest {
         AtomicReference<Widget> seen = new AtomicReference<>();
         JobDefinition job = JobDefinition.create("replacing").name("replacing").version("1")
                 .task(Tasks.fromCallable("before", () -> new Widget("before")).store(Store.result()))
-                .jobDefinition(JobDefinition.create("fan", JobScope.PARENT, true)
-                                            .task(Tasks.fromCallable("widget", () -> new Widget("fan")).store(Store.result()))
-                                            .task(Tasks.fromCallable("project", () -> new ProjectRef("p1")).store(Store.result())))
+                .task(Tasks.fromJobDefinition(JobDefinition.create("fan", JobScope.PARENT, true)
+                                                           .task(Tasks.fromCallable("widget", () -> new Widget("fan")).store(Store.result()))
+                                                           .task(Tasks.fromCallable("project", () -> new ProjectRef("p1")).store(Store.result()))))
                 .task(inContext("use", context -> seen.set(context.getBean(Widget.class))));
 
         RunResult result = await(jobService.run(job, JobOwner.system()));
@@ -111,21 +111,21 @@ public class ParallelTest extends AbstractGrindTest {
         AtomicBoolean lookedUp = new AtomicBoolean();
         JobDefinition job = JobDefinition.create("replacing").name("replacing").version("1")
                 .task(Tasks.fromCallable("before", () -> new Widget("before")).store(Store.result("widget")))
-                .jobDefinition(JobDefinition.create("fan", JobScope.PARENT, true)
-                                            .task(inContext("replace", context -> {
-                                                // goes on until the last lookup, so each is made during a replacement
-                                                while (!lookedUp.get() && !Thread.currentThread().isInterrupted()) {
-                                                    context.storeBean("widget", new Widget("replacement"));
-                                                    replacing.countDown();
-                                                }
-                                            }))
-                                            .task(inContext("look up", context -> {
-                                                assertTrue(awaitLatch(replacing), "the replacement did not start");
-                                                for (int i = 0; i < 20_000; i++) {
-                                                    context.getBean(Widget.class);
-                                                }
-                                                lookedUp.set(true);
-                                            })));
+                .task(Tasks.fromJobDefinition(JobDefinition.create("fan", JobScope.PARENT, true)
+                                                           .task(inContext("replace", context -> {
+                                                               // goes on until the last lookup, so each is made during a replacement
+                                                               while (!lookedUp.get() && !Thread.currentThread().isInterrupted()) {
+                                                                   context.storeBean("widget", new Widget("replacement"));
+                                                                   replacing.countDown();
+                                                               }
+                                                           }))
+                                                           .task(inContext("look up", context -> {
+                                                               assertTrue(awaitLatch(replacing), "the replacement did not start");
+                                                               for (int i = 0; i < 20_000; i++) {
+                                                                   context.getBean(Widget.class);
+                                                               }
+                                                               lookedUp.set(true);
+                                                           }))));
 
         assertNull(await(jobService.run(job, JobOwner.system())).error());
     }
@@ -135,16 +135,16 @@ public class ParallelTest extends AbstractGrindTest {
         AtomicReference<ExecutionStatus> seen = new AtomicReference<>();
         AtomicReference<String> runId = new AtomicReference<>();
         CountDownLatch stuckRunning = new CountDownLatch(1);
-        JobDefinition job = JobDefinition.create("going on").name("going-on").version("1")
-                .jobDefinition(JobDefinition.create("fan", JobScope.CHILD, true).continueOnFailure()
-                                            .task(Tasks.fromCallable("stuck", () -> {
-                                                stuckRunning.countDown();
-                                                return new CompletableFuture<>();
-                                            }))
-                                            .task(Tasks.fromCallable("failing", () -> {
-                                                assertTrue(stuckRunning.await(5, TimeUnit.SECONDS), "stuck task did not start");
-                                                throw new IllegalStateException("boom");
-                                            })))
+        JobDefinition job = JobDefinition.create("going on").name("going-on").version("1").continueOnFailure()
+                .task(Tasks.fromJobDefinition(JobDefinition.create("fan", JobScope.CHILD, true)
+                                                           .task(Tasks.fromCallable("stuck", () -> {
+                                                               stuckRunning.countDown();
+                                                               return new CompletableFuture<>();
+                                                           }))
+                                                           .task(Tasks.fromCallable("failing", () -> {
+                                                               assertTrue(stuckRunning.await(5, TimeUnit.SECONDS), "stuck task did not start");
+                                                               throw new IllegalStateException("boom");
+                                                           }))))
                 .task(Tasks.fromRunnable("next", () -> seen.set(repository.taskAt(runId.get(), "0/1/1").getStatus())));
 
         JobRunHandle handle = jobService.run(job, JobOwner.system());

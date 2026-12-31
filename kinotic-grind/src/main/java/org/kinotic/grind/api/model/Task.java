@@ -45,7 +45,7 @@ public interface Task<T> {
     ViewProducer getResultView();
 
     /**
-     * @return true when the other tasks of the definition run though this one fails, as
+     * @return true when the definition does not need this {@link Task} to complete, as
      *         {@link #continueOnFailure()} declares it
      */
     boolean isContinueOnFailure();
@@ -100,11 +100,11 @@ public interface Task<T> {
     <V, S> Task<T> resultView(Class<S> source, BiFunction<V, S, TaskView<?>> producer);
 
     /**
-     * Lets the other tasks of the definition run when this one fails: those after it, and in a
-     * parallel definition those executing beside it, which a failure otherwise cancels. The
-     * definition fails once they have run, with the first failure. For a task the others do not
-     * depend on, such as the import of one source among several.
-     * @return a copy of this {@link Task} whose failure leaves the others to run
+     * Lets the definition go on when this task fails, for a task it does not need to complete. The
+     * other tasks run: those after it, and in a parallel definition those executing beside it, which
+     * a failure otherwise cancels. The definition then ends as {@link ExecutionStatus#WARNING}
+     * unless another task fails it.
+     * @return a copy of this {@link Task} whose failure does not fail the definition
      */
     Task<T> continueOnFailure();
 

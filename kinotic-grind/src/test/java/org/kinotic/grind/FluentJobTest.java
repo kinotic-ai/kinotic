@@ -105,7 +105,7 @@ public class FluentJobTest extends AbstractGrindTest {
                 .task(Tasks.fromValue("produce widget", new Widget("scoped")).store(Store.result()));
         JobDefinition job = JobDefinition.create("child scope")
                 .name("child-scope").version("1")
-                .jobDefinition(nested)
+                .task(Tasks.fromJobDefinition(nested))
                 .task(probe(seenAfterNested));
 
         RunResult result = await(jobService.run(job, JobOwner.system()));
@@ -121,7 +121,7 @@ public class FluentJobTest extends AbstractGrindTest {
                 .task(Tasks.fromValue("produce widget", new Widget("shared")).store(Store.result()));
         JobDefinition job = JobDefinition.create("parent scope")
                 .name("parent-scope").version("1")
-                .jobDefinition(nested)
+                .task(Tasks.fromJobDefinition(nested))
                 .task(probe(seenAfterNested));
 
         RunResult result = await(jobService.run(job, JobOwner.system()));
@@ -151,7 +151,7 @@ public class FluentJobTest extends AbstractGrindTest {
         AtomicReference<Widget> seenAfterwards = new AtomicReference<>();
         JobDefinition job = JobDefinition.create("nested inputs")
                 .name("nested-inputs").version("1")
-                .jobDefinition(JobDefinition.create("nested").input(new Widget("nested")).task(probe(seenByNested)))
+                .task(Tasks.fromJobDefinition(JobDefinition.create("nested").input(new Widget("nested")).task(probe(seenByNested))))
                 .task(Tasks.fromCallable("generate",
                                          () -> JobDefinition.create("dynamic").input(new Widget("dynamic")).task(probe(seenByDynamic))))
                 .task(probe(seenAfterwards));
@@ -249,9 +249,9 @@ public class FluentJobTest extends AbstractGrindTest {
         JobDefinition job = JobDefinition.create("scopes")
                 .name("scopes").version("1")
                 .task(Tasks.fromCallable("outer", () -> new Widget("outer")).store(Store.result("outer")))
-                .jobDefinition(JobDefinition.create("nested")
-                                            .task(Tasks.fromCallable("inner", () -> new Widget("inner")).store(Store.result("inner")))
-                                            .task(probe(seenByNested)))
+                .task(Tasks.fromJobDefinition(JobDefinition.create("nested")
+                                                           .task(Tasks.fromCallable("inner", () -> new Widget("inner")).store(Store.result("inner")))
+                                                           .task(probe(seenByNested))))
                 .task(probe(seenAfterwards));
 
         RunResult result = await(jobService.run(job, JobOwner.system()));
@@ -267,9 +267,9 @@ public class FluentJobTest extends AbstractGrindTest {
         JobDefinition job = JobDefinition.create("names")
                 .name("names").version("1")
                 .task(Tasks.fromCallable("outer", () -> new Widget("outer")).store(Store.result("widget")))
-                .jobDefinition(JobDefinition.create("nested")
-                                            .task(Tasks.fromCallable("inner", () -> new Widget("inner")).store(Store.result("inner")))
-                                            .task(probe(seen)));
+                .task(Tasks.fromJobDefinition(JobDefinition.create("nested")
+                                                           .task(Tasks.fromCallable("inner", () -> new Widget("inner")).store(Store.result("inner")))
+                                                           .task(probe(seen))));
 
         RunResult result = await(jobService.run(job, JobOwner.system()));
 
@@ -307,6 +307,15 @@ public class FluentJobTest extends AbstractGrindTest {
 
         assertNull(result.error());
         assertEquals(new Widget("eventually"), seen.get());
+    }
+
+    @Test
+    public void aNestedDefinitionTakesNoStoreOrViewOfItsOwn() {
+        Task<JobDefinition> nested = Tasks.fromJobDefinition(JobDefinition.create("nested").task(Tasks.noop("work")));
+
+        assertThrows(UnsupportedOperationException.class, () -> nested.store(Store.result()));
+        assertThrows(UnsupportedOperationException.class, () -> nested.startView(Widget.class, widget -> null));
+        assertThrows(UnsupportedOperationException.class, () -> nested.resultView(result -> null));
     }
 
     @Test

@@ -2,6 +2,7 @@ package org.kinotic.grind.api.model;
 
 import org.apache.commons.lang3.Validate;
 import org.kinotic.grind.internal.api.model.DefaultTask;
+import org.kinotic.grind.internal.api.model.JobDefinitionTask;
 import org.kinotic.grind.internal.api.model.TaskInstanceFactory;
 
 import java.util.concurrent.Callable;
@@ -115,6 +116,21 @@ public class Tasks {
      */
     public static <R> Task<R> noop(String description) {
         return fromValue(description, null);
+    }
+
+    /**
+     * Creates a {@link Task} that executes the given {@link JobDefinition}, which nests it in the
+     * definition the task is added to. The task has the definition's description, and
+     * {@link Task#continueOnFailure()} on it concerns the definition as a whole.
+     * <p>
+     * A nested definition has no result: with {@link JobScope#PARENT}, what its tasks store is kept
+     * for the tasks after it. So {@link Task#store(Store)}, {@code startView} and {@code resultView}
+     * throw an {@link UnsupportedOperationException} on the returned task.
+     * @param definition to execute
+     * @return the task
+     */
+    public static Task<JobDefinition> fromJobDefinition(JobDefinition definition) {
+        return JobDefinitionTask.of(definition);
     }
 
     /**

@@ -25,8 +25,8 @@ public class TaskIconTest extends AbstractGrindTest {
         JobDefinition job = JobDefinition.create("iconic")
                 .name("iconic").version("1")
                 .task(Tasks.fromValue("checkout", "sha").icon("folder-git-2"))
-                .jobDefinition(JobDefinition.create("publish")
-                                            .task(Tasks.noop("upload")))
+                .task(Tasks.fromJobDefinition(JobDefinition.create("publish")
+                                                           .task(Tasks.noop("upload"))).icon("rocket"))
                 .task(Tasks.noop("plain"));
 
         JobRunHandle handle = jobService.run(job, JobOwner.system());
@@ -37,9 +37,10 @@ public class TaskIconTest extends AbstractGrindTest {
         Map<String, String> discoveredIcons = discovered.tasks().stream()
                                                         .filter(record -> record.getIcon() != null)
                                                         .collect(Collectors.toMap(TaskRecord::getTaskPath, TaskRecord::getIcon));
-        assertEquals(Map.of("0/1", "folder-git-2"), discoveredIcons);
+        assertEquals(Map.of("0/1", "folder-git-2", "0/2", "rocket"), discoveredIcons);
         assertEquals("folder-git-2", repository.taskAt(handle.getJobRunId(), "0/1").getIcon());
-        assertNull(repository.taskAt(handle.getJobRunId(), "0/2").getIcon());
+        assertEquals("rocket", repository.taskAt(handle.getJobRunId(), "0/2").getIcon());
+        assertNull(repository.taskAt(handle.getJobRunId(), "0/2/1").getIcon());
         assertNull(repository.taskAt(handle.getJobRunId(), "0/3").getIcon());
     }
 
