@@ -66,7 +66,7 @@ const isFullWidth = computed(() => route.meta.fullWidth === true)
  * same whether the user is in an application, a project, or their account.
  */
 function scopeFor(group: string | null): SidebarScopeProps {
-    const organizationId = USER_STATE.getOrganizationId()
+    const organizationName = USER_STATE.getOrganizationName()
     const applicationId = route.params.applicationId as string | undefined
     const projectId = route.params.projectId as string | undefined
     let ret: SidebarScopeProps
@@ -76,7 +76,7 @@ function scopeFor(group: string | null): SidebarScopeProps {
             kind: 'Application',
             icon: LayoutGrid,
             backTo: '/applications',
-            backLabel: organizationId
+            backLabel: organizationName
         }
     } else if (group === 'project' && applicationId && projectId) {
         ret = {
@@ -93,10 +93,10 @@ function scopeFor(group: string | null): SidebarScopeProps {
             initials: PROFILE_STATE.initials || undefined,
             icon: User,
             backTo: '/applications',
-            backLabel: organizationId
+            backLabel: organizationName
         }
     } else {
-        ret = { name: organizationId, kind: 'Organization', icon: Building2 }
+        ret = { name: organizationName, kind: 'Organization', icon: Building2 }
     }
     return ret
 }
@@ -112,7 +112,7 @@ function scopeFor(group: string | null): SidebarScopeProps {
                 <SidebarScope v-bind="scopeFor(group)" :collapsed="collapsed" @toggle="toggle" />
             </template>
             <template #footer="{ collapsed }">
-                <SidebarUserMenu :collapsed="collapsed" :name="displayName" :detail="USER_STATE.getOrganizationId()"
+                <SidebarUserMenu :collapsed="collapsed" :name="displayName" :detail="USER_STATE.getOrganizationName()"
                                  :initials="PROFILE_STATE.initials" :items="accountMenuItems" />
             </template>
         </SideBar>

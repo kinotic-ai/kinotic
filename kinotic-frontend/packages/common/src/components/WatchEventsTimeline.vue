@@ -172,6 +172,7 @@ const RECORD_LABELS: Record<string, string> = {
 
 // The words of a phase or run status, by the outcome they mean
 const FAILED_WORDS = new Set(['FAILED'])
+const WARNING_WORDS = new Set(['WARNING'])
 const DONE_WORDS = new Set(['DEPLOYED', 'READY', 'COMPLETED', 'ONLINE'])
 const ACTIVE_WORDS = new Set(['DEPLOYING', 'PROVISIONING', 'RUNNING', 'PENDING', 'PUBLISHING', 'STARTING', 'STOPPING'])
 
@@ -290,6 +291,8 @@ function toneOf(entry: WatchEvent, headline: Headline): Tone {
     const word = headline.word ?? ''
     if (FAILED_WORDS.has(word)) {
       ret = 'danger'
+    } else if (WARNING_WORDS.has(word)) {
+      ret = 'warn'
     } else if (DONE_WORDS.has(word)) {
       ret = 'success'
     } else if (ACTIVE_WORDS.has(word)) {

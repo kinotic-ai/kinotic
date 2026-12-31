@@ -53,4 +53,10 @@ public @interface Task {
      */
     boolean wire() default false;
 
+    /**
+     * True to let the job go on when this task fails, see
+     * {@link org.kinotic.grind.api.model.Task#continueOnFailure()}.
+     */
+    boolean continueOnFailure() default false;
+
 }

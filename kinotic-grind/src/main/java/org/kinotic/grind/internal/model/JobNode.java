@@ -18,4 +18,16 @@ public sealed interface JobNode permits TaskNode, DefinitionNode {
      */
     String description();
 
+    /**
+     * The key of the icon a console shows for this node.
+     * @return the icon, or null for its default
+     */
+    String icon();
+
+    /**
+     * Whether the parent definition goes on when this node fails.
+     * @return true when the parent does not need this node to complete
+     */
+    boolean continueOnFailure();
+
 }

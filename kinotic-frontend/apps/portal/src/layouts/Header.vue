@@ -25,7 +25,7 @@
       <div :class="['min-w-0 items-center gap-1', crumbApplicationId ? 'hidden md:flex' : 'flex']">
         <RouterLink to="/applications"
           class="flex min-w-0 items-center gap-2 text-sm font-medium text-surface-950 transition-opacity hover:opacity-70 dark:text-surface-100">
-          <span class="truncate">{{ organizationId }}</span>
+          <span class="truncate">{{ organizationName }}</span>
           <ScopePill kind="organization" />
         </RouterLink>
         <!-- Inside an application its own segment carries the switcher -->
@@ -204,7 +204,7 @@ function onSearchShow() {
   }
 }
 
-const organizationId = computed(() => USER_STATE.getOrganizationId());
+const organizationName = computed(() => USER_STATE.getOrganizationName());
 const applicationId = computed(() => route.params.applicationId as string | undefined);
 const projectId = computed(() => route.params.projectId as string | undefined);
 

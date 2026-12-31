@@ -7,10 +7,15 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobOwner;
+import org.kinotic.grind.api.model.JobRunHandle;
 import org.kinotic.grind.api.model.Store;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.model.events.TaskCompletedEvent;
+import reactor.core.publisher.Flux;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -100,6 +105,48 @@ public class VertxContextTest extends AbstractGrindTest {
 
         assertTrue(parkedBeforeCompletion.get(), "the completion must land while the run thread is parked");
         assertNull(result.error());
+    }
+
+    @Test
+    public void aPublisherThatEmitsOnTheRunContextIsAwaited() throws Exception {
+        AtomicReference<Object> stored = new AtomicReference<>();
+        JobDefinition job = JobDefinition.create("publisher")
+                .name("publisher").version("1")
+                .task(Tasks.fromCallable("emit twice", () -> Flux.create(
+                              // the timer is bound to the run context, so its handler waits for the task to leave it
+                              sink -> vertx.timer(20).onSuccess(fired -> {
+                                  sink.next(new Widget("first"));
+                                  sink.next(new Widget("last"));
+                                  sink.complete();
+                              })))
+                           .store(Store.result("widget")));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        result.events().stream()
+              .filter(TaskCompletedEvent.class::isInstance).map(TaskCompletedEvent.class::cast)
+              .filter(completed -> completed.taskPath().equals("0/1"))
+              .forEach(completed -> stored.set(completed.storedValue()));
+        assertEquals(new Widget("last"), stored.get());
+    }
+
+    @Test
+    public void cancellingTheRunCancelsThePublisherItAwaits() throws Exception {
+        CountDownLatch subscribed = new CountDownLatch(1);
+        CountDownLatch cancelled = new CountDownLatch(1);
+        JobDefinition job = JobDefinition.create("endless publisher")
+                .name("endless-publisher").version("1")
+                .task(Tasks.fromCallable("never completes",
+                                         () -> Flux.never().doOnSubscribe(subscription -> subscribed.countDown())
+                                                           .doOnCancel(cancelled::countDown)));
+        JobRunHandle handle = jobService.run(job, JobOwner.system());
+        handle.getEvents().subscribe(event -> { }, error -> { });
+        assertTrue(subscribed.await(15, TimeUnit.SECONDS));
+
+        handle.cancel();
+
+        assertTrue(cancelled.await(15, TimeUnit.SECONDS));
     }
 
     /**

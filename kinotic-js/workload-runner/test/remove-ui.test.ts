@@ -33,6 +33,24 @@ describe.skipIf(!azurite)('remove-ui entrypoint (against Azurite)', () => {
         expect(await (await readBlob(`${other}/index.html`)).text()).toBe('<html>kept</html>')
     }, 60_000)
 
+    it('deletes every version of one view and leaves the rest of the site alone', async () => {
+        const site = `views-${crypto.randomUUID()}.apps.kinotic.test`
+        const views = `${site}/_kinotic/views/user`
+        await seed(`${site}/index.html`, '<html>kept</html>')
+        await seed(`${views}/deleted/1/view.js`, 'export const version = 1')
+        await seed(`${views}/deleted/2/view.js`, 'export const version = 2')
+        await seed(`${views}/deleted-not/1/view.js`, 'export const kept = true')
+
+        const result = remove(siteUrl(`${views}/deleted`, 'dl'))
+
+        expect(result.stderr).toBe('')
+        expect(result.status).toBe(0)
+        expect((await readBlob(`${views}/deleted/1/view.js`)).status).toBe(404)
+        expect((await readBlob(`${views}/deleted/2/view.js`)).status).toBe(404)
+        expect(await (await readBlob(`${views}/deleted-not/1/view.js`)).text()).toBe('export const kept = true')
+        expect(await (await readBlob(`${site}/index.html`)).text()).toBe('<html>kept</html>')
+    }, 60_000)
+
     it('succeeds for a site with no files', () => {
         const result = remove(siteUrl('never-published.apps.kinotic.test', 'dl'))
 

@@ -5,9 +5,9 @@
     <template v-if="run">
       <section class="overflow-hidden rounded-xl border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900">
         <div class="flex items-start gap-4 p-5">
-          <span :class="['flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', TASK_STATUS_STYLE[run.status].tile]">
-            <component :is="TASK_STATUS_STYLE[run.status].rowIcon" :size="22" :stroke-width="1.75"
-                       :class="TASK_STATUS_STYLE[run.status].row" aria-hidden="true" />
+          <span :class="['flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', taskStatusStyle(run.status).tile]">
+            <component :is="taskStatusStyle(run.status).rowIcon" :size="22" :stroke-width="1.75"
+                       :class="taskStatusStyle(run.status).row" aria-hidden="true" />
           </span>
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2.5">
@@ -76,7 +76,7 @@
         </div>
       </section>
 
-      <JobTaskPipeline v-if="root && root.children.length > 0" :tasks="root.children"
+      <JobTaskPipeline v-if="root && root.children.length > 0" :tasks="root.children" :finished="finished"
                        @select="task => tree?.reveal(task.taskPath)" />
 
       <ProgressBar v-if="live" :value="percentComplete" :show-value="false" class="!h-2" />
@@ -99,7 +99,7 @@ import { ExecutionStatus, type JobRun } from '@kinotic-ai/management-api'
 import DatetimeUtil from '../../util/DatetimeUtil'
 import JobTaskPipeline from './JobTaskPipeline.vue'
 import JobTaskTree from './JobTaskTree.vue'
-import { executionStatusSeverity, TASK_STATUS_STYLE } from './jobRunDisplay'
+import { executionStatusSeverity, taskStatusStyle } from './jobRunDisplay'
 import { useJobRunProgress } from './useJobRunProgress'
 import { taskViewComponent } from './taskPresentation'
 import type { JobTaskFailure } from './JobTaskFailure'
@@ -139,9 +139,17 @@ const tree = ref<InstanceType<typeof JobTaskTree> | null>(null)
 const detailsOpen = ref(false)
 const copied = ref(false)
 
-/** The pipeline step that failed, the first one when several did. */
+/** Whether the run got to its end, past every task its job needs to complete. */
+const finished = computed<boolean>(() =>
+    run.value?.status === ExecutionStatus.COMPLETED || run.value?.status === ExecutionStatus.WARNING)
+
+/**
+ * The pipeline step whose failure ended the run, null when none did: a run can go on past a failed
+ * step, and can fail for a reason of its own, such as its time limit.
+ */
 const failedStep = computed<JobTaskNode | null>(() =>
-    root.value?.children.find(child => child.status === ExecutionStatus.FAILED) ?? null)
+    // the failure that ends a run is recorded as the run's error too, and nothing runs after it
+    root.value?.children.filter(child => child.status === ExecutionStatus.FAILED && child.error === run.value?.error).at(-1) ?? null)
 
 const failure = computed<JobTaskFailure | null>(() =>
     failedStep.value && props.failureOf ? props.failureOf(failedStep.value) : null)

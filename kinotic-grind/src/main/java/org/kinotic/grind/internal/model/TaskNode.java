@@ -21,9 +21,12 @@ public record TaskNode(int sequence,
         return task.getDescription();
     }
 
-    /**
-     * @return the key of the icon a console shows for the task, or null for its default
-     */
+    @Override
+    public boolean continueOnFailure() {
+        return task.isContinueOnFailure();
+    }
+
+    @Override
     public String icon() {
         return task.getIcon();
     }

@@ -52,7 +52,8 @@ export class JobRun implements Watched {
     public status: ExecutionStatus = ExecutionStatus.RUNNING
 
     /**
-     * The failure message when status is FAILED.
+     * The failure message when status is FAILED, or that of the first task to fail when it is
+     * WARNING.
      */
     public error: string | null = null
 
