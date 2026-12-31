@@ -8,7 +8,6 @@ import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.security.ParticipantConstants;
-import org.kinotic.domain.api.ee.services.use.UseBuildBudgetService;
 import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.Application;
@@ -62,7 +61,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequiredArgsConstructor
 public class OrganizationActivityRollupJob {
 
-    // each organization of a page is rolled up concurrently, with fourteen queries apiece
+    // each organization of a page is rolled up concurrently, with thirteen queries apiece
     private static final int PAGE_SIZE = 20;
     private static final Duration WEEK = Duration.ofDays(7);
     private static final Duration MONTH = Duration.ofDays(30);
@@ -83,7 +82,6 @@ public class OrganizationActivityRollupJob {
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
     private final UseReviewService reviewService;
-    private final UseBuildBudgetService buildBudgetService;
 
     @Bean
     public JobDefinition organizationActivityRollup() {
@@ -159,9 +157,8 @@ public class OrganizationActivityRollupJob {
         Future<UseTurnSummary> builtInWeek = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(WEEK)));
         Future<UseTurnSummary> builtInMonth = reviewService.summarizeTurns(organizationId, Date.from(now.toInstant().minus(MONTH)));
         Future<UseBuilderSummary> builders = reviewService.summarizeBuilders(organizationId);
-        Future<Long> buildSpend = buildBudgetService.findSpendThisWeek(organizationId);
         return Future.all(List.of(previous, signUp, founder, applications, projects, firstApplication, firstProject,
-                                  entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, builders, buildSpend))
+                                  entityDefinitions, identities, firstDeploy, builtInWeek, builtInMonth, builders))
                      .compose(v -> {
                          OrganizationIdentitySummary identitySummary = identities.result();
                          // an organization rolled up for the first time has recorded none of its firsts
@@ -187,7 +184,8 @@ public class OrganizationActivityRollupJob {
                                  .setFlaggedBuilderTurnsLast30Days(builtInMonth.result().flaggedTurns())
                                  .setBuilderTokensLast7Days(builtInWeek.result().tokens())
                                  .setBuilderTokensLast30Days(builtInMonth.result().tokens())
-                                 .setBuildSpendThisWeekMicroDollars(buildSpend.result())
+                                 .setBuildSpendLast7DaysMicroDollars(builtInWeek.result().costMicroDollars())
+                                 .setBuildSpendLast30DaysMicroDollars(builtInMonth.result().costMicroDollars())
                                  .setActive(!week.equals(OrganizationCalls.NONE))
                                  .setLlmConnectionCount(identitySummary.mcpClientCount())
                                  .setLlmFirstConnected(identitySummary.firstMcpClientAuthorized())

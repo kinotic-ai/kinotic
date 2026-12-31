@@ -254,10 +254,12 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         Instant now = Instant.now();
         // recorded in the order they ran: one before the rollup's 30 days, one within them and one within its 7 days.
         // The one within the 30 days carries a flag that describes it and is no problem
-        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(40)), 1_000).setFlags(List.of(UseTurnFlagType.FAILED)), List.of()));
+        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(40)), 1_000)
+                .setFlags(List.of(UseTurnFlagType.FAILED)).setCostMicroDollars(20_000L), List.of()));
         await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofDays(10)), 200)
-                .setFlags(List.of(UseTurnFlagType.REPEATED_CALL)), List.of()));
-        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofHours(1)), 30).setFlags(List.of(UseTurnFlagType.TOOL_FAILED)), List.of()));
+                .setFlags(List.of(UseTurnFlagType.REPEATED_CALL)).setCostMicroDollars(4_000L), List.of()));
+        await(reviews.recordTurn(conversation, turn(now.minus(Duration.ofHours(1)), 30)
+                .setFlags(List.of(UseTurnFlagType.TOOL_FAILED)).setCostMicroDollars(600L), List.of()));
         await(crudServiceTemplate.syncIndex(REVIEW_INDEX));
 
         runRollup();
@@ -269,6 +271,8 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(2, activity.getBuilderTurnsLast30Days());
         assertEquals(1, activity.getFlaggedBuilderTurnsLast30Days());
         assertEquals(230, activity.getBuilderTokensLast30Days());
+        assertEquals(600, activity.getBuildSpendLast7DaysMicroDollars());
+        assertEquals(4_600, activity.getBuildSpendLast30DaysMicroDollars());
         assertEquals(Date.from(now.minus(Duration.ofDays(10))), activity.getFirstBuiltWithKin(),
                      "the earliest turn of the 30 days dates the organization's first build");
         assertTrue(await(organizationActivities.findSummary(null, "UTC")).getFunnel().getBuiltWithKinCount() >= 1);
