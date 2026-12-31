@@ -127,10 +127,12 @@ elif $DRY_RUN; then
   echo "==> Images: $STACK runs Kinotic $deployed; would replace its servers and migration with $kinotic"
 else
   echo "==> Images: $STACK runs Kinotic $deployed; replacing its servers and migration with $kinotic"
+  # The images first, so one that cannot be pulled or prepared stops the deploy with every container running
+  apply_for_stack -target=terraform_data.relative_layer_paths
   # The marker is per vmid, so the migration's replacement would otherwise not run
   ssh "root@$HOST" "rm -f '$STATE/$(stack migration | python3 -c 'import sys, json; print(json.load(sys.stdin)["vm_id"])').ran'"
   # One container at a time, each serving before the next is replaced, so a server with a second
-  # copy stays up throughout; a container's image is replaced with the first container that runs it
+  # copy stays up throughout
   for name in $(stack rollout | python3 -c 'import sys, json; print(" ".join(json.load(sys.stdin)))'); do
     echo "==> Replacing $name"
     apply_for_stack -target="proxmox_virtual_environment_container.fleet[\"$name\"]" -target="proxmox_virtual_environment_file.manifest[\"$name\"]"
@@ -196,7 +198,8 @@ elif $DRY_RUN; then
   echo "==> Images: a new digest for the license key server; would replace its container"
 else
   echo "==> Images: a new digest for the license key server; replacing its container"
-  apply_for_stack -replace=proxmox_oci_image.license_key_server -replace='proxmox_virtual_environment_container.fleet["license-key-server"]'
+  apply_for_stack -replace=proxmox_oci_image.license_key_server -target=terraform_data.relative_layer_paths
+  apply_for_stack -replace='proxmox_virtual_environment_container.fleet["license-key-server"]'
   # A replaced container keeps its vmid, which the apply step does not treat as a change
   ssh "root@$HOST" "python3 /var/lib/vz/snippets/kinotic-apply-container.py /var/lib/vz/snippets/kinotic-license-key-server.manifest.json"
   wait_for "$(azure license_server_hostnames | python3 -c 'import sys, json; print(json.load(sys.stdin)[0])')"

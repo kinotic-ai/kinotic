@@ -61,6 +61,13 @@ whenever `kinotic-frontend` changes:
 ../deploy-ui.sh dev-server dev-server     # pnpm build --mode dev-server for apps/portal and apps/system, then upload
 ```
 
+Before planned work that takes the servers down, `maintenance.sh` puts a maintenance page in front of both UIs,
+and takes it away afterwards. The customers' published sites are left as they are:
+
+```bash
+../maintenance.sh dev-server on           # `off` afterwards; `status` says which is showing
+```
+
 The proxmox root reads this root's state files directly (`terraform.tfstate`, and stage's
 `terraform.tfstate.d/stage/terraform.tfstate`), so both are applied from the same checkout. Stage's
 plans and outputs take `TF_WORKSPACE=stage`. Two outputs feed the servers:
