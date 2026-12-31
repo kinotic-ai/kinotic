@@ -1,5 +1,5 @@
 import { markRaw, type Component } from 'vue'
-import { Ban, Check, CircleCheck, CircleDot, CircleSlash, CircleX, Clock, LoaderCircle, X } from '@lucide/vue'
+import { Ban, Check, CircleCheck, CircleDot, CircleSlash, CircleX, Clock, LoaderCircle, TriangleAlert, X } from '@lucide/vue'
 import { ExecutionStatus } from '@kinotic-ai/management-api'
 
 /**
@@ -13,7 +13,7 @@ export function executionStatusSeverity(status: ExecutionStatus): string {
     ret = 'info'
   } else if (status === ExecutionStatus.FAILED) {
     ret = 'danger'
-  } else if (status === ExecutionStatus.CANCELLED) {
+  } else if (status === ExecutionStatus.WARNING || status === ExecutionStatus.CANCELLED) {
     ret = 'warn'
   } else {
     ret = 'secondary'
@@ -64,6 +64,14 @@ const TASK_STATUS_STYLE: Record<ExecutionStatus, TaskStatusStyle> = {
     row: 'text-emerald-500',
     tile: 'bg-emerald-50 dark:bg-emerald-500/15',
     pipelineTile: 'tile--completed'
+  },
+  [ExecutionStatus.WARNING]: {
+    icon: markRaw(TriangleAlert),
+    badge: 'bg-amber-500 text-white',
+    rowIcon: markRaw(TriangleAlert),
+    row: 'text-amber-500',
+    tile: 'bg-amber-50 dark:bg-amber-500/15',
+    pipelineTile: 'tile--warning'
   },
   [ExecutionStatus.FAILED]: {
     icon: markRaw(X),

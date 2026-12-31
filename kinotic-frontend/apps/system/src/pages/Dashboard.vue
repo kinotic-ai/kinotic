@@ -142,6 +142,7 @@ const stats = computed<Stat[]>(() => {
   const failedWorkloads = failed.length
   const failedSystemWorkloads = failed.filter(workload => !workload.organizationId).length
   const failedToday = today.filter(run => run.status === ExecutionStatus.FAILED)
+  const warnedToday = today.filter(run => run.status === ExecutionStatus.WARNING)
   const offlineNodes = nodes.value.length - onlineNodes.value.length
   return [
     {
@@ -174,11 +175,16 @@ const stats = computed<Stat[]>(() => {
     {
       label: 'Jobs · 24 h',
       value: `${today.length}`,
-      detail: failedToday.length > 0 ? `${failedToday.length} failed · ${runningRuns} running now` : `${runningRuns} running now`,
+      detail: [
+        ...(failedToday.length > 0 ? [`${failedToday.length} failed`] : []),
+        ...(warnedToday.length > 0 ? [`${warnedToday.length} with a warning`] : []),
+        `${runningRuns} running now`
+      ].join(' · '),
       to: '/jobs',
       icon: markRaw(LaptopMinimalCheck),
-      // only a failed system job is the system user's to fix
-      tint: failedToday.some(run => !run.organizationId) ? TINTS.red : TINTS.ink
+      // only a system job is the system user's to fix
+      tint: failedToday.some(run => !run.organizationId) ? TINTS.red
+          : warnedToday.some(run => !run.organizationId) ? TINTS.orange : TINTS.ink
     },
     {
       label: 'Organizations',
