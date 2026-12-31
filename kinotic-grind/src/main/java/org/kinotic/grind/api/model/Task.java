@@ -103,7 +103,8 @@ public interface Task<T> {
      * Lets the definition go on when this task fails, for a task it does not need to complete. The
      * other tasks run: those after it, and in a parallel definition those executing beside it, which
      * a failure otherwise cancels. The definition then ends as {@link ExecutionStatus#WARNING}
-     * unless another task fails it.
+     * unless another task fails it. When another task returned this one to execute it, that task ends
+     * as {@link ExecutionStatus#WARNING} and its definition goes on in the same way.
      * @return a copy of this {@link Task} whose failure does not fail the definition
      */
     Task<T> continueOnFailure();

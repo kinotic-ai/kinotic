@@ -209,17 +209,24 @@ public class JobInterpreter {
         if (Thread.currentThread().isInterrupted() || RunThread.cancelled()) {
             throw new RunCancelledException();
         }
-        String childPath = parentPath + "/" + child.sequence();
+        return executeNode(parentPath + "/" + child.sequence(), scope, child, definition.continuesAfterFailureOf(child));
+    }
+
+    /**
+     * Executes the node, and ends it as {@link ExecutionStatus#WARNING} when it fails though what it
+     * belongs to goes on without it.
+     */
+    private ExecutionStatus executeNode(String path, DefaultJobContext scope, JobNode node, boolean continueOnFailure) {
         ExecutionStatus ret;
         try {
-            ret = switch (child) {
-                case TaskNode taskNode -> executeTask(childPath, scope, taskNode);
-                case DefinitionNode definitionNode -> executeDefinition(childPath, scope, definitionNode.definition());
+            ret = switch (node) {
+                case TaskNode taskNode -> executeTask(path, scope, taskNode);
+                case DefinitionNode definitionNode -> executeDefinition(path, scope, definitionNode.definition());
             };
         } catch (RunCancelledException e) {
             throw e;
         } catch (Throwable t) {
-            if (!definition.continuesAfterFailureOf(child)) {
+            if (!continueOnFailure) {
                 rethrow(t);
             }
             ret = ExecutionStatus.WARNING;
@@ -297,7 +304,7 @@ public class JobInterpreter {
             Store dynamicStore = dynamicTask.getStore() != null ? dynamicTask.getStore() : node.store();
             TaskNode dynamicNode = new TaskNode(1, dynamicTask, dynamicStore);
             discoverDynamic(path, dynamicNode);
-            ret = executeTask(path + "/1", scope, dynamicNode);
+            ret = executeNode(path + "/1", scope, dynamicNode, dynamicNode.continueOnFailure());
             notifyTaskCompleted(path, ret, Store.none(), null, null, null, null);
         } else if (raw instanceof JobDefinition dynamicDefinition) {
             DefinitionNode dynamicNode = new DefinitionNode(1, JobDefinitionTask.of(dynamicDefinition));

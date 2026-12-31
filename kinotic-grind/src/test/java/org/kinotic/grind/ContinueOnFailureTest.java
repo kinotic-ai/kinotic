@@ -196,6 +196,37 @@ public class ContinueOnFailureTest extends AbstractGrindTest {
     }
 
     @Test
+    public void aReturnedTaskThatContinuesLeavesTheJobToFinish() throws Exception {
+        JobDefinition fails = JobDefinition.create("fails").task(failing("second"));
+
+        String runId = assertWarns(job().task(Tasks.fromCallable("returns a task", () -> failing("first").continueOnFailure()))
+                                        .task(Tasks.fromCallable("returns a definition",
+                                                                 () -> Tasks.fromJobDefinition(fails).continueOnFailure()))
+                                        .task(Tasks.noop("after")),
+                                   WARNING, WARNING, COMPLETED);
+
+        assertEquals(FAILED, repository.taskAt(runId, "0/1/1").getStatus());
+        assertEquals(FAILED, repository.taskAt(runId, "0/2/1").getStatus());
+    }
+
+    @Test
+    public void aReturnedTaskThatDoesNotContinueFailsTheTaskThatReturnedIt() throws Exception {
+        assertFails(job().task(Tasks.fromCallable("returns a task", () -> failing("first")))
+                         .task(Tasks.noop("after")),
+                    "first failed", FAILED, PENDING);
+    }
+
+    @Test
+    public void aRunKeepsTheErrorOfTheFirstTaskToFail() throws Exception {
+        String runId = assertWarns(job().continueOnFailure()
+                                        .task(failing("first"))
+                                        .task(failing("second")),
+                                   FAILED, FAILED);
+
+        assertTrue(run(runId).getError().contains("first failed"), run(runId).getError());
+    }
+
+    @Test
     public void aWatcherSeesTheDefinitionEndAsAWarning() throws Exception {
         JobRunHandle handle = jobService.run(job().task(Tasks.fromJobDefinition(JobDefinition.create("nested")
                                                                                              .task(failing("first").continueOnFailure())

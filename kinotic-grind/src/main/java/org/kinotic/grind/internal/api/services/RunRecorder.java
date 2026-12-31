@@ -22,7 +22,6 @@ import tools.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -72,6 +71,9 @@ public class RunRecorder implements RunListener {
     // The failures already logged, by identity: every task around the one that failed fails with the
     // same one, and so does the run
     private final Set<Throwable> loggedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    // The error of the first task to fail, which a run that ends as WARNING takes as its own
+    private String firstTaskError;
 
     // Whether the run's record was written, which a run that fails before or at its start has none of
     private boolean runRecorded;
@@ -221,6 +223,9 @@ public class RunRecorder implements RunListener {
         if (loggedFailures.add(error)) {
             log.warn("Task {} of run {} of job {} failed", taskPath, jobRunId, jobRun.getName(), error);
         }
+        if (firstTaskError == null) {
+            firstTaskError = error.toString();
+        }
         TaskRecord record = recordsByPath.get(taskPath);
         if (record == null) {
             log.warn("Task failed for unknown task path {} in run {}", taskPath, jobRunId);
@@ -237,7 +242,7 @@ public class RunRecorder implements RunListener {
 
     @Override
     public void runCompleted(ExecutionStatus status) {
-        recordOutcome(status, status == ExecutionStatus.WARNING ? firstTaskFailure() : null);
+        recordOutcome(status, status == ExecutionStatus.WARNING ? firstTaskError : null);
     }
 
     @Override
@@ -253,14 +258,6 @@ public class RunRecorder implements RunListener {
     public void runCancelled() {
         cancelRemainingRecords();
         recordOutcome(ExecutionStatus.CANCELLED, null);
-    }
-
-    private String firstTaskFailure() {
-        return recordsByPath.values().stream()
-                            .filter(record -> record.getStatus() == ExecutionStatus.FAILED)
-                            .min(Comparator.comparing(TaskRecord::getFinished))
-                            .map(TaskRecord::getError)
-                            .orElse(null);
     }
 
     /**
