@@ -28,7 +28,8 @@ import { count, findProjectTeardown, teardownRows } from '@/util/deleteImpact'
  * Confirms deleting an application, listing everything the delete removes: its projects and
  * everything their deployments run, its users and tenants, its sign-in data, and its entity
  * definitions with their data and named queries, and what it keeps, such as the projects'
- * repositories. Confirming starts the server's delete job, listed under Jobs, and waits for it.
+ * repositories. Confirming starts the server's delete job, listed under Jobs, and emits started with
+ * the id of its run once the run is recorded, or deleted when the application is already gone.
  */
 const props = defineProps<{
   /** The application to delete; the dialog is open while this is set. */
@@ -36,6 +37,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'started', application: Application, jobRunId: string): void
   (e: 'deleted', application: Application): void
   (e: 'close'): void
 }>()
@@ -46,7 +48,7 @@ const toast = useToast()
 /** How many projects are looked up for the impact. */
 const PROJECT_PAGE_SIZE = 200
 
-const JOB_NOTE = 'The delete runs as a job you can follow under Jobs. Deployments are torn down in the background.'
+const JOB_NOTE = 'The delete runs as a job, which opens under Jobs once it starts. Deployments are torn down in the background.'
 
 const loading = ref(false)
 const deleting = ref(false)
@@ -121,15 +123,16 @@ async function deleteApplication(): Promise<void> {
   }
   deleting.value = true
   try {
-    // completes when the server's delete job has finished
-    await Kinotic.applications.deleteById(application.id)
-    toast.add({ severity: 'success', summary: 'Application deleted', life: 4000 })
-    emit('deleted', application)
+    // resolves once the run is recorded, while the job executes
+    const run = await Kinotic.applications.startDelete(application.id)
+    if (run?.id) {
+      emit('started', application, run.id)
+    } else {
+      toast.add({ severity: 'success', summary: 'Application deleted', life: 4000 })
+      emit('deleted', application)
+    }
   } catch (error) {
-    showErrorToast(toast, 'Failed to delete application', error, { life: 8000 })
-    // the job may have deleted part of it already, so show what is left
-    await loadImpact(application)
-    note.value = 'The delete job failed; its run under Jobs shows how far it got. Deleting again continues from there.'
+    showErrorToast(toast, 'Failed to start deleting the application', error, { life: 8000 })
   } finally {
     deleting.value = false
   }

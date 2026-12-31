@@ -1,6 +1,7 @@
 package org.kinotic.domain.api.services.security;
 
 import io.vertx.core.Future;
+import org.kinotic.domain.api.model.security.identity.OrganizationIdentitySummary;
 import org.kinotic.core.api.crud.IdentifiableCrudService;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -135,6 +136,12 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
      */
     Future<Void> setPassword(String identityId, String password);
 
+    /** Records that user {@code identityId} signed in now, as its {@code lastSignedIn}. */
+    Future<Void> recordSignIn(String identityId);
+
+    /** Counts the identities of organization {@code organizationId} and finds when its users last signed in. */
+    Future<OrganizationIdentitySummary> summarizeOrganization(String organizationId);
+
     /** The system users. */
     Future<Page<SystemParticipantIdentity>> findSystemUsers(Pageable pageable);
 
@@ -234,12 +241,6 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
      * included — the owner's view of which clients hold or held access there.
      */
     Future<Page<DelegatingParticipantIdentity>> findDelegatesByOwner(Participant owner, Pageable pageable);
-
-    /**
-     * Whether a user of organization {@code organizationId} has authorized a client of type {@code type} in the
-     * organization's own scope, revoked or not.
-     */
-    Future<Boolean> hasDelegate(String organizationId, DelegateType type);
 
     /**
      * Provisions a machine identity, assigning id and dates, enabling it, and generating the

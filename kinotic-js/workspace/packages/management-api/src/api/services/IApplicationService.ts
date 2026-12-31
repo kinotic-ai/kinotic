@@ -2,6 +2,7 @@ import { MANAGEMENT_API_ZONE } from '@/api/Zones'
 import type { IKinotic } from '@kinotic-ai/core'
 import { CrudServiceProxy, type ICrudServiceProxy } from '@kinotic-ai/core'
 import { Application } from '@/api/model/Application'
+import type { JobRun } from '@/api/model/grind/JobRun'
 import { TenantManagement } from '@/api/model/TenantManagement'
 
 
@@ -27,6 +28,17 @@ export interface IApplicationService extends ICrudServiceProxy<Application> {
      */
     syncIndex(): Promise<void>
 
+    /**
+     * Starts the job that deletes the application, as {@link deleteById} does, resolving once the
+     * run and its tasks are recorded, while the job executes. The run is followed through
+     * Kinotic.jobMonitoring, and its outcome is the delete's.
+     * @param id the id of the application to delete
+     * @return {@link Promise} emitting the run deleting the application, or null when the
+     *         organization has no application with the id; rejects while a run is deleting the
+     *         application
+     */
+    startDelete(id: string): Promise<JobRun | null>
+
 }
 
 export class ApplicationService extends CrudServiceProxy<Application> implements IApplicationService {
@@ -41,6 +53,10 @@ export class ApplicationService extends CrudServiceProxy<Application> implements
 
     public syncIndex(): Promise<void> {
         return this.serviceProxy.invoke('syncIndex', [])
+    }
+
+    public startDelete(id: string): Promise<JobRun | null> {
+        return this.serviceProxy.invoke('startDelete', [id])
     }
 
 }

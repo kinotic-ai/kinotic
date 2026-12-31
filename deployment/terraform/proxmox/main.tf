@@ -67,8 +67,10 @@ locals {
       es_data_dirs    = var.es_data_dirs
       azure           = local.azure
       vm_nodes        = var.vm_nodes
+      second_copies   = true
       sizing = {
         es_cores         = var.es_cores
+        es_heap_mb       = var.es_heap_mb
         es_memory_mb     = var.es_memory_mb
         server_cores     = var.server_cores
         server_memory_mb = var.server_memory_mb
@@ -92,8 +94,10 @@ locals {
       es_data_dirs    = [var.stage.es_data_dir]
       azure           = data.terraform_remote_state.azure_stage[0].outputs
       vm_nodes        = var.stage.vm_nodes
+      second_copies   = false
       sizing = {
         es_cores         = 2
+        es_heap_mb       = 768
         es_memory_mb     = 1536
         server_cores     = 2
         server_memory_mb = 2048
@@ -224,7 +228,7 @@ locals {
     terminated = { license-key-server = merge(local.license_server, { cert = "/usr/local/etc/haproxy-certs/licenses.pem" }) }
   })
 
-  containers = merge(local.stack_containers, {
+  containers = merge(local.stack_containers, local.monitoring_containers, {
     licenses-db = {
       vm_id         = 126
       description   = "Postgres: the license key server's database"
@@ -361,6 +365,7 @@ locals {
     run_once         = c.run_once
     wait_for         = c.wait_for
     verify           = c.verify
+    ready            = try(c.ready, null)
     timeout          = c.timeout
   } }
 }
@@ -379,17 +384,17 @@ module "stack" {
   tempo_ip        = each.value.tempo_ip
   mimir_ip        = each.value.mimir_ip
   es_data_dirs    = each.value.es_data_dirs
+  second_copies   = each.value.second_copies
   sizing          = each.value.sizing
   azure           = each.value.azure
   # The release redeploy.sh deployed to the stack, or the tag develop's builds move to
-  kinotic_version  = try(var.releases[each.key].kinotic, var.kinotic_version)
-  summit42_version = var.summit42_version
-  bridge           = var.bridge
-  gateway          = var.gateway
-  public_port      = local.public_port
-  images           = local.images
-  data_dir         = var.data_dir
-  secrets_dir      = var.secrets_dir
+  kinotic_version = try(var.releases[each.key].kinotic, var.kinotic_version)
+  bridge          = var.bridge
+  gateway         = var.gateway
+  public_port     = local.public_port
+  images          = local.images
+  data_dir        = var.data_dir
+  secrets_dir     = var.secrets_dir
 }
 
 # ── The private networks ──────────────────────────────────────────────────────

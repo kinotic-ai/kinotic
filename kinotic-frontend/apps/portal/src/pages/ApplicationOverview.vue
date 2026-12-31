@@ -2,6 +2,7 @@
   <div class="flex flex-col">
     <PageHeader :title="applicationId" :description="application?.description">
       <template #actions>
+        <Button v-if="kinOffered" label="Build with Kin" @click="router.push(`${basePath}/build`)" />
         <Button label="Settings" severity="secondary" outlined
                 @click="router.push(`${basePath}/settings`)">
           <template #icon><Settings :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
@@ -127,7 +128,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, markRaw, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CalendarClock, ChevronRight, GitBranch, Globe, Server, Settings, Table, Tag as TagIcon, Users, Waypoints } from '@lucide/vue'
 import Button from 'primevue/button'
@@ -158,6 +159,15 @@ const props = defineProps<{
 const PROJECT_PREVIEW_COUNT = 5
 
 const router = useRouter()
+
+/** Whether the install offers Kin, so the application can be built with it. */
+const kinOffered = ref(false)
+
+onMounted(() => {
+  Kinotic.organizationUse.isOffered()
+      .then(offered => { kinOffered.value = offered })
+      .catch(error => debug('Failed to read whether Kin is offered: %O', error))
+})
 const RepoStatus = RepositoryConnectionStatus
 
 const cardClass = 'rounded-xl border border-surface-200 bg-surface-0 p-5 dark:border-surface-700 dark:bg-surface-800/30'

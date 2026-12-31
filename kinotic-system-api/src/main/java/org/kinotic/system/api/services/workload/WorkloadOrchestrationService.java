@@ -2,6 +2,7 @@ package org.kinotic.system.api.services.workload;
 
 import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Publish;
+import org.kinotic.management.api.model.alert.PlacementRequest;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 
@@ -46,6 +47,17 @@ public interface WorkloadOrchestrationService {
      * @return a future that will complete with the deployed workload (including assigned nodeId and id)
      */
     Future<Workload> deployWorkload(Workload workload);
+
+    /**
+     * Deploys a workload as {@link #deployWorkload(Workload)} does, to a node that keeps the given
+     * room free beside it. The room is checked as the workload's own is taken, so workloads deployed
+     * at the same time never use it up between them.
+     *
+     * @param workload the workload configuration to deploy
+     * @param kept     the room the node must still have free once the workload has its own
+     * @return a future that will complete with the deployed workload (including assigned nodeId and id)
+     */
+    Future<Workload> deployWorkloadKeepingRoom(Workload workload, PlacementRequest kept);
 
     /**
      * Stops a running workload; one whose run has ended, or never started, is left as it is.

@@ -13,6 +13,7 @@ import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
 import java.io.IOException;
 import java.io.Writer;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -21,10 +22,11 @@ import java.util.regex.Pattern;
 
 /**
  * Annotation processor that extracts method Javadoc at compile time into a resource under
- * {@link #DOCS_RESOURCE_DIRECTORY}, one {@code methodName=description} line per documented method.
- * The description is the Javadoc main description with inline tags resolved and HTML stripped.
- * {@code DefaultSchemaService} reads these resources to describe MCP tools whose {@link McpTool}
- * declares no description.
+ * {@link #DOCS_RESOURCE_DIRECTORY}, one {@code methodName=description} line per documented method and one
+ * {@code methodName.parameterIndex=description} line per parameter its {@code @param} tags document.
+ * A method's description is the Javadoc main description, a parameter's the text of its tag, each with inline
+ * tags resolved and HTML stripped. {@code DefaultSchemaService} reads these resources to describe the arguments
+ * of service functions, and MCP tools whose {@link McpTool} declares no description.
  * Created by Navíd Mitchell 🤪 on 7/27/26.
  */
 public class McpToolDocProcessor extends AbstractProcessor {
@@ -34,8 +36,19 @@ public class McpToolDocProcessor extends AbstractProcessor {
      */
     public static final String DOCS_RESOURCE_DIRECTORY = "META-INF/kinotic/docs/";
 
+    // a parameter's tag; a type parameter's, @param <T>, names no argument and does not match
+    private static final Pattern PARAM_TAG = Pattern.compile("@param\\s+(\\w+)\\s*(.*)");
     private static final Pattern INLINE_TAG = Pattern.compile("\\{@(\\w+)(?:\\s+([^}]*))?}");
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
+
+    /**
+     * @param parameterIndex the parameter's zero based position, which every declaration of the function shares,
+     *                       whatever name each gives the parameter
+     * @return the key a type's resource holds the description of a function's parameter under
+     */
+    static String parameterKey(String functionName, int parameterIndex) {
+        return functionName + "." + parameterIndex;
+    }
 
     @Override
     public Set<String> getSupportedAnnotationTypes() {
@@ -73,11 +86,8 @@ public class McpToolDocProcessor extends AbstractProcessor {
                     && (isInterface || enclosed.getAnnotation(McpTool.class) != null)) {
                 String docComment = processingEnv.getElementUtils().getDocComment(enclosed);
                 if (docComment != null) {
-                    String description = mainDescription(docComment);
-                    if (!description.isEmpty()) {
-                        // descriptions are looked up by function name, which is all a caller addresses
-                        docs.put(((ExecutableElement) enclosed).getSimpleName().toString(), description);
-                    }
+                    // descriptions are looked up by function name, which is all a caller addresses
+                    collectDescriptions((ExecutableElement) enclosed, docComment, docs);
                 }
             }
         }
@@ -87,19 +97,51 @@ public class McpToolDocProcessor extends AbstractProcessor {
     }
 
     /**
-     * Returns the Javadoc main description: the text before the first block tag, with inline tags resolved
-     * to their content, HTML removed, and whitespace collapsed.
+     * Adds the descriptions a Javadoc comment gives: the text before its first block tag under
+     * the function's name, and the text of each {@code @param} tag under {@link #parameterKey}.
      */
-    private static String mainDescription(String docComment) {
+    private static void collectDescriptions(ExecutableElement function, String docComment, Map<String, String> docs) {
+        String functionName = function.getSimpleName().toString();
+        List<String> parameterNames = function.getParameters()
+                                              .stream()
+                                              .map(parameter -> parameter.getSimpleName().toString())
+                                              .toList();
+        String key = functionName;
         StringBuilder text = new StringBuilder();
         for (String line : docComment.split("\n")) {
             String trimmed = line.trim();
             if (trimmed.startsWith("@")) {
-                break;
+                putDescription(key, text, docs);
+                text.setLength(0);
+                Matcher param = PARAM_TAG.matcher(trimmed);
+                if (param.matches() && parameterNames.contains(param.group(1))) {
+                    key = parameterKey(functionName, parameterNames.indexOf(param.group(1)));
+                    text.append(param.group(2)).append(' ');
+                } else {
+                    key = null;
+                }
+            } else {
+                text.append(trimmed).append(' ');
             }
-            text.append(trimmed).append(' ');
         }
-        String ret = resolveInlineTags(text.toString());
+        putDescription(key, text, docs);
+    }
+
+    // the text of a tag that describes neither the function nor a parameter has no key
+    private static void putDescription(String key, CharSequence text, Map<String, String> docs) {
+        if (key != null) {
+            String description = plainText(text.toString());
+            if (!description.isEmpty()) {
+                docs.put(key, description);
+            }
+        }
+    }
+
+    /**
+     * Returns Javadoc text with inline tags resolved to their content, HTML removed, and whitespace collapsed.
+     */
+    private static String plainText(String javadoc) {
+        String ret = resolveInlineTags(javadoc);
         ret = HTML_TAG.matcher(ret).replaceAll(" ");
         ret = ret.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
         return ret.replaceAll("\\s+", " ").trim();

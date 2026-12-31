@@ -73,7 +73,7 @@ function burst(): string {
 }
 
 /**
- * The Kinotic assistant's entrance as markup: one of the mark's eyes spins up inside a ring and bursts, and the
+ * Kin's entrance as markup: one of the mark's eyes spins up inside a ring and bursts, and the
  * Kinotic mark lands in its place, filled with the turning gradient that settles to mint and returns from time to
  * time. Needs KINOTIC_GRADIENTS in the same tree.
  * @return the markup of the 80 by 84 pixel intro

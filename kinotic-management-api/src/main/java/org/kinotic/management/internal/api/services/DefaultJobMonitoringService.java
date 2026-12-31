@@ -10,6 +10,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.SecurityContext;
+import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.model.security.participant.ScopedParticipant;
 import org.kinotic.grind.api.model.JobRun;
@@ -55,8 +56,9 @@ public class DefaultJobMonitoringService implements JobMonitoringService {
         Future<Page<JobRun>> ret;
         if (namesOther(filter.getOrganizationId(), scope.organizationId())
                 || namesOther(filter.getApplicationId(), scope.applicationId())) {
-            log.error("Participant {} may not view the job runs of organization {} application {}",
-                      participant.getId(), filter.getOrganizationId(), filter.getApplicationId());
+            log.error("Possibly malicious request refused, the portal never sends it: a participant of organization {} application {} asked for the job runs of organization {} application {}",
+                      scope.organizationId(), scope.applicationId(),
+                      KinoticUtil.singleLine(filter.getOrganizationId()), KinoticUtil.singleLine(filter.getApplicationId()));
             ret = Future.failedFuture(new AuthorizationException("Access denied"));
         } else {
             // a SYSTEM-scoped caller, with no organization, may view every run; anyone else is narrowed to their own
@@ -131,15 +133,10 @@ public class DefaultJobMonitoringService implements JobMonitoringService {
         ScopedParticipant participant = currentParticipant();
         String organizationId = participant.getScope().organizationId();
         return jobRunRepository.findRun(jobRunId).map(run -> {
-            if(run == null){
+            // a null organizationId is a SYSTEM-scoped caller, who may view any run. Another organization's run is
+            // answered as one that does not exist, so an id says nothing of what exists
+            if(run == null || (organizationId != null && !organizationId.equals(run.getOrganizationId()))){
                 throw new IllegalArgumentException("JobRun not found: " + jobRunId);
-            }
-            // a null organizationId is a SYSTEM-scoped caller, who may view any run
-            if(organizationId != null && !organizationId.equals(run.getOrganizationId())){
-                // Log the mismatch server-side; surface only a generic message to the caller
-                log.error("Participant {} may not view job run {} (run org={})",
-                          participant.getId(), jobRunId, run.getOrganizationId());
-                throw new AuthorizationException("Access denied");
             }
             return run;
         });

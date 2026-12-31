@@ -50,6 +50,16 @@ export interface IProjectService extends ICrudServiceProxy<Project> {
     findDeployment(projectId: string): Promise<ProjectDeployment | null>
 
     /**
+     * Deploys the last commit pushed to the project's default branch again, without a new push: for a
+     * deployment that failed for a reason outside the commit. The deployment runs in the background, as
+     * a push's does, after the one already running when there is one. Fails when the project has never
+     * been deployed, or is being deleted.
+     * @param projectId id of the project to deploy again
+     * @return Promise that resolves once the deployment is asked for
+     */
+    redeploy(projectId: string): Promise<void>
+
+    /**
      * Lists what happened to the deployment of the given project in the current participant's
      * organization and to the records it made, the deployment jobs, build VMs, microservice
      * deployments and UI deployments, newest first, with what caused each. A project that has never
@@ -144,6 +154,10 @@ export class ProjectService extends CrudServiceProxy<Project> implements IProjec
 
     public findDeployment(projectId: string): Promise<ProjectDeployment | null> {
         return this.serviceProxy.invoke('findDeployment', [projectId])
+    }
+
+    public redeploy(projectId: string): Promise<void> {
+        return this.serviceProxy.invoke('redeploy', [projectId])
     }
 
     public async findDeploymentHistory(projectId: string, pageable: Pageable): Promise<IterablePage<WatchEvent>> {

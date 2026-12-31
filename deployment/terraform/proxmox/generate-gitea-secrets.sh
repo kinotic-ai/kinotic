@@ -12,7 +12,7 @@
 #   gitea.env                                 the administrator's password, as the Gitea
 #                                             container's KINOTIC_GITEA_ADMIN_PASSWORD
 #   gitea-backup.env                          where kinotic-gitea-backup uploads the dumps, from
-#                                             the Azure root's gitea_backup_env output
+#                                             the Azure root's gitea_backup_env output; production only
 #
 # A stage file's path carries the stage- prefix.
 set -euo pipefail
@@ -40,11 +40,13 @@ kinotic:
 YAML
 done
 echo "KINOTIC_GITEA_ADMIN_PASSWORD=$admin_password" | "$FILES" put "${PREFIX}gitea.env"
-"$FILES" put "${PREFIX}gitea-backup.env" <<ENV
-# terraform output -raw gitea_backup_env, in deployment/terraform/azure/dev-server's $([[ "$STACK" == stage ]] && echo stage || echo default) workspace
+if [[ "$STACK" == production ]]; then
+  "$FILES" put gitea-backup.env <<'ENV'
+# terraform output -raw gitea_backup_env, in deployment/terraform/azure/dev-server's default workspace
 GITEA_BACKUP_CONTAINER_URL=
 GITEA_BACKUP_SAS=
 ENV
+  echo "Fill in gitea-backup.env with ../dev-server-secret-file.sh edit, from the dev-server root's gitea_backup_env output"
+fi
 
-echo "Stored in the keychain. Fill in ${PREFIX}gitea-backup.env with ../dev-server-secret-file.sh edit, from the"
-echo "dev-server root's gitea_backup_env output, then: ./sync-secrets.sh $STACK"
+echo "Stored in the keychain. Next: ./sync-secrets.sh $STACK"

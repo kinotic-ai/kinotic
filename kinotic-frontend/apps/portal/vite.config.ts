@@ -9,7 +9,10 @@ import { bundleGuards } from "../../packages/common/vite/bundleGuards"
 export default defineConfig(
     {
         plugins: [
-            vue(),
+            vue({
+                // the chat element of @kinotic-ai/app-api/use is a custom element, not a Vue component
+                template: { compilerOptions: { isCustomElement: tag => tag === 'kinotic-use' } }
+            }),
             Components({
                 resolvers: [
                     PrimeVueResolver()

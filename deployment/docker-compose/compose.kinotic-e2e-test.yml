@@ -27,6 +27,8 @@ x-kinotic-server-e2e-environment: &kinotic-server-e2e-environment
   KINOTIC_DOMAIN_APPAPIBASEURL: http://localhost:58505
   # The portal the emailed links open, read before a send is skipped as disabled
   KINOTIC_DOMAIN_PORTALBASEURL: http://localhost:9090
+  # No console runs in the e2e stack
+  KINOTIC_DOMAIN_CONSOLEBASEURL: http://localhost:5174
 
 # Placeholder GitHub App config for the servers that load management-api: GithubProperties validates
 # these @NotBlank at boot even though no e2e test calls GitHub. disableProvisioner swaps in
@@ -69,9 +71,8 @@ services:
       # so the values only have to bind.
       KINOTIC_SYSTEMAPI_DEPLOYMENT_MANAGEMENTSERVER_HOST: localhost
       KINOTIC_SYSTEMAPI_DEPLOYMENT_APPSERVER_HOST: localhost
-      # The URLs the system server is reached at; validated at boot. No console runs in the e2e stack
+      # The URL the system server is reached at; validated at boot
       KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL: http://localhost:58504
-      KINOTIC_SYSTEMSERVER_CONSOLEBASEURL: http://localhost:5174
     volumes:
       - ./jwt-signing-keys.e2e-test.json:/system-secrets/jwt-signing-keys:ro
   kinotic-server-app:

@@ -50,9 +50,6 @@ kinotic:
       # The sync workload fetches the project from Gitea, whose host it is always allowed, and runs bun install
       syncAllowedHosts:
         - registry.npmjs.org
-  systemServer:
-    # The system console kinotic-ui serves (compose.ui.yml), which system logins return to
-    consoleBaseUrl: http://localhost:9091
   cors:
     # The system console kinotic-ui serves, and its vite dev server (pnpm dev:system) a contributor runs from source
     allowedOriginPattern: "http:\\/\\/localhost:(9091|5174)"
@@ -60,6 +57,8 @@ kinotic:
   domain:
     # The portal kinotic-ui serves, where invitations are accepted
     portalBaseUrl: http://localhost:9090
+    # The system console kinotic-ui serves (compose.ui.yml), which system logins return to
+    consoleBaseUrl: http://localhost:9091
     email:
       # No mail service: each link a person must open is logged and shown in the UI that asked for it: a
       # sign-up's verification link, an invitation's accept link, the organizations an address belongs to

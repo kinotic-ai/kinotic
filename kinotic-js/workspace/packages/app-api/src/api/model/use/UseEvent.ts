@@ -3,14 +3,14 @@ import type { UseEventType } from '@/api/model/use/UseEventType'
 import type { UseViewInfo } from '@/api/model/use/UseViewInfo'
 
 /**
- * One event of a chat turn with the Kinotic assistant.
+ * One event of a chat turn with Kin.
  */
 export interface UseEvent {
 
     type: UseEventType
 
     /**
-     * The reply chunk, status line or error message, or null for APPROVAL_REQUIRED and VIEW.
+     * The reply chunk, status line, error message or the address of a PREVIEW, or null for APPROVAL_REQUIRED and VIEW.
      */
     text: string | null
 

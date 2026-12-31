@@ -55,6 +55,12 @@ public class AzuriteSiteStorageService implements SiteStorageService {
         return issue(hostname, ttl, new BlobContainerSasPermission().setListPermission(true).setDeletePermission(true));
     }
 
+    @Override
+    public Future<String> issueFolderRemovalUrl(String hostname, String folder, Duration ttl) {
+        Validate.notBlank(folder, "folder cannot be blank");
+        return issue(hostname + "/" + folder, ttl, new BlobContainerSasPermission().setListPermission(true).setDeletePermission(true));
+    }
+
     private Future<String> issue(String directory, Duration ttl, BlobContainerSasPermission permission) {
         Validate.notBlank(directory, "directory cannot be blank");
         Validate.notNull(ttl, "ttl is required");

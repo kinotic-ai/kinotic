@@ -7,13 +7,17 @@
 #   - the directories the other containers keep config and state in (data_dir) and the one
 #     the operator places secrets in (secrets_dir)
 #   - vm.max_map_count for Elasticsearch, which shares the host's kernel
+#   - no link power saving on an Intel I226-V network chip, which can take the host off the network
 #   - OCI images and uploaded files on the local datastore
-#   - kinotic-keepalive.timer, which restarts a container whose entrypoint exited
+#   - kinotic-keepalive.timer, which restarts a container whose entrypoint exited, and leaves the
+#     time it did for the monitoring to read (monitoring.tf)
+#   - kinotic-tempo-repair.service, which at boot moves trace blocks a crash left empty out of
+#     Tempo's way
 #   - kinotic-dyndns.timer, which keeps the certificate's hostnames on the router's current
 #     public address (host/kinotic-dyndns.py, beside this script)
 #   - kinotic-licenses-backup.timer, which uploads a dump of the license key server's database
 #     every night (host/kinotic-licenses-backup.sh, beside this script)
-#   - kinotic-gitea-backup.timer, which uploads a dump of each stack's Gitea every night
+#   - kinotic-gitea-backup.timer, which uploads a dump of production's Gitea every night
 #     (host/kinotic-gitea-backup.sh, beside this script)
 #   - the host's own exposure: SSH by key only, rpcbind off, and the Proxmox firewall admitting
 #     SSH and the web UI from the LAN alone
@@ -51,11 +55,19 @@ for disk in "$@"; do
     mountpoint -q "/$pool/data" || fail "/$pool/data is not mounted"
 done
 
-mkdir -p "$DATA_DIR/config" "$DATA_DIR/data" "$DATA_DIR/state/keepalive" "$SECRETS_DIR" /var/log/kinotic
+mkdir -p "$DATA_DIR/config" "$DATA_DIR/data" "$DATA_DIR/state/keepalive" "$DATA_DIR/state/metrics" "$SECRETS_DIR" /var/log/kinotic
 chmod 0700 "$SECRETS_DIR"
 
 echo 'vm.max_map_count = 262144' > /etc/sysctl.d/90-kinotic-elasticsearch.conf
 sysctl -q -p /etc/sysctl.d/90-kinotic-elasticsearch.conf
+
+# An Intel I226-V network chip can drop off its PCIe link while the link's power saving (ASPM L1) is on, and
+# the host then has no network until it is powered off ("igc: PCIe link lost, device now detached")
+cat > /etc/udev/rules.d/90-kinotic-network-chip.rules <<'RULE'
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x125c", ATTR{link/l1_aspm}="0"
+RULE
+udevadm control --reload
+udevadm trigger --action=add --subsystem-match=pci --attr-match=vendor=0x8086 --attr-match=device=0x125c
 
 # Each container's console log, which LXC keeps open: 16 MB, one rotation
 cat > /etc/logrotate.d/kinotic <<'CONF'
@@ -77,11 +89,20 @@ wanted=$(printf '%s\n' "${current//,/$'\n'}" snippets vztmpl | grep -v '^$' | so
 # kinotic-apply-container.py marked, every minute
 cat > /usr/local/sbin/kinotic-keepalive <<'SH'
 #!/bin/bash
+restarted() {
+    local file="/var/lib/kinotic/state/metrics/restarted-$1.prom" name
+    name=$(pct config "$1" | sed -n 's/^hostname: //p')
+    # renamed into place, so Alloy never reads half a file
+    echo "kinotic_container_restarted_timestamp_seconds{name=\"$name\"} $(date +%s)" > "$file.tmp" && mv "$file.tmp" "$file"
+}
 for marker in /var/lib/kinotic/state/keepalive/*; do
     [ -e "$marker" ] || continue
     vmid="${marker##*/}"
     case "$(pct status "$vmid" 2>/dev/null)" in
-        "status: stopped") [ -e "$marker" ] && pct start "$vmid" ;;
+        # A container Terraform has only just created is kinotic-apply-container.py's to start, which first
+        # gives it its log
+        "status: stopped") [ -e "$marker" ] && grep -q '^lxc.console.logfile:' "/etc/pve/lxc/$vmid.conf" \
+            && pct start "$vmid" && restarted "$vmid" ;;
         "") rm -f "$marker" ;;
     esac
 done
@@ -90,6 +111,8 @@ chmod 0755 /usr/local/sbin/kinotic-keepalive
 cat > /etc/systemd/system/kinotic-keepalive.service <<'UNIT'
 [Unit]
 Description=Start kinotic containers whose entrypoint exited
+# Proxmox starts the containers in their order at boot; one still waiting its turn has not stopped by itself
+After=pve-guests.service
 
 [Service]
 Type=oneshot
@@ -105,6 +128,35 @@ OnUnitActiveSec=1min
 
 [Install]
 WantedBy=timers.target
+UNIT
+
+# When the host goes down abruptly, a trace block being written can be left with an empty index file, and
+# Tempo 3.1 and older then finds none of that tenant's blocks (grafana/tempo#8054). This moves such blocks
+# to data/damaged-blocks before the containers start.
+cat > /usr/local/sbin/kinotic-tempo-repair <<'SH'
+#!/bin/bash
+cd "${1:-/var/lib/kinotic/data}" || exit 1
+for index in *tempo/traces/*/*/meta.json *tempo/traces/*/*/meta.compacted.json; do
+    [ -f "$index" ] && [ ! -s "$index" ] || continue
+    block="${index%/*}"
+    tenant="${block%/*}"
+    mkdir -p "damaged-blocks/$tenant" && mv "$block" "damaged-blocks/$tenant/" && echo "moved $block to damaged-blocks"
+done
+exit 0
+SH
+chmod 0755 /usr/local/sbin/kinotic-tempo-repair
+cat > /etc/systemd/system/kinotic-tempo-repair.service <<'UNIT'
+[Unit]
+Description=Move trace blocks a crash left empty out of Tempo's way
+RequiresMountsFor=/var/lib/kinotic
+Before=pve-guests.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kinotic-tempo-repair
+
+[Install]
+WantedBy=multi-user.target
 UNIT
 
 # The ISP's address changes; the updater runs on certbot's python, with certbot's credentials
@@ -151,11 +203,11 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
-# Each stack's Gitea is the only copy of the repositories of the organizations that have not linked GitHub
+# Production's Gitea is the only copy of the repositories of the organizations that have not linked GitHub
 install -m 0755 "$(dirname "$0")/kinotic-gitea-backup.sh" /usr/local/sbin/kinotic-gitea-backup
 cat > /etc/systemd/system/kinotic-gitea-backup.service <<'UNIT'
 [Unit]
-Description=Upload a dump of each stack's Gitea
+Description=Upload a dump of production's Gitea
 After=network-online.target
 
 [Service]
@@ -166,7 +218,7 @@ ExecStart=/usr/local/sbin/kinotic-gitea-backup
 UNIT
 cat > /etc/systemd/system/kinotic-gitea-backup.timer <<'UNIT'
 [Unit]
-Description=Upload a dump of each stack's Gitea, every night
+Description=Upload a dump of production's Gitea, every night
 
 [Timer]
 OnCalendar=*-*-* 09:45:00 UTC
@@ -176,6 +228,7 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
+systemctl enable kinotic-tempo-repair.service >/dev/null 2>&1
 systemctl enable --now kinotic-keepalive.timer kinotic-dyndns.timer kinotic-licenses-backup.timer kinotic-gitea-backup.timer >/dev/null 2>&1
 
 # The host holds every secret: root logs in by key alone, nothing here uses NFS, and the

@@ -73,14 +73,16 @@ public class MicroserviceDeployment implements Reconcilable<DeploymentState>, Or
 
     /**
      * Why the microservice is not running as it should, or {@code null} when it is: the failure
-     * of its last deployment, or the exit of a VM that is being started again.
+     * of its last deployment, the exit of a VM that is being started again, or that it ends every
+     * time it is started.
      */
     private String failureMessage;
 
     /**
      * When a VM that exited is started again, or {@code null} while none is waiting: each failure
-     * since the last deployment doubles the wait, from thirty seconds to ten minutes, and a new
-     * deployment or a restart starts it at once.
+     * since the last deployment doubles the wait, from thirty seconds to ten minutes, a
+     * microservice that ends every time it is started waits an hour, and a new deployment or a
+     * restart starts it at once.
      */
     private Date restartAt;
 

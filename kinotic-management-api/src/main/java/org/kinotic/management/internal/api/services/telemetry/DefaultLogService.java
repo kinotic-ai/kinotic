@@ -3,12 +3,9 @@ package org.kinotic.management.internal.api.services.telemetry;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
-import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.management.api.model.telemetry.LogQuery;
 import org.kinotic.management.api.model.telemetry.LogStream;
 import org.kinotic.management.api.model.telemetry.ServerLogQuery;
@@ -35,7 +32,6 @@ import java.util.regex.Pattern;
  * Default {@link LogService} that reads a workload's logs from the Loki tenant of the organization named
  * by each call, and a server's from the system's tenant, provided {@link TenantAccess} admits the caller.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultLogService implements LogService {
@@ -98,13 +94,12 @@ public class DefaultLogService implements LogService {
             Participant participant = tenantAccess.currentParticipant();
             ret = workloadRepository.findById(workloadId)
                                     .compose(workload -> {
-                                        if (workload == null) {
-                                            // answered as another organization's workload is, so an id says nothing of what exists
-                                            log.error("Participant {} asked for the log of workload {}, which does not exist",
-                                                      participant.getId(), KinoticUtil.singleLine(workloadId));
-                                            throw new AuthorizationException("Access denied");
+                                        // another organization's workload is answered as one that does not exist, so an id
+                                        // says nothing of what exists
+                                        if (workload == null || !tenantAccess.mayRead(participant, workload.getOrganizationId())) {
+                                            throw new IllegalArgumentException("Workload not found: " + workloadId);
                                         }
-                                        String tenant = tenantAccess.readableTenant(participant, workload.getOrganizationId());
+                                        String tenant = TelemetryTenant.of(workload.getOrganizationId());
                                         Instant start = Instant.ofEpochMilli(workload.getCreated().getTime() - RUN_MARGIN_MS);
                                         Instant end = beforeAt != null ? beforeAt : runEnd(workload);
                                         return lokiClient.queryRange(tenant, TelemetryTenant.workloadLogSelector(workloadId), start, end, limit)

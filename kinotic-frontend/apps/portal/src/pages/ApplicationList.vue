@@ -128,6 +128,20 @@ async function onDeleteDialogClose(): Promise<void> {
   }
 }
 
+// The job's first task marks the application as being deleted, which the shared state shows while its run is followed
+function onApplicationDeleteStarted(application: Application, jobRunId: string): void {
+  applicationToDelete.value = null;
+  for (const stored of APPLICATION_STATE.allApplications) {
+    if (stored.id === application.id) {
+      stored.deleting = true;
+    }
+  }
+  if (APPLICATION_STATE.currentApplication?.id === application.id) {
+    APPLICATION_STATE.currentApplication.deleting = true;
+  }
+  router.push({ name: 'job-run', params: { jobRunId } });
+}
+
 function onApplicationDeleted(deleted: Application): void {
   applicationToDelete.value = null;
   crudTable.value?.removeRow(deleted.id);
@@ -205,6 +219,7 @@ function onApplicationDeleted(deleted: Application): void {
 
     <DeleteApplicationDialog
       :application="applicationToDelete"
+      @started="onApplicationDeleteStarted"
       @deleted="onApplicationDeleted"
       @close="onDeleteDialogClose"
     />

@@ -7,13 +7,23 @@ import org.springframework.core.ResolvableType;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Static helpers shared across IDL conversion and its consumers.
  */
 public final class IdlUtil {
+
+    private static final Set<String> REPLACING_VERBS = Set.of("put", "save", "set", "update", "upsert");
+
+    private static final Set<String> REMOVING_VERBS = Set.of("clear", "delete", "destroy", "drop", "purge", "remove", "truncate");
+
 
     private IdlUtil() {
     }
@@ -116,5 +126,32 @@ public final class IdlUtil {
             }
         }
         return ret.toString();
+    }
+
+    /**
+     * @param functionName a camel case function name
+     * @return whether a word of the name is a verb that replaces state with what the call gives, such as
+     * {@code save} or {@code update}
+     */
+    public static boolean replacesState(String functionName) {
+        return !Collections.disjoint(words(functionName), REPLACING_VERBS);
+    }
+
+    /**
+     * @param functionName a camel case function name
+     * @return whether a word of the name is a verb that removes state, such as {@code delete} or {@code clear}
+     */
+    public static boolean removesState(String functionName) {
+        return !Collections.disjoint(words(functionName), REMOVING_VERBS);
+    }
+
+    /**
+     * @param name a camel case identifier
+     * @return the words of the identifier, in lower case
+     */
+    public static Set<String> words(String name) {
+        return Arrays.stream(StringUtils.splitByCharacterTypeCamelCase(name))
+                     .map(word -> word.toLowerCase(Locale.ROOT))
+                     .collect(Collectors.toSet());
     }
 }

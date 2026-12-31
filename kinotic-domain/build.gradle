@@ -25,14 +25,16 @@ dependencies {
 
     implementation 'io.projectreactor:reactor-core'
 
+    // the chat engine of the User Specific Experience, which the app and management servers both run; its tools
+    // and its chat client are in the public api
+    api 'org.springframework.ai:spring-ai-client-chat'
+    implementation 'org.springframework.ai:spring-ai-anthropic'
+    implementation 'org.springframework.ai:spring-ai-openai'
+
     implementation 'co.elastic.clients:elasticsearch-java'
     implementation 'co.elastic.clients:elasticsearch-rest5-client'
 
     implementation 'org.apache.ignite:ignite-core'
-
-    implementation 'io.jsonwebtoken:jjwt-api'
-    runtimeOnly    'io.jsonwebtoken:jjwt-impl'
-    runtimeOnly    'io.jsonwebtoken:jjwt-jackson'
 
     implementation 'com.github.ben-manes.caffeine:caffeine'
 

@@ -1,6 +1,5 @@
 <template>
-  <SignUpModalShell :label="request.token ? 'Name your organization' : 'Something went wrong'"
-                    :organization-name="request.orgName" :person-name="request.displayName">
+  <SignUpModalShell :label="request.token ? 'Name your organization' : 'Something went wrong'">
     <div v-if="!request.token" class="login-form">
       <div class="text-center py-8">
         <span class="login-status-icon pi pi-exclamation-triangle"></span>

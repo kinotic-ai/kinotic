@@ -34,9 +34,8 @@ public enum DeploymentStatusType {
     READY,
 
     /**
-     * The last deployed commit no longer contains the microservice or UI. What was deployed
-     * keeps running until the deployment is removed, and a commit that brings it back adopts
-     * it.
+     * The last deployed commit no longer contains the UI. Its site keeps serving until the
+     * deployment is removed, and a commit that brings the UI back adopts it.
      */
     ORPHANED,
 

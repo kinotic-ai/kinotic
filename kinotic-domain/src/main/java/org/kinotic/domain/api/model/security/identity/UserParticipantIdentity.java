@@ -5,6 +5,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 
+import java.util.Date;
+
 /**
  * A person, at any scope: what every kind of user has, an email and sign-in methods of its own, a password and,
  * for an organization's or an application's user, any number of {@link OidcBinding}s. The concrete subtype is the
@@ -28,5 +30,8 @@ public abstract sealed class UserParticipantIdentity extends ParticipantIdentity
      * claims it. Cleared once the user has a password or a bound provider identity.
      */
     private boolean pending;
+
+    /** When the user last signed in through a browser, or {@code null} when it has yet to. */
+    private Date lastSignedIn;
 
 }

@@ -14,4 +14,10 @@ export interface GitCommit {
 
     /** When the author made the commit. */
     authored: string
+
+    /**
+     * Each file the commit changed: the host's word for how it changed, then the file's path, such as
+     * `modified packages/ui/src/App.vue`. Empty when the commit was read without its files.
+     */
+    changes: string[]
 }

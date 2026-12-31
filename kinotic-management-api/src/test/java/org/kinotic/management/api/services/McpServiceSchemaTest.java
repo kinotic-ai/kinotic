@@ -12,12 +12,19 @@ import org.kinotic.management.internal.api.services.DefaultProjectService;
 import org.kinotic.management.internal.api.services.deployment.DefaultMicroserviceDeploymentService;
 import org.kinotic.management.internal.api.services.deployment.DefaultUiDeploymentService;
 import org.kinotic.management.internal.api.services.DefaultAlertService;
+import org.kinotic.idl.api.converter.jsonschema.McpJsonSchemaGenerator;
+import org.kinotic.idl.api.schema.ComplexC3Type;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.NamespaceDefinition;
+import org.kinotic.idl.api.schema.ObjectC3Type;
+import org.kinotic.idl.api.schema.ParameterDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.McpToolC3Decorator;
+import org.kinotic.idl.api.schema.decorators.NotNullC3Decorator;
+import org.kinotic.idl.internal.api.converter.DefaultIdlConverterFactory;
 import org.kinotic.idl.internal.directory.C3SchemaToC3Type;
 import org.kinotic.idl.internal.directory.DefaultResolvableTypeConverter;
+import org.kinotic.core.api.annotations.Publish;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.idl.internal.directory.DefaultSchemaService;
 import org.kinotic.idl.internal.directory.JsonNodeToC3Type;
@@ -43,12 +50,20 @@ import org.kinotic.idl.internal.directory.jdk.URIToC3Type;
 import org.kinotic.idl.internal.directory.jdk.VoidToC3Type;
 import io.vertx.core.Future;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.ReactiveAdapterRegistry;
 import org.springframework.core.ReactiveTypeDescriptor;
+import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.springframework.util.ClassUtils;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
 /**
@@ -169,6 +184,11 @@ public class McpServiceSchemaTest {
         Assertions.assertFalse(retry.isReadOnlyHint());
         Assertions.assertFalse(retry.isDestructiveHint());
         Assertions.assertFalse(retry.isIdempotentHint());
+
+        // findPackageVersions asks npm for the packages Kinotic does not publish
+        McpToolC3Decorator packageVersions = mcpTool(service, "findPackageVersions");
+        Assertions.assertTrue(packageVersions.isOpenWorldHint());
+        Assertions.assertTrue(packageVersions.isReadOnlyHint());
     }
 
     @Test
@@ -192,6 +212,71 @@ public class McpServiceSchemaTest {
         Assertions.assertFalse(acknowledge.isReadOnlyHint());
         Assertions.assertFalse(acknowledge.isDestructiveHint());
         Assertions.assertTrue(acknowledge.isIdempotentHint());
+    }
+
+    @Test
+    public void everyToolSaysWhatEachArgumentIsAndWhichMayBeLeftOut() {
+        NamespaceDefinition namespaceDefinition = schemaFactory().createForServices(publishedServices());
+
+        McpJsonSchemaGenerator schemaGenerator = new McpJsonSchemaGenerator(new DefaultIdlConverterFactory());
+        Map<String, ObjectC3Type> models = new HashMap<>();
+        for (ComplexC3Type type : namespaceDefinition.getComplexC3Types()) {
+            if (type instanceof ObjectC3Type model) {
+                models.put(model.getQualifiedName(), model);
+            }
+        }
+
+        Set<String> undescribed = new TreeSet<>();
+        Set<String> untyped = new TreeSet<>();
+        Set<String> optional = new TreeSet<>();
+        for (ServiceDefinition service : namespaceDefinition.getServices()) {
+            for (FunctionDefinition function : service.getFunctions()) {
+                if (function.containsDecorator(McpToolC3Decorator.class)) {
+                    JsonNode arguments = schemaGenerator.generateInputSchema(function, models).path("properties");
+                    for (ParameterDefinition parameter : function.getParameters()) {
+                        String argument = service.getName() + "." + function.getName() + "." + parameter.getName();
+                        if (parameter.getMetadata() == null) {
+                            undescribed.add(argument);
+                        }
+                        if (!arguments.path(parameter.getName()).has("type")) {
+                            untyped.add(argument);
+                        }
+                        if (!parameter.containsDecorator(NotNullC3Decorator.class)) {
+                            optional.add(argument);
+                        }
+                    }
+                }
+            }
+        }
+
+        // a model calls a tool from its schema alone, so an argument without a description is one it guesses at
+        Assertions.assertEquals(Set.of(), undescribed);
+        // connector directories refuse a tool with an argument that states no type beside its reference
+        Assertions.assertEquals(Set.of(), untyped);
+        Assertions.assertEquals(Set.of("LogService.findWorkloadLog.before",
+                                       "OrganizationFeatureFlagService.findAllEnabled.applicationId",
+                                       "OrganizationFeatureFlagService.findAllEnabled.tenantId",
+                                       "OrganizationFeatureFlagService.isEnabled.applicationId",
+                                       "OrganizationFeatureFlagService.isEnabled.tenantId",
+                                       "OwnedOidcConfigurationService.copy.applicationId",
+                                       "OwnedOidcConfigurationService.save.clientSecret"),
+                                optional);
+    }
+
+    private static List<ServiceDeclaration> publishedServices() {
+        // interfaces are not candidates of the provider by default, since it looks for components
+        ClassPathScanningCandidateComponentProvider provider = new ClassPathScanningCandidateComponentProvider(false) {
+            @Override
+            protected boolean isCandidateComponent(AnnotatedBeanDefinition beanDefinition) {
+                return beanDefinition.getMetadata().isInterface();
+            }
+        };
+        provider.addIncludeFilter(new AnnotationTypeFilter(Publish.class, false, true));
+        return provider.findCandidateComponents(ProjectService.class.getPackageName())
+                       .stream()
+                       .map(candidate -> ClassUtils.resolveClassName(candidate.getBeanClassName(), null))
+                       .map(service -> new ServiceDeclaration(service, service))
+                       .toList();
     }
 
     private static McpToolC3Decorator mcpTool(ServiceDefinition service, String functionName) {

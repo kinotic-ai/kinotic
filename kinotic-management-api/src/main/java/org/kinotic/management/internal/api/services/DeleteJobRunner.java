@@ -4,6 +4,7 @@ import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.crud.CursorPageable;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Sort;
@@ -19,6 +20,8 @@ import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.repositories.TenantRepository;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.ee.repositories.UseConversationRepository;
+import org.kinotic.domain.api.ee.repositories.UseConversationReviewRepository;
+import org.kinotic.domain.api.ee.repositories.UseTurnTranscriptRepository;
 import org.kinotic.domain.api.ee.repositories.UsePreferenceRepository;
 import org.kinotic.domain.api.ee.repositories.UseViewHistoryRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
@@ -28,11 +31,13 @@ import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.grind.api.model.ExclusiveJobRunningException;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
+import org.kinotic.grind.api.model.JobRunHandle;
 import org.kinotic.grind.api.model.Task;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -61,6 +66,7 @@ import java.util.function.Supplier;
  * Each task of a job deletes what is left of its part, so a run started after one that failed continues where that
  * one stopped.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DeleteJobRunner {
@@ -83,6 +89,8 @@ public class DeleteJobRunner {
     private final UseViewRepository useViewRepository;
     private final UseViewHistoryRepository useViewHistoryRepository;
     private final UseConversationRepository useConversationRepository;
+    private final UseConversationReviewRepository useConversationReviewRepository;
+    private final UseTurnTranscriptRepository useTurnTranscriptRepository;
     private final UsePreferenceRepository usePreferenceRepository;
     private final NamedQueriesDefinitionService namedQueriesDefinitionService;
     private final EntityDefinitionService entityDefinitionService;
@@ -112,8 +120,32 @@ public class DeleteJobRunner {
      *         {@link org.kinotic.grind.api.model.ExclusiveJobRunningException} while a run is deleting the application
      */
     public Future<Void> deleteApplication(Application application, OrganizationParticipant participant) {
-        return run(applicationDeleteJob(application, participant),
-                   JobOwner.ofApplication(application.getOrganizationId(), application.getId(), null));
+        return run(applicationDeleteJob(application, participant), applicationOwner(application));
+    }
+
+    /**
+     * Starts the job {@link #deleteApplication} runs, and answers once the run is recorded, while it executes.
+     *
+     * @param application the application to delete
+     * @param participant the member of the application's organization who asked for the deletion, whom every
+     *                    task acts as
+     * @return a future completed with the run, or failed with an
+     *         {@link ExclusiveJobRunningException} while a run is deleting the application
+     */
+    public Future<JobRun> startApplicationDelete(Application application, OrganizationParticipant participant) {
+        Context context = vertx.getOrCreateContext();
+        JobRunHandle handle = jobService.run(applicationDeleteJob(application, participant), applicationOwner(application));
+        String jobRunId = handle.getJobRunId();
+        // the subscription is what starts the run, and its outcome is recorded on the run; a refusal reaches the
+        // caller through the first event below
+        handle.completion().onFailure(error -> {
+            if (!(error instanceof ExclusiveJobRunningException)) {
+                log.warn("Run {} deleting application {} failed", jobRunId, application.getId(), error);
+            }
+        });
+        // the run and its PENDING task records are written before its first event is emitted
+        return Future.fromCompletionStage(handle.getEvents().next().toFuture(), context)
+                     .compose(firstEvent -> jobRunRepository.findRun(jobRunId));
     }
 
     /**
@@ -133,6 +165,10 @@ public class DeleteJobRunner {
     public Future<Void> deleteProject(Project project, OrganizationParticipant participant) {
         return run(projectDeleteJob(project, participant),
                    JobOwner.ofApplication(project.getOrganizationId(), project.getApplicationId(), project.getId()));
+    }
+
+    private static JobOwner applicationOwner(Application application) {
+        return JobOwner.ofApplication(application.getOrganizationId(), application.getId(), null);
     }
 
     private Future<Void> run(JobDefinition definition, JobOwner owner) {
@@ -297,6 +333,8 @@ public class DeleteJobRunner {
                                           .mapEmpty())
                 .compose(v -> useViewHistoryRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> useConversationRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> useConversationReviewRepository.deleteAllForApplication(applicationId, organizationId))
+                .compose(v -> useTurnTranscriptRepository.deleteAllForApplication(applicationId, organizationId))
                 .compose(v -> usePreferenceRepository.deleteAllForApplication(applicationId, organizationId));
     }
 

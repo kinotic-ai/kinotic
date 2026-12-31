@@ -94,12 +94,12 @@ runs this workload.
 | `KINOTIC_UI_COMMIT` | the commit the UIs were built from | required |
 | `KINOTIC_WORKSPACE_DIR` | the checkout | `/workspace` |
 
-`remove-ui.ts` — one-shot, exits 0 on success. Deletes one site's directory and everything
-under it, through the removal URL issued for the site.
+`remove-ui.ts` — one-shot, exits 0 on success. Deletes one site's directory, or one folder within
+it such as a user's view, and everything under it, through the removal URL issued for it.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `KINOTIC_UI_REMOVAL_URL` | the site's directory in the sites account, with a SAS for that directory as its query | required |
+| `KINOTIC_UI_REMOVAL_URL` | the directory or folder in the sites account, with a SAS for that directory as its query | required |
 
 `build-view.ts` — one-shot, exits 0 on success. Bundles the source of one version of a view the
 assistant of the User Specific Experience wrote for a user, and stores the bundle as `view.js` in
@@ -155,7 +155,10 @@ with code 1 either way.
 | `KINOTIC_ORGANIZATION_ID`, `KINOTIC_APPLICATION_ID` | the application the microservice belongs to, passed through to it and read with `deployedApplication()` from `@kinotic-ai/app-api` | set by the deployment |
 
 A microservice process that dies is respawned with a backoff doubling from 1s to 30s; a
-sentinel change restarts it immediately.
+sentinel change restarts it immediately. One that ends within 30s of starting fifteen times in a
+row, whatever its exit code, ends the workload with exit code 70, which the system server reads as a
+failure of the microservice itself: it starts another VM after an hour, or at once for a new
+deployment or a restart.
 
 The process runs with `src/instrumentation.ts` preloaded (`bun --preload`), which starts the
 OpenTelemetry Node SDK when `OTEL_EXPORTER_OTLP_ENDPOINT` is set — the node sets it, with the

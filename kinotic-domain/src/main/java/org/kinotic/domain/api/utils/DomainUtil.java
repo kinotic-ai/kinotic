@@ -4,6 +4,7 @@ import org.kinotic.domain.api.model.security.participant.SystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.core.api.exceptions.AuthorizationException;
 import com.github.slugify.Slugify;
+import io.opentelemetry.api.common.AttributeKey;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.security.Participant;
@@ -88,11 +89,33 @@ public class DomainUtil {
     /** The system's id wherever a scope's id names an owner, such as a secret scope; no organization may take it. */
     public static final String SYSTEM_ID = "system";
 
+    /** The span attribute naming the organization a traced operation was made in. */
+    public static final AttributeKey<String> ORGANIZATION_ID_ATTRIBUTE = AttributeKey.stringKey("kinotic.organization.id");
+
+    /** The span attribute naming the application a traced operation was made in. */
+    public static final AttributeKey<String> APPLICATION_ID_ATTRIBUTE = AttributeKey.stringKey("kinotic.application.id");
+
+    /**
+     * The span attribute naming the layer of the participant a traced operation was made for: {@code system},
+     * {@code organization} or {@code application}.
+     */
+    public static final AttributeKey<String> PARTICIPANT_SCOPE_ATTRIBUTE = AttributeKey.stringKey("kinotic.participant.scope");
+
+    /** The span attribute naming the {@code DelegateType} of a traced operation's delegate caller, such as {@code MCP_CLIENT}. */
+    public static final AttributeKey<String> DELEGATE_TYPE_ATTRIBUTE = AttributeKey.stringKey("kinotic.delegate.type");
+
     // no organization carries the platform's name: an id beginning with it would put that name on a customer's
     // hosts, <org>--<app> under the apps-api domain and *.<org> under the sites domain
     private static final String RESERVED_ID_PREFIX = "kinotic";
     /** The participant metadata key of the name a participant is shown by. */
     public static final String DISPLAY_NAME_METADATA_KEY = "displayName";
+    /** The participant metadata key of a delegate's {@code DelegateType}. */
+    public static final String DELEGATE_TYPE_METADATA_KEY = "delegateType";
+
+    /**
+     * The participant metadata key a delegate carries the id of the user it acts on behalf of under.
+     */
+    public static final String ON_BEHALF_OF_METADATA_KEY = "onBehalfOf";
     private static final String ENTITY_DOCUMENT_ID_SEPARATOR = ":";
     // the labels the platform itself holds under its domains, which an organization's subdomain must never shadow;
     // the path segments the organization login's own routes claim under /api/auth/org/login/, which an
@@ -533,7 +556,8 @@ public class DomainUtil {
                              user.getDisplayName() != null ? user.getDisplayName() : user.getEmail());
             }
             case DelegatingParticipantIdentity delegate -> {
-                metadata.put("onBehalfOf", delegate.getOwnerId());
+                metadata.put(ON_BEHALF_OF_METADATA_KEY, delegate.getOwnerId());
+                metadata.put(DELEGATE_TYPE_METADATA_KEY, delegate.getDelegateType().name());
                 metadata.put(DISPLAY_NAME_METADATA_KEY,
                              delegate.getDisplayName() != null ? delegate.getDisplayName() : delegate.getId());
             }

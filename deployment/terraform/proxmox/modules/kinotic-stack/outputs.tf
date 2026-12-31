@@ -9,12 +9,20 @@ output "kinotic_images" {
 }
 
 output "servers" {
-  description = "Each server by container name, for the edge: its private address, port and hostnames"
+  description = "Each server by container name, for the edge: the private address and port of each of its copies, and its hostnames"
   value = { for name, server in local.servers : "${var.name_prefix}${name}" => {
-    private_ip = server.private_ip
-    port       = server.port
-    hostnames  = server.hostnames
+    addresses = [for instance in values(local.server_instances) : "${instance.private_ip}:${instance.port}" if instance.server == name]
+    hostnames = server.hostnames
   } }
+}
+
+output "rollout" {
+  description = "The containers a new Kinotic release replaces, in the order a rolling deploy replaces them one at a time: the migration, then each server followed by its second copy"
+  value = concat(["${var.name_prefix}kinotic-migration"], flatten([
+    for name, server in local.servers : [
+      for instance_name, instance in local.server_instances : "${var.name_prefix}${instance_name}" if instance.server == name
+    ]
+  ]))
 }
 
 output "migration" {

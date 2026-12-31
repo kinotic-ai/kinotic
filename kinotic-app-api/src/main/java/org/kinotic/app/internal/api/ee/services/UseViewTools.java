@@ -1,8 +1,12 @@
 package org.kinotic.app.internal.api.ee.services;
 
+import org.kinotic.domain.api.model.security.participant.ApplicationParticipant;
+import org.kinotic.domain.api.ee.services.use.UseFunctionTool;
+import org.kinotic.domain.api.ee.services.use.UseTurn;
+import org.kinotic.domain.api.ee.services.use.UseTool;
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
-import org.kinotic.app.api.model.use.UseViewInfo;
+import org.kinotic.domain.api.model.use.UseViewInfo;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.use.UseView;
 import org.kinotic.domain.api.model.use.UseViewStatusType;
@@ -43,12 +47,12 @@ public class UseViewTools {
                 new UseFunctionTool("findViews", "Find views",
                      "Lists the views you wrote for the user earlier: the id, name, description and build status of each.",
                      "{\"type\": \"object\", \"properties\": {}}", CALL_TIMEOUT,
-                     (input, turn) -> viewService.findViews(turn.getParticipant(), Pageable.ofSize(PAGE_SIZE))
+                     (input, turn) -> viewService.findViews(turn.requireParticipant(ApplicationParticipant.class), Pageable.ofSize(PAGE_SIZE))
                                                  .map(page -> jsonMapper.writeValueAsString(page.getContent()))),
                 new UseFunctionTool("readView", "Read view",
                      "Returns the source of one of the user's views with its build status. Call this before changing a view.",
                      "{\"type\": \"object\", \"properties\": {" + VIEW_ID + "}, \"required\": [\"viewId\"]}", CALL_TIMEOUT,
-                     (input, turn) -> viewService.requireOwned(turn.getParticipant(), (String) input.get("viewId"))
+                     (input, turn) -> viewService.requireOwned(turn.requireParticipant(ApplicationParticipant.class), (String) input.get("viewId"))
                                                  .map(view -> {
                                                      ObjectNode read = jsonMapper.valueToTree(UseViewService.describe(view));
                                                      return read.put("source", view.getSource()).toString();
@@ -62,7 +66,7 @@ public class UseViewTools {
                              + "\"version\": {\"type\": \"integer\", \"description\": \"The number of the version to go back to\"}}, "
                              + "\"required\": [\"viewId\", \"version\"]}",
                      CALL_TIMEOUT,
-                     (input, turn) -> viewService.restoreVersion(turn.getParticipant(), (String) input.get("viewId"),
+                     (input, turn) -> viewService.restoreVersion(turn.requireParticipant(ApplicationParticipant.class), (String) input.get("viewId"),
                                                                  ((Number) input.get("version")).longValue())
                                                  .map(view -> reportBuilt(view, turn))),
                 new UseFunctionTool("saveView", "Build view",
@@ -78,7 +82,7 @@ public class UseViewTools {
     }
 
     private Future<String> saveView(Map<String, Object> input, UseTurn turn) {
-        return viewService.saveVersion(turn.getParticipant(), (String) input.get("viewId"), (String) input.get("name"),
+        return viewService.saveVersion(turn.requireParticipant(ApplicationParticipant.class), (String) input.get("viewId"), (String) input.get("name"),
                                        (String) input.get("description"), (String) input.get("source"))
                           .map(view -> reportBuilt(view, turn));
     }

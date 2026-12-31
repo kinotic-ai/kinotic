@@ -158,11 +158,17 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
-     * Counts the workloads on a node whose run has not ended: the ones still holding a VM there.
+     * The workloads on a node whose run has not ended: the ones still holding a VM there.
+     */
+    public Future<Page<Workload>> findRunningForNode(String nodeId, Pageable pageable) {
+        return findAll(pageable, b -> b.query(runningOn(nodeId)));
+    }
+
+    /**
+     * Counts the workloads {@link #findRunningForNode} lists.
      */
     public Future<Long> countRunningForNode(String nodeId) {
-        return count(b -> b.query(composeFilter(termFilter("nodeId", nodeId),
-                                                statusIn(status -> status.isOpen()))));
+        return count(b -> b.query(runningOn(nodeId)));
     }
 
     /**
@@ -189,6 +195,14 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
     }
 
     /**
+     * The workloads whose run failed, oldest first.
+     */
+    public Future<Page<Workload>> findFailed(Pageable pageable) {
+        return findAll(pageable, b -> b.query(termFilter("status", WorkloadStatus.FAILED.name()))
+                                       .sort(so -> so.field(f -> f.field("updated").order(SortOrder.Asc))));
+    }
+
+    /**
      * The workloads made by the given record whose run has ended.
      */
     public Future<Page<Workload>> findEndedFor(WatchedParent parent, Pageable pageable) {
@@ -206,6 +220,10 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
         return findAll(pageable, b -> b.query(composeFilter(termFilter("organizationId", organizationId),
                                                             termFilter("applicationId", applicationId),
                                                             statusIn(WorkloadStatus::isComplete))));
+    }
+
+    private Query runningOn(String nodeId) {
+        return composeFilter(termFilter("nodeId", nodeId), statusIn(WorkloadStatus::isOpen));
     }
 
     private static Query statusIn(Predicate<WorkloadStatus> which) {
@@ -248,7 +266,7 @@ public class WorkloadRepository extends AbstractWatchedRepository<Workload> {
      * Records why the workload's run failed, replacing an earlier report, leaving every other field as
      * it is.
      * @param workloadId the workload that failed
-     * @param reason     why, as the workload reported it
+     * @param reason     why it failed
      */
     public Future<Void> recordFailureReason(String workloadId, String reason) {
         Validate.notBlank(workloadId, "workloadId cannot be blank");

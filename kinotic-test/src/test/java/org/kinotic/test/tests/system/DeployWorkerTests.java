@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.kinotic.core.api.ServiceRegistry;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.directory.ServiceDirectoryEntry;
@@ -16,10 +17,15 @@ import org.kinotic.domain.api.repositories.ServiceDirectoryEntryRepository;
 import org.kinotic.domain.api.services.Reconciler;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.DomainUtil;
+import org.kinotic.domain.api.model.StatusConditions;
+import org.kinotic.management.api.services.ProjectService;
+import org.kinotic.management.api.repositories.SystemAlertRepository;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.management.api.model.Project;
+import org.kinotic.management.api.model.ProjectRepoToken;
+import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.model.deployment.DeployTarget;
 import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
@@ -40,6 +46,9 @@ import org.kinotic.management.api.model.alert.Alert;
 import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
+import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
+import org.kinotic.system.api.model.workload.VmNode;
+import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.api.services.deployment.DeploymentOperationsService;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
@@ -50,8 +59,12 @@ import org.kinotic.test.support.system.StubVmManager;
 import org.kinotic.test.support.system.VmManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -61,8 +74,10 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -74,12 +89,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * test waits for the record to go, the VM to be replaced, or the outcome to be reported.
  */
 @SpringBootTest
+@Import(DeployWorkerTests.RepoTokenConfiguration.class)
 public class DeployWorkerTests extends KinoticTestBase {
 
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
     private static final String NEXT_COMMIT = "89abcdef0123456789abcdef0123456789abcdef";
     private static final String NODE_ID = "worker-node";
+    private static final String OTHER_NODE_ID = "other-worker-node";
     private static final String RUN_NODE_ID = "run-node";
+
+    /** Stands in for the system's Gitea, whose tokens the stub node never uses. */
+    @TestConfiguration
+    static class RepoTokenConfiguration {
+
+        @Bean
+        ProjectRepoTokenIssuer repoTokenIssuer() {
+            return new ProjectRepoTokenIssuer() {
+
+                @Override
+                public RepoHostType repoHost() {
+                    return RepoHostType.GITEA;
+                }
+
+                @Override
+                public Future<ProjectRepoToken> issueReadToken(Project project) {
+                    return Future.succeededFuture(new ProjectRepoToken("token", Instant.now().plus(Duration.ofHours(1)),
+                                                                       "https://git.invalid/" + project.getRepoFullName() + ".git", "main"));
+                }
+
+                @Override
+                public Future<ProjectRepoToken> issueWriteToken(Project project) {
+                    return Future.failedFuture(new UnsupportedOperationException());
+                }
+            };
+        }
+    }
 
     @Autowired
     private Reconciler<MicroserviceDeployment> microserviceWorker;
@@ -109,10 +153,19 @@ public class DeployWorkerTests extends KinoticTestBase {
     private DeploymentOperationsService deploymentOperations;
 
     @Autowired
+    private ProjectService projectService;
+
+    @Autowired
+    private SystemAlertRepository systemAlerts;
+
+    @Autowired
     private VmNodeOrchestrationService nodeOrchestration;
 
     @Autowired
     private VmNodeRepository nodes;
+
+    @Autowired
+    private Reconciler<VmNode> nodeWorker;
 
     @Autowired
     private WorkloadRepository workloads;
@@ -137,6 +190,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     private final List<String> uiIds = new ArrayList<>();
     private final List<String> projectIds = new ArrayList<>();
     private StubVmManager vmManager;
+    private StubVmManager otherVmManager;
 
     @AfterEach
     public void removeCreatedRecords() throws Exception {
@@ -150,12 +204,12 @@ public class DeployWorkerTests extends KinoticTestBase {
             }
         }
         if (vmManager != null) {
-            await(serviceRegistry.unregister(NodeFixtures.vmManagerAddress(NODE_ID)));
+            removeNode(NODE_ID);
             vmManager = null;
-            for (Workload workload : await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 100, null))).getContent()) {
-                await(workloads.deleteById(workload.getId()));
-            }
-            await(nodes.deleteByIdSync(NODE_ID));
+        }
+        if (otherVmManager != null) {
+            removeNode(OTHER_NODE_ID);
+            otherVmManager = null;
         }
         for (String id : uiIds) {
             if (await(uis.findById(id)) != null) {
@@ -213,35 +267,76 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void anOrphanedMicroserviceWithoutAVmAnswersTheIntent() throws Exception {
-        DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT);
-        MicroserviceDeployment deployment = microservice("worker-orphaned", "api", orphaned);
+    public void aRemovedMicroserviceWhoseVmWillNotStopHasItDestroyed() throws Exception {
+        String projectId = "worker-removed-refused";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        vmManager.failStopWith = new IllegalStateException("the VM did not shut down");
 
-        Requeue requeue = await(microserviceWorker.reconcile(deployment));
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
-        assertEquals(Requeue.NONE, requeue);
-        MicroserviceDeployment answered = await(microservices.findById(deployment.getId()));
-        assertEquals(orphaned, answered.getState().getObserved());
-        assertTrue(answered.getState().isReconciled());
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        assertEquals(List.of(running), vmManager.destroyed);
+        assertNull(await(workloads.findById(running)), "the destroyed run goes with the deployment");
     }
 
     @Test
-    public void aCommitThatDropsAMicroserviceStopsItsVm() throws Exception {
-        String projectId = "worker-orphan-stop";
+    public void aMicroserviceOnANodeThatIsGoneIsRemoved() throws Exception {
+        String projectId = "worker-removed-node-gone";
         deployable(projectId);
-        recordApi(projectId, COMMIT, List.of("api.stripe.com"));
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
-        String run = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        awaitDeployed(deployment.getId(), null);
+        await(serviceRegistry.unregister(NodeFixtures.vmManagerAddress(NODE_ID)));
 
-        DeploymentState orphaned = new DeploymentState(DeploymentStatusType.ORPHANED, NEXT_COMMIT);
-        microservice(projectId, "api", orphaned);
-        MicroserviceDeployment answered = awaitUntil(() -> microservices.findById(deployment.getId()),
-                                                     found -> orphaned.equals(found.getState().getObserved()));
-        assertEquals(orphaned, answered.getState().getObserved(), "the worker never answered the orphan intent");
+        await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
-        // the VM started with the dropped commit's hosts holds none of them once orphaned
-        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(run)).getStatus());
-        assertEquals(run, answered.getWorkloadId(), "the record keeps the run it stopped");
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+        await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
+    }
+
+    @Test
+    public void aMicroserviceRecordedOrphanedIsRemoved() throws Exception {
+        MicroserviceDeployment deployment = microservice("worker-recorded-orphan", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+
+        awaitGone(() -> microservices.findById(deployment.getId()), "microservice deployment " + deployment.getId());
+    }
+
+    @Test
+    public void aCommitThatDropsAMicroserviceRemovesIt() throws Exception {
+        String projectId = "worker-commit-drops";
+        deployable(projectId);
+        MicroserviceDeployment dropped = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String droppedRun = awaitDeployed(dropped.getId(), null).getWorkloadId();
+        // the project has no repository yet, so the run its record started has failed
+        assertEquals(DeploymentStatusType.FAILED, awaitRunEnded(projectId).getState().getObserved().phase());
+        withRepository(projectId);
+        // the sync workload reports a commit that replaced api with billing, and the SBOM workload its SBOM
+        vmManager.onStart = workload -> workload.isDetached()
+                ? Future.succeededFuture()
+                : projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
+                                                     new ProjectArtifacts(NEXT_COMMIT, List.of(new MicroserviceArtifact("billing", "services/billing", "index.ts", List.of())),
+                                                                          List.of(), "dependencies"),
+                                                     true)
+                                    .onSuccess(v -> vmManager.completeRun(WorkloadStatus.STOPPED, 0));
+        String added = TEST_ORG_ID + "--" + projectId + ":billing";
+        microserviceIds.add(added);
+        vmManager.failStopWith = new IllegalStateException("the VM did not shut down");
+        vmManager.failDestroyWith = new IllegalStateException("the VM could not be destroyed");
+
+        projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+
+        awaitDeployed(added, null);
+        assertNotNull(await(microservices.findById(dropped.getId())), "a removal its node refuses holds up no other microservice");
+        vmManager.failStopWith = null;
+        vmManager.failDestroyWith = null;
+
+        ProjectDeployment deployed = awaitRunEnded(projectId);
+        assertEquals(new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT), deployed.getState().getObserved(), deployed.getFailureMessage());
+        assertEquals(List.of("billing"), await(microservices.findAllForProject(projectId, TEST_ORG_ID)).stream().map(MicroserviceDeployment::getName).toList());
+        assertNull(await(workloads.findById(droppedRun)), "the dropped microservice's run is ended and goes with it");
+        String syncMachineId = deployed.getSyncMachineIdentityId();
+        await(runAsOrganization(() -> identities.deleteById(syncMachineId)));
     }
 
     @Test
@@ -265,7 +360,7 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Test
     public void aMicroserviceWhoseRemovalWasAskedForIsFinalizedByItsWorker() throws Exception {
-        MicroserviceDeployment deployment = microservice("worker-removed", "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+        MicroserviceDeployment deployment = microservice("worker-removed", "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
 
         await(microservices.requestDeletion(deployment.getId(), "removeMicroservice"));
 
@@ -307,6 +402,355 @@ public class DeployWorkerTests extends KinoticTestBase {
         assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(firstRun)).getStatus());
         assertEquals(WorkloadStatus.RUNNING, await(workloads.findById(replaced.getWorkloadId())).getStatus());
         assertEquals(4 - ProjectWorkloadSizes.RUNTIME_CPUS, await(nodes.findById(NODE_ID)).getFreeCpus(), "one VM's room is held");
+    }
+
+    @Test
+    public void aMicroserviceWhoseVmCouldNotBeStartedIsStartedAgainAfterAWait() throws Exception {
+        String projectId = "worker-start-refused";
+        deployable(projectId);
+        vmManager.failStartWith = new IllegalStateException("this node cannot pin a name to what it resolves to");
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                   found -> found.getRestartAt() != null);
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), describe(failed));
+        assertTrue(failed.getFailureMessage().contains("cannot pin a name"), failed.getFailureMessage());
+        long wait = failed.getRestartAt().getTime() - System.currentTimeMillis();
+        assertTrue(wait > 20_000 && wait <= 30_000, "a refused start waits before the next, waited " + wait + "ms");
+
+        // the refused run's end calls the worker at once, and the wait holds against it
+        Thread.sleep(3_000);
+        WatchedParent parent = new WatchedParent(WatchedType.MICROSERVICE_DEPLOYMENT, TEST_ORG_ID, deployment.getId());
+        assertEquals(1L, await(workloads.countFailedFor(parent, 0L)), "a refused start is tried once per wait");
+
+        vmManager.failStartWith = null;
+        MicroserviceDeployment deployed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                     found -> found.getState().getObserved().phase() == DeploymentStatusType.DEPLOYED,
+                                                     60_000);
+        assertEquals(DeploymentStatusType.DEPLOYED, deployed.getState().getObserved().phase(),
+                     "the start refused earlier is tried again with no push or restart: " + describe(deployed));
+        assertEquals(1, vmManager.started.size());
+        assertNull(deployed.getFailureMessage());
+        assertNull(deployed.getRestartAt());
+    }
+
+    @Test
+    public void aNewMicroserviceWaitsForRoomBesideTwoDeploymentsAndARestartedOneUsesIt() throws Exception {
+        String projectId = "worker-microservice-no-room";
+        // room for the microservice, and not for two sync VMs beside it
+        deployable(projectId, 2048);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        MicroserviceDeployment refused = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getRestartAt() != null);
+        assertEquals(DeploymentStatusType.FAILED, refused.getState().getObserved().phase(), describe(refused));
+        assertTrue(vmManager.started.isEmpty(), "the room is kept for deployments");
+        assertTrue(StatusConditions.has(refused.getState().getConditions(), StatusConditionType.NO_ROOM), describe(refused));
+
+        registerNode(4096);
+
+        MicroserviceDeployment deployed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                     found -> found.getState().getObserved().phase() == DeploymentStatusType.DEPLOYED,
+                                                     60_000);
+        assertEquals(DeploymentStatusType.DEPLOYED, deployed.getState().getObserved().phase(), describe(deployed));
+        assertFalse(StatusConditions.has(deployed.getState().getConditions(), StatusConditionType.NO_ROOM), "it has its room");
+
+        registerNode(2048);
+        await(runAsOrganization(() -> deploymentOperations.restartMicroservice(deployment.getId())));
+
+        String restarted = awaitDeployed(deployment.getId(), deployed.getWorkloadId()).getWorkloadId();
+        assertFalse(deployed.getWorkloadId().equals(restarted), "a microservice that has run comes back in the room kept for deployments");
+    }
+
+    @Test
+    public void aNewProjectIsGivenANodeOnlyWithRoomBesideTwoDeployments() throws Exception {
+        String projectId = "worker-new-project-no-room";
+        registerNode(2048);
+        vmManager = new StubVmManager();
+        await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
+        projectIds.add(projectId);
+        await(projects.createSync(project(projectId), TEST_ORG_ID));
+
+        projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+
+        ProjectDeployment refused = awaitRunEnded(projectId);
+        jobRunIds.add(refused.getLastJobRunId());
+        assertNull(refused.getNodeId(), "room for one sync VM is the room the node keeps");
+        assertTrue(StatusConditions.has(refused.getState().getConditions(), StatusConditionType.NO_ROOM), refused.getFailureMessage());
+
+        registerNode(4096);
+
+        ProjectDeployment placed = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                              found -> found.getNodeId() != null,
+                                              60_000);
+        jobRunIds.add(placed.getLastJobRunId());
+        assertEquals(NODE_ID, placed.getNodeId());
+        awaitRunEnded(projectId);
+    }
+
+    @Test
+    public void aProjectItsNodeHasNoRoomForIsDeployedOnceThereIsRoom() throws Exception {
+        String projectId = "worker-project-no-room";
+        ProjectDeployment refused = refusedForRoom(projectId);
+        assertTrue(refused.getFailureMessage().contains("deployed again once there is room"), refused.getFailureMessage());
+        String refusedRun = refused.getLastJobRunId();
+        assertTrue(vmManager.started.isEmpty());
+
+        // the wait passes with the node still full, and no run is started for it to refuse
+        Thread.sleep(35_000);
+        assertEquals(refusedRun, await(projectDeployments.findById(projectId, TEST_ORG_ID)).getLastJobRunId());
+
+        registerNode(4096);
+
+        ProjectDeployment deploying = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                                 found -> !refusedRun.equals(found.getLastJobRunId()),
+                                                 60_000);
+        jobRunIds.add(deploying.getLastJobRunId());
+        assertFalse(refusedRun.equals(deploying.getLastJobRunId()), "the refused commit is deployed with no new push");
+        awaitUntil(() -> Future.succeededFuture(vmManager.started.size()), started -> started == 1);
+        assertEquals(1, vmManager.started.size(), "the sync VM has its room");
+        assertFalse(StatusConditions.has(await(projectDeployments.findById(projectId, TEST_ORG_ID)).getState().getConditions(),
+                                         StatusConditionType.NO_ROOM));
+
+        // the build fails, which is the commit's own failure, so no other run follows
+        vmManager.completeRun(WorkloadStatus.FAILED, 1);
+        ProjectDeployment failed = awaitRunEnded(projectId);
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase());
+        assertEquals(Requeue.NONE, await(projectWorker.reconcile(failed)));
+
+        await(runAsOrganization(() -> projectService.redeploy(projectId)));
+
+        ProjectDeployment redeployed = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                                  found -> !failed.getLastJobRunId().equals(found.getLastJobRunId()));
+        jobRunIds.add(redeployed.getLastJobRunId());
+        assertFalse(failed.getLastJobRunId().equals(redeployed.getLastJobRunId()), "a redeploy starts a new run of the same commit");
+        assertEquals(NEXT_COMMIT, redeployed.getState().getDesired().commitSha());
+        awaitUntil(() -> Future.succeededFuture(vmManager.started.size()), started -> started == 2);
+        vmManager.completeRun(WorkloadStatus.FAILED, 1);
+        awaitRunEnded(projectId);
+    }
+
+    @Test
+    public void aPushIsNotHeldUpByAMicroserviceAnEarlierCommitHasNoRoomFor() throws Exception {
+        String projectId = "worker-push-past-no-room";
+        ProjectDeployment refused = refusedForRoom(projectId);
+        MicroserviceDeployment earlier = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        awaitUntil(() -> microservices.findById(earlier.getId()),
+                   found -> StatusConditions.has(found.getState().getConditions(), StatusConditionType.NO_ROOM));
+
+        // room for the sync VM, and still not for a new microservice beside the room kept for deployments
+        registerNode(1536);
+
+        ProjectDeployment deploying = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                                 found -> !refused.getLastJobRunId().equals(found.getLastJobRunId()),
+                                                 60_000);
+        jobRunIds.add(deploying.getLastJobRunId());
+        assertNotEquals(refused.getLastJobRunId(), deploying.getLastJobRunId(), "the later commit is deployed");
+        awaitUntil(() -> Future.succeededFuture(vmManager.started.size()), started -> started == 1);
+        vmManager.completeRun(WorkloadStatus.FAILED, 1);
+        awaitRunEnded(projectId);
+    }
+
+    @Test
+    public void aProjectWaitingForRoomOnANodeThatIsRemovedIsGivenAnother() throws Exception {
+        String projectId = "worker-no-room-node-gone";
+        ProjectDeployment refused = refusedForRoom(projectId);
+
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.deregisterNode(NODE_ID)));
+
+        awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                   found -> !refused.getLastJobRunId().equals(found.getLastJobRunId()),
+                   60_000);
+        ProjectDeployment waiting = awaitRunEnded(projectId);
+        assertNotEquals(refused.getLastJobRunId(), waiting.getLastJobRunId());
+        jobRunIds.add(waiting.getLastJobRunId());
+        assertTrue(waiting.getFailureMessage().contains("No available node has room"), waiting.getFailureMessage());
+        assertTrue(StatusConditions.has(waiting.getState().getConditions(), StatusConditionType.NO_ROOM), waiting.getFailureMessage());
+
+        otherNode();
+
+        ProjectDeployment moved = awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                                             found -> OTHER_NODE_ID.equals(found.getNodeId()),
+                                             60_000);
+        jobRunIds.add(moved.getLastJobRunId());
+        assertEquals(OTHER_NODE_ID, moved.getNodeId());
+        awaitUntil(() -> Future.succeededFuture(otherVmManager.started.size()), started -> started == 1);
+        otherVmManager.completeRun(WorkloadStatus.FAILED, 1);
+        awaitRunEnded(projectId);
+    }
+
+    // The server counts a node's silence from its own start at the earliest, which may be seconds ago here
+    @Test
+    @Timeout(300)
+    public void aProjectOnANodeThatStaysSilentIsDeployedOnAnotherWithNoPush() throws Exception {
+        String projectId = "worker-node-lost";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.DEPLOYED, COMMIT));
+        String lost = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        // the project has no repository yet, so the run its record started has failed
+        String firstRun = awaitRunEnded(projectId).getLastJobRunId();
+        jobRunIds.add(firstRun);
+        withRepository(projectId);
+        otherNode();
+        // the sync workload reports the commit the project already ran
+        otherVmManager.onStart = workload -> workload.isDetached()
+                ? Future.succeededFuture()
+                : projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
+                                                     new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())),
+                                                                          List.of(), "dependencies"),
+                                                     true)
+                                    .onSuccess(v -> otherVmManager.completeRun(WorkloadStatus.STOPPED, 0));
+        silentSince(Instant.now());
+        awaitUntil(() -> microservices.findById(deployment.getId()),
+                   found -> StatusConditions.has(found.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE));
+        assertEquals(firstRun, await(projectDeployments.findById(projectId, TEST_ORG_ID)).getLastJobRunId(),
+                     "a node just gone silent may come back, so its projects stay on it");
+
+        silentSince(Instant.now().minus(Duration.ofMinutes(4)));
+
+        ProjectDeployment project = awaitUntil(() -> runAsNode(OTHER_NODE_ID, () -> nodeOrchestration.heartbeat(List.of()))
+                                                       .compose(v -> projectDeployments.findById(projectId, TEST_ORG_ID)),
+                                               found -> found.getState().getObserved().phase() == DeploymentStatusType.RUNNING,
+                                               240_000);
+        jobRunIds.add(project.getLastJobRunId());
+        assertEquals(DeploymentStatusType.RUNNING, project.getState().getObserved().phase(), project.getFailureMessage());
+        assertEquals(OTHER_NODE_ID, project.getNodeId());
+        assertTrue(project.getHostDir().startsWith("/var/lib/kinotic/" + OTHER_NODE_ID + "/"), project.getHostDir());
+        MicroserviceDeployment moved = awaitDeployed(deployment.getId(), lost);
+        assertNotEquals(lost, moved.getWorkloadId(), describe(moved));
+        assertEquals(OTHER_NODE_ID, await(workloads.findById(moved.getWorkloadId())).getNodeId());
+        assertFalse(StatusConditions.has(moved.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE), describe(moved));
+        assertFalse(otherVmManager.started.values().iterator().next().isDetached(), "nothing starts from the new checkout before its sync");
+        assertEquals(WorkloadStatus.FAILED, await(workloads.findById(lost)).getStatus());
+
+        // the node comes back with the VM it was running
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.heartbeat(List.of())));
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
+                new WorkloadStatusReport().setWorkloadId(lost).setStatus(WorkloadStatus.RUNNING).setUpdated(System.currentTimeMillis())))));
+
+        awaitUntil(() -> Future.succeededFuture(vmManager.destroyed), destroyed -> !destroyed.isEmpty());
+        assertEquals(List.of(lost), vmManager.destroyed, "the microservice runs on another node now");
+        assertEquals(WorkloadStatus.FAILED, await(workloads.findById(lost)).getStatus());
+        VmNode back = await(nodes.findById(NODE_ID));
+        assertTrue(back.getState().isReconciled(), "it takes workloads again: " + back.getState().getConditions());
+        assertEquals(4, back.getFreeCpus(), "the room of the run it lost was returned");
+    }
+
+    @Test
+    public void aProjectNeverDeployedCannotBeRedeployed() throws Exception {
+        String projectId = "worker-project-never-deployed";
+        projectIds.add(projectId);
+        await(projects.createSync(project(projectId), TEST_ORG_ID));
+
+        Exception refused = assertThrows(Exception.class, () -> await(runAsOrganization(() -> projectService.redeploy(projectId))));
+        assertTrue(String.valueOf(refused.getMessage()).contains("never been deployed"), refused.toString());
+    }
+
+    @Test
+    public void aMicroserviceThatEndsEveryTimeWaitsAnHourOrForANewCommit() throws Exception {
+        String projectId = "worker-crash-loop";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String crashed = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        // what the runner's supervisor exits with once it gives up on the microservice
+        reportFailed(crashed, 70);
+
+        MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                   found -> found.getRestartAt() != null);
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), describe(failed));
+        assertTrue(failed.getFailureMessage().contains("ends every time"), failed.getFailureMessage());
+        long wait = failed.getRestartAt().getTime() - System.currentTimeMillis();
+        assertTrue(wait > 3_500_000 && wait <= 3_600_000, "it is tried again in an hour, waits " + wait + "ms");
+        assertNotNull(await(alerts.findById(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()), TEST_ORG_ID)));
+
+        recordApi(projectId, NEXT_COMMIT, List.of());
+        microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+
+        MicroserviceDeployment fixed = awaitDeployed(deployment.getId(), crashed);
+        assertEquals(NEXT_COMMIT, fixed.getState().getObserved().commitSha());
+        assertNull(fixed.getFailureMessage());
+        assertNull(fixed.getRestartAt());
+        assertEquals(2, vmManager.started.size());
+    }
+
+    @Test
+    public void deletingTheFailedRunKeepsAMicroserviceThatEndsEveryTimeWaiting() throws Exception {
+        String projectId = "worker-crash-loop-swept";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String crashed = awaitDeployed(deployment.getId(), null).getWorkloadId();
+        reportFailed(crashed, 70);
+        awaitUntil(() -> microservices.findById(deployment.getId()), found -> found.getRestartAt() != null);
+
+        await(workloads.deleteByIdSync(crashed));
+
+        MicroserviceDeployment waiting = await(microservices.findById(deployment.getId()));
+        assertNotEquals(Requeue.NONE, await(microserviceWorker.reconcile(waiting)), "the worker comes back when the wait ends");
+        assertEquals(1, vmManager.started.size(), "the wait outlives the run that caused it");
+
+        await(microservices.recordRestartWait(deployment.getId(), waiting.getFailureMessage(), new Date(System.currentTimeMillis() - 1000)));
+        // a write to the record has the master call the worker, which the end of the hour does otherwise
+        await(microservices.setCondition(deployment.getId(), new StatusCondition(StatusConditionType.NO_ROOM, "test", new Date()), "test"));
+
+        awaitDeployed(deployment.getId(), crashed);
+        assertEquals(2, vmManager.started.size(), "the same commit is tried again once the hour is over");
+    }
+
+    @Test
+    public void aNewCommitIsNotBlamedForTheLateReportOfTheOldOnesEnd() throws Exception {
+        String projectId = "worker-crash-loop-late";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String crashed = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        // the VM has given up on the old commit, but its record still says it runs when the new one is asked for
+        recordApi(projectId, NEXT_COMMIT, List.of());
+        microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+        awaitAnswered(deployment.getId(), 2);
+        reportFailed(crashed, 70);
+
+        MicroserviceDeployment waiting = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getRestartAt() != null);
+        long wait = waiting.getRestartAt().getTime() - System.currentTimeMillis();
+        assertTrue(wait <= 30_000, "the new commit gets a VM of its own after the shortest wait, waits " + wait + "ms");
+        assertEquals(DeploymentStatusType.DEPLOYED, waiting.getState().getObserved().phase(), describe(waiting));
+    }
+
+    @Test
+    public void aMicroserviceThatEndsAfterALaterDeploymentFailedIsReportedFailed() throws Exception {
+        String projectId = "worker-partial-deploy";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String running = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        // the run of the next commit reloaded the VM and failed before it asked for the microservice
+        recordApi(projectId, NEXT_COMMIT, List.of());
+        ProjectDeployment project = await(projectDeployments.find(projectId, TEST_ORG_ID));
+        await(projectDeployments.reportObserved(projectId, TEST_ORG_ID, new DeploymentState(DeploymentStatusType.FAILED, COMMIT),
+                                                project.getState().getGeneration(), "test"));
+        reportFailed(running, 70);
+
+        MicroserviceDeployment failed = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                   found -> found.getState().getObserved().phase() == DeploymentStatusType.FAILED);
+        assertEquals(DeploymentStatusType.FAILED, failed.getState().getObserved().phase(), describe(failed));
+        assertTrue(failed.getFailureMessage().contains("last deployment failed"), failed.getFailureMessage());
+        assertNotNull(await(alerts.findById(AlertRepository.alertId(AlertType.MICROSERVICE_FAILING, deployment.getId()), TEST_ORG_ID)));
+    }
+
+    @Test
+    public void aMicroserviceWhoseVmWasKilledIsStartedAgainAfterAWait() throws Exception {
+        String projectId = "worker-vm-killed";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        String killed = awaitDeployed(deployment.getId(), null).getWorkloadId();
+
+        reportFailed(killed, 137);
+
+        MicroserviceDeployment waiting = awaitUntil(() -> microservices.findById(deployment.getId()),
+                                                    found -> found.getRestartAt() != null);
+        assertNotNull(waiting.getRestartAt(), "a VM that failed by itself waits to be started again: " + describe(waiting));
+        assertTrue(waiting.getFailureMessage().contains("exited with code 137"), waiting.getFailureMessage());
     }
 
     @Test
@@ -425,7 +869,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     public void aProjectDeploymentTakesItsChildrenWithIt() throws Exception {
         String projectId = "worker-project-children";
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
-        MicroserviceDeployment child = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
+        MicroserviceDeployment child = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         UiDeployment site = ui(projectId, "site", new DeploymentState(DeploymentStatusType.ORPHANED, COMMIT));
 
         await(projectDeployments.requestDeletion(projectId, TEST_ORG_ID, "deletion of project " + projectId));
@@ -484,12 +928,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     public void aDeployingProjectWhoseRunEndedWithItsNodeIsDeployedByANewRun() throws Exception {
         String projectId = "worker-project-run-abandoned";
         JobRun abandoned = deploying(projectId);
-        Project project = new Project();
-        project.setId(projectId);
-        project.setOrganizationId(TEST_ORG_ID);
-        project.setApplicationId(TEST_APP_ID);
-        project.setName(projectId);
-        await(projects.createSync(project, TEST_ORG_ID));
+        await(projects.createSync(project(projectId), TEST_ORG_ID));
 
         // what the membership watch of another node writes when the node executing the run leaves
         await(jobRuns.recordAbandoned(abandoned.getId(),
@@ -544,21 +983,98 @@ public class DeployWorkerTests extends KinoticTestBase {
      * with one microservice, {@code api}: everything the microservice worker needs to run a VM.
      */
     private void deployable(String projectId) throws Exception {
-        await(runAsNode(NODE_ID, () -> nodeOrchestration.registerNode(NodeFixtures.registration(NODE_ID, 4, 4096, 10240))));
+        deployable(projectId, 4096);
+    }
+
+    /** As {@link #deployable(String)}, on a node with the given memory. */
+    private void deployable(String projectId, int nodeMemoryMb) throws Exception {
+        registerNode(nodeMemoryMb);
         vmManager = new StubVmManager();
         await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
         projectIds.add(projectId);
-        Project project = new Project();
-        project.setId(projectId);
-        project.setOrganizationId(TEST_ORG_ID);
-        project.setApplicationId(TEST_APP_ID);
-        project.setName(projectId);
-        await(projects.createSync(project, TEST_ORG_ID));
+        await(projects.createSync(project(projectId), TEST_ORG_ID));
         projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         await(projectDeployments.recordTarget(projectId, TEST_ORG_ID, new DeployTarget(NODE_ID, "/srv/" + projectId, null, null, null)));
         await(projectDeployments.recordArtifacts(projectId, TEST_ORG_ID,
                                                  new ProjectArtifacts(COMMIT, List.of(new MicroserviceArtifact("api", "services/api", "index.ts", List.of())), List.of(), null),
                                                  false));
+    }
+
+    /** A project whose push of {@link #NEXT_COMMIT} was refused because its node has no room for the sync VM. */
+    private ProjectDeployment refusedForRoom(String projectId) throws Exception {
+        // room for a microservice's VM, and not for the sync VM
+        deployable(projectId, 768);
+        // the project has no repository yet, so the run its record started has failed
+        awaitRunEnded(projectId);
+        withRepository(projectId);
+        projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, NEXT_COMMIT));
+
+        ProjectDeployment ret = awaitRunEnded(projectId);
+        jobRunIds.add(ret.getLastJobRunId());
+        assertEquals(DeploymentStatusType.FAILED, ret.getState().getObserved().phase());
+        assertTrue(StatusConditions.has(ret.getState().getConditions(), StatusConditionType.NO_ROOM), ret.getFailureMessage());
+        return ret;
+    }
+
+    /** The node registers, again when it already has, with the given memory. */
+    private void registerNode(int memoryMb) throws Exception {
+        registerNode(NODE_ID, memoryMb);
+    }
+
+    private void registerNode(String nodeId, int memoryMb) throws Exception {
+        await(runAsNode(nodeId, () -> nodeOrchestration.registerNode(NodeFixtures.registration(nodeId, 4, memoryMb, 10240))));
+    }
+
+    /** A second node with room for a project, served by a stub vm-manager of its own. */
+    private void otherNode() throws Exception {
+        otherVmManager = new StubVmManager();
+        await(serviceRegistry.register(NodeFixtures.vmManagerAddress(OTHER_NODE_ID), VmManager.class, otherVmManager));
+        registerNode(OTHER_NODE_ID, 4096);
+    }
+
+    /** {@link #NODE_ID} was last heard half an hour ago, and its silence was noticed at the given time. */
+    private void silentSince(Instant noticed) throws Exception {
+        VmNode node = await(nodes.findById(NODE_ID));
+        node.setLastSeen(Date.from(Instant.now().minus(Duration.ofMinutes(30))));
+        node.getState().setConditions(new ArrayList<>(List.of(
+                new StatusCondition(StatusConditionType.NODE_UNREACHABLE, "Node " + NODE_ID + " missed its heartbeat", Date.from(noticed)))));
+        await(nodes.saveSync(node));
+        await(nodeWorker.reconcile(await(nodes.findById(NODE_ID))));
+    }
+
+    private void removeNode(String nodeId) throws Exception {
+        await(serviceRegistry.unregister(NodeFixtures.vmManagerAddress(nodeId)));
+        for (Workload workload : await(workloads.findAllForNode(nodeId, Pageable.create(0, 100, null))).getContent()) {
+            await(workloads.deleteById(workload.getId()));
+        }
+        await(nodes.deleteByIdSync(nodeId));
+        await(systemAlerts.clear(AlertType.PLACEMENT_REFUSED, nodeId));
+    }
+
+    /** Gives the project a repository, without which its deployment runs fail. */
+    private void withRepository(String projectId) throws Exception {
+        Project project = await(projects.findById(projectId, TEST_ORG_ID));
+        project.setRepoHost(RepoHostType.GITEA);
+        project.setRepoFullName("kinotic-test/" + projectId);
+        await(projects.saveSync(project, TEST_ORG_ID));
+    }
+
+    private static Project project(String projectId) {
+        Project project = new Project();
+        project.setId(projectId);
+        project.setOrganizationId(TEST_ORG_ID);
+        project.setApplicationId(TEST_APP_ID);
+        project.setName(projectId);
+        return project;
+    }
+
+    /** The node reports that the workload's run failed with the given exit code. */
+    private void reportFailed(String workloadId, int exitCode) throws Exception {
+        WorkloadStatusReport report = new WorkloadStatusReport().setWorkloadId(workloadId)
+                                                                .setStatus(WorkloadStatus.FAILED)
+                                                                .setExitCode(exitCode)
+                                                                .setUpdated(System.currentTimeMillis() + 1000);
+        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(report))));
     }
 
     /** Records the artifacts of the given commit as its one microservice, {@code api}, allowed the given hosts. */
@@ -590,6 +1106,14 @@ public class DeployWorkerTests extends KinoticTestBase {
         return ret;
     }
 
+    /** Waits for the project's worker to report how the run of its latest intent ended. */
+    private ProjectDeployment awaitRunEnded(String projectId) throws Exception {
+        return awaitUntil(() -> projectDeployments.findById(projectId, TEST_ORG_ID),
+                          deployment -> deployment.getState().getObservedGeneration() >= deployment.getState().getGeneration()
+                                  && deployment.getState().getObserved().phase() != DeploymentStatusType.DEPLOYING,
+                          60_000);
+    }
+
     private static String describe(MicroserviceDeployment deployment) {
         return "generation " + deployment.getState().getGeneration() + " observed " + deployment.getState().getObservedGeneration()
                 + " as " + deployment.getState().getObserved() + ", workload " + deployment.getWorkloadId()
@@ -598,7 +1122,11 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     // The master ticks every two seconds; a deploy is a start on the stub node and a few writes
     private static <T> T awaitUntil(Supplier<Future<T>> read, Predicate<T> condition) throws Exception {
-        long deadline = System.currentTimeMillis() + 30_000;
+        return awaitUntil(read, condition, 30_000);
+    }
+
+    private static <T> T awaitUntil(Supplier<Future<T>> read, Predicate<T> condition, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
         T ret = await(read.get());
         while ((ret == null || !condition.test(ret)) && System.currentTimeMillis() < deadline) {
             Thread.sleep(250);
@@ -608,7 +1136,8 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     private MicroserviceDeployment microservice(String projectId, String name, DeploymentState desired) throws Exception {
-        String id = projectId + "-" + name;
+        // the id the deploy job gives it
+        String id = TEST_ORG_ID + "--" + projectId + ":" + name;
         MicroserviceDeployment upsert = new MicroserviceDeployment().setId(id)
                                                                     .setOrganizationId(TEST_ORG_ID)
                                                                     .setApplicationId(TEST_APP_ID)
