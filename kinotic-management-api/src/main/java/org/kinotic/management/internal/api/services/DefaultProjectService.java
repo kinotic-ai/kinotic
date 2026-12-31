@@ -38,6 +38,7 @@ import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.management.internal.api.services.github.DefaultGitHubProjectRepoService;
 import org.kinotic.management.internal.api.services.template.ProjectTemplateRenderer;
+import org.kinotic.management.api.services.OrganizationDeletionJobDefinitionFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;

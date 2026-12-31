@@ -37,6 +37,7 @@ import org.kinotic.domain.api.services.EntitlementService;
 import org.kinotic.domain.api.services.security.ApplicationSignUpService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
+import org.kinotic.management.api.services.OrganizationDeletionJobDefinitionFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;

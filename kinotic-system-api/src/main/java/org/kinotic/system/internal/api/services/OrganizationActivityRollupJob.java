@@ -36,7 +36,7 @@ import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
-import org.kinotic.management.api.services.OrganizationDeletionService;
+import org.kinotic.management.api.services.OrganizationDeletionJobDefinitionFactory;
 import org.kinotic.management.api.services.telemetry.MimirClient;
 import org.kinotic.domain.api.model.OrganizationActivity;
 import org.kinotic.domain.api.model.OrganizationActivitySnapshot;
@@ -249,7 +249,7 @@ public class OrganizationActivityRollupJob {
     // no organization is given an id another has had, so an organization with a delete run, whatever its state,
     // is being deleted or is gone
     private Future<Boolean> isBeingDeleted(String organizationId) {
-        return jobRunRepository.findLatestRun(OrganizationDeletionService.jobNameOf(organizationId), null)
+        return jobRunRepository.findLatestRun(OrganizationDeletionJobDefinitionFactory.organizationJobName(organizationId), null)
                                .compose(run -> run != null
                                        ? Future.succeededFuture(true)
                                        : organizationService.findById(organizationId).map(Objects::isNull));

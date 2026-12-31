@@ -1,4 +1,4 @@
-package org.kinotic.management.internal.api.services;
+package org.kinotic.management.api.services;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
@@ -57,7 +57,6 @@ import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
-import org.kinotic.management.api.services.OrganizationDeletionService;
 import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
@@ -80,6 +79,17 @@ import java.util.function.Supplier;
 @Component
 @RequiredArgsConstructor
 public class OrganizationDeletionJobDefinitionFactory {
+
+    /**
+     * The name of the job that deletes the organization, which a run of it outlives as the system's record of the
+     * delete.
+     *
+     * @param organizationId the organization the job deletes
+     * @return the job's name
+     */
+    public static String organizationJobName(String organizationId) {
+        return "organization-delete-" + organizationId;
+    }
 
     // how many projects, named query definitions or entity definitions a task reads at a time
     private static final int PAGE_SIZE = 50;
@@ -141,13 +151,13 @@ public class OrganizationDeletionJobDefinitionFactory {
      *
      * @param organization the organization to delete
      * @param participant  the participant of the organization every task acts as
-     * @return the definition, exclusive by the name {@link OrganizationDeletionService#jobNameOf} gives
+     * @return the definition, exclusive by the name {@link #organizationJobName} gives
      */
     public JobDefinition createOrganizationJobDefinition(Organization organization, OrganizationParticipant participant) {
         String organizationId = organization.getId();
         JobDefinition ret = JobDefinition.create("Delete organization " + organization.getName())
                 // a name of each organization's own, as the run is the system's and exclusive by its name
-                .name(OrganizationDeletionService.jobNameOf(organizationId))
+                .name(organizationJobName(organizationId))
                 .version("1")
                 .exclusive()
                 // the invitations and identities go first, so nobody is left to accept an invitation, sign in or
