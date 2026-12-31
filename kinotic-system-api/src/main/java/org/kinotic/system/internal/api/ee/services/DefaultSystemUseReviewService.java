@@ -28,6 +28,11 @@ public class DefaultSystemUseReviewService implements SystemUseReviewService {
     }
 
     @Override
+    public Future<Page<UseConversationReview>> findAbandonedReviews(String organizationId, Pageable pageable) {
+        return reviewService.findAbandonedReviews(organizationId, pageable);
+    }
+
+    @Override
     public Future<UseReviewedConversation> readConversation(String organizationId, String conversationId) {
         return reviewService.readConversation(organizationId, conversationId);
     }

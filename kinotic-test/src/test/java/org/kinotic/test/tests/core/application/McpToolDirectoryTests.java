@@ -85,6 +85,7 @@ public class McpToolDirectoryTests extends KinoticTestBase {
                                                    .orElseThrow();
         Assertions.assertEquals("Application Service Count: Returns the number of entities available.",
                                 countApplications.getDescription());
+        Assertions.assertEquals("Application Service Count", countApplications.getAnnotations().getTitle());
 
         // a tool call names no instance, so a scoped service's tool is addressed where any instance answers;
         // a listing leaves the address out, so the tool is resolved as a call resolves it

@@ -5,7 +5,6 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
@@ -31,7 +30,6 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -116,16 +114,17 @@ public class WorkloadLogTests extends KinoticTestBase {
                                                                                   ParticipantConstants.PARTICIPANT_TYPE_USER),
                                                                            List.of("ADMIN"));
 
-        ExecutionException denied = assertThrows(ExecutionException.class,
+        ExecutionException refused = assertThrows(ExecutionException.class,
                 () -> await(runAs(other, () -> logService.findWorkloadLog(workload.getId(), null, 10))));
-        assertInstanceOf(AuthorizationException.class, denied.getCause());
+        assertEquals("Workload not found: " + workload.getId(), refused.getCause().getMessage());
     }
 
     @Test
-    public void aWorkloadThatDoesNotExistIsDeniedAsAnotherOrganizationsIs() {
-        ExecutionException denied = assertThrows(ExecutionException.class,
-                () -> await(runAsOrganization(() -> logService.findWorkloadLog("no-such-workload-" + suffix(), null, 10))));
-        assertInstanceOf(AuthorizationException.class, denied.getCause());
+    public void aWorkloadThatDoesNotExistIsNotFoundAsAnotherOrganizationsIs() {
+        String workloadId = "no-such-workload-" + suffix();
+        ExecutionException missing = assertThrows(ExecutionException.class,
+                () -> await(runAsOrganization(() -> logService.findWorkloadLog(workloadId, null, 10))));
+        assertEquals("Workload not found: " + workloadId, missing.getCause().getMessage());
     }
 
     // Follows the before cursor from the run's last page to its first, oldest line first

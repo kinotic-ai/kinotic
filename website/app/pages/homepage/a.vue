@@ -75,7 +75,7 @@ Kinotic Cloud
 <div style="color: #28FEB4; white-space: nowrap">codex plugin add kinotic@kinotic</div>
 </template>
 <template v-if="ui.isGrok">
-<div style="color: #28FEB4; white-space: nowrap">grok plugin install kinotic-ai/agent-plugin --trust</div>
+<div style="color: #28FEB4; white-space: nowrap">grok plugin install kinotic-ai/grok-plugin --trust</div>
 </template>
 </div>
 <template v-if="ui.isClaude">

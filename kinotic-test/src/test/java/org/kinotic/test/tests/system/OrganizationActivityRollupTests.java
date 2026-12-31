@@ -20,6 +20,7 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.model.use.UseConversation;
+import org.kinotic.domain.api.model.use.UseConversationReview;
 import org.kinotic.domain.api.model.use.UseTurnFlagType;
 import org.kinotic.domain.api.model.use.UseTurnRecord;
 import org.kinotic.domain.api.repositories.OrganizationSignUpRepository;
@@ -327,6 +328,27 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         activity = await(activityRepository.findById(organization.getId()));
         assertEquals(2, activity.getBuilderCount());
         assertEquals(1, activity.getReturningBuilderCount(), "a recorded return outlives its conversations");
+    }
+
+    @Test
+    public void aConversationIsAbandonedWhenItsOneMessageGotNoCommitAndItsUserStayedAway() throws Exception {
+        Instant yesterday = Instant.now().minus(Duration.ofDays(1));
+        UseConversation left = builderConversation("left");
+        await(reviews.recordTurn(left, turn(yesterday, 1).setCommits(0), List.of()));
+        // a turn from before commits were counted has no count
+        UseConversation leftEarlier = builderConversation("left-earlier");
+        await(reviews.recordTurn(leftEarlier, turn(yesterday.minus(Duration.ofDays(1)), 1), List.of()));
+
+        await(reviews.recordTurn(builderConversation("built"), turn(yesterday, 1).setCommits(2), List.of()));
+        await(reviews.recordTurn(builderConversation("still-here"), turn(Instant.now().minus(Duration.ofHours(1)), 1).setCommits(0), List.of()));
+        UseConversation answered = builderConversation("answered");
+        await(reviews.recordTurn(answered, turn(yesterday, 1).setCommits(0), List.of()));
+        await(reviews.recordTurn(answered, turn(yesterday.plusSeconds(60), 1).setCommits(0).setMessageIndex(2), List.of()));
+        await(crudServiceTemplate.syncIndex(REVIEW_INDEX));
+
+        assertEquals(List.of(left.getId(), leftEarlier.getId()),
+                     await(reviews.findAbandonedReviews(organization.getId(), Pageable.create(0, 100, null)))
+                             .getContent().stream().map(UseConversationReview::getId).toList());
     }
 
     private UseConversation builderConversation(String ownerId) {

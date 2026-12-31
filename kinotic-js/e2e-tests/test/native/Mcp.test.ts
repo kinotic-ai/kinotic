@@ -129,6 +129,7 @@ describe('Kinotic JS', () => {
         expect(findProjects!.description).toBe(
             `${FIND_PROJECTS_BY_REPO}: Looks up projects in the current participant's organization whose backing GitHub repo has the given `
             + 'owner/repo full name. Returns the empty list when no project in that organization is backed by the repo.')
+        expect(findProjects!.annotations?.title).toBe(FIND_PROJECTS_BY_REPO)
         expect(findProjects!.annotations?.readOnlyHint).toBe(true)
         // served explicitly because MCP defaults it to true, which reads as a call that leaves the platform
         expect(findProjects!.annotations?.openWorldHint).toBe(false)
