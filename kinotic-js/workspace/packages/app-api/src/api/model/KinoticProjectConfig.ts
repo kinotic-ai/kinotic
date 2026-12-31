@@ -39,13 +39,14 @@ export class KinoticProjectConfig {
      * over where repository classes are generated.
      *
      * When a plain string is provided, the {@link generatedPath} will be used as the repository output path.
+     * Empty for a project with no entities.
      */
     public entitiesPaths!: (string | EntitiesPathConfig)[]
 
     /**
      * The paths to search for classes decorated with @Publish, the services the project serves. `kinotic sync`
      * writes their definitions to the ServiceDefinitions module in {@link generatedPath}, which the project
-     * imports so each service registers in the platform's service directory as it comes online.
+     * imports so each service registers in the platform's service directory as it comes online. An empty array says the project serves none.
      */
     public servicesPaths?: string[]
 

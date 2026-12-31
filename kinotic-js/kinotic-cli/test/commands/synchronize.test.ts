@@ -52,6 +52,39 @@ describe('kinotic sync', () => {
         fs.rmSync(projectDir, {recursive: true, force: true})
     })
 
+    it('says how to configure a project that sets no entities paths', async () => {
+        const configFile = path.join(projectDir, '.config/kinotic.config.ts')
+        fs.writeFileSync(configFile, fs.readFileSync(configFile, 'utf-8').replace("    entitiesPaths: ['src/model'],\n", ''))
+
+        let failure: Error | undefined
+        try {
+            await Synchronize.run(['--dryRun'])
+        } catch (e) {
+            failure = e as Error
+        }
+
+        expect(failure?.message).to.contain('entitiesPaths is not set in kinotic.config.ts')
+    })
+
+    it('generates the services of a project with no entities', async () => {
+        const configFile = path.join(projectDir, '.config/kinotic.config.ts')
+        fs.writeFileSync(configFile, fs.readFileSync(configFile, 'utf-8').replace("entitiesPaths: ['src/model']", 'entitiesPaths: []'))
+        fs.writeFileSync(path.join(projectDir, 'src/services/GreetingService.ts'), `import {AuthzResource, Publish} from '@kinotic-ai/core'
+
+@Publish('com.acme.greetings')
+@AuthzResource({resourceType: 'greeting', parent: 'tenant'})
+export class GreetingService {
+    findGreeting(id: string): Promise<string> {
+        return Promise.resolve(id)
+    }
+}
+`)
+
+        await Synchronize.run(['--dryRun'])
+
+        expect(fs.readFileSync(path.join(projectDir, 'src/generated/ServiceDefinitions.ts'), 'utf-8')).to.contain('GreetingService')
+    })
+
     it('refuses a function with no permission before it connects when authorization is required', async () => {
         fs.writeFileSync(path.join(projectDir, 'src/services/GreetingService.ts'), `import {AuthzResource, Publish} from '@kinotic-ai/core'
 

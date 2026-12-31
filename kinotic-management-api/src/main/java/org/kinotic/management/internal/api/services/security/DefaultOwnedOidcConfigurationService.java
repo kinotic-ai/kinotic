@@ -90,7 +90,7 @@ public class DefaultOwnedOidcConfigurationService implements OwnedOidcConfigurat
         // looked up as the caller's own first, so an id of another owner's row is a no-op rather than a refusal
         return findById(id).compose(found -> found == null
                 ? Future.succeededFuture()
-                : oidcConfigurationService.deleteById(id));
+                : oidcConfigurationService.deleteByIdSync(id));
     }
 
     private String requireOwnerId() {

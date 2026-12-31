@@ -105,6 +105,8 @@ public class OwnedOidcConfigurationServiceTests extends KinoticTestBase {
         assertEquals("acme-secret", await(oidcConfigurations.findClientSecret(copy)));
 
         await(asAdministrator(() -> ownedConfigurations.deleteById(saved.getId())));
+        assertTrue(await(asAdministrator(() -> ownedConfigurations.findAll(Pageable.ofSize(100)))).getContent().stream()
+                                                                                                 .noneMatch(configuration -> saved.getId().equals(configuration.getId())));
         assertNull(await(asAdministrator(() -> ownedConfigurations.findById(saved.getId()))));
         assertNotNull(await(asAdministrator(() -> ownedConfigurations.findById(copy.getId()))));
     }
