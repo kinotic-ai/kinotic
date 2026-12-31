@@ -10,6 +10,7 @@ import org.kinotic.grind.api.model.JobScope;
 import org.kinotic.grind.api.model.Store;
 import org.kinotic.grind.api.model.Task;
 
+import java.beans.Introspector;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -106,10 +107,10 @@ public class DefaultJobDefinition implements JobDefinition {
         Validate.validState(scope == JobScope.CHILD, "a definition that executes in its parent's scope takes no inputs");
         for (Object value : values) {
             Validate.notNull(value, "input values cannot be null");
-            // an input is stored under the simple name of its class; each element of a collection is a
-            // bean of its own, so two of them do not collide
+            // an input is stored under the decapitalized simple name of its class; each element of a
+            // collection is a bean of its own, so two of them do not collide
             String className = value.getClass().getSimpleName();
-            Validate.isTrue(value instanceof Collection<?> || inputs.stream().noneMatch(input -> input.getClass().getSimpleName().equals(className)),
+            Validate.isTrue(value instanceof Collection<?> || inputs.stream().noneMatch(input -> storedName(input).equals(storedName(value))),
                             "input already holds a %s, and inputs are told apart by the name of their class", className);
             inputs.add(value);
         }
@@ -141,6 +142,10 @@ public class DefaultJobDefinition implements JobDefinition {
      */
     public List<Object> getInputs() {
         return Collections.unmodifiableList(inputs);
+    }
+
+    private static String storedName(Object input) {
+        return Introspector.decapitalize(input.getClass().getSimpleName());
     }
 
 }

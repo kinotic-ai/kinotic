@@ -122,8 +122,9 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
     /**
      * Records the terminal status of a run still executing, its error and when it finished, and
      * enters the change in the ledger, leaving every other field as it is. A run already ended keeps
-     * the end it has. Visible to search on completion, and the task records saved before the call are
-     * visible to search before the run reads as ended.
+     * the end it has. Visible to search on completion. The task records saved before the call are made
+     * visible to search first; when the store refuses that, the run is ended all the same, and a search
+     * finds them once their index refreshes. {@link #findTasks} finds them either way.
      *
      * @param jobRunId the run
      * @param status   the run's terminal status
@@ -197,13 +198,17 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
     }
 
     /**
-     * Finds every task record of the given run.
+     * Finds every task record of the given run as it was last saved.
      * @param jobRunId the id of the run
-     * @return a future that will complete with the run's records
+     * @return a future that will complete with the run's records, or fail when the latest of them
+     *         cannot be made visible to search
      */
     public Future<List<TaskRecord>> findTasks(String jobRunId) {
         List<TaskRecord> collected = new ArrayList<>();
-        return readTaskPage(jobRunId, 0, collected).map(collected);
+        // a resume executes again whatever it does not find completed, so it never reads a stale search
+        return taskRecordRepository.syncIndex()
+                                   .compose(v -> readTaskPage(jobRunId, 0, collected))
+                                   .map(collected);
     }
 
     /**

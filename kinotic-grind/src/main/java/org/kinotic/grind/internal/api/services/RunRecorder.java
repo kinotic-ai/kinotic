@@ -64,7 +64,9 @@ public class RunRecorder implements RunListener {
     private final Context writeContext;
 
     private final Map<String, TaskRecord> recordsByPath = new ConcurrentHashMap<>();
-    // The records whose latest write the store has yet to acknowledge, by task path
+    // The records whose latest write the store has yet to acknowledge, by task path. The interpreter
+    // reports one transition at a time, parallel tasks included, and each report waits for its writes, so
+    // a record found here by a later one has no write under way
     private final Map<String, TaskRecord> unsaved = new ConcurrentHashMap<>();
     // The failures already logged, by identity: every task around the one that failed fails with the
     // same one, and so does the run

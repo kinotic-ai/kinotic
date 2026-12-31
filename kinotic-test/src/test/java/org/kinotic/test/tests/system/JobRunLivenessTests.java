@@ -4,6 +4,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch._types.Time;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.StatusConditionType;
@@ -12,6 +13,7 @@ import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.TaskRecord;
 import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.grind.api.repositories.TaskRecordRepository;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * against the run's record in Elasticsearch: a run still executing is ended FAILED with the
  * condition, a run that finished between the watcher's search and its write keeps its outcome, and
  * an outcome reported for a run already ended is declined. A run's outcome makes its task records
- * visible to search.
+ * visible to search, and a resume finds every task record saved.
  */
 @SpringBootTest
 public class JobRunLivenessTests extends KinoticTestBase {
@@ -44,6 +46,9 @@ public class JobRunLivenessTests extends KinoticTestBase {
 
     @Autowired
     private JobRunRepository jobRuns;
+
+    @Autowired
+    private TaskRecordRepository taskRecords;
 
     @Autowired
     private ElasticsearchAsyncClient elasticsearch;
@@ -110,22 +115,45 @@ public class JobRunLivenessTests extends KinoticTestBase {
     }
 
     @Test
-    public void taskRecordsOfAnEndedRunAreFoundAsTheyEnded() throws Exception {
+    public void taskRecordsOfAnEndedRunAreFoundAsTheyEnded() throws Throwable {
         JobRun run = executing();
-        TaskRecord task = new TaskRecord().setId(run.getId() + ":0")
-                                          .setJobRunId(run.getId())
-                                          .setTaskPath("0")
-                                          .setStatus(ExecutionStatus.RUNNING);
-        await(jobRuns.saveTask(task));
-        Time interval = taskRefreshInterval();
-        // without the index's own refresh, a search finds only what the outcome made visible
-        setTaskRefreshInterval(Time.of(t -> t.time("-1")));
-        try {
-            await(jobRuns.saveTask(task.setStatus(ExecutionStatus.COMPLETED)));
+        withoutTaskRefresh(() -> {
+            await(jobRuns.saveTask(completedTaskOf(run)));
             assertTrue(await(jobRuns.recordOutcome(run.getId(), ExecutionStatus.COMPLETED, null, new Date(), "test")));
 
+            // the search a watcher of the run makes once it reads as ended
             assertEquals(List.of(ExecutionStatus.COMPLETED),
-                         await(jobRuns.findTasks(run.getId())).stream().map(TaskRecord::getStatus).toList());
+                         statusesOf(await(taskRecords.findAllForJobRun(run.getId(), Pageable.ofSize(10))).getContent()));
+        });
+    }
+
+    @Test
+    public void everyTaskRecordSavedIsFoundByAResume() throws Throwable {
+        JobRun run = executing();
+        withoutTaskRefresh(() -> {
+            await(jobRuns.saveTask(completedTaskOf(run)));
+
+            assertEquals(List.of(ExecutionStatus.COMPLETED), statusesOf(await(jobRuns.findTasks(run.getId()))));
+        });
+    }
+
+    private static TaskRecord completedTaskOf(JobRun run) {
+        return new TaskRecord().setId(run.getId() + ":0")
+                               .setJobRunId(run.getId())
+                               .setTaskPath("0")
+                               .setStatus(ExecutionStatus.COMPLETED);
+    }
+
+    private static List<ExecutionStatus> statusesOf(List<TaskRecord> records) {
+        return records.stream().map(TaskRecord::getStatus).toList();
+    }
+
+    // without the index's own refresh, a search finds only what was explicitly made visible to it
+    private void withoutTaskRefresh(Executable body) throws Throwable {
+        Time interval = taskRefreshInterval();
+        setTaskRefreshInterval(Time.of(t -> t.time("-1")));
+        try {
+            body.execute();
         } finally {
             setTaskRefreshInterval(interval);
         }

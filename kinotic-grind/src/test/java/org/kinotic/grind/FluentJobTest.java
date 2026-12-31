@@ -218,8 +218,12 @@ public class FluentJobTest extends AbstractGrindTest {
         JobDefinition job = JobDefinition.create("inputs").input(new Widget("first"));
         class Widget {
         }
+        // stored under the same name as a Widget, which a bean name starts in lower case
+        class widget {
+        }
 
         assertThrows(IllegalArgumentException.class, () -> job.input(new Widget()));
+        assertThrows(IllegalArgumentException.class, () -> job.input(new widget()));
     }
 
     @Test

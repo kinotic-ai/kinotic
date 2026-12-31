@@ -158,6 +158,15 @@ public class TimeoutTest extends AbstractGrindTest {
     }
 
     @Test
+    public void aLimitTooLongToCountInNanosecondsIsNone() throws Exception {
+        JobDefinition job = JobDefinition.create("Unlimited").name("unlimited").version("1")
+                                         .timeout(Duration.ofSeconds(Long.MAX_VALUE))
+                                         .task(Tasks.fromCallable("work", () -> vertx.timer(20, TimeUnit.MILLISECONDS)));
+
+        assertNull(await(jobService.run(job, JobOwner.system())).error());
+    }
+
+    @Test
     public void aCancelledRunWithALimitIsCancelled() throws Exception {
         JobDefinition job = JobDefinition.create("Cancelled").name("cancelled").version("1")
                                          .timeout(Duration.ofMinutes(1))

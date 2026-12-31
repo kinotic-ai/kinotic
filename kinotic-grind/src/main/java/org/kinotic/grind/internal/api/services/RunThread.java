@@ -107,7 +107,8 @@ public class RunThread {
      * @throws InterruptedException when the waiting thread is interrupted
      */
     public boolean join(Duration timeout) throws InterruptedException {
-        return done.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        // converted by the unit, which caps a time too long to count in nanoseconds where toNanos throws
+        return done.await(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
     }
 
 }
