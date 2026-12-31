@@ -8,7 +8,7 @@ import lombok.experimental.Accessors;
 import java.util.Date;
 
 /**
- * How many organizations the first rollup of one day recorded, and how many of them were active.
+ * How many organizations there were on one day, and how many of them built that day.
  */
 @Getter
 @Setter
@@ -19,10 +19,10 @@ public class OrganizationActivityTrendPoint {
     /** The start of the day, in UTC. */
     private Date day;
 
-    /** The number of organizations recorded that day. */
+    /** The number of organizations created by the end of that day. */
     private long organizationCount;
 
-    /** The number of those organizations that were active in the 7 days before that day's rollup. */
+    /** The number of those organizations for which Kin or a connected LLM assistant built that day. */
     private long activeCount;
 
 }

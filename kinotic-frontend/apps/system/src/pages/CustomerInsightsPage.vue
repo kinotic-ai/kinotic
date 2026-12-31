@@ -150,7 +150,7 @@
 
       <template #item.active="{ item }">
         <TableChip :icon="Activity"
-                   v-tooltip.top="`In the last 7 days: ${item.memberCallsLast7Days} calls by its ${item.memberCount} members, ${item.applicationUserCallsLast7Days} by its ${item.applicationUserCount} app users, ${item.llmCallsLast7Days} LLM tool calls`">
+                   v-tooltip.top="`Active means it built in the last 7 days: ${item.builderTurnsLast7Days} Kin build turns and ${item.llmCallsLast7Days} tool calls by its own LLM`">
           <span :class="['h-2 w-2 rounded-full', item.active ? 'bg-green-500' : 'bg-surface-400']" aria-hidden="true" />
           {{ item.active ? 'Active' : 'Idle' }}
         </TableChip>
@@ -315,7 +315,7 @@ const funnel = computed<FunnelStep[]>(() => {
     { type: ActivityFunnelStepType.WITH_PROJECT, label: 'Project with code', icon: FolderGit2, tint: TINTS.sky, count: value?.withProjectCount ?? null, detail: share(value?.withProjectCount) },
     { type: ActivityFunnelStepType.BUILT_WITH_KIN, label: 'Built with Kin', icon: Hammer, tint: TINTS.orange, count: value?.builtWithKinCount ?? null, detail: share(value?.builtWithKinCount) },
     { type: ActivityFunnelStepType.LLM_CONNECTED, label: 'Connected own LLM', icon: BrainCircuit, tint: TINTS.purple, count: value?.llmConnectedCount ?? null, detail: share(value?.llmConnectedCount) },
-    { type: ActivityFunnelStepType.ACTIVE_LAST_7_DAYS, label: 'Active in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
+    { type: ActivityFunnelStepType.ACTIVE_LAST_7_DAYS, label: 'Built in 7 days', icon: Activity, tint: TINTS.green, count: value?.activeLast7DaysCount ?? null, detail: share(value?.activeLast7DaysCount) }
   ]
 })
 

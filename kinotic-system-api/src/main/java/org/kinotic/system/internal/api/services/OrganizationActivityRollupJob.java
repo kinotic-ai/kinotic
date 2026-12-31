@@ -188,7 +188,7 @@ public class OrganizationActivityRollupJob {
                                  .setBuilderTokensLast7Days(builtInWeek.result().tokens())
                                  .setBuilderTokensLast30Days(builtInMonth.result().tokens())
                                  .setBuildSpendThisWeekMicroDollars(buildSpend.result())
-                                 .setActive(!week.equals(OrganizationCalls.NONE))
+                                 .setActive(builtInWeek.result().turns() > 0 || week.llm() > 0)
                                  .setLlmConnectionCount(identitySummary.mcpClientCount())
                                  .setLlmFirstConnected(identitySummary.firstMcpClientAuthorized())
                                  .setLastSignedIn(identitySummary.lastSignedIn())

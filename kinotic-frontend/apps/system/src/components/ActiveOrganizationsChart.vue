@@ -1,8 +1,8 @@
 <template>
   <DashboardSection :icon="Activity" :tint="TINTS.green" :title="`Active organizations, last ${days} days`"
-                    description="Per day of the rollup: the organizations active in the 7 days before it, and the rest.">
+                    description="Per UTC day: the organizations that built that day, with Kin or with their own LLM, and the rest.">
     <div v-if="points.length === 0" class="flex h-44 items-center justify-center text-sm text-muted-color">
-      No rollups recorded in the last {{ days }} days
+      No builds recorded in the last {{ days }} days
     </div>
     <!-- vue-echarts sizes from inline style, so the fixed height lives on a wrapper -->
     <div v-else class="h-48 w-full px-3 pt-3">
@@ -21,8 +21,7 @@ import type { OrganizationActivityTrendPoint } from '@kinotic-ai/system-api'
 import { DashboardSection, DatetimeUtil, TINTS, accentColor, chartGridColor, chartLegend, chartTextColor, chartTooltip, isDark } from '@kinotic-ai/frontend-common'
 
 /**
- * How many organizations the first rollup of each of the last {@code days} days found active, stacked on the ones
- * it found idle.
+ * How many organizations built on each of the last {@code days} days, stacked on the ones that did not.
  */
 const props = defineProps<{
   points: OrganizationActivityTrendPoint[]

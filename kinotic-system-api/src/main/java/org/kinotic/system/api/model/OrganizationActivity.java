@@ -127,8 +127,8 @@ public class OrganizationActivity implements Identifiable<String> {
     private Date lastSignedIn;
 
     /**
-     * Whether, in the 7 days before the rollup, a member, an application user or a connected LLM assistant made a
-     * call.
+     * Whether the organization was building in the 7 days before the rollup: Kin took a turn building one of its
+     * applications, or a connected LLM assistant called a tool.
      */
     private boolean active;
 

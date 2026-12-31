@@ -1,19 +1,26 @@
 package org.kinotic.system.internal.api.services;
 
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Order;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
+import org.kinotic.core.api.security.ParticipantConstants;
+import org.kinotic.domain.api.ee.services.use.UseReviewService;
 import org.kinotic.domain.api.model.DeviceType;
 import org.kinotic.domain.api.model.FeatureFlag;
 import org.kinotic.domain.api.model.MetaAdClick;
 import org.kinotic.domain.api.model.UtmTags;
+import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.participant.ParticipantScope;
 import org.kinotic.domain.api.services.FeatureFlagService;
 import org.kinotic.domain.api.utils.CursorPaging;
+import org.kinotic.management.api.model.telemetry.TelemetryTenant;
+import org.kinotic.management.api.services.telemetry.MimirClient;
 import org.kinotic.system.api.model.ActivityFunnel;
 import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.CampaignFunnel;
@@ -29,8 +36,11 @@ import org.kinotic.system.internal.api.repositories.OrganizationActivityReposito
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -38,10 +48,11 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
@@ -49,11 +60,19 @@ import java.util.stream.Collectors;
 public class DefaultOrganizationActivityService implements OrganizationActivityService {
 
     private static final int SUMMARY_PAGE_SIZE = 500;
+    private static final long DAY_SECONDS = Duration.ofDays(1).toSeconds();
+    // the organizations whose connected LLM assistants called a tool, from the span metrics Tempo derives from the
+    // servers' invocation spans; %d is the window in seconds
+    private static final String LLM_BUILDERS_QUERY = "sum by (kinotic_organization_id) (increase(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", "
+            + "kinotic_organization_id!=\"\", kinotic_participant_type=\"" + ParticipantConstants.PARTICIPANT_TYPE_DELEGATE
+            + "\", kinotic_delegate_type=\"" + DelegateType.MCP_CLIENT.name() + "\"}[%ds])) > 0";
 
     private final FeatureFlagService featureFlagService;
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
     private final MetaAdRepository metaAdRepository;
+    private final UseReviewService reviewService;
+    private final MimirClient mimirClient;
 
     @Override
     public Future<Page<OrganizationActivity>> findAll(Date signedUpSince, ActivityFunnelStepType reached, Pageable pageable) {
@@ -94,9 +113,60 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
     @Override
     public Future<List<OrganizationActivityTrendPoint>> findActiveTrend(Date since) {
         Validate.notNull(since, "since cannot be null");
-        return CursorPaging.readAll(pageable -> snapshotRepository.findSince(null, since, pageable),
-                                    SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")))
-                           .map(snapshots -> trendOf(oneOfEachDay(snapshots)));
+        Instant now = Instant.now();
+        LocalDate today = now.atOffset(ZoneOffset.UTC).toLocalDate();
+        LocalDate sinceDay = since.toInstant().atOffset(ZoneOffset.UTC).toLocalDate();
+        // a day the time falls within is only partly at or after it
+        LocalDate first = startOf(sinceDay).isBefore(since.toInstant()) ? sinceDay.plusDays(1) : sinceDay;
+        Future<List<OrganizationActivity>> activities = CursorPaging.readAll(pageable -> activityRepository.search(null, null, null, pageable),
+                                                                               SUMMARY_PAGE_SIZE, Sort.by(Order.asc("id")));
+        Future<Map<LocalDate, Set<String>>> builtWithKin = reviewService.findOrganizationsByBuildDay(Date.from(startOf(first)));
+        Future<Map<LocalDate, Set<String>>> builtWithLlm = findLlmBuildersByDay(first, today, now);
+        return Future.all(activities, builtWithKin, builtWithLlm)
+                     .map(v -> {
+                         Map<LocalDate, Set<String>> buildersByDay = builtWithKin.result();
+                         builtWithLlm.result().forEach((day, builders) -> buildersByDay.computeIfAbsent(day, d -> new HashSet<>())
+                                                                                       .addAll(builders));
+                         return trendOf(activities.result(), buildersByDay, today);
+                     });
+    }
+
+    // the organizations whose connected LLM assistants called a tool on each UTC day from the first through today
+    private Future<Map<LocalDate, Set<String>>> findLlmBuildersByDay(LocalDate first, LocalDate today, Instant now) {
+        Map<LocalDate, Set<String>> ret = new HashMap<>();
+        // a sample covers the window before it, so each past day is read at the midnight that ends it
+        Future<Void> pastDays = first.isBefore(today)
+                ? collectLlmBuilders(startOf(first.plusDays(1)), startOf(today), DAY_SECONDS, ret)
+                : Future.succeededFuture();
+        long secondsToday = Duration.between(startOf(today), now).toSeconds();
+        // PromQL refuses an empty window
+        Future<Void> soFarToday = !first.isAfter(today) && secondsToday > 0
+                ? collectLlmBuilders(now, now, secondsToday, ret)
+                : Future.succeededFuture();
+        return Future.all(pastDays, soFarToday).map(v -> ret);
+    }
+
+    // evaluates the window before each midnight from start through end, or before the one instant both are
+    private Future<Void> collectLlmBuilders(Instant start, Instant end, long windowSeconds, Map<LocalDate, Set<String>> buildersByDay) {
+        return mimirClient.queryRange(TelemetryTenant.SYSTEM, LLM_BUILDERS_QUERY.formatted(windowSeconds),
+                                      start.toEpochMilli(), end.toEpochMilli(), DAY_SECONDS)
+                          .map(body -> {
+                              for (Object entry : body.toJsonObject().getJsonObject("data").getJsonArray("result")) {
+                                  JsonObject series = (JsonObject) entry;
+                                  String organizationId = series.getJsonObject("metric").getString("kinotic_organization_id");
+                                  for (Object sample : series.getJsonArray("values")) {
+                                      // a midnight ends the day before it, so the day is that of the second before the sample
+                                      long lastSecond = ((JsonArray) sample).getLong(0) - 1;
+                                      LocalDate day = Instant.ofEpochSecond(lastSecond).atOffset(ZoneOffset.UTC).toLocalDate();
+                                      buildersByDay.computeIfAbsent(day, d -> new HashSet<>()).add(organizationId);
+                                  }
+                              }
+                              return null;
+                          });
+    }
+
+    private static Instant startOf(LocalDate day) {
+        return day.atStartOfDay(ZoneOffset.UTC).toInstant();
     }
 
     // the stream refuses a repeated id only within its write index, so a rerun after a rollover can append a
@@ -109,17 +179,30 @@ public class DefaultOrganizationActivityService implements OrganizationActivityS
         return byId.values();
     }
 
-    private static List<OrganizationActivityTrendPoint> trendOf(Collection<OrganizationActivitySnapshot> snapshots) {
-        Map<Date, OrganizationActivityTrendPoint> byDay = new TreeMap<>();
-        for (OrganizationActivitySnapshot snapshot : snapshots) {
-            OrganizationActivityTrendPoint point = byDay.computeIfAbsent(snapshot.getDay(),
-                                                                         day -> new OrganizationActivityTrendPoint().setDay(day));
-            point.setOrganizationCount(point.getOrganizationCount() + 1);
-            if (snapshot.isActive()) {
-                point.setActiveCount(point.getActiveCount() + 1);
+    // starts at the first day with a build: builds were not recorded on the days before Kinotic kept them, which
+    // would read as days nobody built
+    private static List<OrganizationActivityTrendPoint> trendOf(List<OrganizationActivity> activities,
+                                                                Map<LocalDate, Set<String>> buildersByDay,
+                                                                LocalDate today) {
+        List<OrganizationActivityTrendPoint> ret = new ArrayList<>();
+        LocalDate first = buildersByDay.keySet().stream().min(Comparator.naturalOrder()).orElse(null);
+        if (first != null) {
+            for (LocalDate day = first; !day.isAfter(today); day = day.plusDays(1)) {
+                Date dayEnd = Date.from(startOf(day.plusDays(1)));
+                Set<String> builders = buildersByDay.getOrDefault(day, Set.of());
+                OrganizationActivityTrendPoint point = new OrganizationActivityTrendPoint().setDay(Date.from(startOf(day)));
+                for (OrganizationActivity activity : activities) {
+                    if (activity.getCreated() == null || activity.getCreated().before(dayEnd)) {
+                        point.setOrganizationCount(point.getOrganizationCount() + 1);
+                        if (builders.contains(activity.getId())) {
+                            point.setActiveCount(point.getActiveCount() + 1);
+                        }
+                    }
+                }
+                ret.add(point);
             }
         }
-        return new ArrayList<>(byDay.values());
+        return ret;
     }
 
     private static List<DailySignUpCount> signUpsByDay(List<OrganizationActivity> activities, Date signedUpSince, ZoneId zone) {

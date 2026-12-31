@@ -135,7 +135,7 @@ const milestones = computed(() => {
 const usage = computed(() => {
   const activity = props.activity
   return activity ? [
-    { label: 'Status', icon: Activity, value: activity.active ? 'Active in the last 7 days' : 'Idle for 7 days' },
+    { label: 'Status', icon: Activity, value: activity.active ? 'Active, built in the last 7 days' : 'Idle, no builds for 7 days' },
     { label: 'Member calls', icon: Users,
       value: `${activity.memberCallsLast7Days} / ${activity.memberCallsLast30Days} by ${activity.memberCount} members` },
     { label: 'App user calls', icon: UserCheck,
