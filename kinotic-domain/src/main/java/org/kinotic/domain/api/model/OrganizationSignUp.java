@@ -41,4 +41,10 @@ public class OrganizationSignUp implements Identifiable<String> {
 
     /** Meta's click and ad ids of the link that first brought the founder to the website, or {@code null} when it had none. */
     private MetaAdClick metaAdClick;
+
+    /**
+     * The id the organization's delete keeps this sign-up under once it has moved it, set on the organization's own
+     * record while the delete moves it, or {@code null}.
+     */
+    private String anonymizedAs;
 }

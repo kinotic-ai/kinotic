@@ -1,4 +1,4 @@
-package org.kinotic.system.api.model;
+package org.kinotic.domain.api.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;

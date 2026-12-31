@@ -8,6 +8,7 @@ import org.kinotic.domain.api.model.Application;
 import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.identity.ApplicationParticipantIdentity;
+import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.PendingInviteSummary;
 import org.kinotic.management.api.model.deployment.UiDeployment;
@@ -15,7 +16,7 @@ import org.kinotic.management.api.model.deployment.UiDeployment;
 import java.util.List;
 
 /**
- * Cross-organization reads for system users. Published in the system zone, which only
+ * Cross-organization reads for system users, and the delete of an organization. Published in the system zone, which only
  * SYSTEM participants may address, so every method takes the target organization explicitly
  * instead of resolving it from the caller's scope.
  */
@@ -148,4 +149,23 @@ public interface SystemOrganizationService {
     Future<Page<PendingInviteSummary>> findPendingInvites(String organizationId,
                                                                      String applicationId,
                                                                      Pageable pageable);
+
+    /**
+     * Starts the job that deletes the given organization with everything kept for it, and answers once its run is
+     * recorded, while it executes. The run deletes the invitations into the organization and its applications; its
+     * members and the users, machines and delegates of its applications; its applications, each as
+     * {@link org.kinotic.management.api.services.ApplicationService} deletes an application, as steps of the same
+     * run; its sign-in providers, feature flags, GitHub link and alerts; what the User Specific Experience kept for
+     * its members; the organization the system's Gitea keeps for its repositories, with every repository it holds;
+     * its earlier job runs that have ended; and the organization itself. The system's customer insights keep what
+     * they recorded of the organization under an id that names nothing, without what identifies a person. The run is
+     * owned by the system and outlives the organization as the system's record of the delete. A run that fails
+     * leaves whatever it had not yet deleted; deleting the organization again continues. The bound participant must
+     * be a system user; every task acts with the authority of a participant of the organization that carries the
+     * system user's id.
+     *
+     * @param organizationId the organization to delete
+     * @return the run, null when no organization has the id; fails while a run is deleting the organization
+     */
+    Future<JobRun> startOrganizationDelete(String organizationId);
 }

@@ -18,9 +18,9 @@ import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.model.MetaAd;
-import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.domain.api.model.OrganizationActivity;
 import org.kinotic.system.internal.api.repositories.MetaAdRepository;
-import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
+import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 

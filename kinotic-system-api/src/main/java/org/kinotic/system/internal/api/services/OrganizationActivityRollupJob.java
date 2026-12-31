@@ -30,16 +30,18 @@ import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.Tasks;
+import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
+import org.kinotic.management.api.services.OrganizationDeletionJobDefinitionFactory;
 import org.kinotic.management.api.services.telemetry.MimirClient;
-import org.kinotic.system.api.model.OrganizationActivity;
-import org.kinotic.system.api.model.OrganizationActivitySnapshot;
-import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
-import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
+import org.kinotic.domain.api.model.OrganizationActivity;
+import org.kinotic.domain.api.model.OrganizationActivitySnapshot;
+import org.kinotic.domain.api.repositories.OrganizationActivityRepository;
+import org.kinotic.domain.api.repositories.OrganizationActivitySnapshotRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 
@@ -51,6 +53,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -82,6 +85,7 @@ public class OrganizationActivityRollupJob {
     private final MimirClient mimirClient;
     private final OrganizationActivityRepository activityRepository;
     private final OrganizationActivitySnapshotRepository snapshotRepository;
+    private final JobRunRepository jobRunRepository;
     private final UseReviewService reviewService;
     private final UseBuildBudgetService buildBudgetService;
 
@@ -220,9 +224,35 @@ public class OrganizationActivityRollupJob {
                              activity.setFounderEmail(user.getEmail())
                                      .setFounderName(user.getDisplayName());
                          }
-                         return activityRepository.save(activity)
-                                                  .compose(saved -> snapshotRepository.record(snapshotOf(saved)).map(saved));
+                         // read just before the save, since a delete started while this rollup read moves the
+                         // organization's insights to an id that names nothing
+                         return isBeingDeleted(organizationId)
+                                 .compose(deleting -> deleting
+                                         ? Future.<OrganizationActivity>succeededFuture()
+                                         : activityRepository.save(activity)
+                                                             .compose(saved -> snapshotRepository.record(snapshotOf(saved)).map(saved))
+                                                             .compose(saved -> removeIfDeleted(organizationId, saved)));
                      });
+    }
+
+    // The delete's last step removes what is kept under the id of the organization it deleted, so a save that lands
+    // after that step is removed here: its organization is gone by then. A save that lands before it is the step's.
+    private Future<OrganizationActivity> removeIfDeleted(String organizationId, OrganizationActivity saved) {
+        return organizationService.findById(organizationId)
+                                  .compose(organization -> organization == null
+                                          ? activityRepository.deleteByIdSync(organizationId)
+                                                              .compose(v -> snapshotRepository.deleteAllForOrganization(organizationId))
+                                                              .<OrganizationActivity>map((OrganizationActivity) null)
+                                          : Future.succeededFuture(saved));
+    }
+
+    // no organization is given an id another has had, so an organization with a delete run, whatever its state,
+    // is being deleted or is gone
+    private Future<Boolean> isBeingDeleted(String organizationId) {
+        return jobRunRepository.findLatestRun(OrganizationDeletionJobDefinitionFactory.organizationJobName(organizationId), null)
+                               .compose(run -> run != null
+                                       ? Future.succeededFuture(true)
+                                       : organizationService.findById(organizationId).map(Objects::isNull));
     }
 
     private static OrganizationActivitySnapshot snapshotOf(OrganizationActivity activity) {

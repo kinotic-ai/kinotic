@@ -1,5 +1,5 @@
 <template>
-  <FormDrawer :visible="activity !== null" :title="activity?.organizationName ?? ''"
+  <FormDrawer :visible="activity !== null" :title="activity ? organizationLabel(activity) : ''"
               :description="activity ? place : undefined" @close="emit('close')">
     <div v-if="activity" class="flex flex-col gap-5">
       <section>
@@ -30,7 +30,8 @@
       </section>
     </div>
 
-    <template #footer>
+    <!-- a deleted organization has neither conversations nor a page to open -->
+    <template v-if="!activity?.deleted" #footer>
       <Button label="Builder conversations" severity="secondary" outlined @click="activity && emit('reviews', activity.id)" />
       <Button label="Open organization" severity="secondary" outlined @click="activity && emit('open', activity.id)" />
     </template>
@@ -50,7 +51,7 @@ import { DeviceType, type OrganizationActivity, type OrganizationActivitySnapsho
 import { DatetimeUtil, FactList, FormDrawer, accentColor, chartGridColor, chartLegend, chartTextColor, chartTooltip,
          errorMessage, isDark } from '@kinotic-ai/frontend-common'
 
-import { formatDollars, formatTokens } from '@/util/formats'
+import { formatDollars, formatTokens, organizationLabel } from '@/util/formats'
 import { milestonesOf, milestonesReached } from '@/util/organizationMilestones'
 
 const HISTORY_DAYS = 30
@@ -103,9 +104,10 @@ function milestone(date: string | null): string | null {
 
 const founder = computed(() => {
   const activity = props.activity
+  const unrecorded = activity?.deleted ? 'Removed when the organization was deleted' : 'Not recorded'
   return activity ? [
-    { label: 'Name', icon: UserRound, value: activity.founderName ?? 'Not recorded' },
-    { label: 'Email', icon: Mail, value: activity.founderEmail ?? 'Not recorded' },
+    { label: 'Name', icon: UserRound, value: activity.founderName ?? unrecorded },
+    { label: 'Email', icon: Mail, value: activity.founderEmail ?? unrecorded },
     { label: 'Ad', icon: Megaphone, value: adOf(activity) },
     { label: 'Meta campaign / ad', icon: Megaphone,
       value: [activity.metaAdClick?.campaignId, activity.metaAdClick?.adId].filter(id => id).join(' / ') || 'Not recorded' }

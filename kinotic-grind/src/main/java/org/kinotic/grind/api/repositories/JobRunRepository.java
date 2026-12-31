@@ -13,7 +13,7 @@ import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.internal.api.repositories.AbstractWatchedRepository;
-import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.domain.internal.api.repositories.WatchedChange;
 import org.kinotic.domain.internal.api.repositories.WatchedIndex;
 import org.kinotic.domain.internal.api.repositories.WatchedStateRepository;

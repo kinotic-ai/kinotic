@@ -11,7 +11,7 @@ import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
-import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
+import org.kinotic.domain.api.repositories.WatchEventRepository;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;

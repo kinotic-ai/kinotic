@@ -161,6 +161,15 @@ public class GiteaProjectRepoService implements ProjectRepoTokenIssuer, ProjectR
                 : Future.succeededFuture();
     }
 
+    /**
+     * Deletes the organization on Gitea that owns the repositories of organization {@code organizationId}'s
+     * projects, with every repository it still holds. Succeeds when it is already gone.
+     */
+    public Future<Void> deleteOrganization(String organizationId) {
+        // GiteaProjectRepoProvisioner names the Gitea organization by the organization's id
+        return giteaClient.deleteOrganization(organizationId);
+    }
+
     private ProjectRepoToken issue(Project project, GiteaRepoAccess access, String gitBaseUrl) {
         Instant expiresAt = Instant.now().plus(TOKEN_LIFETIME);
         byte[] claims = String.join(CLAIM_SEPARATOR, access.name(), Long.toString(expiresAt.getEpochSecond()), project.getRepoFullName())

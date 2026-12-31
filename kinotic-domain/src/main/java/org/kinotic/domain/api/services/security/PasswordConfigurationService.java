@@ -56,4 +56,11 @@ public interface PasswordConfigurationService {
      * bound participant must be one of the organization.
      */
     Future<Void> deleteAllForApplication(String organizationId, String applicationId);
+
+    /**
+     * Deletes every configuration of organization {@code organizationId}: that of its own login and those of its
+     * applications' and their tenants' logins, so none of them takes a password. The bound participant must be one
+     * of the organization.
+     */
+    Future<Void> deleteAllForOrganization(String organizationId);
 }

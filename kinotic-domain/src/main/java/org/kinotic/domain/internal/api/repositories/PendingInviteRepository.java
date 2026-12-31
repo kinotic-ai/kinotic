@@ -53,6 +53,16 @@ public class PendingInviteRepository extends AbstractTokenVerificationRepository
     }
 
     /**
+     * Deletes every invitation into organization {@code organizationId} and into each of its applications, live or
+     * expired, visible to search when the future completes. Fails when one was left, such as one being accepted
+     * while the request ran; the others are deleted all the same.
+     */
+    public Future<Void> deleteAllForOrganization(String organizationId) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
+        return crudServiceTemplate.deleteByQuerySync(indexName, b -> b.query(termFilter("organizationId", organizationId)));
+    }
+
+    /**
      * Structural scope filter: {@code organizationId} is always set on an invite;
      * {@code applicationId} null means an org-member invite, set means an app-member invite.
      */

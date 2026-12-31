@@ -4,7 +4,7 @@
  */
 export interface MetaAdClick {
 
-    /** Meta's id of the click, from the link's `fbclid`. */
+    /** Meta's id of the click, from the link's `fbclid`, or null once its organization is deleted. */
     clickId: string | null
 
     /** The campaign's id, from the link's `fb_campaign_id`. */

@@ -1,7 +1,9 @@
 package org.kinotic.management.internal.api.services;
 
 import com.github.slugify.Slugify;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import io.vertx.core.json.DecodeException;
 import io.vertx.core.json.JsonObject;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +17,8 @@ import org.kinotic.domain.api.model.WatchEvent;
 import org.kinotic.domain.api.model.WatchEventType;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.grind.api.model.JobOwner;
+import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.PackageVersion;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepoHostType;
@@ -34,6 +38,7 @@ import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
 import org.kinotic.management.internal.api.services.github.DefaultGitHubProjectRepoService;
 import org.kinotic.management.internal.api.services.template.ProjectTemplateRenderer;
+import org.kinotic.management.api.services.OrganizationDeletionJobDefinitionFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -77,7 +82,9 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
     private final DefaultGitHubProjectRepoService gitHubProjectRepoService;
     private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
     private final ApplicationRepository applicationRepository;
-    private final DeleteJobRunner deleteJobRunner;
+    private final OrganizationDeletionJobDefinitionFactory jobDefinitionFactory;
+    private final JobService jobService;
+    private final Vertx vertx;
     private final ProjectTemplateRenderer projectTemplateRenderer;
     private final NpmRegistryClient npmRegistryClient;
 
@@ -91,7 +98,9 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
                                  DefaultGitHubProjectRepoService gitHubProjectRepoService,
                                  Optional<GiteaProjectRepoService> giteaProjectRepoService,
                                  ApplicationRepository applicationRepository,
-                                 DeleteJobRunner deleteJobRunner,
+                                 OrganizationDeletionJobDefinitionFactory jobDefinitionFactory,
+                                 JobService jobService,
+                                 Vertx vertx,
                                  ProjectTemplateRenderer projectTemplateRenderer,
                                  NpmRegistryClient npmRegistryClient) {
         super(repository, securityContext);
@@ -105,7 +114,9 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         this.gitHubProjectRepoService = gitHubProjectRepoService;
         this.giteaProjectRepoService = giteaProjectRepoService;
         this.applicationRepository = applicationRepository;
-        this.deleteJobRunner = deleteJobRunner;
+        this.jobDefinitionFactory = jobDefinitionFactory;
+        this.jobService = jobService;
+        this.vertx = vertx;
         this.projectTemplateRenderer = projectTemplateRenderer;
         this.npmRegistryClient = npmRegistryClient;
     }
@@ -301,7 +312,17 @@ public class DefaultProjectService extends AbstractApplicationScopedService<Proj
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
         return findById(projectId).compose(project -> project == null
                 ? Future.succeededFuture()
-                : deleteJobRunner.deleteProject(project, participant));
+                : runDeletion(project, participant));
+    }
+
+    private Future<Void> runDeletion(Project project, OrganizationParticipant participant) {
+        Context context = vertx.getOrCreateContext();
+        // the run completes on its own thread
+        return Future.fromCompletionStage(jobService.run(jobDefinitionFactory.createProjectJobDefinition(project, participant),
+                                                         JobOwner.ofApplication(project.getOrganizationId(), project.getApplicationId(), project.getId()))
+                                                    .completion()
+                                                    .toCompletionStage(),
+                                          context);
     }
 
     @Override

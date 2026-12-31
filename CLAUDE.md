@@ -27,6 +27,15 @@ CLAUDE_CLOUD_COMPILE=true ./gradlew :kinotic-core:compileJava \
 
 This flag has no effect on normal builds — omitting it uses the default Java 25 toolchain with full publishing support.
 
+## Agree before changing
+
+While the user is discussing a change, make none until the user agrees to it. A question, a concern
+or a remark about a design ("why did we create X", "what is Y", "this name has the same problem")
+is discussion, never a go-ahead: answer it, say what you would change, and ask. Agreement with one
+part of a proposal is not agreement with the rest, and a go-ahead covers only the change it
+answered. Reading code and running read-only commands to answer is fine; an edit, a commit, a push,
+a pull request or a comment on GitHub waits for the user's yes.
+
 ## Branch and pull request workflow
 
 A merged pull request is finished — never stack new commits onto its history, and never reuse
@@ -36,9 +45,6 @@ commit on it, restart the branch from the latest `develop` (keeping the same bra
 a force-with-lease push if it still exists on the remote) and open a **new** pull request for
 that work. If the branch carries unmerged commits, rebase them onto the new base instead of
 discarding them.
-
-A pull request description never mentions Claude or any AI tool: no "Generated with Claude Code"
-line, no `Co-Authored-By` trailer, no session link, and no other attribution to an assistant.
 
 ## Enterprise Features live in `ee` packages
 
@@ -188,7 +194,7 @@ keeps for an application's users goes with the application just as its users and
 is never left behind because its feature is switched off or unlicensed, or because it is hard to reach
 from the delete.
 
-The two jobs `DeleteJobRunner` runs (`application-delete`, `project-delete`) are where it happens. A
+The jobs `OrganizationDeletionJobDefinitionFactory` creates (`organization-delete-<organizationId>`, `application-delete`, `project-delete`) are where it happens. A
 change that stores something new for an application or a project (an index, a record, a blob, a secret)
 adds its deletion in the same change: a task of the matching job, or a step of the worker that job hands
 off to (`ProjectDeployOrchestrator` removes a project's deployment). It also adds that data to
@@ -197,8 +203,12 @@ where `kinotic-management-api` can load it, in `kinotic-domain`'s `api/repositor
 `api/ee/repositories` when the data is an Enterprise Feature's, never in the `internal` tree of a module
 the job's server does not run.
 
-Two things outlive a delete: the run of the delete job itself, which is the organization's record of
-it, and a project's GitHub repository, which is the organization's own. A repository the system's Gitea
+Three things outlive a delete: the run of the delete job itself, which is the organization's record of
+an application or project delete and the system's record of an organization delete; a project's GitHub repository, which is the organization's own; and the
+system's customer insights about a deleted organization (`OrganizationActivity`, `OrganizationSignUp`,
+`OrganizationActivitySnapshot`), which the organization delete keeps for Kinotic's own use under an id
+that names nothing, after removing every field that identifies a person. Data kept for Kinotic holds no
+personal data once its organization is deleted. A repository the system's Gitea
 hosts for a project is deleted with it.
 
 ## Keep docs in sync with code

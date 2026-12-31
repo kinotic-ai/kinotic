@@ -1,3 +1,5 @@
+import type { OrganizationActivity } from '@kinotic-ai/system-api'
+
 /** A count of tokens, in thousands or millions once it is that large. */
 export function formatTokens(tokens: number): string {
     let ret: string
@@ -34,4 +36,9 @@ export function formatSpan(ms: number): string {
 
 export function plural(count: number, noun: string): string {
     return `${count} ${noun}${count === 1 ? '' : 's'}`
+}
+
+/** The organization's name, or that it was deleted once the delete removed its name. */
+export function organizationLabel(activity: OrganizationActivity): string {
+    return activity.organizationName ?? (activity.deleted ? 'Deleted organization' : activity.id)
 }

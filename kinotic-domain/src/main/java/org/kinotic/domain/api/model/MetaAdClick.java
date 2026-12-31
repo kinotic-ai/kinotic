@@ -15,7 +15,7 @@ import lombok.experimental.Accessors;
 @NoArgsConstructor
 public class MetaAdClick {
 
-    /** Meta's id of the click, from the link's {@code fbclid}. */
+    /** Meta's id of the click, from the link's {@code fbclid}, or {@code null} once its organization is deleted. */
     private String clickId;
 
     /** The campaign's id, from the link's {@code fb_campaign_id}. */

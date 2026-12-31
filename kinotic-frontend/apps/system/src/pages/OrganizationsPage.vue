@@ -30,9 +30,11 @@
       :search="tableSearch"
       :is-show-add-new="false"
       :disable-modifications="true"
+      :is-show-delete="true"
       :enable-row-hover="true"
       empty-state-text="No organizations"
       @update:search="tableSearch = $event"
+      @delete-item="row => organizationToDelete = row as OrganizationRow"
       :selected-id="highlightedOrganization?.id"
       @row-hover="row => hoverOrganization(row as OrganizationRow)"
       @on-row-click="row => openOrganization(row as OrganizationRow)"
@@ -76,11 +78,17 @@
       </template>
       <OrgOverview v-if="selectedOrganization?.id" :key="selectedOrganization.id" :organization-id="selectedOrganization.id" />
     </SteppingDrawer>
+
+    <DeleteOrganizationDialog :organization="organizationToDelete"
+                              @started="onOrganizationDeleteStarted"
+                              @deleted="onOrganizationDeleted"
+                              @close="organizationToDelete = null" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Building2, LayoutGrid, Users } from '@lucide/vue'
 
 import { Direction, FunctionalIterablePage, Kinotic, Order, Pageable, type IterablePage, type Page } from '@kinotic-ai/core'
@@ -99,6 +107,7 @@ import {
   type DescriptiveIdentifiable
 } from '@kinotic-ai/frontend-common'
 
+import DeleteOrganizationDialog, { type OrganizationToDelete } from '@/components/DeleteOrganizationDialog.vue'
 import OrgOverview from '@/pages/OrgOverview.vue'
 import { organizationPath } from '@/util/scope'
 import { scanWorkloads } from '@/util/workloads'
@@ -165,6 +174,21 @@ async function toRow(org: Organization): Promise<OrganizationRow> {
 const shownOrganizations = computed(() => shownRows.value as OrganizationRow[])
 const { selected: selectedOrganization, visible: drawerVisible, position, open: openOrganization, step: stepOrganization,
         highlighted: highlightedOrganization, hover: hoverOrganization } = useSteppingDrawer(shownOrganizations, row => row.id)
+
+const router = useRouter()
+const crudTable = ref<InstanceType<typeof CrudTable>>()
+const organizationToDelete = ref<OrganizationRow | null>(null)
+
+// The run outlives the organization, so it opens under the system's Jobs rather than the organization's
+function onOrganizationDeleteStarted(_organization: OrganizationToDelete, jobRunId: string): void {
+  organizationToDelete.value = null
+  router.push({ name: 'job-run', params: { jobRunId } })
+}
+
+function onOrganizationDeleted(deleted: OrganizationToDelete): void {
+  organizationToDelete.value = null
+  crudTable.value?.removeRow(deleted.id)
+}
 
 onMounted(async () => {
   Kinotic.systemOrganizations.countOrganizations().then(count => { organizationCount.value = count })

@@ -1,4 +1,4 @@
-package org.kinotic.system.internal.api.repositories;
+package org.kinotic.domain.api.repositories;
 
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import io.vertx.core.Future;
@@ -6,8 +6,8 @@ import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.internal.api.repositories.AbstractRepository;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
-import org.kinotic.system.api.model.ActivityFunnelStepType;
-import org.kinotic.system.api.model.OrganizationActivity;
+import org.kinotic.domain.api.model.ActivityFunnelStepType;
+import org.kinotic.domain.api.model.OrganizationActivity;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
