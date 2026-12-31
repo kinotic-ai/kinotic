@@ -13,9 +13,9 @@ const SSO_ONLY_ORGANIZATION_ID = 'e2e-sso-only'
 const OTHER_ORGANIZATION_CONFIGURATION_ID = 'e2e-other-okta'
 
 /**
- * The organization login's REST surface on the management server: a login addressed to an organization by its
- * id, which signs in a user of that organization alone, the configurations each login offers, and the landing
- * page's find-my-organizations email and organization choices.
+ * The organization login's REST surface on the management server: the organization a person names by its id or
+ * its name, a login addressed to an organization by its id, which signs in a user of that organization alone, the
+ * configurations each login offers, and the landing page's find-my-organizations email and organization choices.
  */
 describe('Organization login routes', () => {
 
@@ -132,5 +132,21 @@ describe('Organization login routes', () => {
                                     {method: 'POST', headers: {Cookie: cookie}, redirect: 'manual'})
         expect(started.status).toBe(302)
         expect(started.headers.get('location')).toContain('github.com/login/oauth/authorize')
+    })
+
+    it('finds an organization by its id or by its name as a person types it', async () => {
+        const byId = await get(`/api/auth/org/login/${E2E_ORGANIZATION_ID}`)
+        expect(byId.status).toBe(200)
+        expect(await byId.json()).toEqual({id: E2E_ORGANIZATION_ID, name: 'test-org'})
+
+        const byName = await get(`/api/auth/org/login/${encodeURIComponent('Test Org')}`)
+        expect(byName.status).toBe(200)
+        expect((await byName.json()).id).toBe(E2E_ORGANIZATION_ID)
+
+        const second = await get(`/api/auth/org/login/${encodeURIComponent('E2E SECOND')}`)
+        expect((await second.json()).id).toBe(SECOND_ORGANIZATION_ID)
+
+        expect((await get('/api/auth/org/login/no-such-organization')).status).toBe(404)
+        expect((await get('/api/auth/org/login/%20')).status).toBe(404)
     })
 })
