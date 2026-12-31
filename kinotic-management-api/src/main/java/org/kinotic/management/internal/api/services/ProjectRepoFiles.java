@@ -1,8 +1,8 @@
 package org.kinotic.management.internal.api.services;
 
 import org.kinotic.management.internal.api.model.GitTree;
-import org.kinotic.management.internal.api.model.GitFile;
-import org.kinotic.management.internal.api.model.GitCommit;
+import org.kinotic.management.internal.api.model.GitFileChange;
+import org.kinotic.management.api.model.git.GitCommit;
 import io.vertx.core.Future;
 import java.util.List;
 import org.kinotic.management.api.model.Project;
@@ -62,6 +62,6 @@ public interface ProjectRepoFiles {
      * @throws IllegalArgumentException when a file's path resolves outside the repository's root
      * @throws IllegalStateException    when a file to write is a symbolic link
      */
-    Future<String> commitFiles(Project project, String parentSha, String message, List<GitFile> files);
+    Future<String> commitFiles(Project project, String parentSha, String message, List<GitFileChange> files);
 
 }

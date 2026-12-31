@@ -25,8 +25,8 @@ import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoFiles;
-import org.kinotic.management.internal.api.model.GitCommit;
-import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.internal.api.model.GitFileChange;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -252,12 +252,12 @@ public class UseBuilderTools {
         return project(input, turn).compose(project -> host(project).findCommits(project, limit)).map(commits -> {
             StringBuilder ret = new StringBuilder();
             for (GitCommit commit : commits) {
-                ret.append("=== ").append(commit.sha()).append(" ").append(commit.committed())
-                   .append(" by ").append(commit.author()).append(" ===\n")
-                   .append(commit.message().strip()).append("\n");
-                commit.changes().stream().limit(MAX_CHANGES_LISTED).forEach(change -> ret.append("  ").append(change).append("\n"));
+                ret.append("=== ").append(commit.getSha()).append(" ").append(commit.getAuthored().toInstant())
+                   .append(" by ").append(commit.getAuthorName()).append(" ===\n")
+                   .append(commit.getMessage().strip()).append("\n");
+                commit.getChanges().stream().limit(MAX_CHANGES_LISTED).forEach(change -> ret.append("  ").append(change).append("\n"));
                 // a host names only so many of a large commit's files, so a full list is never called the whole of it
-                if (commit.changes().size() >= MAX_CHANGES_LISTED) {
+                if (commit.getChanges().size() >= MAX_CHANGES_LISTED) {
                     ret.append("  (the commit may change more files; readProjectCommit shows its diff)\n");
                 }
             }
@@ -274,8 +274,8 @@ public class UseBuilderTools {
 
     private Future<String> writeFiles(Map<String, Object> input, UseTurn turn) {
         String message = Validate.notBlank((String) input.get("message"), "message is required");
-        List<GitFile> written = objects(input.get("files")).stream()
-                                                            .map(file -> new GitFile(Validate.notBlank(file.getString("path"), "A file has no path"),
+        List<GitFileChange> written = objects(input.get("files")).stream()
+                                                            .map(file -> new GitFileChange(Validate.notBlank(file.getString("path"), "A file has no path"),
                                                                                      file.getString("content")))
                                                             .toList();
         // each edited file's edits, in the order they were given
@@ -287,12 +287,12 @@ public class UseBuilderTools {
         // the edits are applied to the files of one commit and committed as changes to it, so the host refuses the
         // commit when someone else changed those files in between
         return project(input, turn).compose(project -> host(project).findHead(project).compose(head -> {
-            List<Future<GitFile>> edited = edits.entrySet().stream()
+            List<Future<GitFileChange>> edited = edits.entrySet().stream()
                     .map(entry -> host(project).findFile(project, head, entry.getKey())
-                                       .map(content -> new GitFile(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
+                                       .map(content -> new GitFileChange(entry.getKey(), applyEdits(entry.getKey(), content, entry.getValue()))))
                     .toList();
             return Future.all(edited).compose(read -> {
-                List<GitFile> commit = new ArrayList<>(written);
+                List<GitFileChange> commit = new ArrayList<>(written);
                 edited.forEach(file -> commit.add(file.result()));
                 return host(project).commitFiles(project, head, message, commit);
             });

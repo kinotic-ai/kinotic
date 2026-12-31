@@ -21,8 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.management.api.model.github.GitHubToken;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.management.internal.api.model.GitCommit;
-import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.internal.api.model.GitFileChange;
 import org.kinotic.management.internal.api.model.GitTree;
 import org.kinotic.management.internal.api.services.RepoTreePath;
 import org.springframework.stereotype.Component;
@@ -150,7 +150,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
                                       String branch,
                                       String parentSha,
                                       String message,
-                                      List<GitFile> files) {
+                                      List<GitFileChange> files) {
         String repo = "/repos/" + repoFullName;
         return getJson("commitFiles", repo + "/git/commits/" + parentSha, installationToken)
                 .map(commit -> commit.getJsonObject("tree").getString("sha"))
@@ -214,7 +214,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
 
     // the entries that change the base tree into one holding the files: an existing file keeps its mode, and a file
     // to delete is an entry with a null sha, which GitHub accepts only for a path the base tree holds
-    private static JsonArray changedEntries(List<GitFile> files, JsonObject baseTree) {
+    private static JsonArray changedEntries(List<GitFileChange> files, JsonObject baseTree) {
         Validate.validState(!baseTree.getBoolean("truncated", false),
                             "The repository holds more files than GitHub lists, so a commit cannot tell the files it replaces");
         Map<String, String> modes = new HashMap<>();
@@ -223,7 +223,7 @@ public class DefaultGitHubApiClient implements GitHubApiClient {
                 .filter(entry -> "blob".equals(entry.getString("type")))
                 .forEach(entry -> modes.put(entry.getString("path"), entry.getString("mode")));
         JsonArray ret = new JsonArray();
-        for (GitFile file : files) {
+        for (GitFileChange file : files) {
             String path = RepoTreePath.toRepoPath(file.path());
             JsonObject entry = new JsonObject().put("path", path)
                                                .put("mode", modes.getOrDefault(path, TreeEntry.MODE_FILE))

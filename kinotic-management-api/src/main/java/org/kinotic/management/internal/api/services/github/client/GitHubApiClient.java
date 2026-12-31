@@ -1,7 +1,7 @@
 package org.kinotic.management.internal.api.services.github.client;
 
-import org.kinotic.management.internal.api.model.GitCommit;
-import org.kinotic.management.internal.api.model.GitFile;
+import org.kinotic.management.api.model.git.GitCommit;
+import org.kinotic.management.internal.api.model.GitFileChange;
 import org.kinotic.management.internal.api.model.GitTree;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -72,7 +72,7 @@ public interface GitHubApiClient {
                                String branch,
                                String parentSha,
                                String message,
-                               List<GitFile> files);
+                               List<GitFileChange> files);
 
     /**
      * Creates a root commit (no parents) pointing at {@code treeSha} and returns
