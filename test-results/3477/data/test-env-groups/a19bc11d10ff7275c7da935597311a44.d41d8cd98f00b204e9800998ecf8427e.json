@@ -1,0 +1,1 @@
+{"id":"a19bc11d10ff7275c7da935597311a44.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.management.internal.api.services.vulnerability.AffectedVersionsTest.aVersionPartTooLongForNpmIsAffectedOnlyWhenListed","name":"aVersionPartTooLongForNpmIsAffectedOnlyWhenListed()","status":"passed","testResultsByEnv":{"default":"f265af0ce3ae83130c2cc44ba1d8c7d3"}}

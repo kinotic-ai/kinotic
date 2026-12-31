@@ -1,0 +1,1 @@
+{"id":"d64e3b726b59480a672739d224b55068.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.aMicroserviceWhoseVmWasKilledIsStartedAgainAfterAWait","name":"aMicroserviceWhoseVmWasKilledIsStartedAgainAfterAWait()","status":"passed","testResultsByEnv":{"default":"4a6d965edf8790c83d3093b98a528eaa"}}
