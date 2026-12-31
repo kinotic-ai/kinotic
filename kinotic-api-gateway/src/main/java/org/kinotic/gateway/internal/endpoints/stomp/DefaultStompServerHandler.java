@@ -59,29 +59,35 @@ public class DefaultStompServerHandler extends AbstractStompServerHandler {
         // We pause the client to effectively make all client requests block until the previous request is handled asynchronously
         stompServerConnection.pause();
 
-        if(log.isTraceEnabled()){
-            if(traceLogFilter.isExcluded(frame.getDestination())){
-                // The reply comes back on the client's reply destination, which names no service to
-                // match, so the exclusion is marked here and rides back on the reply, which persists
-                // every __ header of the request it answers
-                frame.getHeaders().put(EventConstants.TRACE_EXCLUDED_HEADER, "true");
-            }else{
-                log.trace("Send Frame received\n{}", frame.toString());
+        // The connection stays paused until the send completes, and stomp-lite only logs a throw from this
+        // handler, so a throw here fails the connection, which answers the client with an ERROR frame
+        try {
+            if(log.isTraceEnabled()){
+                if(traceLogFilter.isExcluded(frame.getDestination())){
+                    // The reply comes back on the client's reply destination, which names no service to
+                    // match, so the exclusion is marked here and rides back on the reply, which persists
+                    // every __ header of the request it answers
+                    frame.getHeaders().put(EventConstants.TRACE_EXCLUDED_HEADER, "true");
+                }else{
+                    log.trace("Send Frame received\n{}", frame.toString());
+                }
             }
+
+            Event<byte[]> incomingEvent = new FrameEventAdapter(frame);
+
+            endpointConnectionHandler
+                    .send(incomingEvent)
+                    .onComplete(ar -> {
+                        if(ar.failed()){
+                            failConnection("send to " + frame.getDestination() + " failed", ar.cause(), frame);
+                        }else{
+                            stompServerConnection.sendReceiptIfNeeded(frame);
+                            stompServerConnection.resume();
+                        }
+                    });
+        } catch (Throwable e) {
+            failConnection("send to " + frame.getDestination() + " failed", e, frame);
         }
-
-        Event<byte[]> incomingEvent = new FrameEventAdapter(frame);
-
-        endpointConnectionHandler
-                .send(incomingEvent)
-                .onComplete(ar -> {
-                    if(ar.failed()){
-                        failConnection("send to " + frame.getDestination() + " failed", ar.cause(), frame);
-                    }else{
-                        stompServerConnection.sendReceiptIfNeeded(frame);
-                        stompServerConnection.resume();
-                    }
-                });
     }
 
     @Override
@@ -102,7 +108,7 @@ public class DefaultStompServerHandler extends AbstractStompServerHandler {
                                      .onSuccess(v -> stompServerConnection.sendReceiptIfNeeded(frame))
                                      .onFailure(cause -> failConnection("subscribe to " + frame.getDestination() + " failed", cause, frame));
 
-        } catch (Exception e) {
+        } catch (Throwable e) {
             failConnection("subscribe to " + frame.getDestination() + " failed", e, frame);
         }
     }
@@ -119,7 +125,7 @@ public class DefaultStompServerHandler extends AbstractStompServerHandler {
                                      .onSuccess(v -> stompServerConnection.sendReceiptIfNeeded(frame))
                                      .onFailure(cause -> failConnection("unsubscribe " + subscriptionId + " failed", cause, frame));
 
-        } catch (Exception e) {
+        } catch (Throwable e) {
             failConnection("unsubscribe " + frame.getHeader(Frame.ID) + " failed", e, frame);
         }
     }

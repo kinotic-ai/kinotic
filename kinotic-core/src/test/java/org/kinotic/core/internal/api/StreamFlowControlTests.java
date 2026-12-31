@@ -11,6 +11,7 @@ import org.kinotic.core.api.event.EventConstants;
 import org.kinotic.core.api.service.ServiceIdentifier;
 import org.kinotic.core.internal.api.support.FlowControlTestService;
 import org.kinotic.core.internal.api.support.StreamReplyProbe;
+import org.kinotic.core.internal.api.support.UnserializableValue;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -25,7 +26,8 @@ import java.util.stream.IntStream;
 /**
  * Pins how a Java service's stream answers suspend and resume: a synchronous source pauses at a suspend, a
  * source pushing a burst on the stream's context keeps its demand, a stream whose source ends while values are
- * held keeps its ending until it is resumed, and a cancel drops a stream whose ending is held.
+ * held keeps its ending until it is resumed, a cancel drops a stream whose ending is held, and a held value that
+ * cannot be sent or an unknown control value fails the stream at its caller.
  */
 @SpringBootTest
 @ActiveProfiles({"test"})
@@ -122,6 +124,50 @@ public class StreamFlowControlTests {
         }
     }
 
+    @Test
+    public void testHeldValueThatCannotBeSentFailsTheStreamOnResume() throws Exception {
+        DefaultFlowControlTestService service = new DefaultFlowControlTestService();
+        ServiceIdentifier serviceIdentifier = register(service);
+        try (StreamReplyProbe probe = suspendedControlledStream(service, serviceIdentifier)) {
+            service.sink.tryEmitNext(1);
+            service.sink.tryEmitNext(new UnserializableValue(new IllegalStateException("Held value cannot be serialized")));
+            Assertions.assertEquals(1, awaitNoMoreValues(probe), "a value was sent while the stream was suspended");
+
+            probe.control(EventConstants.CONTROL_VALUE_RESUME);
+            Awaitility.await("the stream fails after the resume")
+                      .atMost(Duration.ofSeconds(10))
+                      .until(() -> !probe.errors().isEmpty());
+            Assertions.assertEquals(List.of(0, 1), probe.values());
+            Assertions.assertEquals(1, probe.errors().size());
+            Assertions.assertTrue(probe.errors().getFirst().contains("Held value cannot be serialized"), probe.errors().getFirst());
+            Assertions.assertFalse(probe.completed());
+        } finally {
+            unregister(serviceIdentifier);
+        }
+    }
+
+    @Test
+    public void testUnknownControlValueFailsTheStream() throws Exception {
+        DefaultFlowControlTestService service = new DefaultFlowControlTestService();
+        ServiceIdentifier serviceIdentifier = register(service);
+        try (StreamReplyProbe probe = new StreamReplyProbe(eventBusService, serviceIdentifier.cri(), "controlled")) {
+            probe.request("[]");
+            Awaitility.await("the stream subscribed").atMost(Duration.ofSeconds(10)).until(() -> service.subscribed);
+            service.sink.tryEmitNext(0);
+            Awaitility.await("the first value arrives").atMost(Duration.ofSeconds(10)).until(() -> probe.valueCount() == 1);
+
+            probe.control("rewind");
+
+            Awaitility.await("the stream fails")
+                      .atMost(Duration.ofSeconds(10))
+                      .until(() -> !probe.errors().isEmpty());
+            Assertions.assertEquals(List.of("Unknown control header value rewind"), probe.errors());
+            Assertions.assertFalse(probe.completed());
+        } finally {
+            unregister(serviceIdentifier);
+        }
+    }
+
     // Opens the controlled stream, sees its first value through, then suspends it
     private StreamReplyProbe suspendedControlledStream(DefaultFlowControlTestService service,
                                                        ServiceIdentifier serviceIdentifier) throws Exception {
@@ -176,7 +222,7 @@ public class StreamFlowControlTests {
 
     private static class DefaultFlowControlTestService implements FlowControlTestService {
         // a unicast sink emits only what its subscriber requested and keeps the rest
-        final Sinks.Many<Integer> sink = Sinks.many().unicast().onBackpressureBuffer();
+        final Sinks.Many<Object> sink = Sinks.many().unicast().onBackpressureBuffer();
         volatile boolean subscribed;
 
         @Override
@@ -185,7 +231,7 @@ public class StreamFlowControlTests {
         }
 
         @Override
-        public Flux<Integer> controlled() {
+        public Flux<Object> controlled() {
             return sink.asFlux().doOnSubscribe(_ -> subscribed = true);
         }
 

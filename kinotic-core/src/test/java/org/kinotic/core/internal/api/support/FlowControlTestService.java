@@ -16,7 +16,7 @@ public interface FlowControlTestService {
     /**
      * Emits only what the test pushes, only as fast as it is requested, and completes when the test completes it.
      */
-    Flux<Integer> controlled();
+    Flux<Object> controlled();
 
     /**
      * Emits 0 up to count, exclusive, in one turn of the context it is invoked on, without waiting to be asked,

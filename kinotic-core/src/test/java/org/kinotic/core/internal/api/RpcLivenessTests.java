@@ -41,14 +41,16 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
  * Pins the liveness contract of an in-cluster caller: a call pinned to a node that leaves the cluster fails,
- * a call in flight on a service that unregisters still replies, and a stream cut by its service's stop ends
- * with an error rather than silence.
+ * a call in flight on a service that unregisters still replies, a call whose result throws when subscribed leaves
+ * nothing in flight for the stop to wait on, and a stream cut by its service's stop ends with an error rather
+ * than silence.
  *
  * Created by Navíd Mitchell 🤪 on 9/9/26.
  */
@@ -138,6 +140,23 @@ public class RpcLivenessTests {
 
         lost.get(1, TimeUnit.MINUTES);
         awaitWatchedCount(0);
+    }
+
+    @Test
+    public void testCallWhoseResultThrowsOnSubscribeLeavesNothingInFlight() throws Exception {
+        GatedDrainTestService service = new GatedDrainTestService();
+        ServiceIdentifier serviceIdentifier = register(service);
+        RpcServiceProxyHandle<DrainTestService> handle = serviceRegistry.serviceProxy(serviceIdentifier, DrainTestService.class);
+        try {
+            CompletableFuture<String> reply = withParticipant(() -> handle.getService().failOnSubscribe().toFuture());
+            ExecutionException failure = Assertions.assertThrows(ExecutionException.class, () -> reply.get(10, TimeUnit.SECONDS));
+            Assertions.assertInstanceOf(InternalError.class, failure.getCause());
+
+            // stop() waits for the invocations still in flight, up to its drain timeout, and this one has replied
+            serviceRegistry.unregister(serviceIdentifier).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+        } finally {
+            handle.release();
+        }
     }
 
     @Test
@@ -305,6 +324,13 @@ public class RpcLivenessTests {
         public Mono<String> awaitGate() {
             gateReached.countDown();
             return Mono.fromFuture(gate);
+        }
+
+        @Override
+        public Mono<String> failOnSubscribe() {
+            return Mono.from(_ -> {
+                throw new InternalError("Subscribed into an error Sucka!");
+            });
         }
 
         @Override

@@ -9,6 +9,7 @@ import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.TextMapPropagator;
+import io.vertx.core.Future;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.Validate;
 import org.apache.commons.lang3.builder.ToStringBuilder;
@@ -306,31 +307,37 @@ public class DefaultRpcServiceProxyHandle<T> implements RpcServiceProxyHandle<T>
                 @Override
                 public void send() {
                     // Send data to remote end to trigger service invocation
-                    services.getTransport().sendWithAck(rpcOutboundEvent)
-                                   .onComplete(ar -> {
-                                       if(ar.failed()) {
-                                           // send failed, signal handler so failure can be relayed to the return value
-                                           try{
+                    Future<String> acknowledged;
+                    try {
+                        acknowledged = services.getTransport().sendWithAck(rpcOutboundEvent);
+                    } catch (Throwable e) {
+                        // a transport that throws fails the call the same way as one whose future fails
+                        acknowledged = Future.failedFuture(e);
+                    }
+                    acknowledged.onComplete(ar -> {
+                        if(ar.failed()) {
+                            // send failed, signal handler so failure can be relayed to the return value
+                            try{
 
-                                               responseMap.remove(correlationId);
+                                responseMap.remove(correlationId);
 
-                                               Throwable throwable = KinoticUtil.mapSendFailure(ar.cause(),
-                                                                                                requestCri,
-                                                                                                services.getServiceDirectory().get());
-                                               handler.processError(throwable);
-                                           }catch (Exception e){
-                                               log.error("URGENT: Unhandled exception in RpcReturnValueHandler.processError, Proxy Will be Released!!", e);
-                                               release();
-                                           }
-                                       } else {
-                                           // computeIfPresent serializes with requestFinished() on this key, so a reply
-                                           // that lands before the acknowledgement is processed leaves nothing watched
-                                           responseMap.computeIfPresent(correlationId, (_, pending) -> {
-                                               services.getRequestLivenessWatcher().watch(correlationId, ar.result(), () -> failLost(correlationId, requestCri, ar.result()));
-                                               return pending;
-                                           });
-                                       }
-                                   });
+                                Throwable throwable = KinoticUtil.mapSendFailure(ar.cause(),
+                                                                                 requestCri,
+                                                                                 services.getServiceDirectory().get());
+                                handler.processError(throwable);
+                            }catch (Exception e){
+                                log.error("URGENT: Unhandled exception in RpcReturnValueHandler.processError, Proxy Will be Released!!", e);
+                                release();
+                            }
+                        } else {
+                            // computeIfPresent serializes with requestFinished() on this key, so a reply
+                            // that lands before the acknowledgement is processed leaves nothing watched
+                            responseMap.computeIfPresent(correlationId, (_, pending) -> {
+                                services.getRequestLivenessWatcher().watch(correlationId, ar.result(), () -> failLost(correlationId, requestCri, ar.result()));
+                                return pending;
+                            });
+                        }
+                    });
                 }
 
                 @Override
