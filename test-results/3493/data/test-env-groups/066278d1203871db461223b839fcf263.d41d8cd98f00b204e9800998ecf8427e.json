@@ -1,0 +1,1 @@
+{"id":"066278d1203871db461223b839fcf263.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.domain.internal.api.ee.license.LicenseVerifierTest.aKeySignedWithThePublicKeyAsAnHmacSecretIsRefused","name":"aKeySignedWithThePublicKeyAsAnHmacSecretIsRefused()","status":"passed","testResultsByEnv":{"default":"67379d6c44d239a56c4b226ef3b8518f"}}

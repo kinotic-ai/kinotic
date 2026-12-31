@@ -1,1 +1,0 @@
-{"id":"bb192f0b3270b7983757751de845665a.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.deletingTheFailedRunKeepsAMicroserviceThatEndsEveryTimeWaiting","name":"deletingTheFailedRunKeepsAMicroserviceThatEndsEveryTimeWaiting()","status":"passed","testResultsByEnv":{"default":"68a1f6bf516416b1b4292e4fac73109f"}}

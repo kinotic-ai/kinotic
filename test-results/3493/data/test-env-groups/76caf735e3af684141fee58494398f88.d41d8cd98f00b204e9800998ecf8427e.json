@@ -1,0 +1,1 @@
+{"id":"76caf735e3af684141fee58494398f88.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.UseViewRemovalTests.aRemovalThatFailsIsRetriedAndKeepsTheViewUntilItSucceeds","name":"aRemovalThatFailsIsRetriedAndKeepsTheViewUntilItSucceeds()","status":"passed","testResultsByEnv":{"default":"af3bbf1b389b8ab128685fe754b255c5"}}

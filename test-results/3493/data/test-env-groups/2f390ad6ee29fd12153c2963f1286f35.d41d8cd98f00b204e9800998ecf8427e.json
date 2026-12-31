@@ -1,0 +1,1 @@
+{"id":"2f390ad6ee29fd12153c2963f1286f35.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.grind.ContinueOnFailureTest.aReturnedTaskThatDoesNotContinueFailsTheTaskThatReturnedIt","name":"aReturnedTaskThatDoesNotContinueFailsTheTaskThatReturnedIt()","status":"passed","testResultsByEnv":{"default":"a44e66ff8b49d804297937276c31570d"}}

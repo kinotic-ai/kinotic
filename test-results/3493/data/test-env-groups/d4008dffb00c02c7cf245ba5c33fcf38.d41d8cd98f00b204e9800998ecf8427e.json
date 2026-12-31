@@ -1,0 +1,1 @@
+{"id":"d4008dffb00c02c7cf245ba5c33fcf38.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.grind.ContinueOnFailureTest.aTaskThatDoesNotContinueFailsTheJobWithItsOwnFailure","name":"aTaskThatDoesNotContinueFailsTheJobWithItsOwnFailure()","status":"passed","testResultsByEnv":{"default":"cef16ee74da14cd9c936e6c2c4332a1c"}}
