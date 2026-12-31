@@ -41,7 +41,8 @@ public class JobRunHandle {
     }
 
     /**
-     * Completes when the run terminates: successfully, or failed with the run's error.
+     * Completes when the run terminates: successfully, for a run that ended as
+     * {@link ExecutionStatus#WARNING} too, or failed with the run's error.
      * Calling this subscribes to {@link #getEvents()}, starting the run if it has not started.
      * @return the terminal future
      */

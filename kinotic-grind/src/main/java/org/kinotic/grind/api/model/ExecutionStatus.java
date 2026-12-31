@@ -23,6 +23,12 @@ public enum ExecutionStatus {
     COMPLETED,
 
     /**
+     * The execution finished, though a task that {@link Task#continueOnFailure() continues on
+     * failure} failed within it. The task that failed is {@link #FAILED}.
+     */
+    WARNING,
+
+    /**
      * The execution terminated with a failure.
      */
     FAILED,

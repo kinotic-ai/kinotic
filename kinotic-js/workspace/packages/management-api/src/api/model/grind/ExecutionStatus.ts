@@ -18,6 +18,11 @@ export enum ExecutionStatus {
      */
     COMPLETED = 'COMPLETED',
     /**
+     * The execution finished, though a task its job does not need to complete failed within it.
+     * The TaskRecord of the task that failed is FAILED.
+     */
+    WARNING = 'WARNING',
+    /**
      * The execution terminated with a failure.
      */
     FAILED = 'FAILED',

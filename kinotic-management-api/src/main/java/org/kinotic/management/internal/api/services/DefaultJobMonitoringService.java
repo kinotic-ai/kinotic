@@ -109,6 +109,7 @@ public class DefaultJobMonitoringService implements JobMonitoringService {
         JobRunEvent ret;
         if(event instanceof TaskCompletedEvent completed){
             ret = new TaskCompletedEvent(completed.taskPath(),
+                                         completed.status(),
                                          completed.storeType(),
                                          completed.storedName(),
                                          null,

@@ -1,10 +1,11 @@
 package org.kinotic.grind.internal.api.services;
 
-import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.kinotic.core.api.crud.CursorPage;
+import org.kinotic.core.api.crud.Page;
+import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
-import org.kinotic.domain.api.utils.CursorPaging;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.Tasks;
@@ -42,32 +43,41 @@ public class JobRunRetentionJob {
                             .name("job-run-retention-sweep")
                             .version("1")
                             .every(Duration.ofDays(1))
-                            .task(Tasks.fromCallable("Delete expired job runs", this::sweep));
+                            // a sweep that hangs would otherwise have every later one refused
+                            .timeout(Duration.ofHours(1))
+                            .task(Tasks.fromRunnable("Delete expired job runs", this::sweep));
     }
 
-    private Future<Void> sweep() {
+    // Every step is awaited on the run thread rather than composed into one future: a wait ends when the
+    // run is cancelled, so a sweep that lost its lock starts nothing more. The call it was waiting for can
+    // still finish afterwards, and a sweep started meanwhile may fail on the page being deleted, whose
+    // runs the next one finds.
+    private void sweep() {
         Date cutoff = new Date(System.currentTimeMillis() - RETENTION.toMillis());
         // paged by cursor, since the runs that are kept stay in the listing
-        return CursorPaging.forEachPage(pageable -> jobRuns.findEndedBefore(cutoff, pageable), PAGE_SIZE, Sort.by("id"),
-                                        this::deleteExpired);
+        String cursor = null;
+        do {
+            Page<JobRun> page = RunThread.await(jobRuns.findEndedBefore(cutoff, Pageable.create(cursor, PAGE_SIZE, Sort.by("id"))));
+            deleteExpired(page.getContent());
+            // a page that is not full is the last one, though it carries a cursor too
+            cursor = page instanceof CursorPage<JobRun> cursorPage && page.getContent().size() == PAGE_SIZE
+                    ? cursorPage.getCursor()
+                    : null;
+        } while (cursor != null);
     }
 
-    private Future<Void> deleteExpired(List<JobRun> ended) {
+    private void deleteExpired(List<JobRun> ended) {
         List<String> expired = new ArrayList<>();
-        Future<Void> judged = Future.succeededFuture();
         for (JobRun run : ended) {
-            judged = judged.compose(v -> jobRuns.findLatestRun(run.getName(), run.getOrganizationId()))
-                           .map(latest -> {
-                               if (latest != null && !latest.getId().equals(run.getId())) {
-                                   expired.add(run.getId());
-                               }
-                               return null;
-                           });
+            JobRun latest = RunThread.await(jobRuns.findLatestRun(run.getName(), run.getOrganizationId()));
+            if (latest != null && !latest.getId().equals(run.getId())) {
+                expired.add(run.getId());
+            }
         }
-        return judged.compose(v -> expired.isEmpty()
-                ? Future.succeededFuture()
-                : jobRuns.deleteRuns(expired)
-                         .onSuccess(deleted -> log.info("Deleted {} job runs that ended more than {} days ago", expired.size(), RETENTION.toDays())));
+        if (!expired.isEmpty()) {
+            RunThread.await(jobRuns.deleteRuns(expired));
+            log.info("Deleted {} job runs that ended more than {} days ago", expired.size(), RETENTION.toDays());
+        }
     }
 
 }
