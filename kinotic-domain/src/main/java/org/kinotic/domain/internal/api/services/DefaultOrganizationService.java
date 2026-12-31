@@ -42,9 +42,10 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
         Validate.notNull(entity.getName(), "Organization name cannot be null");
 
         if (entity.getId() == null) {
-            entity.setId(DomainUtil.newOrganizationId());
-            // the slug names the organization where a person types its name, so it is held to the rules of an id
+            // the slug names the organization where a person types its name, so it is held to the rules of an id;
+            // checked before the id is set, so a name refused here leaves the organization without one
             DomainUtil.validateOrganizationId(DomainUtil.slugifyId(entity.getName()));
+            entity.setId(DomainUtil.newOrganizationId());
             entity.setCreated(new Date());
         }
         // Validate only; re-minting an update's id would silently write a new document
@@ -56,7 +57,8 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
 
     /**
      * Creates a new organization under a new random id. Fails with {@link AlreadyExistsException} if another
-     * organization's name has the same slug, rather than creating a second organization of that name.
+     * organization's name has the same slug, rather than creating a second organization of that name. A create that
+     * fails having stored nothing leaves the organization without an id, so saving it again creates it again.
      */
     @Override
     public Future<Organization> create(Organization entity) {
@@ -96,18 +98,32 @@ public class DefaultOrganizationService extends AbstractCrudService<Organization
     private Future<Organization> createClaimed(Organization entity, Function<Organization, Future<Organization>> write) {
         Validate.notBlank(entity.getName(), "Organization name cannot be null");
         entity.setId(null);
-        return beforeSave(entity)
-                .compose(v -> organizationRepository.claimSlug(DomainUtil.slugifyId(entity.getName()), entity.getId())
-                                                    .recover(err -> Future.failedFuture(err instanceof AlreadyExistsException
-                                                            ? new AlreadyExistsException("An organization named '" + entity.getName() + "' already exists")
-                                                            : err)))
-                .compose(v -> write.apply(entity)
-                                   .recover(err -> writeRefused(err)
-                                           ? organizationRepository.releaseSlugs(entity.getId())
-                                                                   .onFailure(releaseErr -> log.warn("Could not release the name of organization {}, which was not created: {}",
-                                                                                                     entity.getId(), releaseErr.getMessage()))
-                                                                   .transform(released -> Future.failedFuture(err))
-                                           : Future.failedFuture(err)));
+        return beforeSave(entity).compose(v -> {
+            String id = entity.getId();
+            // an id left on the caller's organization would send a save of it to the update, which claims no name, so
+            // a create that stored nothing takes it back; one whose write got no answer keeps it with its claim
+            return organizationRepository.claimSlug(DomainUtil.slugifyId(entity.getName()), id)
+                                         .recover(err -> {
+                                             entity.setId(null);
+                                             return Future.failedFuture(err instanceof AlreadyExistsException
+                                                     ? new AlreadyExistsException("An organization named '" + entity.getName() + "' already exists")
+                                                     : err);
+                                         })
+                                         .compose(claimed -> write.apply(entity)
+                                                                  .recover(err -> {
+                                                                      Future<Organization> ret;
+                                                                      if (writeRefused(err)) {
+                                                                          entity.setId(null);
+                                                                          ret = organizationRepository.releaseSlugs(id)
+                                                                                                      .onFailure(releaseErr -> log.warn("Could not release the name of organization {}, which was not created: {}",
+                                                                                                                                        id, releaseErr.getMessage()))
+                                                                                                      .transform(released -> Future.failedFuture(err));
+                                                                      } else {
+                                                                          ret = Future.failedFuture(err);
+                                                                      }
+                                                                      return ret;
+                                                                  }));
+        });
     }
 
     // A write that got no answer, a lost connection or a timeout, may still have stored the organization, so its

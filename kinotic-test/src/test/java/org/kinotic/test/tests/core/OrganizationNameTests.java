@@ -60,6 +60,20 @@ public class OrganizationNameTests extends KinoticTestBase {
     }
 
     @Test
+    public void aCreateRefusedForATakenNameIsRefusedAgainWhenSavedAgain() throws Exception {
+        String name = "Name Tests " + suffix();
+        Organization organization = await(organizations.create(new Organization().setName(name)));
+        Organization duplicate = new Organization().setName(name);
+
+        assertThrows(ExecutionException.class, () -> await(organizations.create(duplicate)));
+        assertNull(duplicate.getId());
+        ExecutionException retried = assertThrows(ExecutionException.class, () -> await(organizations.save(duplicate)));
+        assertInstanceOf(AlreadyExistsException.class, retried.getCause());
+
+        await(organizations.deleteByIdSync(organization.getId()));
+    }
+
+    @Test
     public void anOrganizationFromBeforeRandomIdsHoldsItsName() throws Exception {
         // the fixture organization predates random ids: the migration gave it the claim on its name
         assertEquals(TEST_ORG_ID, await(organizations.findByName("Test Org")).getId());
