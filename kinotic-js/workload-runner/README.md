@@ -94,12 +94,12 @@ runs this workload.
 | `KINOTIC_UI_COMMIT` | the commit the UIs were built from | required |
 | `KINOTIC_WORKSPACE_DIR` | the checkout | `/workspace` |
 
-`remove-ui.ts` — one-shot, exits 0 on success. Deletes one site's directory and everything
-under it, through the removal URL issued for the site.
+`remove-ui.ts` — one-shot, exits 0 on success. Deletes one site's directory, or one folder within
+it such as a user's view, and everything under it, through the removal URL issued for it.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `KINOTIC_UI_REMOVAL_URL` | the site's directory in the sites account, with a SAS for that directory as its query | required |
+| `KINOTIC_UI_REMOVAL_URL` | the directory or folder in the sites account, with a SAS for that directory as its query | required |
 
 `build-view.ts` — one-shot, exits 0 on success. Bundles the source of one version of a view the
 assistant of the User Specific Experience wrote for a user, and stores the bundle as `view.js` in

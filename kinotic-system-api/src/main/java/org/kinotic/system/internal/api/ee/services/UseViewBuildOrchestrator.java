@@ -21,6 +21,7 @@ import org.kinotic.domain.api.model.use.UseViewStatusType;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.repositories.UseViewRepository;
 import org.kinotic.domain.api.services.Reconciler;
+import org.kinotic.domain.api.utils.FutureUtil;
 import org.kinotic.domain.api.utils.HostLabelUtil;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
@@ -34,8 +35,11 @@ import org.kinotic.management.api.model.TaskViews;
 import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadLog;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
+import org.kinotic.management.api.repositories.UiDeploymentRepository;
+import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.management.api.services.telemetry.LokiClient;
 import org.kinotic.management.api.model.telemetry.TelemetryTenant;
+import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.services.deployment.SiteStorageService;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.internal.api.services.deployment.SiteWorkloadFactory;
@@ -50,8 +54,9 @@ import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 /**
- * Builds each version of the views the users of an application had the assistant write: the worker the
- * reconcile master calls for an {@link UseView} when a version is saved. It starts the version's build as
+ * Builds each version of the views the users of an application had the assistant write, and removes a view its
+ * owner deleted: the worker the reconcile master calls for an {@link UseView} when a version is saved or its
+ * deletion is asked for. It starts the version's build as
  * a grind job and returns; the run is made by the record, so the master calls the worker again when the run
  * ends, and the worker reports the run's outcome on the record: the version built and where its bundle is loaded
  * from, the failure when it failed, and a new run when the run ended because its node left the cluster. A build
@@ -59,7 +64,8 @@ import java.util.regex.Pattern;
  * <p>
  * A bundle is stored in the site of the application's primary UI, under
  * {@code _kinotic/views/<ownerId>/<viewId>/<version>/}, through a build workload holding nothing but the view's
- * source and an upload URL for that folder.
+ * source and an upload URL for that folder. A view whose deletion was asked for is finalized once no build of it
+ * runs: its bundles deleted through removal workloads, then the records and logs of its workloads, then its record.
  */
 @Slf4j
 @Component
@@ -72,6 +78,9 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
     /** Longer than a build takes, and short enough that a leaked URL is soon worthless. */
     private static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(15);
 
+    /** Longer than deleting a view's bundles takes, and short enough that a leaked URL is soon worthless. */
+    private static final Duration REMOVAL_URL_TTL = Duration.ofMinutes(15);
+
     /** The most lines of a failed build's log a view's failure carries. */
     private static final int LOG_LINES = 60;
 
@@ -82,9 +91,12 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
     private final JobRunRepository jobRunRepository;
     private final UseViewRepository useViewRepository;
     private final ApplicationRepository applicationRepository;
+    private final UiDeploymentRepository uiDeploymentRepository;
     private final SiteStorageService siteStorageService;
     private final SiteWorkloadFactory siteWorkloadFactory;
     private final WorkloadOrchestrationService workloadOrchestrationService;
+    private final WorkloadRemovalService workloadRemovalService;
+    private final KinoticSystemApiProperties properties;
     private final KinoticDomainProperties domainProperties;
     private final LokiClient lokiClient;
     private final Vertx vertx;
@@ -100,8 +112,7 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
         UseViewState observed = state.getObserved();
         Future<Requeue> ret;
         if (state.getDeletionRequested() != null) {
-            // a bundle holds none of the user's data and is reached only by its path, so it stays with the site
-            ret = useViewRepository.deleteByIdSync(current.getId()).map(Requeue.NONE);
+            ret = finalizeRemoval(current).map(Requeue.NONE);
         } else if (state.getDesired() == null) {
             ret = Future.succeededFuture(Requeue.NONE);
         } else if (observed != null && observed.phase() == UseViewStatusType.BUILDING) {
@@ -113,6 +124,62 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
             ret = startRun(current).map(Requeue.NONE);
         }
         return ret;
+    }
+
+    // A build that still runs could store its bundle after the removal, so the removal waits for the run, whose
+    // end brings the master back. A removal that fails keeps the record, so it is retried until the bundles are gone.
+    private Future<Void> finalizeRemoval(UseView current) {
+        return buildRunning(current).compose(running -> {
+            Future<Void> ret;
+            if (running) {
+                ret = Future.succeededFuture();
+            } else {
+                log.debug("Removing view {}", current.getId());
+                ret = removeBundles(current)
+                        .compose(v -> workloadRemovalService.deleteEndedMadeBy(
+                                new WatchedParent(WatchedType.USE_VIEW, current.getOrganizationId(), current.getId())))
+                        .compose(v -> useViewRepository.deleteByIdSync(current.getId()));
+            }
+            return ret;
+        });
+    }
+
+    private Future<Boolean> buildRunning(UseView view) {
+        UseViewState observed = view.getState().getObserved();
+        Future<Boolean> ret;
+        if (observed != null && observed.phase() == UseViewStatusType.BUILDING) {
+            ret = jobRunRepository.findRun(view.getLastJobRunId())
+                                  .map(run -> run != null && run.getStatus() == ExecutionStatus.RUNNING && !abandoned(run));
+        } else {
+            ret = Future.succeededFuture(false);
+        }
+        return ret;
+    }
+
+    // The primary UI may have changed between two versions, which leaves bundles in the site of each UI that was
+    // the primary one, so the view's folder is deleted from the site of every UI of the application
+    private Future<Void> removeBundles(UseView view) {
+        Future<Void> ret;
+        if (view.getLastJobRunId() == null
+                || !PATH_SAFE.matcher(view.getOwnerId()).matches()
+                || !properties.getSystemApi().getUiDeployment().storesSites()) {
+            // no build of the view can have stored a bundle
+            ret = Future.succeededFuture();
+        } else {
+            ret = uiDeploymentRepository.findAllForApplication(view.applicationKey())
+                    .compose(sites -> FutureUtil.forEachSequentially(sites, site -> removeBundles(view, site.getId())));
+        }
+        return ret;
+    }
+
+    private Future<Void> removeBundles(UseView view, String siteId) {
+        return siteStorageService.issueFolderRemovalUrl(domainProperties.getDomain().getPublishedSites().resolveHostname(siteId),
+                                                        viewFolder(view), REMOVAL_URL_TTL)
+                .map(removalUrl -> siteWorkloadFactory.viewRemoval(view, removalUrl))
+                .compose(workloadOrchestrationService::deployWorkload)
+                .compose(finished -> succeeded(finished)
+                        ? Future.succeededFuture()
+                        : Future.failedFuture(new IllegalStateException("Removal workload " + ended(finished))));
     }
 
     // A view that is BUILDING answers for its run: nothing while the run executes, its outcome once it has
@@ -208,20 +275,24 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
     }
 
     private static String bundleFolder(UseView view, long version) {
+        return viewFolder(view) + "/" + version;
+    }
+
+    // Holds a folder for each version of the view
+    private static String viewFolder(UseView view) {
         if (!PATH_SAFE.matcher(view.getOwnerId()).matches()) {
             throw new IllegalStateException("The id of the owner of view " + view.getId() + " cannot name a folder");
         }
-        return "_kinotic/views/" + view.getOwnerId() + "/" + view.getId() + "/" + version;
+        return "_kinotic/views/" + view.getOwnerId() + "/" + view.getId();
     }
 
     // The build writes what is wrong with the source to its log, which is what the next version is corrected from
     private Future<Void> requireSucceeded(Workload finished) {
         Future<Void> ret;
-        if (finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode())) {
+        if (succeeded(finished)) {
             ret = Future.succeededFuture();
         } else {
-            String ended = "Build workload " + finished.getId() + " ended " + finished.getStatus()
-                    + " with exit code " + finished.getExitCode();
+            String ended = "Build workload " + ended(finished);
             ret = lokiClient.queryRange(TelemetryTenant.of(finished.getOrganizationId()),
                                         TelemetryTenant.workloadLogSelector(finished.getId()),
                                         finished.getCreated().toInstant(), Instant.now(), LOG_LINES)
@@ -231,6 +302,14 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
                             .compose(lines -> Future.failedFuture(new IllegalStateException(lines.isEmpty() ? ended : ended + ":\n" + lines)));
         }
         return ret;
+    }
+
+    private static boolean succeeded(Workload finished) {
+        return finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode());
+    }
+
+    private static String ended(Workload finished) {
+        return finished.getId() + " ended " + finished.getStatus() + " with exit code " + finished.getExitCode();
     }
 
     // Loki answers one array of [timestamp, line] per stream, so the lines are put back in the order written
