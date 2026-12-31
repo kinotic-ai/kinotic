@@ -169,7 +169,6 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                         ReconcileState<VmNodeState> state = node.getState();
                         boolean reportChanged = !reported.equals(state.getObserved())
                                 || state.getObservedGeneration() != state.getGeneration();
-                        boolean marked = StatusConditions.has(state.getConditions(), StatusConditionType.NODE_UNREACHABLE);
                         if (reportChanged || !Objects.equals(node.getHealthMessage(), message)) {
                             if (message != null) {
                                 log.warn("VmNode {} is not fit for workloads: {}", nodeId, message);
@@ -179,22 +178,29 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                         }
                         // a heartbeat is the only evidence the node is alive; no other write stamps lastSeen
                         Future<Void> written = vmNodeRepository.recordHeartbeat(nodeId, message);
-                        // the state is written only when the heartbeat changes it, which the read just made
-                        // tells: the common heartbeat is one read and one write
+                        // the state is written only when the heartbeat changes it, which the read just made tells
                         if (reportChanged) {
                             written = written.compose(v -> vmNodeRepository.reportObserved(nodeId, reported, state.getGeneration(), "heartbeat"));
                         }
-                        if (marked) {
-                            // the heartbeat ends whatever silence or undelivered call the condition was inferred from
-                            written = written.compose(v -> clearSilence(nodeId, "heartbeat"));
-                        }
-                        if (reportChanged || marked) {
-                            // the node may be taking workloads again, with room a refused one waits on
-                            written = written.onSuccess(v -> placementAlertRecorder.roomChanged(nodeId));
-                        }
-                        ret = written.compose(v -> reportChanged || marked
-                                ? vmNodeRepository.findById(nodeId)
-                                : Future.succeededFuture(node.setLastSeen(new Date()).setHealthMessage(message)));
+                        // the mark is read after the stamp: setCondition declines a mark once lastSeen has moved, so
+                        // a mark set since the read above is found by this one, and none can follow it
+                        ret = written.compose(v -> vmNodeRepository.findById(nodeId))
+                                     .compose(heard -> {
+                                         boolean marked = heard != null
+                                                 && StatusConditions.has(heard.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE);
+                                         Future<Void> cleared = Future.succeededFuture();
+                                         if (marked) {
+                                             // the heartbeat ends whatever silence or undelivered call the condition was inferred from
+                                             cleared = clearSilence(nodeId, "heartbeat");
+                                         }
+                                         if (reportChanged || marked) {
+                                             // the node may be taking workloads again, with room a refused one waits on
+                                             cleared = cleared.onSuccess(v -> placementAlertRecorder.roomChanged(nodeId));
+                                         }
+                                         return cleared.compose(v -> reportChanged || marked
+                                                 ? vmNodeRepository.findById(nodeId)
+                                                 : Future.succeededFuture(heard));
+                                     });
                     }
                     return ret;
                 });
@@ -394,12 +400,16 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
 
     /**
      * Marks a node silent past the heartbeat timeout unreachable, whatever it reported last, with every
-     * run still open on it, and asks to be called again once the next heartbeat would be overdue. One that
-     * stays unreachable is lost, and its work is moved to other nodes.
+     * run still open on it, and asks to be called again once the next heartbeat would be overdue. The
+     * silence is counted from this server's start when that is later than the node's last heartbeat. One
+     * that stays unreachable is lost, and its work is moved to other nodes.
      */
     private Future<Requeue> watchHeartbeat(VmNode node) {
         long timeoutMs = orchestratorProperties.getSystemApi().getVmNode().getHeartbeatTimeoutSeconds() * 1000;
-        long silentMs = node.getLastSeen() == null ? 0 : System.currentTimeMillis() - node.getLastSeen().getTime();
+        // while the servers were down no node could be heard, so that time is no node's silence
+        long silentMs = node.getLastSeen() == null
+                ? 0
+                : System.currentTimeMillis() - Math.max(node.getLastSeen().getTime(), startedAt.toEpochMilli());
         Future<Void> marked;
         long wait;
         if (node.getLastSeen() != null && silentMs >= timeoutMs) {

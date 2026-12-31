@@ -47,6 +47,7 @@ import org.kinotic.management.api.model.alert.AlertType;
 import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.management.internal.api.services.ProjectRepoTokenIssuer;
+import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.api.services.deployment.DeploymentOperationsService;
@@ -166,6 +167,9 @@ public class DeployWorkerTests extends KinoticTestBase {
 
     @Autowired
     private Reconciler<VmNode> nodeWorker;
+
+    @Autowired
+    private KinoticSystemApiProperties properties;
 
     @Autowired
     private WorkloadRepository workloads;
@@ -1039,7 +1043,14 @@ public class DeployWorkerTests extends KinoticTestBase {
         node.getState().setConditions(new ArrayList<>(List.of(
                 new StatusCondition(StatusConditionType.NODE_UNREACHABLE, "Node " + NODE_ID + " missed its heartbeat", Date.from(noticed)))));
         await(nodes.saveSync(node));
-        await(nodeWorker.reconcile(await(nodes.findById(NODE_ID))));
+        // the worker counts silence from the server's start at the earliest, which may be under the default timeout ago
+        long timeoutSeconds = properties.getSystemApi().getVmNode().getHeartbeatTimeoutSeconds();
+        properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(1);
+        try {
+            await(nodeWorker.reconcile(await(nodes.findById(NODE_ID))));
+        } finally {
+            properties.getSystemApi().getVmNode().setHeartbeatTimeoutSeconds(timeoutSeconds);
+        }
     }
 
     private void removeNode(String nodeId) throws Exception {
