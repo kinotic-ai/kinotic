@@ -5,9 +5,9 @@
     <template v-if="run">
       <section class="overflow-hidden rounded-xl border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900">
         <div class="flex items-start gap-4 p-5">
-          <span :class="['flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', TASK_STATUS_STYLE[run.status].tile]">
-            <component :is="TASK_STATUS_STYLE[run.status].rowIcon" :size="22" :stroke-width="1.75"
-                       :class="TASK_STATUS_STYLE[run.status].row" aria-hidden="true" />
+          <span :class="['flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', taskStatusStyle(run.status).tile]">
+            <component :is="taskStatusStyle(run.status).rowIcon" :size="22" :stroke-width="1.75"
+                       :class="taskStatusStyle(run.status).row" aria-hidden="true" />
           </span>
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2.5">
@@ -99,7 +99,7 @@ import { ExecutionStatus, type JobRun } from '@kinotic-ai/management-api'
 import DatetimeUtil from '../../util/DatetimeUtil'
 import JobTaskPipeline from './JobTaskPipeline.vue'
 import JobTaskTree from './JobTaskTree.vue'
-import { executionStatusSeverity, TASK_STATUS_STYLE } from './jobRunDisplay'
+import { executionStatusSeverity, taskStatusStyle } from './jobRunDisplay'
 import { useJobRunProgress } from './useJobRunProgress'
 import { taskViewComponent } from './taskPresentation'
 import type { JobTaskFailure } from './JobTaskFailure'

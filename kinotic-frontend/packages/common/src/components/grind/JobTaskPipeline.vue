@@ -19,14 +19,14 @@
           <component :is="task.status === ExecutionStatus.FAILED ? 'button' : 'div'"
                      v-bind="task.status === ExecutionStatus.FAILED ? { type: 'button', 'aria-label': `Show why ${task.description} failed` } : {}"
                      :class="['tile relative z-[1] flex h-11 w-11 items-center justify-center rounded-xl',
-                              `tile--${task.status.toLowerCase()}`,
+                              taskStatusStyle(task.status).pipelineTile,
                               task.status === ExecutionStatus.FAILED ? 'cursor-pointer transition-transform hover:scale-105' : '']"
                      @click="task.status === ExecutionStatus.FAILED && emit('select', task)">
             <LucideIcon :name="task.icon" :fallback="Workflow" :size="20" :stroke-width="1.75" aria-hidden="true" />
-            <span v-if="TASK_STATUS_STYLE[task.status].badge"
+            <span v-if="taskStatusStyle(task.status).badge"
                   class="absolute -top-3.5 left-1/2 flex h-[1.125rem] w-[1.125rem] -translate-x-1/2 items-center justify-center rounded-full ring-2 ring-surface-0 dark:ring-surface-900"
-                  :class="TASK_STATUS_STYLE[task.status].badge">
-              <component :is="TASK_STATUS_STYLE[task.status].icon" :size="11" :stroke-width="3"
+                  :class="taskStatusStyle(task.status).badge">
+              <component :is="taskStatusStyle(task.status).icon" :size="11" :stroke-width="3"
                          :class="task.status === ExecutionStatus.RUNNING ? 'animate-spin' : ''" aria-hidden="true" />
             </span>
           </component>
@@ -62,7 +62,7 @@ import { computed } from 'vue'
 import { Flag, Workflow } from '@lucide/vue'
 import { ExecutionStatus } from '@kinotic-ai/management-api'
 import type { JobTaskNode } from './JobTaskNode'
-import { TASK_STATUS_STYLE } from './jobRunDisplay'
+import { taskStatusStyle } from './jobRunDisplay'
 import LucideIcon from '../LucideIcon.vue'
 
 /**
