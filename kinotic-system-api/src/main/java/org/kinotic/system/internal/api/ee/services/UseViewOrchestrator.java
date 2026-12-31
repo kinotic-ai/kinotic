@@ -70,7 +70,7 @@ import java.util.regex.Pattern;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class UseViewBuildOrchestrator implements Reconciler<UseView> {
+public class UseViewOrchestrator implements Reconciler<UseView> {
 
     /** The name of a view's bundle within its version's folder. */
     private static final String BUNDLE_FILE = "view.js";
@@ -296,7 +296,7 @@ public class UseViewBuildOrchestrator implements Reconciler<UseView> {
             ret = lokiClient.queryRange(TelemetryTenant.of(finished.getOrganizationId()),
                                         TelemetryTenant.workloadLogSelector(finished.getId()),
                                         finished.getCreated().toInstant(), Instant.now(), LOG_LINES)
-                            .map(UseViewBuildOrchestrator::logLines)
+                            .map(UseViewOrchestrator::logLines)
                             // the log store is not what failed the build
                             .recover(error -> Future.succeededFuture(""))
                             .compose(lines -> Future.failedFuture(new IllegalStateException(lines.isEmpty() ? ended : ended + ":\n" + lines)));
