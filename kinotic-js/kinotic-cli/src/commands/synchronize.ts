@@ -9,7 +9,7 @@ import {EntityDefinition,
         Project} from '@kinotic-ai/management-api'
 import {Command, Flags} from '@oclif/core'
 import chalk from 'chalk'
-import {EntityCodeGenerationService} from '@/internal/EntityCodeGenerationService'
+import {EntityCodeGenerationService, GeneratedEntityProcessor} from '@/internal/EntityCodeGenerationService'
 import {ProjectMigrationService} from '@/internal/ProjectMigrationService'
 import {ServiceDefinitionGenerationService} from '@/internal/ServiceDefinitionGenerationService'
 import {resolveServer} from '@/internal/state/Environment'
@@ -86,25 +86,24 @@ export class Synchronize extends Command {
                                                                           kinoticProjectConfig.fileExtensionForImports,
                                                                           this)
 
+            const serverSynchronizer: GeneratedEntityProcessor = {
+                destination: serverUrl,
+                options: {publish: flags.publish},
+                process: async (entityInfo, services) => {
+                    const projectId = project!.id as string
+                    await this.synchronizeNamedQueries(kinoticProjectConfig.organizationId,
+                                                       projectId,
+                                                       entityInfo.entity,
+                                                       services.flatMap(serviceInfo => serviceInfo.namedQueries))
+                    await this.synchronizeEntity(kinoticProjectConfig.organizationId, projectId, entityInfo.entity, flags.publish, flags.verbose)
+                }
+            }
+
             await codeGenerationService
                 .generateAllEntities(kinoticProjectConfig,
                                      flags.verbose || flags.dryRun,
-                                     async (entityInfo, services) =>{
-
-                                         // combine named queries from generated services
-                                         const namedQueries: FunctionDefinition[] = []
-                                         for(let serviceInfo of services){
-                                             namedQueries.push(...serviceInfo.namedQueries)
-                                         }
-
-                                         if(!flags.dryRun && namedQueries.length > 0){
-                                             await this.synchronizeNamedQueries(kinoticProjectConfig.organizationId, (project as Project).id as string, entityInfo.entity, namedQueries)
-                                         }
-
-                                         if(!flags.dryRun) {
-                                             await this.synchronizeEntity(kinoticProjectConfig.organizationId, (project as Project).id as string, entityInfo.entity, flags.publish, flags.verbose)
-                                         }
-                                     },
+                                     // a dry run only generates, which leaves its changes to be sent by the next sync
+                                     flags.dryRun ? undefined : serverSynchronizer,
                                      flags.force)
 
             // the services' definitions reach the directory from the runtime, as each service comes online
@@ -193,13 +192,17 @@ export class Synchronize extends Command {
         this.log(`Synchronizing Named Queries for Entity: ${application}.${entityDefinitionName}`)
 
         try {
-            const namedQueriesDefinition = new NamedQueriesDefinition(id,
-                                                                      organizationId,
-                                                                      application,
-                                                                      projectId,
-                                                                      entityDefinitionName,
-                                                                      namedQueries)
-            await namedQueriesService.save(namedQueriesDefinition)
+            // An entity's last query is removed by saving the definition without queries. Unlike a delete, whose retry
+            // finds nothing left to do, every save makes the servers drop the queries they have cached.
+            if(namedQueries.length > 0 || (await namedQueriesService.findById(id))?.projectId === projectId) {
+                const namedQueriesDefinition = new NamedQueriesDefinition(id,
+                                                                          organizationId,
+                                                                          application,
+                                                                          projectId,
+                                                                          entityDefinitionName,
+                                                                          namedQueries)
+                await namedQueriesService.save(namedQueriesDefinition)
+            }
         } catch (e: any) {
             const message = e?.message || e
             this.log(chalk.red('Error') + ` Synchronizing Named Queries for Entity: ${id}, Exception: ${message}`)

@@ -1,7 +1,7 @@
 /**
  * The lifecycle states a DeploymentStatus carries. One set serves every deployed thing the
- * platform records: a project's deployment, a microservice's VM, a UI's site and an
- * organization's storage. Each uses the states that apply to it.
+ * platform records: a project's deployment, a microservice's VM and a UI's site. Each uses the
+ * states that apply to it.
  */
 export enum DeploymentStatusType {
     /**
@@ -9,7 +9,7 @@ export enum DeploymentStatusType {
      */
     DEPLOYING = 'DEPLOYING',
     /**
-     * An organization's storage or a UI's site is being created.
+     * The last check of a UI's site did not find it serving the published commit; the site is checked again.
      */
     PROVISIONING = 'PROVISIONING',
     /**
@@ -22,7 +22,7 @@ export enum DeploymentStatusType {
      */
     DEPLOYED = 'DEPLOYED',
     /**
-     * An organization's storage, or a UI's site, is usable as of what the record says.
+     * The last check of a UI's site reported it serving the published commit.
      */
     READY = 'READY',
     /**

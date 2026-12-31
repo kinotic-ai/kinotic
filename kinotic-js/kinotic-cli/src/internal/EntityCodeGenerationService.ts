@@ -20,12 +20,24 @@ import {
     EntityInfo,
     GeneratedServiceInfo,
     getRelativeImportPath,
-    tryGetNodeModuleName, writeEntityJsonToFilesystem, writeGeneratedServiceInfoToFilesystem
+    pathToTsGlobPath,
+    tryGetNodeModuleName,
+    writeC3Files
 } from './Utils'
-import {GitChangeDetector} from './GitChangeDetector'
+import {EntityChangeDetector, hashOf} from './EntityChangeDetector'
 import chalk from 'chalk'
 
-export type GeneratedEntityProcessor = (entityInfo: EntityInfo, serviceInfo: GeneratedServiceInfo[]) => Promise<void>
+/**
+ * Receives each generated entity with its repositories, to hand them to a destination such as a server.
+ */
+export type GeneratedEntityProcessor = {
+    destination: string
+    /**
+     * What besides the entity decides what is done with it, so an entity is received again when these change.
+     */
+    options: object
+    process: (entityInfo: EntityInfo, serviceInfo: GeneratedServiceInfo[]) => Promise<void>
+}
 
 
 /**
@@ -55,40 +67,44 @@ export class EntityCodeGenerationService {
         this.conversionContext = createConversionContext(new TypescriptConverterStrategy(state, logger))
     }
 
+    /**
+     * Generates the repositories and schemas of the project's entities that changed since the last run.
+     * Each processor destination has its own last run, so every change is handed to it even when a run for
+     * another destination, or without a processor, generated it first.
+     * @param projectConfig the project to generate for
+     * @param verbose whether to log details
+     * @param entityProcessor receives each generated entity that differs from the one it last received
+     * @param force whether to process every entity, changed or not
+     */
     public async generateAllEntities(projectConfig: KinoticProjectConfig,
                                      verbose: boolean,
                                      entityProcessor?: GeneratedEntityProcessor,
                                      force: boolean = false){
 
-        const changeDetector = new GitChangeDetector(this.logger)
+        const changeDetector = new EntityChangeDetector(entityProcessor?.destination ?? 'generate',
+                                                        {cliVersion: readCliVersion(), projectConfig, options: entityProcessor?.options},
+                                                        this.tsMorphProject.getCompilerOptions())
 
-        // Resolve all entity paths for change detection
+        if (force) {
+            changeDetector.forgetAll()
+        }
+
         const resolvedConfigs = projectConfig.entitiesPaths.map(entry => this.resolveEntitiesPathConfig(entry, projectConfig))
-        const allEntitiesPaths = resolvedConfigs.map(c => c.path)
 
-        // Determine which files have changed (null means full scan)
-        const changedFiles = force ? null : await changeDetector.getChangedEntityFiles(allEntitiesPaths)
-
-        if (changedFiles !== null && changedFiles.size === 0) {
-            this.logger.log('No entity files changed since last generation, skipping')
-            return
-        }
-
-        if (changedFiles !== null) {
-            this.logger.log(`Incremental generation: ${changedFiles.size} changed file(s) detected`)
-        }
-
-        for (const resolvedPathConfig of resolvedConfigs) {
-            const config: ConversionConfiguration = {
-                application        : projectConfig.applicationId,
-                entitiesPath       : resolvedPathConfig.path,
-                verbose            : verbose,
-                logger             : this.logger
+        try {
+            for (const resolvedPathConfig of resolvedConfigs) {
+                const config: ConversionConfiguration = {
+                    application        : projectConfig.applicationId,
+                    entitiesPath       : resolvedPathConfig.path,
+                    verbose            : verbose,
+                    logger             : this.logger
+                }
+                await this.processEntities(config, projectConfig, resolvedPathConfig, changeDetector, entityProcessor)
             }
-            await this.processEntities(config, projectConfig, resolvedPathConfig, changedFiles, entityProcessor)
+        } finally {
+            // what was processed before a failure is done, so the next run continues from there
+            changeDetector.save()
         }
-
-        await changeDetector.saveLastGenerationHash()
     }
 
     /**
@@ -116,64 +132,83 @@ export class EntityCodeGenerationService {
     private async processEntities(config: ConversionConfiguration,
                                   projectConfig: KinoticProjectConfig,
                                   pathConfig: EntitiesPathConfig,
-                                  changedFiles: Set<string> | null,
+                                  changeDetector: EntityChangeDetector,
                                   entityProcessor?: GeneratedEntityProcessor): Promise<void>{
 
         if (!fs.existsSync(config.entitiesPath)) {
             throw new Error(`Entities path does not exist: ${config.entitiesPath}`)
         }
 
-        const convertedEntities: EntityInfo[] = convertAllEntities(config, changedFiles)
+        const sourceFiles = this.tsMorphProject.getFileSystem().globSync([pathToTsGlobPath(config.entitiesPath)])
+                                              .map(file => path.resolve(file))
+        const changedFiles = sourceFiles.filter(file => changeDetector.hasChanged(file))
+        this.logger.log(`Generating the entities of ${changedFiles.length} of ${sourceFiles.length} files in ${config.entitiesPath}`)
 
-        if (convertedEntities.length > 0) {
+        const converted = [...convertAllEntities(config, changedFiles)].map(([sourceFile, entities]) => ({
+            sourceFile,
+            entities,
+            lastOutputs: changeDetector.forget(sourceFile)
+        }))
+        // A run that fails or is killed can leave the destination with part of a change. Without a record the
+        // entity is processed again, even when the change was reverted since.
+        changeDetector.save()
 
-            for (const entityInfo of convertedEntities) {
-
+        for (const {sourceFile, entities, lastOutputs} of converted) {
+            const outputs: string[] = []
+            const generatedFiles: string[] = []
+            for (const entityInfo of entities) {
                 this.logger.logVerbose(`Generated Persistence Mapping for ${entityInfo.entity.namespace}.${entityInfo.entity.name}`, config.verbose)
-
-                const repositoryOutputPath = this.resolveRepositoryOutputPath(entityInfo, pathConfig)
-
-                const generatedServices: GeneratedServiceInfo[] = []
-
-                generatedServices.push(await this.generateRepository(false,
-                                                                     entityInfo,
-                                                                     projectConfig,
-                                                                     repositoryOutputPath))
-
-                if(entityInfo.multiTenantSelectionEnabled){
-                    generatedServices.push(await this.generateRepository(true,
-                                                                         entityInfo,
-                                                                         projectConfig,
-                                                                         repositoryOutputPath))
+                const generatedServices = await this.generateRepositories(entityInfo, projectConfig, pathConfig)
+                const repositoryOutputPath = this.resolveRepositoryOutputPath(entityInfo.exportedFromFile, pathConfig)
+                generatedFiles.push(...await writeC3Files(config, entityInfo.entity, generatedServices),
+                                    ...generatedServices.flatMap(({entityServiceName}) =>
+                                        Object.values(resolveRepositoryFiles(repositoryOutputPath, entityServiceName))))
+                // Many changes, such as a CLI upgrade or an edited comment, generate the same entity again
+                const output = hashOf(JSON.stringify([projectConfig.organizationId, projectConfig.projectId, entityProcessor?.options,
+                                                      entityInfo.entity, generatedServices]))
+                if (entityProcessor && !lastOutputs.includes(output)) {
+                    await entityProcessor.process(entityInfo, generatedServices)
                 }
-
-                await writeEntityJsonToFilesystem(config, entityInfo.entity)
-
-                for(let generatedServiceInfo of generatedServices) {
-                    await writeGeneratedServiceInfoToFilesystem(config, generatedServiceInfo)
-                }
-
-                if(entityProcessor){
-                    await entityProcessor(entityInfo, generatedServices)
-                }
+                outputs.push(output)
             }
-
-        } else {
-            this.logger.logVerbose(`No Entities found For namespace: ${config.application} and Entities Path: ${config.entitiesPath}`, config.verbose)
+            changeDetector.record(sourceFile, generatedFiles, outputs)
         }
+    }
+
+    private async generateRepositories(entityInfo: EntityInfo,
+                                       projectConfig: KinoticProjectConfig,
+                                       pathConfig: EntitiesPathConfig): Promise<GeneratedServiceInfo[]> {
+
+        const repositoryOutputPath = this.resolveRepositoryOutputPath(entityInfo.exportedFromFile, pathConfig)
+
+        const generatedServices: GeneratedServiceInfo[] = []
+
+        generatedServices.push(await this.generateRepository(false,
+                                                             entityInfo,
+                                                             projectConfig,
+                                                             repositoryOutputPath))
+
+        if(entityInfo.multiTenantSelectionEnabled){
+            generatedServices.push(await this.generateRepository(true,
+                                                                 entityInfo,
+                                                                 projectConfig,
+                                                                 repositoryOutputPath))
+        }
+
+        return generatedServices
     }
 
     /**
      * Resolves the output path for generated repository files based on the entity's source location
      * and the path configuration.
      */
-    private resolveRepositoryOutputPath(entityInfo: EntityInfo, pathConfig: EntitiesPathConfig): string {
+    private resolveRepositoryOutputPath(sourcePath: string, pathConfig: EntitiesPathConfig): string {
         const absEntitiesPath = path.resolve(pathConfig.path)
         const absRepositoryPath = path.resolve(pathConfig.repositoryPath)
 
         if (pathConfig.mirrorFolderStructure) {
             // Compute the entity's relative directory within the entities path
-            const absEntityDir = path.dirname(path.resolve(entityInfo.exportedFromFile))
+            const absEntityDir = path.dirname(path.resolve(sourcePath))
             const relativeDir = path.relative(absEntitiesPath, absEntityDir)
             return path.resolve(absRepositoryPath, relativeDir)
         }
@@ -188,10 +223,10 @@ export class EntityCodeGenerationService {
 
         const adminPrefix = (adminService ? 'Admin' : '')
         const fileExtensionForImports = this.fileExtensionForImports
-        const baseEntityServicePath = path.resolve(repositoryOutputPath, 'generated', `Base${entityInfo.entity.name}${adminPrefix}Repository.ts`)
-        const entityServicePath = path.resolve(repositoryOutputPath, `${entityInfo.entity.name}${adminPrefix}Repository.ts`)
-
         const entityName = entityInfo.entity.name
+        const entityServiceName = `${entityName}${adminPrefix}Repository`
+        const {baseEntityServicePath, entityServicePath} = resolveRepositoryFiles(repositoryOutputPath, entityServiceName)
+
         const entityNamespace = entityInfo.entity.namespace
         const defaultExport = entityInfo.defaultExport
         const validate = projectConfig.validate
@@ -213,41 +248,37 @@ export class EntityCodeGenerationService {
 
         //  We always generate the base entity service. This way if our internal logic changes we can update it
         fs.mkdirSync(path.dirname(baseEntityServicePath), {recursive: true})
-        const baseReadStream= await this.engine.renderFileToNodeStream(`Base${adminPrefix}Repository`,
-                                                                       {
-                                                                           entityName,
-                                                                           entityNamespace,
-                                                                           organizationId: projectConfig.organizationId,
-                                                                           defaultExport,
-                                                                           entityImportPath,
-                                                                           validationLogic,
-                                                                           importStatements
-                                                                       })
-        let baseWriteStream = fs.createWriteStream(baseEntityServicePath)
-        baseReadStream.pipe(baseWriteStream)
+        fs.writeFileSync(baseEntityServicePath, await this.engine.renderFile(`Base${adminPrefix}Repository`,
+                                                                             {
+                                                                                 entityName,
+                                                                                 entityNamespace,
+                                                                                 organizationId: projectConfig.organizationId,
+                                                                                 defaultExport,
+                                                                                 entityImportPath,
+                                                                                 validationLogic,
+                                                                                 importStatements
+                                                                             }))
 
         //  we only generate if the file does not exist
         let namedQueries: FunctionDefinition[] = []
         if (!fs.existsSync(entityServicePath)) {
-            const readStream= await this.engine.renderFileToNodeStream(`${adminPrefix}Repository`,
-                                                                       {
-                                                                           entityName,
-                                                                           entityNamespace,
-                                                                           validate,
-                                                                           fileExtensionForImports
-                                                                       })
-            let writeStream = fs.createWriteStream(entityServicePath)
-            readStream.pipe(writeStream)
+            fs.writeFileSync(entityServicePath, await this.engine.renderFile(`${adminPrefix}Repository`,
+                                                                             {
+                                                                                 entityName,
+                                                                                 entityNamespace,
+                                                                                 validate,
+                                                                                 fileExtensionForImports
+                                                                             }))
         } else {
             // if it already exists we check if there are any named queries defined
             namedQueries = await this.processNamedQueries(adminService,
-                                                          `${entityName}${adminPrefix}Repository`,
+                                                          entityServiceName,
                                                           entityServicePath)
         }
 
         return {
-            entityServiceName: `${entityName}${adminPrefix}Repository`,
-            namedQueries: namedQueries
+            entityServiceName,
+            namedQueries
         }
     }
 
@@ -413,4 +444,20 @@ export class EntityCodeGenerationService {
     }
 
 
+}
+
+/**
+ * Resolves the files of a repository class and of the base class it extends.
+ */
+function resolveRepositoryFiles(repositoryOutputPath: string,
+                                entityServiceName: string): {baseEntityServicePath: string, entityServicePath: string} {
+    return {
+        baseEntityServicePath: path.resolve(repositoryOutputPath, 'generated', `Base${entityServiceName}.ts`),
+        entityServicePath: path.resolve(repositoryOutputPath, `${entityServiceName}.ts`)
+    }
+}
+
+function readCliVersion(): string {
+    const packageJson = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../package.json')
+    return JSON.parse(fs.readFileSync(packageJson, 'utf8')).version
 }

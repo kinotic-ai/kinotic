@@ -80,37 +80,36 @@ export function createTsMorphProject(): Project {
 }
 
 /**
- * Converts all entities found in the given path configuration.
+ * Converts the entities the given source files export. An entity a file re-exports from another file of the
+ * configured path belongs to that other file.
  * @param config the conversion configuration
- * @param changedFiles optional set of absolute file paths to limit processing to. If null, all files are processed.
+ * @param sourceFiles absolute paths of the source files, within the configured path
+ * @return the entities of each source file, in an entry of its own even when it exports none
  */
-export function convertAllEntities(config: ConversionConfiguration, changedFiles?: Set<string> | null): EntityInfo[]{
-    const entities: EntityInfo[] = []
+export function convertAllEntities(config: ConversionConfiguration,
+                                   sourceFiles: string[]): Map<string, EntityInfo[]>{
+    const ret = new Map<string, EntityInfo[]>(sourceFiles.map(file => [file, []]))
 
     const project = createTsMorphProject()
 
     if(config.verbose) {
         project.enableLogging(true)
     }
+    // ts-morph names files with forward slashes on every platform, so its paths are resolved before they are compared
     let absEntitiesPath = path.resolve(config.entitiesPath)
     if(!absEntitiesPath.endsWith('.ts') && !absEntitiesPath.endsWith(path.sep)){
         absEntitiesPath = absEntitiesPath + path.sep
     }
 
-    project.addSourceFilesAtPaths(pathToTsGlobPath(config.entitiesPath))
+    sourceFiles.forEach(file => project.addSourceFileAtPath(file))
 
-    const sourceFiles = project.getSourceFiles()
-    for (const sourceFile of sourceFiles) {
+    for (const sourceFile of project.getSourceFiles()) {
 
         const absSourcePath = path.resolve(sourceFile.getFilePath())
 
-        // make sure this file is in our configured paths and not just introduced by the ts-config
-        if(absSourcePath.startsWith(absEntitiesPath)) {
-
-            // Skip files that haven't changed if incremental mode is active
-            if(changedFiles && !changedFiles.has(absSourcePath)) {
-                continue
-            }
+        // the project also holds the files the given ones import
+        const entities = ret.get(absSourcePath)
+        if(entities) {
 
             const conversionContext =
                       createConversionContext(new TypescriptConverterStrategy(new TypescriptConversionState(config.application),
@@ -124,7 +123,8 @@ export function convertAllEntities(config: ConversionConfiguration, changedFiles
 
                         // If the Entity is decorated with @Entity or has an EntityConfiguration we convert it
                         const decorator = getEntityDecoratorIfExists(exportedDeclaration)
-                        if (decorator) {
+                        const declaredIn = path.resolve(declaration.getSourceFile().getFilePath())
+                        if (decorator && (declaredIn === absSourcePath || !declaredIn.startsWith(absEntitiesPath))) {
 
                             let c3Type: C3Type | null = null
                             try {
@@ -155,7 +155,7 @@ export function convertAllEntities(config: ConversionConfiguration, changedFiles
             })
         }
     }
-    return entities
+    return ret
 }
 
 /**
@@ -228,17 +228,33 @@ async function ensureC3Directory(subdirectory: string): Promise<string> {
 }
 
 /**
+ * Saves an entity's schema and the named queries of its Repositories to the project's .config/c3 directory.
+ * @param config the conversion configuration in effect
+ * @param entity the entity to save the schema of
+ * @param services the generated Repositories to save the named queries of
+ * @return the files written
+ */
+export async function writeC3Files(config: ConversionConfiguration,
+                                   entity: ObjectC3Type,
+                                   services: GeneratedServiceInfo[]): Promise<string[]> {
+    const ret: (string | null)[] = [await writeEntityJsonToFilesystem(config, entity)]
+    for (const service of services) {
+        ret.push(await writeGeneratedServiceInfoToFilesystem(config, service))
+    }
+    return ret.filter(file => file !== null)
+}
+
+/**
  * Saves the C3Type for an entity to the project's .config/c3/entities directory
  * @param config the conversion configuration in effect
  * @param entity to save
+ * @return the file written
  */
-export async function writeEntityJsonToFilesystem(config: ConversionConfiguration, entity: ObjectC3Type): Promise<void> {
-    const json = JSON.stringify(entity, jsonStringifyReplacer, 2)
-    if (json && json.length > 0) {
-        const outputPath = path.resolve(await ensureC3Directory('entities'), `${entity.namespace}.${entity.name}.json`)
-        await fsPromises.writeFile(outputPath, json)
-        config.logger.logVerbose(`Wrote ${entity.namespace}.${entity.name} to ${outputPath}`, config.verbose)
-    }
+async function writeEntityJsonToFilesystem(config: ConversionConfiguration, entity: ObjectC3Type): Promise<string> {
+    const outputPath = path.resolve(await ensureC3Directory('entities'), `${entity.namespace}.${entity.name}.json`)
+    await fsPromises.writeFile(outputPath, JSON.stringify(entity, jsonStringifyReplacer, 2))
+    config.logger.logVerbose(`Wrote ${entity.namespace}.${entity.name} to ${outputPath}`, config.verbose)
+    return outputPath
 }
 
 /**
@@ -246,14 +262,18 @@ export async function writeEntityJsonToFilesystem(config: ConversionConfiguratio
  * removing the file left by a previous run when the Repository declares no named queries.
  * @param config the conversion configuration in effect
  * @param info the generated Repository to save the named queries of
+ * @return the file written, or null when the Repository declares no named queries
  */
-export async function writeGeneratedServiceInfoToFilesystem(config: ConversionConfiguration, info: GeneratedServiceInfo): Promise<void> {
+async function writeGeneratedServiceInfoToFilesystem(config: ConversionConfiguration, info: GeneratedServiceInfo): Promise<string | null> {
+    let ret: string | null = null
     const outputPath = path.resolve(await ensureC3Directory('queries'), `${info.entityServiceName}.json`)
     if (info.namedQueries.length > 0) {
         await fsPromises.writeFile(outputPath, JSON.stringify(info, jsonStringifyReplacer, 2))
         config.logger.logVerbose(`Wrote ${info.entityServiceName} named queries to ${outputPath}`, config.verbose)
+        ret = outputPath
     } else if (fs.existsSync(outputPath)) {
         await fsPromises.rm(outputPath)
         config.logger.logVerbose(`Removed stale named queries for ${info.entityServiceName} at ${outputPath}`, config.verbose)
     }
+    return ret
 }

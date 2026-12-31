@@ -2,8 +2,7 @@ import { DeploymentStatusType } from '@/api/model/deployment/DeploymentStatusTyp
 
 /**
  * Lifecycle state of something the platform deploys, and why when something is wrong. One
- * shape serves a project's deployment, a microservice's VM, a UI's site and an organization's
- * storage.
+ * shape serves a project's deployment, a microservice's VM and a UI's site.
  */
 export interface DeploymentStatus {
     /**
