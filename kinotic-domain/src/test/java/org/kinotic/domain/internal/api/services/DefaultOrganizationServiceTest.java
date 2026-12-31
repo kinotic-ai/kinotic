@@ -8,6 +8,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,9 +42,11 @@ class DefaultOrganizationServiceTest {
     @Test
     void rejectsNamesThatMintReservedIds() {
         for (String name : List.of("Kinotic", "Kinotic System", "kinotic-system", "KINOTIC ops")) {
+            Organization organization = new Organization().setName(name);
             assertThrows(IllegalArgumentException.class,
-                         () -> service.beforeSave(new Organization().setName(name)),
+                         () -> service.beforeSave(organization),
                          "expected '" + name + "' to be rejected");
+            assertNull(organization.getId(), "a rejected name leaves the organization without an id");
         }
     }
 
