@@ -135,8 +135,8 @@ public class ParallelTest extends AbstractGrindTest {
         AtomicReference<ExecutionStatus> seen = new AtomicReference<>();
         AtomicReference<String> runId = new AtomicReference<>();
         CountDownLatch stuckRunning = new CountDownLatch(1);
-        JobDefinition job = JobDefinition.create("going on").name("going-on").version("1").continueOnFailure()
-                .jobDefinition(JobDefinition.create("fan", JobScope.CHILD, true)
+        JobDefinition job = JobDefinition.create("going on").name("going-on").version("1")
+                .jobDefinition(JobDefinition.create("fan", JobScope.CHILD, true).continueOnFailure()
                                             .task(Tasks.fromCallable("stuck", () -> {
                                                 stuckRunning.countDown();
                                                 return new CompletableFuture<>();

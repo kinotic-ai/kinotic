@@ -50,8 +50,9 @@ public interface JobDefinition {
     boolean isParallel();
 
     /**
-     * True if a task of this definition failing does not stop the tasks after it.
-     * @return true when every task runs before the definition fails
+     * True if the other tasks of the definition this one is nested in run though this one fails,
+     * as {@link #continueOnFailure()} declares it.
+     * @return true when its failure leaves the others to run
      */
     boolean isContinueOnFailure();
 
@@ -91,12 +92,10 @@ public interface JobDefinition {
     JobDefinition version(String version);
 
     /**
-     * Makes each task of this sequential definition run even after one before it fails; the
-     * definition then fails once every task has run, with the first failure. Tasks that do not
-     * depend on one another, such as one import per source, each get their run.
+     * Lets the other tasks of the definition this one is nested in run when this one fails, the way
+     * {@link Task#continueOnFailure()} does for a task. Each task of this definition declares it for
+     * itself.
      * @return this for fluent use
-     * @throws IllegalStateException if the definition is parallel, whose first failure cancels the
-     *         tasks still running
      */
     JobDefinition continueOnFailure();
 

@@ -119,8 +119,8 @@ public class Tasks {
 
     /**
      * Creates a {@link Task} applying the given transformation to another task's result. The new
-     * task has the other task's description and icon; its store and views, which concern the
-     * transformed value, are declared on the returned task.
+     * task has the other task's description and icon, and continues on failure when the other does;
+     * its store and views, which concern the transformed value, are declared on the returned task.
      * @param from the task producing the value
      * @param transformer applied to the produced value
      * @param <T> the produced type
@@ -128,8 +128,9 @@ public class Tasks {
      * @return the task
      */
     public static <T, R> Task<R> transformResult(Task<T> from, Function<T, R> transformer) {
-        return DefaultTask.<R>of(from.getDescription(), context -> transformer.apply(from.execute(context)))
-                          .icon(from.getIcon());
+        Task<R> ret = DefaultTask.<R>of(from.getDescription(), context -> transformer.apply(from.execute(context)))
+                                 .icon(from.getIcon());
+        return from.isContinueOnFailure() ? ret.continueOnFailure() : ret;
     }
 
 }

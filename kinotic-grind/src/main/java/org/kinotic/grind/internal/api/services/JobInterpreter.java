@@ -152,7 +152,7 @@ public class JobInterpreter {
         if (definition.isParallel()) {
             executeChildrenParallel(path, scope, definition.getTasks());
         } else {
-            executeChildrenInTurn(path, scope, definition);
+            executeChildrenInTurn(path, scope, definition.getTasks());
         }
     }
 
@@ -162,8 +162,8 @@ public class JobInterpreter {
      * recorded CANCELLED with it.
      */
     private void executeChildrenWithinTimeout(String path, DefaultJobContext scope, DefaultJobDefinition definition) {
-        // A run thread stays cancelled once it is, so what executes after a timeout, the tasks of a
-        // parent continuing on failure, needs another
+        // A run thread stays cancelled once it is, so what executes after a timeout, the tasks after a
+        // definition that continues on failure, needs another
         AtomicReference<Throwable> error = new AtomicReference<>();
         RunThread thread = runThreads.start("grind-" + runId + "-" + path, () -> {
             try {
@@ -374,20 +374,21 @@ public class JobInterpreter {
         return ret;
     }
 
-    // Runs the children one after another. A definition continuing on failure runs every child and
-    // fails with the first failure once all have run; any other stops at the first failure
-    private void executeChildrenInTurn(String parentPath, DefaultJobContext scope, DefaultJobDefinition definition) {
+    // Runs the children one after another. A child that fails stops those after it unless it continues on
+    // failure, and the first failure is the definition's either way
+    private void executeChildrenInTurn(String parentPath, DefaultJobContext scope, List<JobNode> children) {
         Throwable firstError = null;
-        for (JobNode child : definition.getTasks()) {
+        for (JobNode child : children) {
             try {
                 executeChild(parentPath, scope, child);
             } catch (RunCancelledException e) {
                 throw e;
             } catch (Throwable t) {
-                if (!definition.isContinueOnFailure()) {
-                    rethrow(t);
-                } else if (firstError == null) {
+                if (firstError == null) {
                     firstError = t;
+                }
+                if (!child.continueOnFailure()) {
+                    break;
                 }
             }
         }
@@ -400,6 +401,7 @@ public class JobInterpreter {
         // each child gets its own virtual-thread context, so context-locals never cross siblings
         List<RunThread> threads = new CopyOnWriteArrayList<>();
         AtomicReference<Throwable> firstError = new AtomicReference<>();
+        AtomicBoolean stopped = new AtomicBoolean();
         Map<String, String> storedBy = new ConcurrentHashMap<>();
         for (JobNode child : children) {
             String childPath = parentPath + "/" + child.sequence();
@@ -408,17 +410,19 @@ public class JobInterpreter {
                                              try {
                                                  executeChild(parentPath, scope.createParallelScope(childPath, storedBy), child);
                                              } catch (Throwable t) {
-                                                 // first failure wins and cancels the siblings; a sibling's
-                                                 // own RunCancelledException from that interrupt is
-                                                 // swallowed here. Interrupting the failed child itself is
-                                                 // harmless - its body is already unwinding
-                                                 if (firstError.compareAndSet(null, t)) {
+                                                 // the first failure is the definition's; the siblings are
+                                                 // cancelled by the first child to fail that does not continue on
+                                                 // failure. A sibling's own RunCancelledException from that
+                                                 // interrupt is swallowed here. Interrupting the failed child
+                                                 // itself is harmless - its body is already unwinding
+                                                 firstError.compareAndSet(null, t);
+                                                 if (!child.continueOnFailure() && stopped.compareAndSet(false, true)) {
                                                      threads.forEach(RunThread::interrupt);
                                                  }
                                              }
                                          }));
         }
-        if (firstError.get() != null) {
+        if (stopped.get()) {
             // an early failure may have run before later siblings were added to the list
             threads.forEach(RunThread::interrupt);
         }

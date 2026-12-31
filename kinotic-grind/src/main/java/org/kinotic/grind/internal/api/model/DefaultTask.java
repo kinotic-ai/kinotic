@@ -1,7 +1,9 @@
 package org.kinotic.grind.internal.api.model;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.With;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.grind.api.model.JobContext;
 import org.kinotic.grind.api.model.Store;
@@ -19,6 +21,7 @@ import java.util.function.Function;
  *
  * @param <R> the result type
  */
+@With(AccessLevel.PRIVATE)
 @RequiredArgsConstructor
 public final class DefaultTask<R> implements Task<R> {
 
@@ -37,6 +40,9 @@ public final class DefaultTask<R> implements Task<R> {
     @Getter
     private final ViewProducer resultView;
 
+    @Getter
+    private final boolean continueOnFailure;
+
     private final TaskBody<R> body;
 
     /**
@@ -48,18 +54,18 @@ public final class DefaultTask<R> implements Task<R> {
      */
     public static <R> DefaultTask<R> of(String description, TaskBody<R> body) {
         Validate.notNull(body, "body cannot be null");
-        return new DefaultTask<>(description, null, null, null, null, body);
+        return new DefaultTask<>(description, null, null, null, null, false, body);
     }
 
     @Override
     public Task<R> store(Store store) {
         Validate.notNull(store, "store cannot be null");
-        return new DefaultTask<>(description, store, icon, startView, resultView, body);
+        return withStore(store);
     }
 
     @Override
     public Task<R> icon(String icon) {
-        return new DefaultTask<>(description, store, icon, startView, resultView, body);
+        return withIcon(icon);
     }
 
     @Override
@@ -68,7 +74,7 @@ public final class DefaultTask<R> implements Task<R> {
         Validate.notNull(source, "source cannot be null");
         Validate.notNull(producer, "producer cannot be null");
         ViewProducer view = new ViewProducer(source, (result, value) -> producer.apply((S) value));
-        return new DefaultTask<>(description, store, icon, view, resultView, body);
+        return withStartView(view);
     }
 
     @Override
@@ -76,7 +82,7 @@ public final class DefaultTask<R> implements Task<R> {
     public <V> Task<R> resultView(Function<V, TaskView<?>> producer) {
         Validate.notNull(producer, "producer cannot be null");
         ViewProducer view = new ViewProducer(null, (result, value) -> producer.apply((V) result));
-        return new DefaultTask<>(description, store, icon, startView, view, body);
+        return withResultView(view);
     }
 
     @Override
@@ -85,7 +91,12 @@ public final class DefaultTask<R> implements Task<R> {
         Validate.notNull(source, "source cannot be null");
         Validate.notNull(producer, "producer cannot be null");
         ViewProducer view = new ViewProducer(source, (result, value) -> producer.apply((V) result, (S) value));
-        return new DefaultTask<>(description, store, icon, startView, view, body);
+        return withResultView(view);
+    }
+
+    @Override
+    public Task<R> continueOnFailure() {
+        return withContinueOnFailure(true);
     }
 
     @Override

@@ -18,4 +18,10 @@ public sealed interface JobNode permits TaskNode, DefinitionNode {
      */
     String description();
 
+    /**
+     * Whether the other nodes of the parent definition run though this one fails.
+     * @return true when its failure leaves the others to run
+     */
+    boolean continueOnFailure();
+
 }

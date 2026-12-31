@@ -74,7 +74,6 @@ public class DefaultJobDefinition implements JobDefinition {
 
     @Override
     public JobDefinition continueOnFailure() {
-        Validate.validState(!parallel, "a parallel definition cancels its tasks on the first failure");
         this.continueOnFailure = true;
         return this;
     }
