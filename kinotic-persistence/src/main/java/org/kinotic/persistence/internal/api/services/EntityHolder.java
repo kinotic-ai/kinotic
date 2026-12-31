@@ -4,11 +4,23 @@ import org.apache.commons.lang3.Validate;
 import org.kinotic.domain.api.model.persistence.idl.decorators.MultiTenancyType;
 import org.kinotic.domain.api.utils.DomainUtil;
 
+import java.util.Map;
+import java.util.Set;
+
 /**
  * {@link EntityHolder} holds the data and the id for an entity
+ *
+ * @param secrets              the value of each secret the entity was given, by the reference its data carries for it
+ * @param keptSecretReferences the references to secrets already held that the entity was given in their place
  * Created by Navíd Mitchell 🤪 on 5/11/23.
  */
-public record EntityHolder<T>(T entity, String id, MultiTenancyType multiTenancyType, String tenantId, String version) {
+public record EntityHolder<T>(T entity,
+                              String id,
+                              MultiTenancyType multiTenancyType,
+                              String tenantId,
+                              String version,
+                              Map<String, String> secrets,
+                              Set<String> keptSecretReferences) {
 
     public EntityHolder {
         Validate.notNull(entity, "entity cannot be null");

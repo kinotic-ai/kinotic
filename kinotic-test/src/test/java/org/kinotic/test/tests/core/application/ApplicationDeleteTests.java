@@ -90,6 +90,17 @@ import org.kinotic.management.api.services.security.MachineService;
 import org.kinotic.management.api.services.security.MemberService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
+import org.kinotic.domain.api.model.RawJson;
+import org.kinotic.domain.api.model.persistence.idl.decorators.EntityDecorator;
+import org.kinotic.domain.api.model.persistence.idl.decorators.IdDecorator;
+import org.kinotic.domain.api.model.persistence.idl.decorators.SecretDecorator;
+import org.kinotic.domain.api.services.SecretStorageService;
+import org.kinotic.idl.api.schema.ObjectC3Type;
+import org.kinotic.idl.api.schema.StringC3Type;
+import org.kinotic.persistence.internal.api.model.DefaultEntityContext;
+import org.kinotic.persistence.internal.api.services.EntitiesService;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.util.TokenBuffer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -114,13 +125,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * everything kept for the application: its project, as a step of the same run; its user, machine and invitation;
  * the view, conversation and preference the User Specific Experience kept for a user;
  * its sign-in providers and feature flags, and its tenant with theirs; its named queries; its entity definitions with
- * their data, one left by a project that no longer exists among them; the record of the migrations applied to its project; the
+ * their data and secrets, one left by a project that no longer exists among them; the record of the migrations applied to its project; the
  * service directory entry of a service it registered; the record of a workload that ran for it and has ended; and a
  * job run made for it earlier, leaving the run of the delete as its only one. An
  * application created again under the same name starts with none of them. An application being deleted takes
  * nothing new, holds no place against the organization's limit of applications, and is still deleted. Starting
  * the delete answers with the recorded run, which goes on to delete the application. Deleting a
- * project on its own runs a job that deletes its named queries, its entity definitions with their data, the
+ * project on its own runs a job that deletes its named queries, its entity definitions with their data and secrets, the
  * record of its migrations, its service directory entry and its earlier job run, and leaves its application with
  * what is kept for its other project; a project being deleted takes no writes and no migrations
  * and is still deleted; and a project is created only in an application that exists.
@@ -218,6 +229,15 @@ public class ApplicationDeleteTests extends KinoticTestBase {
     @Autowired
     private RefreshTokenService refreshTokens;
 
+    @Autowired
+    private EntitiesService entitiesService;
+
+    @Autowired
+    private SecretStorageService secretStorageService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
     private Organization organization;
     private OrganizationParticipant administrator;
 
@@ -285,6 +305,10 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         MigrationResult migrated = await(asAdministrator(() -> migrationService.executeMigrations(seedMigration(project.getId(), "PersonPublished"))));
         assertTrue(migrated.success(), migrated.errorMessage());
         assertEquals(1, await(asAdministrator(() -> migrationService.getLastAppliedMigrationVersion(project.getId()))));
+
+        EntityDefinition provider = publishProvider(appId, project.getId());
+        String apiKey = saveProvider(provider, "sk-app");
+        assertEquals("sk-app", await(secretStorageService.getSecret("entity:" + provider.getId(), apiKey)));
 
         // what the User Specific Experience keeps for a user of the application
         ApplicationKey applicationKey = new ApplicationKey(organization.getId(), appId);
@@ -366,6 +390,7 @@ public class ApplicationDeleteTests extends KinoticTestBase {
         assertEquals(0L, await(asAdministrator(() -> tenantService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForApplication(appId))));
         assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForApplication(appId))));
+        assertNull(await(secretStorageService.getSecret("entity:" + provider.getId(), apiKey)));
         assertEquals(0L, totalOf(useViews.findAllForApplication(applicationKey, Pageable.ofSize(1))));
         assertEquals(0L, await(useViewHistories.countForApplication(appId, organization.getId())));
         assertEquals(0L, await(useConversations.countForApplication(appId, organization.getId())));
@@ -425,10 +450,15 @@ public class ApplicationDeleteTests extends KinoticTestBase {
             await(alerts.saveSync(failingAlert(appId, project.getId()), organization.getId()));
             await(alerts.saveSync(failingAlert(appId, other.getId()), organization.getId()));
 
+            EntityDefinition provider = publishProvider(appId, project.getId());
+            String apiKey = saveProvider(provider, "sk-project");
+            assertEquals("sk-project", await(secretStorageService.getSecret("entity:" + provider.getId(), apiKey)));
+
             await(asAdministrator(() -> projectService.deleteById(project.getId())));
 
             assertNull(await(asAdministrator(() -> projectService.findById(project.getId()))));
             assertEquals(0L, await(asAdministrator(() -> entityDefinitionService.countForProject(project.getId()))));
+            assertNull(await(secretStorageService.getSecret("entity:" + provider.getId(), apiKey)));
             assertEquals(0L, await(asAdministrator(() -> namedQueriesDefinitionService.countForProject(project.getId()))));
             // the application and its other project keep what is theirs
             assertNotNull(await(asAdministrator(() -> applicationService.findById(appId))));
@@ -654,6 +684,26 @@ public class ApplicationDeleteTests extends KinoticTestBase {
                                      .setProjectId(projectId)
                                      .setDescription("Defines a Person")
                                      .setSchema(testDataService.createPersonSchema(MultiTenancyType.NONE, false));
+    }
+
+    private EntityDefinition publishProvider(String applicationId, String projectId) throws Exception {
+        ObjectC3Type schema = new ObjectC3Type().setName("Provider")
+                                                .setNamespace("org.kinotic.sample")
+                                                .addDecorator(new EntityDecorator())
+                                                .addProperty("id", new StringC3Type(), List.of(new IdDecorator()))
+                                                .addProperty("apiKey", new StringC3Type(), List.of(new SecretDecorator()));
+        EntityDefinition definition = await(asAdministrator(() -> entityDefinitionService.create(
+                personDefinition(applicationId, projectId, "Provider").setSchema(schema))));
+        await(asAdministrator(() -> entityDefinitionService.publish(definition.getId())));
+        return definition;
+    }
+
+    /** Saves a provider with an API key, and returns the key the secret storage holds it under. */
+    private String saveProvider(EntityDefinition definition, String apiKey) throws Exception {
+        TokenBuffer provider = new TokenBuffer(objectMapper._serializationContext(), false);
+        provider.writePOJO(Map.of("id", "p1", "apiKey", apiKey));
+        RawJson saved = await(asAdministrator(() -> entitiesService.save(definition.getId(), provider, new DefaultEntityContext(administrator))));
+        return "p1:" + objectMapper.readTree(saved.data()).get("apiKey").asString();
     }
 
     private NamedQueriesDefinition countQuery(EntityDefinition definition) {

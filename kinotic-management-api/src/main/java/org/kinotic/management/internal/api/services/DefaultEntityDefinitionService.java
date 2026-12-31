@@ -5,6 +5,7 @@ import co.elastic.clients.elasticsearch.indices.DataStreamVisibility;
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.vertx.core.Future;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
@@ -12,6 +13,7 @@ import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.security.SecurityContext;
 import org.kinotic.domain.internal.api.services.AbstractProjectScopedService;
 import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
+import org.kinotic.domain.internal.api.services.EntitySecretService;
 import org.kinotic.domain.api.config.DomainPersistenceProperties;
 import org.kinotic.management.api.config.EntityDefinitionProperties;
 import org.kinotic.management.api.config.ManagementApiProperties;
@@ -30,7 +32,9 @@ import org.kinotic.domain.api.utils.DomainUtil;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 
@@ -42,6 +46,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
     private final CrudServiceTemplate crudServiceTemplate;
     private final EntityDefinitionConversionService entityDefinitionConversionService;
     private final EntityDefinitionRepository entityDefinitionRepository;
+    private final EntitySecretService entitySecretService;
     private final EntityDefinitionProperties entityDefinitionProperties;
     private final DomainPersistenceProperties domainPersistenceProperties;
     private final ProjectRepository projects;
@@ -51,6 +56,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                           CrudServiceTemplate crudServiceTemplate,
                                           EntityDefinitionConversionService entityDefinitionConversionService,
                                           EntityDefinitionRepository entityDefinitionRepository,
+                                          EntitySecretService entitySecretService,
                                           ManagementApiProperties managementApiProperties,
                                           DomainPersistenceProperties domainPersistenceProperties,
                                           ProjectRepository projects,
@@ -58,6 +64,7 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                           SecurityContext securityContext) {
         super(entityDefinitionRepository, securityContext);
         this.eventService = eventService;
+        this.entitySecretService = entitySecretService;
         this.crudServiceTemplate = crudServiceTemplate;
         this.entityDefinitionConversionService = entityDefinitionConversionService;
         this.entityDefinitionRepository = entityDefinitionRepository;
@@ -293,6 +300,14 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                             "Cannot change an existing published EntityDefinition from a non-stream to a stream"));
                         }
 
+                        Set<String> addedSecrets = new HashSet<>(descriptor.secretPaths());
+                        existingDescriptor.secretPaths().forEach(addedSecrets::remove);
+                        if (!descriptor.secretPaths().containsAll(existingDescriptor.secretPaths())) {
+                            return Future.failedFuture(
+                                    new IllegalArgumentException(
+                                            "A published EntityDefinition keeps its Secret fields; un-publish it to change or remove one of: " + existingDescriptor.secretPaths()));
+                        }
+
                         // FIXME: how to best handle an operation where the mapping completes but the save fails.
                         //        Additionally this could have serious race conditions if multiple clients are updating the same EntityDefinition
                         //        This could probably be solved by verifying the mapping is still valid before saving
@@ -309,7 +324,8 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                                                       entityDefinition.getItemIndex(), mappings));
                         } else {
                             // For regular indices, just update the mappings
-                            updateFuture = crudServiceTemplate.updateIndexMapping(entityDefinition.getItemIndex(), mappings);
+                            updateFuture = requireNewFields(entityDefinition.getItemIndex(), addedSecrets)
+                                    .compose(v -> crudServiceTemplate.updateIndexMapping(entityDefinition.getItemIndex(), mappings));
                         }
 
                         // saveSync so the new definition is searchable before the eviction
@@ -340,7 +356,13 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                 new IllegalStateException("EntityDefinition is not published"));
                     }
 
-                    return deleteStorage(entityDefinition).compose(v -> {
+                    EntityDescriptor descriptor = entityDefinition.toDescriptor();
+                    // the documents are all that names their secrets, so the two are deleted together before the index is
+                    Future<Void> secretsDeleted = descriptor.isHoldingSecrets()
+                            ? entitySecretService.deleteDocuments(descriptor, query -> { })
+                            : Future.succeededFuture();
+
+                    return secretsDeleted.compose(v -> deleteStorage(entityDefinition)).compose(v -> {
                         entityDefinition.setPublished(false);
                         entityDefinition.setPublishedTimestamp(null);
                         entityDefinition.setUpdated(new Date());
@@ -350,6 +372,41 @@ public class DefaultEntityDefinitionService extends AbstractProjectScopedService
                                     .compose(this::evict);
                     });
                 });
+    }
+
+    // A field that becomes a secret is new to the index. The index maps every field the entity ever had, and the
+    // documents keep the values of one its schema has dropped, which would be secrets stored and read as they are
+    private Future<Void> requireNewFields(String itemIndex, Set<String> addedSecrets) {
+        return addedSecrets.isEmpty()
+                ? Future.succeededFuture()
+                : crudServiceTemplate.findIndexMapping(itemIndex).map(mapping -> {
+                    for (String path : addedSecrets) {
+                        Validate.isTrue(!isMapped(mapping, path),
+                                        "%s already holds values, so it cannot become a Secret while the EntityDefinition is "
+                                                + "published; add the Secret as a new field, or un-publish it", path);
+                    }
+                    return null;
+                });
+    }
+
+    private static boolean isMapped(Map<String, Property> mapping, String path) {
+        String field = StringUtils.substringBefore(path, ".");
+        Property property = mapping.get(field);
+        boolean ret;
+        if (property == null) {
+            ret = false;
+        } else if (path.equals(field)) {
+            ret = true;
+        } else {
+            String within = StringUtils.substringAfter(path, ".");
+            ret = switch (property._kind()) {
+                case Object -> isMapped(property.object().properties(), within);
+                case Nested -> isMapped(property.nested().properties(), within);
+                // a flattened object does not say which fields its documents hold
+                default -> true;
+            };
+        }
+        return ret;
     }
 
     // Removes whatever is stored under the definition's index name: a data stream with its template, or an index.

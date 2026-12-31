@@ -163,7 +163,7 @@ public class ObjectC3TypeToElastic implements C3TypeConverter<Property, ObjectC3
                         
                 state.setIdFieldName(jsonPath);
 
-            } else if (decorator instanceof NotIndexedDecorator) {
+            } else if (decorator instanceof NotIndexedDecorator || decorator instanceof SecretDecorator) {
 
                 state.setShouldIndex(false);
 

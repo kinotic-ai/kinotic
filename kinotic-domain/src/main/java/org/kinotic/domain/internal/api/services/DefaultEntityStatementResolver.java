@@ -61,7 +61,7 @@ public class DefaultEntityStatementResolver implements EntityStatementResolver {
                          Function<String, EntityDescriptor> entity = name -> lookups.get(name).result();
                          return statements.stream()
                                           .map(statement -> statement instanceof InsertStatement insert
-                                                  ? identifyFromRow(insert, entity.apply(insert.tableName()))
+                                                  ? identifyFromRow(insert, writable(entity.apply(insert.tableName())))
                                                   : address(statement, entity))
                                           .toList();
                      });
@@ -137,11 +137,11 @@ public class DefaultEntityStatementResolver implements EntityStatementResolver {
      */
     private static Statement address(Statement statement, Function<String, EntityDescriptor> entity) {
         return switch (statement) {
-            case InsertStatement insert -> new InsertStatement(entity.apply(insert.tableName()).itemIndex(), insert.columns(),
+            case InsertStatement insert -> new InsertStatement(writable(entity.apply(insert.tableName())).itemIndex(), insert.columns(),
                                                                insert.values(), insert.refresh(), insert.routing(), insert.documentId());
-            case UpdateStatement update -> new UpdateStatement(entity.apply(update.tableName()).itemIndex(), update.assignments(),
+            case UpdateStatement update -> new UpdateStatement(writable(entity.apply(update.tableName())).itemIndex(), update.assignments(),
                                                                update.whereClause(), update.refresh());
-            case DeleteStatement delete -> new DeleteStatement(entity.apply(delete.tableName()).itemIndex(), delete.whereClause(),
+            case DeleteStatement delete -> new DeleteStatement(writable(entity.apply(delete.tableName())).itemIndex(), delete.whereClause(),
                                                                delete.refresh());
             case SelectStatement select -> new SelectStatement(entity.apply(select.tableName()).itemIndex(), select.columns(),
                                                                select.whereClause(), select.orderBy(), select.limit());
@@ -150,14 +150,22 @@ public class DefaultEntityStatementResolver implements EntityStatementResolver {
                                                                         aggregate.groupBy(), aggregate.orderBy(), aggregate.limit());
             case ReindexStatement reindex -> {
                 requireRowScopedScript(reindex);
-                yield new ReindexStatement(entity.apply(reindex.source()).itemIndex(),
-                                           entity.apply(reindex.dest()).itemIndex(),
+                yield new ReindexStatement(writable(entity.apply(reindex.source())).itemIndex(),
+                                           writable(entity.apply(reindex.dest())).itemIndex(),
                                            reindex.conflicts(), reindex.maxDocs(), reindex.slices(),
                                            reindex.size(), reindex.sourceFields(), reindex.query(),
                                            reindex.script(), reindex.waitForReindex(), reindex.skipIfNoSource());
             }
             default -> throw new IllegalArgumentException(kind(statement) + " does not act on an entity");
         };
+    }
+
+    // A statement changes documents where they are stored, so it would store a secret it is given as it is, and leave
+    // the secrets of the documents it changes or deletes in the secret storage
+    private static EntityDescriptor writable(EntityDescriptor entity) {
+        Validate.isTrue(!entity.isHoldingSecrets(),
+                        "%s holds secrets, so it cannot be used in an INSERT, UPDATE, DELETE or REINDEX; write it through its repository", entity.name());
+        return entity;
     }
 
     /**

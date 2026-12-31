@@ -102,7 +102,9 @@ public class EntityUpsertStrategy implements JsonStreamProcessorStrategy<TokenBu
                                                        state.getId(),
                                                        entityDescriptor.multiTenancyType(),
                                                        state.getTenantId(),
-                                                       state.getVersion());
+                                                       state.getVersion(),
+                                                       state.getSecrets(),
+                                                       state.getKeptSecretReferences());
         state.resetRootObject();
         return ret;
     }
