@@ -14,7 +14,7 @@ import org.kinotic.grind.api.model.JobRun;
  * id that names nothing, without what identifies a person. The run outlives the organization as the system's record
  * of the delete. A run that fails leaves whatever it had not yet deleted; deleting the organization again continues.
  */
-public interface OrganizationDeleteService {
+public interface OrganizationDeletionService {
 
     /**
      * The name of the job that deletes the organization.

@@ -1,10 +1,7 @@
 package org.kinotic.management.internal.api.services;
 
-import io.vertx.core.Context;
 import io.vertx.core.Future;
-import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.kinotic.core.api.crud.CursorPageable;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Sort;
@@ -45,17 +42,13 @@ import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.utils.CursorPaging;
-import org.kinotic.grind.api.model.ExclusiveJobRunningException;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobDefinition;
-import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.JobRunFilter;
-import org.kinotic.grind.api.model.JobRunHandle;
 import org.kinotic.grind.api.model.Task;
 import org.kinotic.grind.api.model.Tasks;
 import org.kinotic.grind.api.repositories.JobRunRepository;
-import org.kinotic.grind.api.services.JobService;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.RepoHostType;
 import org.kinotic.management.api.repositories.AlertRepository;
@@ -64,7 +57,7 @@ import org.kinotic.management.api.repositories.ProjectRepository;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.InviteEmailTemplateService;
 import org.kinotic.management.api.services.NamedQueriesDefinitionService;
-import org.kinotic.management.api.services.OrganizationDeleteService;
+import org.kinotic.management.api.services.OrganizationDeletionService;
 import org.kinotic.management.api.services.WorkloadRemovalService;
 import org.kinotic.management.api.services.github.GitHubAppInstallationService;
 import org.kinotic.management.internal.api.services.gitea.GiteaProjectRepoService;
@@ -80,15 +73,13 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Deletes an organization, an application or a project with everything kept for it, each as a job run its
- * organization can follow.
- * Each task of a job deletes what is left of its part, so a run started after one that failed continues where that
- * one stopped.
+ * Creates the grind {@link JobDefinition}s that delete an organization, an application or a project with everything
+ * kept for it. Each task of a job deletes what is left of its part, so a run started after one that failed continues
+ * where that one stopped. A definition is one run's worth of tasks: create a fresh one for each run.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
-public class DeleteJobRunner {
+public class OrganizationDeletionJobDefinitionFactory {
 
     // how many projects, named query definitions or entity definitions a task reads at a time
     private static final int PAGE_SIZE = 50;
@@ -130,57 +121,19 @@ public class DeleteJobRunner {
     private final Optional<GiteaProjectRepoService> giteaProjectRepoService;
     private final JobRunRepository jobRunRepository;
     private final SecurityContext securityContext;
-    private final JobService jobService;
-    private final Vertx vertx;
 
     /**
-     * Runs the job that deletes {@code application}, owned by the application. It first marks the application as
-     * being deleted, so requests to make something new for it are refused, then deletes: its projects, each as
-     * {@link #deleteProject} deletes one; the users, machines and delegates scoped to it; the views, conversations
-     * and preferences the User Specific Experience kept for its users; its invitations, sign-ups and invitation
-     * email; its sign-in providers and those of its tenants; its tenants; the named queries and the entity
-     * definitions, with their data, of projects that no longer exist; its service directory entries; the records
-     * and logs of the workloads that ran for it and have ended; its earlier job runs that have ended; and last the
-     * application itself.
-     *
-     * @param application the application to delete
-     * @param participant the member of the application's organization who asked for the deletion, whom every
-     *                    task acts as
-     * @return a future completed when the run ends, failed with the run's failure, or with an
-     *         {@link org.kinotic.grind.api.model.ExclusiveJobRunningException} while a run is deleting the application
-     */
-    public Future<Void> deleteApplication(Application application, OrganizationParticipant participant) {
-        return run(applicationDeleteJob(application, participant), applicationOwner(application));
-    }
-
-    /**
-     * Starts the job {@link #deleteApplication} runs, and answers once the run is recorded, while it executes.
-     *
-     * @param application the application to delete
-     * @param participant the member of the application's organization who asked for the deletion, whom every
-     *                    task acts as
-     * @return a future completed with the run, or failed with an
-     *         {@link ExclusiveJobRunningException} while a run is deleting the application
-     */
-    public Future<JobRun> startApplicationDelete(Application application, OrganizationParticipant participant) {
-        return start(jobService.run(applicationDeleteJob(application, participant), applicationOwner(application)),
-                     "application " + application.getId());
-    }
-
-    /**
-     * Starts the job that deletes {@code organization}, owned by the system, and answers once the run is recorded,
-     * while it executes. The run first deletes the invitations into the organization and its
-     * applications, so none can be accepted, and the users, machines and delegates of the organization and of its
-     * applications, ending the connections they hold. It then marks every application and its projects as being
-     * deleted and deletes each application as {@link #deleteApplication} deletes one, as steps of the same run.
-     * Last it deletes the organization's sign-in providers; its feature flags; the conversations with their reviews
-     * and turn transcripts, the preferences, the message counts and the build spend the User Specific Experience
-     * kept for its members; its Meta sign-up attribution; its GitHub link; its alerts; the organization the system's
-     * Gitea keeps for its repositories, when the system hosts repositories there; its sites' DNS records; its
-     * deployment history; its earlier job runs that have ended; and the organization itself, then whatever a request
-     * already under way wrote under its id during the delete. The run outlives the organization as the system's
-     * record of the delete. The organization's GitHub account keeps the Kinotic
-     * GitHub App installed.
+     * Creates the job definition that deletes {@code organization}. Its run first deletes the invitations into the
+     * organization and its applications, so none can be accepted, and the users, machines and delegates of the
+     * organization and of its applications, ending the connections they hold. It then marks every application and its
+     * projects as being deleted and deletes each application as {@link #createApplicationJobDefinition}'s job does, as
+     * steps of the same run. Last it deletes the organization's sign-in providers; its feature flags; the
+     * conversations with their reviews and turn transcripts, the preferences, the message counts and the build spend
+     * the User Specific Experience kept for its members; its Meta sign-up attribution; its GitHub link; its alerts;
+     * the organization the system's Gitea keeps for its repositories, when the system hosts repositories there; its
+     * sites' DNS records; its deployment history; its earlier job runs that have ended; and the organization itself,
+     * then whatever a request already under way wrote under its id during the delete. The organization's GitHub
+     * account keeps the Kinotic GitHub App installed.
      * <p>
      * The system's customer insights keep the organization's activity, sign-up and daily snapshots under an id that
      * names nothing, marked as deleted and without the organization's name, its founder's name and email, or Meta's
@@ -188,64 +141,13 @@ public class DeleteJobRunner {
      *
      * @param organization the organization to delete
      * @param participant  the participant of the organization every task acts as
-     * @return a future completed with the run, or failed with an {@link ExclusiveJobRunningException} while a run
-     *         is deleting the organization
+     * @return the definition, exclusive by the name {@link OrganizationDeletionService#jobNameOf} gives
      */
-    public Future<JobRun> startOrganizationDelete(Organization organization, OrganizationParticipant participant) {
-        // owned by the system, so a new organization that takes the id sees nothing of the run
-        return start(jobService.run(organizationDeleteJob(organization, participant), JobOwner.system()),
-                     "organization " + organization.getId());
-    }
-
-    /**
-     * Runs the job that deletes {@code project}, owned by the project's application for the project. It first marks
-     * the project as being deleted, so writes for it are refused, and asks for the removal of its deployment, which
-     * the deployment's worker carries out, deleting the records and logs of the deployment's workloads with it. It
-     * then deletes the project's named queries, the history of the migrations applied to it, its entity definitions
-     * with their data, its service directory entries, its earlier job runs that have ended, its repository when the
-     * system's Gitea hosts it, and last the project itself. A repository on GitHub is the organization's own and stays.
-     *
-     * @param project     the project to delete
-     * @param participant the member of the project's organization who asked for the deletion, whom every task
-     *                    acts as
-     * @return a future completed when the run ends, failed with the run's failure, or with an
-     *         {@link org.kinotic.grind.api.model.ExclusiveJobRunningException} while a run is deleting the project
-     */
-    public Future<Void> deleteProject(Project project, OrganizationParticipant participant) {
-        return run(projectDeleteJob(project, participant),
-                   JobOwner.ofApplication(project.getOrganizationId(), project.getApplicationId(), project.getId()));
-    }
-
-    private static JobOwner applicationOwner(Application application) {
-        return JobOwner.ofApplication(application.getOrganizationId(), application.getId(), null);
-    }
-
-    private Future<JobRun> start(JobRunHandle handle, String subject) {
-        Context context = vertx.getOrCreateContext();
-        String jobRunId = handle.getJobRunId();
-        // the subscription is what starts the run, and its outcome is recorded on the run; a refusal reaches the
-        // caller through the first event below
-        handle.completion().onFailure(error -> {
-            if (!(error instanceof ExclusiveJobRunningException)) {
-                log.warn("Run {} deleting {} failed", jobRunId, subject, error);
-            }
-        });
-        // the run and its PENDING task records are written before its first event is emitted
-        return Future.fromCompletionStage(handle.getEvents().next().toFuture(), context)
-                     .compose(firstEvent -> jobRunRepository.findRun(jobRunId));
-    }
-
-    private Future<Void> run(JobDefinition definition, JobOwner owner) {
-        Context context = vertx.getOrCreateContext();
-        // the run completes on its own thread
-        return Future.fromCompletionStage(jobService.run(definition, owner).completion().toCompletionStage(), context);
-    }
-
-    private JobDefinition organizationDeleteJob(Organization organization, OrganizationParticipant participant) {
+    public JobDefinition createOrganizationJobDefinition(Organization organization, OrganizationParticipant participant) {
         String organizationId = organization.getId();
         JobDefinition ret = JobDefinition.create("Delete organization " + organization.getName())
                 // a name of each organization's own, as the run is the system's and exclusive by its name
-                .name(OrganizationDeleteService.jobNameOf(organizationId))
+                .name(OrganizationDeletionService.jobNameOf(organizationId))
                 .version("1")
                 .exclusive()
                 // the invitations and identities go first, so nobody is left to accept an invitation, sign in or
@@ -367,7 +269,22 @@ public class DeleteJobRunner {
         return click != null ? click.setClickId(null) : null;
     }
 
-    private JobDefinition applicationDeleteJob(Application application, OrganizationParticipant participant) {
+    /**
+     * Creates the job definition that deletes {@code application}. Its run first marks the application as being
+     * deleted, so requests to make something new for it are refused, then deletes: its projects, each as
+     * {@link #createProjectJobDefinition}'s job deletes one; the users, machines and delegates scoped to it; the views,
+     * conversations and preferences the User Specific Experience kept for its users; its invitations, sign-ups and
+     * invitation email; its sign-in providers and those of its tenants; its tenants; the named queries and the entity
+     * definitions, with their data, of projects that no longer exist; its service directory entries; the records and
+     * logs of the workloads that ran for it and have ended; its earlier job runs that have ended; and last the
+     * application itself.
+     *
+     * @param application the application to delete
+     * @param participant the member of the application's organization who asked for the deletion, whom every task
+     *                    acts as
+     * @return the definition, exclusive for each application its run is owned by
+     */
+    public JobDefinition createApplicationJobDefinition(Application application, OrganizationParticipant participant) {
         String organizationId = application.getOrganizationId();
         String applicationId = application.getId();
         return JobDefinition.create("Delete application " + application.getName())
@@ -423,7 +340,20 @@ public class DeleteJobRunner {
                            () -> applicationRepository.deleteByIdSync(applicationId, organizationId)));
     }
 
-    private JobDefinition projectDeleteJob(Project project, OrganizationParticipant participant) {
+    /**
+     * Creates the job definition that deletes {@code project}. Its run first marks the project as being deleted, so
+     * writes for it are refused, and asks for the removal of its deployment, which the deployment's worker carries
+     * out, deleting the records and logs of the deployment's workloads with it. It then deletes the project's named
+     * queries, the history of the migrations applied to it, its entity definitions with their data, its service
+     * directory entries, its earlier job runs that have ended, its repository when the system's Gitea hosts it, and
+     * last the project itself. A repository on GitHub is the organization's own and stays.
+     *
+     * @param project     the project to delete
+     * @param participant the member of the project's organization who asked for the deletion, whom every task acts
+     *                    as
+     * @return the definition, exclusive for each project its run is owned by
+     */
+    public JobDefinition createProjectJobDefinition(Project project, OrganizationParticipant participant) {
         String organizationId = project.getOrganizationId();
         String projectId = project.getId();
         JobDefinition ret = JobDefinition.create("Delete project " + project.getName())
@@ -481,7 +411,7 @@ public class DeleteJobRunner {
         if (!applications.isEmpty()) {
             ret = JobDefinition.create("Delete the organization's applications");
             for (Application application : applications) {
-                ret.jobDefinition(applicationDeleteJob(application, participant));
+                ret.jobDefinition(createApplicationJobDefinition(application, participant));
             }
         }
         return ret;
@@ -496,7 +426,7 @@ public class DeleteJobRunner {
         if (!projects.isEmpty()) {
             ret = JobDefinition.create("Delete the application's projects");
             for (Project project : projects) {
-                ret.jobDefinition(projectDeleteJob(project, participant));
+                ret.jobDefinition(createProjectJobDefinition(project, participant));
             }
         }
         return ret;

@@ -152,7 +152,7 @@ public interface SystemOrganizationService {
 
     /**
      * Starts the job that deletes the given organization with everything kept for it, as
-     * {@link org.kinotic.management.api.services.OrganizationDeleteService} describes, and answers once its run is
+     * {@link org.kinotic.management.api.services.OrganizationDeletionService} describes, and answers once its run is
      * recorded, while it executes. The run is owned by the system and outlives the organization as the system's
      * record of the delete.
      *

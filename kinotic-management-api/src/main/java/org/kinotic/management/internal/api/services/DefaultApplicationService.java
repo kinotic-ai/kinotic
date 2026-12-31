@@ -1,6 +1,9 @@
 package org.kinotic.management.internal.api.services;
 
+import io.vertx.core.Context;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.core.api.exceptions.AlreadyExistsException;
 import org.kinotic.core.api.security.SecurityContext;
@@ -19,7 +22,12 @@ import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.internal.api.services.AbstractOrganizationScopedService;
 import org.kinotic.domain.api.utils.DomainUtil;
 import org.kinotic.domain.api.exceptions.BetaLimitException;
+import org.kinotic.grind.api.model.ExclusiveJobRunningException;
+import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRun;
+import org.kinotic.grind.api.model.JobRunHandle;
+import org.kinotic.grind.api.repositories.JobRunRepository;
+import org.kinotic.grind.api.services.JobService;
 import org.kinotic.idl.api.annotations.McpTool;
 import org.kinotic.management.api.config.BetaLimitsProperties;
 import org.kinotic.management.api.config.KinoticManagementApiProperties;
@@ -34,6 +42,7 @@ import org.springframework.stereotype.Component;
 import java.util.Date;
 import java.util.List;
 
+@Slf4j
 @Component
 public class DefaultApplicationService extends AbstractOrganizationScopedService<Application> implements ApplicationService {
 
@@ -53,7 +62,10 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
     private final OidcConfigurationService oidcConfigurationService;
     private final PasswordConfigurationService passwordConfigurationService;
     private final UiDeploymentRepository uiDeploymentRepository;
-    private final DeleteJobRunner deleteJobRunner;
+    private final OrganizationDeletionJobDefinitionFactory jobDefinitionFactory;
+    private final JobService jobService;
+    private final JobRunRepository jobRunRepository;
+    private final Vertx vertx;
     private final EntitlementService entitlementService;
     private final BetaLimitsProperties betaLimits;
 
@@ -62,7 +74,10 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                      OidcConfigurationService oidcConfigurationService,
                                      PasswordConfigurationService passwordConfigurationService,
                                      UiDeploymentRepository uiDeploymentRepository,
-                                     DeleteJobRunner deleteJobRunner,
+                                     OrganizationDeletionJobDefinitionFactory jobDefinitionFactory,
+                                     JobService jobService,
+                                     JobRunRepository jobRunRepository,
+                                     Vertx vertx,
                                      EntitlementService entitlementService,
                                      KinoticManagementApiProperties properties,
                                      SecurityContext securityContext) {
@@ -72,7 +87,10 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         this.oidcConfigurationService = oidcConfigurationService;
         this.passwordConfigurationService = passwordConfigurationService;
         this.uiDeploymentRepository = uiDeploymentRepository;
-        this.deleteJobRunner = deleteJobRunner;
+        this.jobDefinitionFactory = jobDefinitionFactory;
+        this.jobService = jobService;
+        this.jobRunRepository = jobRunRepository;
+        this.vertx = vertx;
         this.entitlementService = entitlementService;
         this.betaLimits = properties.getManagementApi().getBetaLimits();
     }
@@ -141,14 +159,45 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
         return findById(id).compose(application -> application == null
                 ? Future.succeededFuture()
-                : deleteJobRunner.startApplicationDelete(application, participant));
+                : startDeletion(application, participant));
+    }
+
+    private Future<JobRun> startDeletion(Application application, OrganizationParticipant participant) {
+        Context context = vertx.getOrCreateContext();
+        JobRunHandle handle = jobService.run(jobDefinitionFactory.createApplicationJobDefinition(application, participant),
+                                             deletionOwner(application));
+        String jobRunId = handle.getJobRunId();
+        // the subscription is what starts the run, and its outcome is recorded on the run; a refusal reaches the
+        // caller through the first event below
+        handle.completion().onFailure(error -> {
+            if (!(error instanceof ExclusiveJobRunningException)) {
+                log.warn("Run {} deleting application {} failed", jobRunId, application.getId(), error);
+            }
+        });
+        // the run and its PENDING task records are written before its first event is emitted
+        return Future.fromCompletionStage(handle.getEvents().next().toFuture(), context)
+                     .compose(firstEvent -> jobRunRepository.findRun(jobRunId));
     }
 
     private Future<Void> runDeleteJob(String id) {
         OrganizationParticipant participant = securityContext.requireParticipant(OrganizationParticipant.class);
         return findById(id).compose(application -> application == null
                 ? Future.succeededFuture()
-                : deleteJobRunner.deleteApplication(application, participant));
+                : runDeletion(application, participant));
+    }
+
+    private Future<Void> runDeletion(Application application, OrganizationParticipant participant) {
+        Context context = vertx.getOrCreateContext();
+        // the run completes on its own thread
+        return Future.fromCompletionStage(jobService.run(jobDefinitionFactory.createApplicationJobDefinition(application, participant),
+                                                         deletionOwner(application))
+                                                    .completion()
+                                                    .toCompletionStage(),
+                                          context);
+    }
+
+    private static JobOwner deletionOwner(Application application) {
+        return JobOwner.ofApplication(application.getOrganizationId(), application.getId(), null);
     }
 
     @Override
