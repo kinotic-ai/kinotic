@@ -24,3 +24,5 @@ export * from '@/api/model/use/UseViewStatusType'
 export * from '@/api/services/IApplicationFeatureFlagService'
 export * from '@/api/services/IUseConversationService'
 export * from '@/api/services/IUseService'
+
+export * from '@/use/formatReply'

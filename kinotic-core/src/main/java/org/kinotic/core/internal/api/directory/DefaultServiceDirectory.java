@@ -484,6 +484,7 @@ public class DefaultServiceDirectory implements ServiceDirectory, SmartInitializ
                                                      "/" + function.getName(),
                                                      null).raw())
                                   .setAnnotations(new McpToolAnnotations()
+                                                          .setTitle(decorator.getTitle())
                                                           .setReadOnlyHint(decorator.isReadOnlyHint())
                                                           .setDestructiveHint(decorator.isDestructiveHint())
                                                           .setIdempotentHint(decorator.isIdempotentHint())

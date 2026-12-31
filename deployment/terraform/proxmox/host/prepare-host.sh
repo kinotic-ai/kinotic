@@ -7,6 +7,7 @@
 #   - the directories the other containers keep config and state in (data_dir) and the one
 #     the operator places secrets in (secrets_dir)
 #   - vm.max_map_count for Elasticsearch, which shares the host's kernel
+#   - no link power saving on an Intel I226-V network chip, which can take the host off the network
 #   - OCI images and uploaded files on the local datastore
 #   - kinotic-keepalive.timer, which restarts a container whose entrypoint exited, and leaves the
 #     time it did for the monitoring to read (monitoring.tf)
@@ -60,6 +61,14 @@ chmod 0700 "$SECRETS_DIR"
 echo 'vm.max_map_count = 262144' > /etc/sysctl.d/90-kinotic-elasticsearch.conf
 sysctl -q -p /etc/sysctl.d/90-kinotic-elasticsearch.conf
 
+# An Intel I226-V network chip can drop off its PCIe link while the link's power saving (ASPM L1) is on, and
+# the host then has no network until it is powered off ("igc: PCIe link lost, device now detached")
+cat > /etc/udev/rules.d/90-kinotic-network-chip.rules <<'RULE'
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x125c", ATTR{link/l1_aspm}="0"
+RULE
+udevadm control --reload
+udevadm trigger --action=add --subsystem-match=pci --attr-match=vendor=0x8086 --attr-match=device=0x125c
+
 # Each container's console log, which LXC keeps open: 16 MB, one rotation
 cat > /etc/logrotate.d/kinotic <<'CONF'
 /var/log/kinotic/*.log {
@@ -90,7 +99,10 @@ for marker in /var/lib/kinotic/state/keepalive/*; do
     [ -e "$marker" ] || continue
     vmid="${marker##*/}"
     case "$(pct status "$vmid" 2>/dev/null)" in
-        "status: stopped") [ -e "$marker" ] && pct start "$vmid" && restarted "$vmid" ;;
+        # A container Terraform has only just created is kinotic-apply-container.py's to start, which first
+        # gives it its log
+        "status: stopped") [ -e "$marker" ] && grep -q '^lxc.console.logfile:' "/etc/pve/lxc/$vmid.conf" \
+            && pct start "$vmid" && restarted "$vmid" ;;
         "") rm -f "$marker" ;;
     esac
 done
@@ -99,6 +111,8 @@ chmod 0755 /usr/local/sbin/kinotic-keepalive
 cat > /etc/systemd/system/kinotic-keepalive.service <<'UNIT'
 [Unit]
 Description=Start kinotic containers whose entrypoint exited
+# Proxmox starts the containers in their order at boot; one still waiting its turn has not stopped by itself
+After=pve-guests.service
 
 [Service]
 Type=oneshot

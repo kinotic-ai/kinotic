@@ -3,9 +3,9 @@
 # email, then starts Grafana.
 #
 # Grafana has no supported way to style that email, and its template is internal, so none of it is kept here.
-# Each start rewrites the logo, colors and footer of the installed version's own template into a copy that
-# GF_EMAILS_TEMPLATES_PATTERN loads after the original. When a new version's template no longer holds
-# something this rewrites, the copy is left out and Grafana sends its own email.
+# Each start rewrites the installed version's own template, its logo, colors and footer, and leaves out the raw
+# values of the alert's queries. GF_EMAILS_TEMPLATES_PATTERN loads the copy after the original. When a new
+# version's template no longer holds something this rewrites, the copy is left out and Grafana sends its own email.
 stock=/usr/share/grafana/public/emails/ng_alert_notification.html
 branded=/var/lib/grafana/kinotic-emails/ng_alert_notification.html
 
@@ -25,6 +25,7 @@ brand() {
     '#91929e' '#AFAFB4' \
     '#3D71D9' '#FF2D7A' \
     '#6E9FFF' '#28FEB4' \
+    '{{ if .Values }}' '{{ if false }}' \
     '&copy; {{ now | date "2006" }} Grafana Labs. Sent by' 'Sent by' \
     'Grafana v{{ .BuildVersion }}</a>' 'Kinotic monitoring</a>'
   script=

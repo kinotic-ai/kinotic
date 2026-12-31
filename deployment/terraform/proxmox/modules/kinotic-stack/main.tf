@@ -136,7 +136,6 @@ locals {
       description = "the system's own API: the system console, the nodes' vm-manager"
       env = merge(local.gitea_env, local.runner_env, {
         KINOTIC_MANAGEMENTAPI_SYSTEMAPIBASEURL = "https://${var.azure.system_api_hostname}"
-        KINOTIC_SYSTEMSERVER_CONSOLEBASEURL    = "https://${var.azure.console_hostname}"
         # What a workload dials, by the name its certificate carries, and the one destination its
         # egress policy permits; the node pins every server's name to the edge's LAN address
         # (hosts_entry)
@@ -201,10 +200,11 @@ locals {
       KINOTIC_MAX_OFF_HEAP_MEMORY                                                         = "419430400"
       KINOTIC_DOMAIN_EMAIL_ENABLED                                                        = "true"
 
-      # Every application's API host and the portal, as a browser reaches them; the emailed
-      # verification and invite links open in the portal
-      KINOTIC_DOMAIN_APPAPIBASEURL = "https://${var.azure.apps_api_domain}"
-      KINOTIC_DOMAIN_PORTALBASEURL = "https://${var.azure.portal_hostname}"
+      # Every application's API host, the portal and the system console, as a browser reaches them; the
+      # emailed verification and invite links open in the portal, and the links in the logs in the console
+      KINOTIC_DOMAIN_APPAPIBASEURL  = "https://${var.azure.apps_api_domain}"
+      KINOTIC_DOMAIN_PORTALBASEURL  = "https://${var.azure.portal_hostname}"
+      KINOTIC_DOMAIN_CONSOLEBASEURL = "https://${var.azure.console_hostname}"
 
       # The servers find each other over their private addresses and form one Ignite cluster
       KINOTIC_IGNITE_DISCOVERYTYPE  = "LOCAL"

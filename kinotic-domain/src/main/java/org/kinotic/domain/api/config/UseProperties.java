@@ -28,6 +28,14 @@ public class UseProperties {
     private Integer applicationDailyMessageLimit;
 
     /**
+     * The most turns one server runs at once, of members and of applications' users together. A message sent while
+     * that many run is refused, and the user is asked to try again. A turn holds its conversation and the answers of
+     * its tools in memory until it ends, so the limit is sized to the server's heap.
+     */
+    @Positive
+    private int maxRunningTurns = 100;
+
+    /**
      * What the installation spends on Kin building applications in the portal.
      */
     @Valid

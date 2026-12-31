@@ -12,12 +12,16 @@ import org.kinotic.management.internal.api.services.DefaultProjectService;
 import org.kinotic.management.internal.api.services.deployment.DefaultMicroserviceDeploymentService;
 import org.kinotic.management.internal.api.services.deployment.DefaultUiDeploymentService;
 import org.kinotic.management.internal.api.services.DefaultAlertService;
+import org.kinotic.idl.api.converter.jsonschema.McpJsonSchemaGenerator;
+import org.kinotic.idl.api.schema.ComplexC3Type;
 import org.kinotic.idl.api.schema.FunctionDefinition;
 import org.kinotic.idl.api.schema.NamespaceDefinition;
+import org.kinotic.idl.api.schema.ObjectC3Type;
 import org.kinotic.idl.api.schema.ParameterDefinition;
 import org.kinotic.idl.api.schema.ServiceDefinition;
 import org.kinotic.idl.api.schema.decorators.McpToolC3Decorator;
 import org.kinotic.idl.api.schema.decorators.NotNullC3Decorator;
+import org.kinotic.idl.internal.api.converter.DefaultIdlConverterFactory;
 import org.kinotic.idl.internal.directory.C3SchemaToC3Type;
 import org.kinotic.idl.internal.directory.DefaultResolvableTypeConverter;
 import org.kinotic.core.api.annotations.Publish;
@@ -53,8 +57,11 @@ import org.springframework.core.ReactiveTypeDescriptor;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.util.ClassUtils;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
@@ -211,15 +218,28 @@ public class McpServiceSchemaTest {
     public void everyToolSaysWhatEachArgumentIsAndWhichMayBeLeftOut() {
         NamespaceDefinition namespaceDefinition = schemaFactory().createForServices(publishedServices());
 
+        McpJsonSchemaGenerator schemaGenerator = new McpJsonSchemaGenerator(new DefaultIdlConverterFactory());
+        Map<String, ObjectC3Type> models = new HashMap<>();
+        for (ComplexC3Type type : namespaceDefinition.getComplexC3Types()) {
+            if (type instanceof ObjectC3Type model) {
+                models.put(model.getQualifiedName(), model);
+            }
+        }
+
         Set<String> undescribed = new TreeSet<>();
+        Set<String> untyped = new TreeSet<>();
         Set<String> optional = new TreeSet<>();
         for (ServiceDefinition service : namespaceDefinition.getServices()) {
             for (FunctionDefinition function : service.getFunctions()) {
                 if (function.containsDecorator(McpToolC3Decorator.class)) {
+                    JsonNode arguments = schemaGenerator.generateInputSchema(function, models).path("properties");
                     for (ParameterDefinition parameter : function.getParameters()) {
                         String argument = service.getName() + "." + function.getName() + "." + parameter.getName();
                         if (parameter.getMetadata() == null) {
                             undescribed.add(argument);
+                        }
+                        if (!arguments.path(parameter.getName()).has("type")) {
+                            untyped.add(argument);
                         }
                         if (!parameter.containsDecorator(NotNullC3Decorator.class)) {
                             optional.add(argument);
@@ -231,6 +251,8 @@ public class McpServiceSchemaTest {
 
         // a model calls a tool from its schema alone, so an argument without a description is one it guesses at
         Assertions.assertEquals(Set.of(), undescribed);
+        // connector directories refuse a tool with an argument that states no type beside its reference
+        Assertions.assertEquals(Set.of(), untyped);
         Assertions.assertEquals(Set.of("LogService.findWorkloadLog.before",
                                        "OrganizationFeatureFlagService.findAllEnabled.applicationId",
                                        "OrganizationFeatureFlagService.findAllEnabled.tenantId",
