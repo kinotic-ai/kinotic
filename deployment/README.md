@@ -29,7 +29,6 @@ helm/
 ├── kinotic/            # The org, system and app servers (a Deployment, Service and ConfigMap each), one Ignite cluster, the migration Job, RBAC
 ├── es-secret-sync/     # ES credential copy (elastic → kinotic namespace)
 ├── mimir/              # Mimir in monolithic mode (-target=all) on a persistent volume
-├── load-generator/     # Load testing Job
 └── observability/      # Loki, Tempo and Alloy values + Alloy pipeline config
 ```
 
