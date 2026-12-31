@@ -58,7 +58,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { Flag, Workflow } from '@lucide/vue'
 import { ExecutionStatus } from '@kinotic-ai/management-api'
 import type { JobTaskNode } from './JobTaskNode'
@@ -73,6 +72,8 @@ import LucideIcon from '../LucideIcon.vue'
  */
 const props = defineProps<{
   tasks: JobTaskNode[]
+  /** Whether the run got to its end, which lights the finish flag. */
+  finished: boolean
 }>()
 
 const emit = defineEmits<{
@@ -83,8 +84,6 @@ const emit = defineEmits<{
 /** The color of a completed step and of the flags. */
 const DONE_COLOR = 'emerald'
 const STEP_COLORS = ['sky', 'violet', 'amber', 'pink', 'indigo', 'teal']
-
-const finished = computed(() => props.tasks.every(task => task.status === ExecutionStatus.COMPLETED))
 
 function colorOf(index: number): string {
   return STEP_COLORS[index % STEP_COLORS.length]
@@ -109,6 +108,8 @@ function connectorStyle(index: number): Record<string, string> {
   let ret: string
   if (previous === ExecutionStatus.COMPLETED) {
     ret = 'var(--done-line)'
+  } else if (previous === ExecutionStatus.WARNING) {
+    ret = 'var(--p-amber-400)'
   } else if (previous === ExecutionStatus.FAILED) {
     ret = 'var(--p-red-400)'
   } else if (previous === ExecutionStatus.RUNNING) {
@@ -187,6 +188,7 @@ function connectorStyle(index: number): Record<string, string> {
   box-shadow: 0 0 0 4px var(--ring-gap), 0 0 0 6px var(--p-red-400);
 }
 
+.tile--warning,
 .tile--cancelled {
   color: var(--p-amber-600);
   background: color-mix(in srgb, var(--p-amber-500) 12%, var(--p-surface-0));
@@ -212,6 +214,7 @@ function connectorStyle(index: number): Record<string, string> {
   background: color-mix(in srgb, var(--p-red-500) 18%, var(--p-surface-900));
 }
 
+.dark .tile--warning,
 .dark .tile--cancelled {
   color: var(--p-amber-300);
   background: color-mix(in srgb, var(--p-amber-500) 18%, var(--p-surface-900));

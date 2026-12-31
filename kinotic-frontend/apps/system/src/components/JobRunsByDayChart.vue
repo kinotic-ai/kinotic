@@ -25,7 +25,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
  * How many runs started on each of the last {@code days} days, stacked by outcome: the ones
- * that completed, and the ones that failed. Runs still going or cancelled are not drawn.
+ * that completed, the ones that finished with a warning, and the ones that failed. Runs still
+ * going or cancelled are not drawn.
  */
 const props = withDefaults(defineProps<{
   /** The icon tint of the page it sits on, one of TINTS. */
@@ -41,7 +42,7 @@ const buckets = computed(() => {
   const firstDay = start.getTime() - (props.days - 1) * DAY_MS
   const ret = Array.from({ length: props.days }, (_, i) => {
     const day = new Date(firstDay + i * DAY_MS)
-    return { label: day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }), completed: 0, failed: 0 }
+    return { label: day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }), completed: 0, warning: 0, failed: 0 }
   })
   for (const run of props.runs) {
     const started = DatetimeUtil.toEpochMillis(run.started)
@@ -51,6 +52,8 @@ const buckets = computed(() => {
     if (!bucket) continue
     if (run.status === ExecutionStatus.COMPLETED) {
       bucket.completed += 1
+    } else if (run.status === ExecutionStatus.WARNING) {
+      bucket.warning += 1
     } else if (run.status === ExecutionStatus.FAILED) {
       bucket.failed += 1
     }
@@ -62,7 +65,7 @@ const option = computed(() => {
   const dark = isDark.value
   const surface = dark ? '#171717' : '#ffffff'
   // Zero-count days carry null data: nothing draws, but the day keeps its slot on the axis
-  const series = (name: string, key: 'completed' | 'failed', color: string) => ({
+  const series = (name: string, key: 'completed' | 'warning' | 'failed', color: string) => ({
     name,
     type: 'bar',
     stack: 'runs',
@@ -91,6 +94,7 @@ const option = computed(() => {
     },
     series: [
       series('Completed', 'completed', accentColor('green', dark)),
+      series('Warning', 'warning', accentColor('amber', dark)),
       series('Failed', 'failed', accentColor('red', dark))
     ]
   }
