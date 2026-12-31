@@ -27,6 +27,15 @@ CLAUDE_CLOUD_COMPILE=true ./gradlew :kinotic-core:compileJava \
 
 This flag has no effect on normal builds — omitting it uses the default Java 25 toolchain with full publishing support.
 
+## Agree before changing
+
+While the user is discussing a change, make none until the user agrees to it. A question, a concern
+or a remark about a design ("why did we create X", "what is Y", "this name has the same problem")
+is discussion, never a go-ahead: answer it, say what you would change, and ask. Agreement with one
+part of a proposal is not agreement with the rest, and a go-ahead covers only the change it
+answered. Reading code and running read-only commands to answer is fine; an edit, a commit, a push,
+a pull request or a comment on GitHub waits for the user's yes.
+
 ## Branch and pull request workflow
 
 A merged pull request is finished — never stack new commits onto its history, and never reuse
