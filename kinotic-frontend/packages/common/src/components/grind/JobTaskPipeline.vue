@@ -19,14 +19,14 @@
           <component :is="task.status === ExecutionStatus.FAILED ? 'button' : 'div'"
                      v-bind="task.status === ExecutionStatus.FAILED ? { type: 'button', 'aria-label': `Show why ${task.description} failed` } : {}"
                      :class="['tile relative z-[1] flex h-11 w-11 items-center justify-center rounded-xl',
-                              `tile--${task.status.toLowerCase()}`,
+                              taskStatusStyle(task.status).pipelineTile,
                               task.status === ExecutionStatus.FAILED ? 'cursor-pointer transition-transform hover:scale-105' : '']"
                      @click="task.status === ExecutionStatus.FAILED && emit('select', task)">
             <LucideIcon :name="task.icon" :fallback="Workflow" :size="20" :stroke-width="1.75" aria-hidden="true" />
-            <span v-if="TASK_STATUS_STYLE[task.status].badge"
+            <span v-if="taskStatusStyle(task.status).badge"
                   class="absolute -top-3.5 left-1/2 flex h-[1.125rem] w-[1.125rem] -translate-x-1/2 items-center justify-center rounded-full ring-2 ring-surface-0 dark:ring-surface-900"
-                  :class="TASK_STATUS_STYLE[task.status].badge">
-              <component :is="TASK_STATUS_STYLE[task.status].icon" :size="11" :stroke-width="3"
+                  :class="taskStatusStyle(task.status).badge">
+              <component :is="taskStatusStyle(task.status).icon" :size="11" :stroke-width="3"
                          :class="task.status === ExecutionStatus.RUNNING ? 'animate-spin' : ''" aria-hidden="true" />
             </span>
           </component>
@@ -58,11 +58,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { Flag, Workflow } from '@lucide/vue'
 import { ExecutionStatus } from '@kinotic-ai/management-api'
 import type { JobTaskNode } from './JobTaskNode'
-import { TASK_STATUS_STYLE } from './jobRunDisplay'
+import { taskStatusStyle } from './jobRunDisplay'
 import LucideIcon from '../LucideIcon.vue'
 
 /**
@@ -73,6 +72,8 @@ import LucideIcon from '../LucideIcon.vue'
  */
 const props = defineProps<{
   tasks: JobTaskNode[]
+  /** Whether the run got to its end, which lights the finish flag. */
+  finished: boolean
 }>()
 
 const emit = defineEmits<{
@@ -83,8 +84,6 @@ const emit = defineEmits<{
 /** The color of a completed step and of the flags. */
 const DONE_COLOR = 'emerald'
 const STEP_COLORS = ['sky', 'violet', 'amber', 'pink', 'indigo', 'teal']
-
-const finished = computed(() => props.tasks.every(task => task.status === ExecutionStatus.COMPLETED))
 
 function colorOf(index: number): string {
   return STEP_COLORS[index % STEP_COLORS.length]
@@ -109,6 +108,8 @@ function connectorStyle(index: number): Record<string, string> {
   let ret: string
   if (previous === ExecutionStatus.COMPLETED) {
     ret = 'var(--done-line)'
+  } else if (previous === ExecutionStatus.WARNING) {
+    ret = 'var(--p-amber-400)'
   } else if (previous === ExecutionStatus.FAILED) {
     ret = 'var(--p-red-400)'
   } else if (previous === ExecutionStatus.RUNNING) {
@@ -187,6 +188,7 @@ function connectorStyle(index: number): Record<string, string> {
   box-shadow: 0 0 0 4px var(--ring-gap), 0 0 0 6px var(--p-red-400);
 }
 
+.tile--warning,
 .tile--cancelled {
   color: var(--p-amber-600);
   background: color-mix(in srgb, var(--p-amber-500) 12%, var(--p-surface-0));
@@ -212,6 +214,7 @@ function connectorStyle(index: number): Record<string, string> {
   background: color-mix(in srgb, var(--p-red-500) 18%, var(--p-surface-900));
 }
 
+.dark .tile--warning,
 .dark .tile--cancelled {
   color: var(--p-amber-300);
   background: color-mix(in srgb, var(--p-amber-500) 18%, var(--p-surface-900));

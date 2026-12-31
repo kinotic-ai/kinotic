@@ -60,7 +60,8 @@ public class JobRun implements Watched {
     private ExecutionStatus status = ExecutionStatus.RUNNING;
 
     /**
-     * The failure message when {@link #status} is {@link ExecutionStatus#FAILED}.
+     * The failure message when {@link #status} is {@link ExecutionStatus#FAILED}, or that of the
+     * first task to fail when it is {@link ExecutionStatus#WARNING}.
      */
     private String error;
 

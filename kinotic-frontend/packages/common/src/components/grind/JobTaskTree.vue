@@ -14,8 +14,8 @@
         <span v-else-if="nested" class="w-5 shrink-0" />
 
         <span class="flex h-5 w-5 shrink-0 items-center justify-center">
-          <component :is="TASK_STATUS_STYLE[row.node.status].rowIcon" :size="18" :stroke-width="2"
-                     :class="TASK_STATUS_STYLE[row.node.status].row" aria-hidden="true" />
+          <component :is="taskStatusStyle(row.node.status).rowIcon" :size="18" :stroke-width="2"
+                     :class="taskStatusStyle(row.node.status).row" aria-hidden="true" />
         </span>
 
         <span class="truncate text-sm"
@@ -69,7 +69,7 @@ import { ExecutionStatus, type JobRun } from '@kinotic-ai/management-api'
 import type { JobTaskNode } from './JobTaskNode'
 import { taskViewComponent } from './taskPresentation'
 import DatetimeUtil from '../../util/DatetimeUtil'
-import { TASK_STATUS_STYLE } from './jobRunDisplay'
+import { taskStatusStyle } from './jobRunDisplay'
 import EmptyChartCharacter from '../EmptyChartCharacter.vue'
 
 const formatDuration = DatetimeUtil.formatDuration

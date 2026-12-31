@@ -36,7 +36,7 @@ export interface AttentionItem {
 // A full commit sha reads as noise in a one-line title; its first characters identify it
 const FULL_SHA = /\b[0-9a-f]{40}\b/
 
-/** How many failed runs and workloads a list names before it stops. */
+/** How many runs and workloads of each kind a list names before it stops. */
 const MAX_PER_KIND = 5
 
 function relative(timestamp: string | null): string {
@@ -57,9 +57,9 @@ function ownerOf(run: { organizationId: string | null; applicationId: string | n
     return parts.length > 0 ? parts.join(' / ') : (run.organizationId ? 'organization' : 'system')
 }
 
-// A job's latest run supersedes its earlier ones, so only a job whose latest run failed still has a failure to
+// A job's latest run supersedes its earlier ones, so only a job whose latest run ended in the status still has it to
 // look at; runs arrive newest first, and a job is its name within the organization, application and project it runs for
-function failedRuns(runs: JobRun[], scope: Scope): AttentionItem[] {
+function runsEndedIn(status: ExecutionStatus, kind: AttentionType, runs: JobRun[], scope: Scope): AttentionItem[] {
     const latest = new Map<string, JobRun>()
     for (const run of runs) {
         const job = [run.organizationId, run.applicationId, run.projectId, run.name].map(part => part ?? '').join('/')
@@ -68,10 +68,10 @@ function failedRuns(runs: JobRun[], scope: Scope): AttentionItem[] {
         }
     }
     return [...latest.values()]
-               .filter(run => run.status === ExecutionStatus.FAILED)
+               .filter(run => run.status === status)
                .slice(0, MAX_PER_KIND)
                .map(run => ({
-                   kind: AttentionType.FAILED_RUN,
+                   kind,
                    // the run concerns its project; the commit it deployed rides beside it
                    title: run.projectId ?? (run.description ?? run.name).replace(FULL_SHA, sha => shortSha(sha)),
                    badge: run.projectId ? shortShaIn(run.description) : null,
@@ -206,28 +206,35 @@ function versionSkew(cluster: KinoticClusterInfo | null): AttentionItem[] {
 
 /**
  * What a system user can act on across the system, failures first: the system jobs whose latest run failed, the
- * system's own failed workloads and alerts, and the worker nodes, the workloads they strand and the server nodes that need a system user.
+ * system's own failed workloads and alerts, the system jobs whose latest run ended with a warning, and the worker
+ * nodes, the workloads they strand and the server nodes that need a system user.
  */
 export function systemAttention(cluster: KinoticClusterInfo | null, nodes: VmNode[], workloads: Workload[],
                                   runs: JobRun[], alerts: Alert[]): AttentionItem[] {
     const scope: Scope = {}
+    // an organization's runs and failed workloads are its own to fix, and its overview shows them
+    const systemRuns = runs.filter(run => !run.organizationId)
     return [
-        // an organization's failed runs and workloads are its own to fix, and its overview shows them
-        ...failedRuns(runs.filter(run => !run.organizationId), scope),
+        ...runsEndedIn(ExecutionStatus.FAILED, AttentionType.FAILED_RUN, systemRuns, scope),
         ...failedWorkloads(workloads.filter(workload => !workload.organizationId), scope),
         ...refusedPlacements(alerts, nodes),
+        ...runsEndedIn(ExecutionStatus.WARNING, AttentionType.RUN_WITH_WARNING, systemRuns, scope),
         ...unreachableWorkloads(workloads, scope),
         ...unfitNodes(nodes),
         ...versionSkew(cluster)
     ]
 }
 
-/** What needs looking at within one organization, failures first: its jobs whose latest run failed and its failed workloads. */
+/**
+ * What needs looking at within one organization, failures first: its jobs whose latest run failed, its failed
+ * workloads, its jobs whose latest run ended with a warning, and its workloads on unresponsive nodes.
+ */
 export function organizationAttention(organization: Organization, workloads: Workload[], runs: JobRun[]): AttentionItem[] {
     const scope: Scope = { organizationId: organization.id ?? '' }
     return [
-        ...failedRuns(runs, scope),
+        ...runsEndedIn(ExecutionStatus.FAILED, AttentionType.FAILED_RUN, runs, scope),
         ...failedWorkloads(workloads, scope),
+        ...runsEndedIn(ExecutionStatus.WARNING, AttentionType.RUN_WITH_WARNING, runs, scope),
         ...unreachableWorkloads(workloads, scope)
     ]
 }

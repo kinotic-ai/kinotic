@@ -5,7 +5,9 @@ import io.vertx.core.Promise;
 import io.vertx.core.internal.ContextInternal;
 import org.kinotic.grind.internal.model.RunCancelledException;
 
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * One run body executing on its own Vert.x virtual-thread context: the thread may block on
@@ -68,9 +70,10 @@ public class RunThread {
         try {
             ret = race.future().await();
         } catch (Throwable t) {
-            // the interrupt can land after the cancellation already resumed the continuation,
-            // and Future.await rethrows it; the run is cancelled either way
-            if (t instanceof InterruptedException) {
+            // an interrupt that lands as the cancellation resumes the continuation surfaces from
+            // Future.await as an InterruptedException, or with assertions enabled as an
+            // AssertionError; the run is cancelled either way
+            if (t instanceof InterruptedException || cancelled()) {
                 throw new RunCancelledException();
             }
             throw t;
@@ -83,10 +86,8 @@ public class RunThread {
      * before the body has begun: the interrupt lands as soon as the thread exists.
      */
     public void interrupt() {
-        // Cancelling before the interrupt is what keeps the context's task queue usable: a
-        // body parked in await() wakes through the future's resume handshake, which hands
-        // queue ownership back. A raw interrupt leaves the continuation suspended forever,
-        // and the queue - along with every task completion dispatched onto it - with it
+        // The cancellation outlasts the interrupt, which the body may consume: everything it awaits
+        // afterwards fails with it. It comes first, so whatever the interrupt ends reads as cancelled
         cancellation.tryFail(new RunCancelledException());
         thread.future().onSuccess(Thread::interrupt);
     }
@@ -97,6 +98,17 @@ public class RunThread {
      */
     public void join() throws InterruptedException {
         done.await();
+    }
+
+    /**
+     * Waits until the body has finished or the given time has passed.
+     * @param timeout how long to wait
+     * @return true when the body has finished
+     * @throws InterruptedException when the waiting thread is interrupted
+     */
+    public boolean join(Duration timeout) throws InterruptedException {
+        // converted by the unit, which caps a time too long to count in nanoseconds where toNanos throws
+        return done.await(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
     }
 
 }

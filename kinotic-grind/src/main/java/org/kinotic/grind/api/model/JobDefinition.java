@@ -50,8 +50,9 @@ public interface JobDefinition {
     boolean isParallel();
 
     /**
-     * True if a task of this definition failing does not stop the tasks after it.
-     * @return true when every task runs before the definition fails
+     * True if this definition needs none of its tasks to complete, as {@link #continueOnFailure()}
+     * declares it.
+     * @return true when no task's failure fails the definition
      */
     boolean isContinueOnFailure();
 
@@ -66,6 +67,12 @@ public interface JobDefinition {
      * @return the period, or null for a job that runs only when it is started
      */
     Duration getPeriod();
+
+    /**
+     * How long this definition may execute before it fails.
+     * @return the time limit, or null for none
+     */
+    Duration getTimeout();
 
     /**
      * Sets the stable name identifying this job across runs.
@@ -85,12 +92,11 @@ public interface JobDefinition {
     JobDefinition version(String version);
 
     /**
-     * Makes each task of this sequential definition run even after one before it fails; the
-     * definition then fails once every task has run, with the first failure. Tasks that do not
-     * depend on one another, such as one import per source, each get their run.
+     * Lets this definition go on after the failure of any of its tasks, as
+     * {@link Task#continueOnFailure()} does for one. The tasks of a nested definition follow that
+     * definition's own setting. A definition in which such a task failed ends as
+     * {@link ExecutionStatus#WARNING}, and so does the one it is nested in.
      * @return this for fluent use
-     * @throws IllegalStateException if the definition is parallel, whose first failure cancels the
-     *         tasks still running
      */
     JobDefinition continueOnFailure();
 
@@ -114,27 +120,42 @@ public interface JobDefinition {
     JobDefinition every(Duration period);
 
     /**
-     * Seeds the given values into the job scope before the first task runs, each stored as a
-     * bean so tasks can inject it by type.
+     * Fails this definition with a {@link java.util.concurrent.TimeoutException} once it has
+     * executed for the given time. Its tasks in flight are cancelled the way
+     * {@link JobRunHandle#cancel()} cancels them, and the definition fails when they have
+     * stopped, so a task that does not react to being interrupted holds it for longer, and it
+     * fails even when that task completed. Work a task started elsewhere, such as a workload, is
+     * not stopped. A definition nested in another has its own limit, counted from its own start,
+     * and executes on a Vert.x context of its own, so its tasks do not see a participant an
+     * earlier task of the parent bound.
+     * @param timeout how long the definition may execute, more than zero
+     * @return this for fluent use
+     */
+    JobDefinition timeout(Duration timeout);
+
+    /**
+     * Gives this definition's tasks the given values before the first of them runs, each stored
+     * as a bean so tasks can inject it by type. Once a task has stored a result of an input's type,
+     * the tasks after it find the result.
      * @param values to seed
      * @return this for fluent use
+     * @throws IllegalStateException if the definition's scope is {@link JobScope#PARENT}, whose
+     *         values are its parent's
+     * @throws IllegalArgumentException if two values are of the same class, since a task could
+     *         not tell them apart, or of classes with the same simple name, which they are stored
+     *         under
      */
     JobDefinition input(Object... values);
 
     /**
      * Adds a {@link Task}, its result kept as the task's {@link Task#getStore() Store} declares, or
      * not kept when it declares none.
+     * {@link Tasks#fromJobDefinition(JobDefinition)} makes the task that nests another
+     * definition.
      * @param task to add
      * @return this for fluent use
      */
     JobDefinition task(Task<?> task);
-
-    /**
-     * Adds a nested {@link JobDefinition} executed as one task of this definition.
-     * @param jobDefinition to nest
-     * @return this for fluent use
-     */
-    JobDefinition jobDefinition(JobDefinition jobDefinition);
 
     /**
      * Creates a new sequential {@link JobDefinition} with a {@link JobScope#CHILD} scope.

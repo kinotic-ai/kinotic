@@ -421,7 +421,7 @@ public class OrganizationDeletionJobDefinitionFactory {
         if (!applications.isEmpty()) {
             ret = JobDefinition.create("Delete the organization's applications");
             for (Application application : applications) {
-                ret.jobDefinition(createApplicationJobDefinition(application, participant));
+                ret.task(Tasks.fromJobDefinition(createApplicationJobDefinition(application, participant)));
             }
         }
         return ret;
@@ -436,7 +436,7 @@ public class OrganizationDeletionJobDefinitionFactory {
         if (!projects.isEmpty()) {
             ret = JobDefinition.create("Delete the application's projects");
             for (Project project : projects) {
-                ret.jobDefinition(createProjectJobDefinition(project, participant));
+                ret.task(Tasks.fromJobDefinition(createProjectJobDefinition(project, participant)));
             }
         }
         return ret;

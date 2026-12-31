@@ -19,7 +19,7 @@ const MAX_RECORD_PAGES = 25
  * live event stream (falling back to polling the persistent records when no stream is
  * reachable), and once the run is terminal it settles on the records. The returned root is
  * the run's own node; its children are the top-level tasks, and percentComplete is the share
- * of the discovered tree that has completed.
+ * of the discovered tree that has ended.
  */
 export function useJobRunProgress(jobRunId: string) {
   const run: Ref<JobRun | null> = ref(null)
@@ -35,18 +35,19 @@ export function useJobRunProgress(jobRunId: string) {
 
   const percentComplete: ComputedRef<number> = computed(() => {
     let discovered = 0
-    let completed = 0
+    let ended = 0
     const walk = (nodes: JobTaskNode[]): void => {
       for (const node of nodes) {
         discovered++
-        if (node.status === ExecutionStatus.COMPLETED) {
-          completed++
+        // a failed task has ended too: a run goes on past one its job does not need to complete
+        if (node.status !== ExecutionStatus.PENDING && node.status !== ExecutionStatus.RUNNING) {
+          ended++
         }
         walk(node.children)
       }
     }
     walk(root.value?.children ?? [])
-    return discovered === 0 ? 0 : Math.round((completed / discovered) * 100)
+    return discovered === 0 ? 0 : Math.round((ended / discovered) * 100)
   })
 
   function nodeAt(taskPath: string): JobTaskNode {
@@ -101,6 +102,18 @@ export function useJobRunProgress(jobRunId: string) {
     }
   }
 
+  /** Marks the tasks still running at any depth of the given ones as cancelled, as their records are. */
+  function cancelRunning(nodes: JobTaskNode[]): void {
+    for (const node of nodes) {
+      if (node.status === ExecutionStatus.RUNNING) {
+        node.status = ExecutionStatus.CANCELLED
+        node.finished = node.finished ?? Date.now()
+        node.progress = null
+      }
+      cancelRunning(node.children)
+    }
+  }
+
   function applyEvent(event: JobRunEvent): void {
     switch (event.type) {
       case JobRunEventType.TASK_STARTED: {
@@ -114,7 +127,7 @@ export function useJobRunProgress(jobRunId: string) {
       }
       case JobRunEventType.TASK_COMPLETED: {
         const node = nodeAt(event.taskPath)
-        node.status = ExecutionStatus.COMPLETED
+        node.status = event.status
         node.finished = node.finished ?? Date.now()
         node.progress = null
         node.storedName = event.storedName ?? node.storedName
@@ -125,6 +138,8 @@ export function useJobRunProgress(jobRunId: string) {
         node.status = ExecutionStatus.FAILED
         node.error = event.error
         node.finished = node.finished ?? Date.now()
+        // everything below a failed task has ended, so what still runs there was cancelled
+        cancelRunning(node.children)
         break
       }
       case JobRunEventType.TASK_PROGRESS: {
