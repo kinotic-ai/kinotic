@@ -14,7 +14,7 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * How far each organization has come with Kinotic and how active it is, from the daily
+ * How far each organization has come with Kinotic and how active it is, from the hourly
  * {@code organization-activity-rollup} system job, which records it while the system's
  * {@code kinotic.cloud} feature flag is on. Published in the system zone, which only SYSTEM
  * participants may address.
@@ -68,8 +68,10 @@ public interface OrganizationActivityService {
     Future<List<OrganizationActivitySnapshot>> findHistory(String organizationId, Date since);
 
     /**
-     * Returns, for each day the rollup ran at or after the given time, how many organizations it recorded and
-     * how many of them were active, the earliest day first.
+     * Returns, for each UTC day at or after the given time, how many organizations there were and how many of them
+     * built that day: Kin took a turn building one of their applications, or an LLM assistant their users connected
+     * called a tool. The earliest day comes first, days before the first with a build are left out, and the last is
+     * today so far. Counts the organizations the latest rollup recorded.
      *
      * @param since the earliest day to include
      * @return one {@link OrganizationActivityTrendPoint} per day

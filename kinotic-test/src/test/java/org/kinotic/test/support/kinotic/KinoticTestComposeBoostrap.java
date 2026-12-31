@@ -205,4 +205,8 @@ public class KinoticTestComposeBoostrap {
         return "http://127.0.0.1:" + LOKI_PORT;
     }
 
+    public static String getMimirUrl() {
+        return "http://127.0.0.1:" + MIMIR_PORT;
+    }
+
 }

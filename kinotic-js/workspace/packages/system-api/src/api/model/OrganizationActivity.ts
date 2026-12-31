@@ -115,8 +115,8 @@ export interface OrganizationActivity extends Identifiable<string> {
     lastSignedIn: string | null
 
     /**
-     * Whether, in the 7 days before the rollup, a member, an application user or a connected LLM assistant made a
-     * call.
+     * Whether the organization was building in the 7 days before the rollup: Kin took a turn building one of its
+     * applications, or a connected LLM assistant called a tool.
      */
     active: boolean
 

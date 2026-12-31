@@ -1,6 +1,8 @@
 package org.kinotic.test.tests.system;
 
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,7 @@ import org.kinotic.domain.api.model.Organization;
 import org.kinotic.domain.api.model.OrganizationSignUp;
 import org.kinotic.domain.api.model.TenantManagement;
 import org.kinotic.domain.api.model.UtmTags;
+import org.kinotic.domain.api.model.security.DelegateType;
 import org.kinotic.domain.api.model.security.identity.OrganizationParticipantIdentity;
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.DefaultSystemParticipant;
@@ -34,6 +37,7 @@ import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.repositories.TaskRecordRepository;
 import org.kinotic.management.api.model.Project;
 import org.kinotic.management.api.model.deployment.ProjectDeployment;
+import org.kinotic.management.api.model.telemetry.TelemetryTenant;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.OrganizationFeatureFlagService;
@@ -45,6 +49,7 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.system.api.model.ActivityFunnelStepType;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.kinotic.system.api.model.OrganizationActivitySummary;
+import org.kinotic.system.api.model.OrganizationActivityTrendPoint;
 import org.kinotic.system.api.model.DailySignUpCount;
 import org.kinotic.system.api.services.OrganizationActivityService;
 import org.kinotic.system.api.services.SystemJobService;
@@ -52,9 +57,14 @@ import org.kinotic.system.internal.api.repositories.MetaAdRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivityRepository;
 import org.kinotic.system.internal.api.repositories.OrganizationActivitySnapshotRepository;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
+import org.kinotic.test.support.kinotic.KinoticTestComposeBoostrap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -193,9 +203,6 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertFalse(reached(ActivityFunnelStepType.WITH_PROJECT), "it is not listed among those with a project");
         assertFalse(reached(ActivityFunnelStepType.ACTIVE_LAST_7_DAYS), "it is not listed among the active ones");
         assertFalse(reached(ActivityFunnelStepType.BUILT_WITH_KIN), "Kin took no turn building for it");
-        assertTrue(await(organizationActivities.findActiveTrend(new Date(0))).stream()
-                                                                             .anyMatch(point -> point.getOrganizationCount() >= 1));
-
         OrganizationActivitySummary summary = await(organizationActivities.findSummary(null, "UTC"));
         assertTrue(summary.isEnabled());
         assertTrue(summary.getFunnel().getWithApplicationCount() >= 1);
@@ -278,6 +285,92 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
         assertEquals(1, history.size());
         assertEquals(1, history.getFirst().getBuilderTurnsLast7Days(), "the day's snapshot carries the week's builder turns");
         assertEquals(1, history.getFirst().getFlaggedBuilderTurnsLast7Days());
+        assertTrue(activity.isActive(), "Kin built for it in the last 7 days");
+        assertTrue(reached(ActivityFunnelStepType.ACTIVE_LAST_7_DAYS));
+
+        await(activityRepository.saveSync(activity.setCreated(Date.from(now.minus(Duration.ofDays(20))))));
+        LocalDate built = now.minus(Duration.ofDays(10)).atOffset(ZoneOffset.UTC).toLocalDate();
+        assertEquals(1, trendOn(built).getActiveCount(), "the organization is active on the day Kin built for it");
+        OrganizationActivityTrendPoint dayAfter = trendOn(built.plusDays(1));
+        assertEquals(0, dayAfter.getActiveCount(), "it is not active on the days after");
+        assertTrue(dayAfter.getOrganizationCount() >= 1, "it still counts among the organizations of those days");
+    }
+
+    @Test
+    public void onlyTheCallsOfAConnectedLlmMakeAnOrganizationActive() throws Exception {
+        await(asSystem(() -> organizationFeatureFlags.save(new FeatureFlag().setName(FeatureFlag.KINOTIC_CLOUD).setEnabled(true))));
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        // the calls are all made today, and lately: Mimir answers samples older than hours only from the blocks it stored
+        Instant midnight = today.atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant minutesAgo = Instant.now().minus(Duration.ofMinutes(5));
+        Instant first = minutesAgo.isAfter(midnight) ? minutesAgo : midnight.plusSeconds(1);
+        // Mimir is asked as of a whole second, so a sample of the current second could come after it
+        Instant last = Instant.now().minusSeconds(2);
+        pushCalls(ParticipantConstants.PARTICIPANT_TYPE_USER, null, Map.of(first, 0, last, 5));
+
+        runRollup();
+
+        OrganizationActivity activity = await(activityRepository.findById(organization.getId()));
+        assertTrue(activity.getMemberCallsLast7Days() > 0, "its members used the console");
+        assertFalse(activity.isActive(), "using the console builds nothing");
+        long activeToday = activeOn(today);
+
+        pushCalls(ParticipantConstants.PARTICIPANT_TYPE_DELEGATE, DelegateType.MCP_CLIENT, Map.of(first, 0, last, 5));
+        runRollup();
+
+        assertTrue(await(activityRepository.findById(organization.getId())).isActive(), "its LLM called tools in the last 7 days");
+        assertEquals(activeToday + 1, activeOn(today), "its LLM called tools today");
+    }
+
+    // the number of organizations active on the day, which is none on a day before the first build
+    private long activeOn(LocalDate day) throws Exception {
+        OrganizationActivityTrendPoint point = trendOn(day);
+        return point != null ? point.getActiveCount() : 0;
+    }
+
+    private OrganizationActivityTrendPoint trendOn(LocalDate day) throws Exception {
+        Date start = Date.from(day.atStartOfDay(ZoneOffset.UTC).toInstant());
+        return await(organizationActivities.findActiveTrend(Date.from(Instant.now().minus(Duration.ofDays(30))))).stream()
+                .filter(point -> point.getDay().equals(start))
+                .findFirst()
+                .orElse(null);
+    }
+
+    // Writes the running total of the calls the organization's participants of a type made, at each time, as the span
+    // metric Tempo writes for the servers' invocation spans
+    private void pushCalls(String participantType, DelegateType delegateType, Map<Instant, Integer> totals) throws Exception {
+        JsonArray attributes = new JsonArray().add(attribute("span_kind", "SPAN_KIND_SERVER"))
+                                              .add(attribute("kinotic_organization_id", organization.getId()))
+                                              .add(attribute("kinotic_participant_scope", "organization"))
+                                              .add(attribute("kinotic_participant_type", participantType));
+        if (delegateType != null) {
+            attributes.add(attribute("kinotic_delegate_type", delegateType.name()));
+        }
+        JsonArray points = new JsonArray();
+        totals.entrySet().stream().sorted(Map.Entry.comparingByKey())
+              .forEach(total -> points.add(new JsonObject().put("attributes", attributes)
+                                                           .put("timeUnixNano", total.getKey().toEpochMilli() + "000000")
+                                                           .put("asDouble", total.getValue())));
+        // Mimir adds the _total suffix to a monotonic sum
+        JsonObject metric = new JsonObject().put("name", "traces_spanmetrics_calls")
+                                            .put("sum", new JsonObject().put("aggregationTemporality", 2)
+                                                                        .put("isMonotonic", true)
+                                                                        .put("dataPoints", points));
+        JsonObject body = new JsonObject().put("resourceMetrics", new JsonArray().add(new JsonObject().put(
+                "scopeMetrics", new JsonArray().add(new JsonObject().put("metrics", new JsonArray().add(metric))))));
+        HttpRequest request = HttpRequest.newBuilder(URI.create(KinoticTestComposeBoostrap.getMimirUrl() + "/otlp/v1/metrics"))
+                                         .header("Content-Type", "application/json")
+                                         .header("X-Scope-OrgID", TelemetryTenant.SYSTEM)
+                                         .POST(HttpRequest.BodyPublishers.ofString(body.encode()))
+                                         .build();
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), response.body());
+        }
+    }
+
+    private static JsonObject attribute(String key, String value) {
+        return new JsonObject().put("key", key).put("value", new JsonObject().put("stringValue", value));
     }
 
     @Test

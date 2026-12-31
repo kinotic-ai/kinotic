@@ -28,10 +28,13 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -167,6 +170,26 @@ public class UseReviewService {
                 }
             }
         }).map(done -> summary.get());
+    }
+
+    /**
+     * The organizations Kin built for on each day, from the turns of their reviewed conversations that started at or
+     * after a time.
+     *
+     * @param since the earliest start of a turn to count
+     * @return the ids of the organizations by the UTC day a turn started on, without the days that had none
+     */
+    public Future<Map<LocalDate, Set<String>>> findOrganizationsByBuildDay(Date since) {
+        Validate.notNull(since, "since is required");
+        Map<LocalDate, Set<String>> organizationsByDay = new HashMap<>();
+        return forEachReviewSince(null, since, 0, review -> {
+            for (UseTurnRecord turn : review.getTurns()) {
+                if (!turn.getStarted().before(since)) {
+                    LocalDate day = turn.getStarted().toInstant().atOffset(ZoneOffset.UTC).toLocalDate();
+                    organizationsByDay.computeIfAbsent(day, first -> new HashSet<>()).add(review.getOrganizationId());
+                }
+            }
+        }).map(done -> organizationsByDay);
     }
 
     /**

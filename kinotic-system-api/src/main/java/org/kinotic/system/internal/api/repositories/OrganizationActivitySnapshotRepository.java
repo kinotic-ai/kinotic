@@ -11,7 +11,6 @@ import org.kinotic.domain.internal.api.services.CrudServiceTemplate;
 import org.kinotic.system.api.model.OrganizationActivitySnapshot;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
@@ -45,21 +44,19 @@ public class OrganizationActivitySnapshotRepository {
     }
 
     /**
-     * Returns the snapshots of days at or after {@code since}, of the organization or of every organization.
+     * Returns the organization's snapshots of days at or after {@code since}.
      *
-     * @param organizationId the organization whose snapshots to return, or null for every organization's
+     * @param organizationId the organization whose snapshots to return
      * @param since          the earliest day to return
      * @param pageable       the page to return
      */
     public Future<Page<OrganizationActivitySnapshot>> findSince(String organizationId, Date since, Pageable pageable) {
+        Validate.notBlank(organizationId, "organizationId cannot be blank");
         Validate.notNull(since, "since cannot be null");
         Validate.notNull(pageable, "pageable cannot be null");
         String from = since.toInstant().toString();
-        List<Query> filters = new ArrayList<>();
-        filters.add(Query.of(q -> q.range(r -> r.date(d -> d.field("@timestamp").gte(from)))));
-        if (organizationId != null) {
-            filters.add(crudServiceTemplate.termFilter("organizationId", organizationId));
-        }
+        List<Query> filters = List.of(Query.of(q -> q.range(r -> r.date(d -> d.field("@timestamp").gte(from)))),
+                                      crudServiceTemplate.termFilter("organizationId", organizationId));
         return crudServiceTemplate.search(DATA_STREAM, pageable, OrganizationActivitySnapshot.class,
                                           b -> b.query(q -> q.bool(bq -> bq.filter(filters))));
     }
