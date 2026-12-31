@@ -1,6 +1,6 @@
 import type { JobRun } from '@kinotic-ai/management-api'
 
-// ProjectDeployJobDefinitionFactory describes a deploy run as "Deploy project <id> at commit <sha>"
+// ProjectDeployJobDefinitionFactory describes a deploy run as "Deploy project <name> at commit <sha>"
 const COMMIT_SUFFIX = / at commit ([0-9a-f]{7,40})$/i
 
 /** Whether the run deployed a project. */

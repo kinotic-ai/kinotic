@@ -21,8 +21,8 @@ import java.util.List;
 /**
  * Deletes the job runs that ended more than {@link #RETENTION} ago, each with its task records, as a
  * system job the cluster's job manager runs daily. A run still executing is kept however long ago it
- * started. The latest run of each job, by the job's name and the organization it ran for, is kept
- * however long ago it ended, since that is the run a deployment shows as its latest.
+ * started. The latest run of each job, by the job's name, the organization it ran for and the record
+ * that made it, is kept however long ago it ended, since that is the run a deployment shows as its latest.
  */
 @Slf4j
 @Component
@@ -69,7 +69,8 @@ public class JobRunRetentionJob {
     private void deleteExpired(List<JobRun> ended) {
         List<String> expired = new ArrayList<>();
         for (JobRun run : ended) {
-            JobRun latest = RunThread.await(jobRuns.findLatestRun(run.getName(), run.getOrganizationId()));
+            JobRun latest = RunThread.await(jobRuns.findLatestRun(run.getName(), run.getOrganizationId(),
+                                                                  run.getState().getParent()));
             if (latest != null && !latest.getId().equals(run.getId())) {
                 expired.add(run.getId());
             }

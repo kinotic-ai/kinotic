@@ -962,7 +962,7 @@ public class DeployWorkerTests extends KinoticTestBase {
     private JobRun deploying(String projectId) throws Exception {
         ProjectDeployment deployment = projectDeployment(projectId, new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         JobRun run = new JobRun().setId(UUID.randomUUID().toString())
-                                 .setName("project-deploy-" + projectId)
+                                 .setName("project-deploy")
                                  .setOrganizationId(TEST_ORG_ID)
                                  .setApplicationId(TEST_APP_ID)
                                  .setProjectId(projectId)

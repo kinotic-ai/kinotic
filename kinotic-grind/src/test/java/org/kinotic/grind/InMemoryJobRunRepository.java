@@ -6,6 +6,7 @@ import io.vertx.core.Vertx;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.domain.api.model.StatusCondition;
+import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
@@ -98,13 +99,14 @@ public class InMemoryJobRunRepository extends JobRunRepository {
     }
 
     @Override
-    public synchronized Future<JobRun> findLatestRun(String name, String organizationId) {
+    public synchronized Future<JobRun> findLatestRun(String name, String organizationId, WatchedParent parent) {
         Future<JobRun> ret;
         if (name.equals(unreadableJob)) {
             ret = Future.failedFuture(new IllegalStateException("The runs of " + name + " cannot be read"));
         } else {
             List<JobRun> runs = savedRuns.values().stream()
-                                         .filter(run -> name.equals(run.getName()) && Objects.equals(organizationId, run.getOrganizationId()))
+                                         .filter(run -> name.equals(run.getName()) && Objects.equals(organizationId, run.getOrganizationId())
+                                                 && Objects.equals(parent, run.getState().getParent()))
                                          .sorted(Comparator.comparing(JobRun::getStarted))
                                          .toList();
             ret = completedOffThread(runs.isEmpty() ? null : runs.getLast());

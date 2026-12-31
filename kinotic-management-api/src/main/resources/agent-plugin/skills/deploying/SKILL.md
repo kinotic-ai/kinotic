@@ -82,7 +82,7 @@ adding one is adding a package — there is no registry to update:
 
 ## The deployment job
 
-Each qualifying push runs one tracked job, `Deploy project <id> at commit <sha>`, with six
+Each qualifying push runs one tracked job, `Deploy project <name> at commit <sha>`, with six
 steps:
 
 1. **Resolve deployment target** — the first deployment picks a node with capacity and

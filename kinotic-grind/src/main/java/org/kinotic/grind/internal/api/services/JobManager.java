@@ -130,7 +130,7 @@ public class JobManager implements Service {
     // period has passed since that one started
     private void decide(String name) {
         Future.succeededFuture()
-              .compose(v -> jobRuns.findLatestRun(name, null))
+              .compose(v -> jobRuns.findLatestRun(name, null, null))
               .compose(latest -> {
                   long period = periods.get(name);
                   long now = System.currentTimeMillis();
@@ -155,7 +155,7 @@ public class JobManager implements Service {
         if (jobRunId != null) {
             ret = Future.succeededFuture();
         } else {
-            ret = jobRuns.findLatestRun(name, null).map(executing -> {
+            ret = jobRuns.findLatestRun(name, null, null).map(executing -> {
                 if (executing == null || executing.getStatus() != ExecutionStatus.RUNNING) {
                     throw new IllegalStateException("System job " + name + " was refused its run, and its latest run on record, "
                                                             + (executing != null ? executing.getId() : "none") + ", is not executing");
@@ -213,7 +213,7 @@ public class JobManager implements Service {
                     })
                     .recover(error -> {
                         log.warn("Node {} did not answer that it started system job {}", node.id(), name, error);
-                        return jobRuns.findLatestRun(name, null)
+                        return jobRuns.findLatestRun(name, null, null)
                                       .compose(current -> isNewer(current, latest)
                                               ? Future.succeededFuture(current.getId())
                                               : start(name, latest, nodes, index + 1));

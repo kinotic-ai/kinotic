@@ -11,6 +11,7 @@ import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.domain.api.model.StatusCondition;
 import org.kinotic.domain.api.model.WatchEventType;
+import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.domain.internal.api.repositories.AbstractWatchedRepository;
 import org.kinotic.domain.internal.api.repositories.WatchEventRepository;
@@ -240,17 +241,20 @@ public class JobRunRepository extends AbstractWatchedRepository<JobRun> {
 
     /**
      * Finds the run of the named job that started last, among the runs made for the organization, or
-     * for the system when the organization is null.
+     * for the system when the organization is null, and made by the parent, or by no record when the
+     * parent is null.
      *
      * @param name           the name of the job
      * @param organizationId the organization the runs were made for, or null for the system's
+     * @param parent         the record the runs were made by, or null for the runs no record made
      * @return a future that will complete with the run, or {@code null} when there is none
      */
-    public Future<JobRun> findLatestRun(String name, String organizationId) {
+    public Future<JobRun> findLatestRun(String name, String organizationId, WatchedParent parent) {
         Validate.notBlank(name, "name cannot be blank");
         Query owner = organizationId != null ? termFilter("organizationId", organizationId) : missingFilter("organizationId");
+        Query madeBy = parent != null ? termFilter("state.parent", parent.value()) : missingFilter("state.parent");
         return findAll(Pageable.create(0, 1, Sort.by(Order.desc("started"))),
-                       b -> b.query(composeFilter(termFilter("name", name), owner)))
+                       b -> b.query(composeFilter(termFilter("name", name), owner, madeBy)))
                 .map(page -> page.getContent().isEmpty() ? null : page.getContent().getFirst());
     }
 

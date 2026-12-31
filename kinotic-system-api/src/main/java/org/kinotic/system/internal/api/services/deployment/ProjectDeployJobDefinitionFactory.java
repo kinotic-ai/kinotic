@@ -80,9 +80,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ProjectDeployJobDefinitionFactory {
 
-    /** The start of the name of every project deploy job, which ends with the project's id. */
-    public static final String JOB_NAME_PREFIX = "project-deploy-";
-
     /** Longer than placing and booting every microservice's VM, or a first look at every site, takes. */
     private static final Duration CONVERGENCE_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration CONVERGENCE_POLL_INTERVAL = Duration.ofSeconds(2);
@@ -114,9 +111,10 @@ public class ProjectDeployJobDefinitionFactory {
      * @return the assembled definition
      */
     public JobDefinition createJobDefinition(Project project, ProjectDeployment existing, String commitSha) {
-        String projectId = project.getId();
-        return JobDefinition.create("Deploy project " + projectId + " at commit " + commitSha)
-                .name(JOB_NAME_PREFIX + projectId)
+        return JobDefinition.create("Deploy project " + project.getName() + " at commit " + commitSha)
+                // one name for every project: the run's owner names the project, and the deployment that made the run
+                // tells its runs from those of another project in the retention of job runs
+                .name("project-deploy")
                 .version("1.0.0")
                 // Store.state: the target is a decision later effects are bound to - the sync
                 // checkout lives on this node, the run's workloads are deployed under its ids - so a

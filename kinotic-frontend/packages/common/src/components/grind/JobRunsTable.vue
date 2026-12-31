@@ -76,8 +76,8 @@ import { jobRunFilter } from './jobRunScan'
 /**
  * The job runs the caller may view, most recently started first, narrowed to a scope when one
  * is given: an organization's runs, one of its applications', one of its projects', or the runs
- * in one status. Under each run's name sits what the scope leaves unsaid — the organization, the
- * application, or the project — and nothing inside a project. A clicked run opens in a
+ * in one status. Under each run's name sits what the scope leaves unsaid — the organization, and the
+ * project or else the application — and nothing inside a project. A clicked run opens in a
  * drawer beside the list, showing the {@code run} slot (given the run's id), whose arrows step
  * through the rows on the page; given {@code runRoute}, the drawer links to the run's own page.
  * refresh() reloads the table.
@@ -176,12 +176,13 @@ function matches(run: JobRun, searchText: string | null): boolean {
       || (run.description ?? '').toLowerCase().includes(needle)
 }
 
+// a project's id starts with its application's, so a project's run names the project alone
 function ownerOf(run: JobRun): string | null {
   let ret: string | null
   if (ownerHeader.value === 'Organization') {
-    ret = run.organizationId ? `${run.organizationId}${run.applicationId ? ` / ${run.applicationId}` : ''}` : null
+    ret = [run.organizationId, run.projectId ?? run.applicationId].filter(Boolean).join(' / ') || null
   } else if (ownerHeader.value === 'Application') {
-    ret = run.applicationId ? `${run.applicationId}${run.projectId ? ` / ${run.projectId}` : ''}` : null
+    ret = run.projectId ?? run.applicationId
   } else {
     ret = run.projectId
   }

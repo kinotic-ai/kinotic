@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.kinotic.core.api.crud.CursorPage;
 import org.kinotic.core.api.crud.Page;
 import org.kinotic.core.api.crud.Pageable;
+import org.kinotic.domain.api.model.WatchedParent;
 import org.kinotic.grind.api.model.JobDefinition;
 import org.kinotic.grind.api.model.JobOwner;
 import org.kinotic.grind.api.model.JobRun;
@@ -91,7 +92,7 @@ public class JobRunRetentionJobTest extends AbstractGrindTest {
         }
 
         @Override
-        public synchronized Future<JobRun> findLatestRun(String name, String organizationId) {
+        public synchronized Future<JobRun> findLatestRun(String name, String organizationId, WatchedParent parent) {
             return Future.succeededFuture(new JobRun().setId("latest"));
         }
 

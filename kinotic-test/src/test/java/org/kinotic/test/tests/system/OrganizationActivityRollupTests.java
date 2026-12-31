@@ -525,10 +525,10 @@ public class OrganizationActivityRollupTests extends KinoticTestBase {
     // the job manager starts the rollup when this context starts, and a run started while that one executes is refused
     private void awaitScheduledRun() throws Exception {
         long deadline = System.currentTimeMillis() + 30_000;
-        JobRun latest = await(jobRuns.findLatestRun(ROLLUP, null));
+        JobRun latest = await(jobRuns.findLatestRun(ROLLUP, null, null));
         while ((latest == null || latest.getStatus() == ExecutionStatus.RUNNING) && System.currentTimeMillis() < deadline) {
             Thread.sleep(250);
-            latest = await(jobRuns.findLatestRun(ROLLUP, null));
+            latest = await(jobRuns.findLatestRun(ROLLUP, null, null));
         }
         assertTrue(latest != null && latest.getStatus() != ExecutionStatus.RUNNING, "the manager's first run of the rollup did not end in time");
     }

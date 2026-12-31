@@ -2,6 +2,8 @@ package org.kinotic.test.tests.system;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.kinotic.domain.api.model.WatchedParent;
+import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.model.TaskRecord;
@@ -116,6 +118,8 @@ public class SystemJobServiceTests extends KinoticTestBase {
         JobRun stillExecuting = saved(new JobRun().setName("retention-test").setStarted(longAgo));
         JobRun recent = saved(new JobRun().setName("retention-test").setStatus(ExecutionStatus.COMPLETED).setStarted(new Date()).setFinished(new Date()));
         JobRun latestOfItsJob = saved(new JobRun().setName("retention-test-idle").setStatus(ExecutionStatus.COMPLETED).setStarted(longAgo).setFinished(longAgo));
+        JobRun latestOfItsDeployment = savedDeployRun("retention-test-idle-project", longAgo);
+        JobRun latestOfAnotherDeployment = savedDeployRun("retention-test-active-project", new Date());
 
         JobRun sweep = await(systemJobs.startSystemJob(JOB_RUN_RETENTION_SWEEP));
         started.add(sweep.getId());
@@ -126,6 +130,15 @@ public class SystemJobServiceTests extends KinoticTestBase {
         assertNotNull(await(jobRuns.findRun(stillExecuting.getId())), "a run still executing is kept however old");
         assertNotNull(await(jobRuns.findRun(recent.getId())), "a run that ended recently is kept");
         assertNotNull(await(jobRuns.findRun(latestOfItsJob.getId())), "the latest run of a job is kept however old");
+        assertNotNull(await(jobRuns.findRun(latestOfItsDeployment.getId())), "the latest run a deployment made is kept however old");
+        assertNotNull(await(jobRuns.findRun(latestOfAnotherDeployment.getId())), "a deployment's recent run is kept");
+    }
+
+    private JobRun savedDeployRun(String projectId, Date ended) throws Exception {
+        JobRun run = new JobRun().setName("retention-test-deploy").setOrganizationId("retention-test-org").setProjectId(projectId)
+                                 .setStatus(ExecutionStatus.COMPLETED).setStarted(ended).setFinished(ended);
+        run.getState().setParent(new WatchedParent(WatchedType.PROJECT_DEPLOYMENT, "retention-test-org", projectId));
+        return saved(run);
     }
 
     @Test
@@ -175,10 +188,10 @@ public class SystemJobServiceTests extends KinoticTestBase {
      */
     private JobRun awaitScheduledRun(String name) throws Exception {
         long deadline = System.currentTimeMillis() + 30_000;
-        JobRun ret = await(jobRuns.findLatestRun(name, null));
+        JobRun ret = await(jobRuns.findLatestRun(name, null, null));
         while ((ret == null || ret.getStatus() == ExecutionStatus.RUNNING) && System.currentTimeMillis() < deadline) {
             Thread.sleep(250);
-            ret = await(jobRuns.findLatestRun(name, null));
+            ret = await(jobRuns.findLatestRun(name, null, null));
         }
         assertTrue(ret != null && ret.getStatus() != ExecutionStatus.RUNNING,
                    "the manager's first run of " + name + " did not end in time");

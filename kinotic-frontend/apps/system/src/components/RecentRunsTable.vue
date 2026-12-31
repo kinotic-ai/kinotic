@@ -19,7 +19,7 @@
       </Column>
       <Column :header="ownerHeader" class="hidden md:table-cell">
         <template #body="{ data }">
-          <span v-if="ownerOf(data)" class="font-mono">{{ ownerOf(data) }}</span>
+          <span v-if="ownerOf(data)" class="block max-w-[20rem] truncate font-mono" v-tooltip.top="ownerOf(data)">{{ ownerOf(data) }}</span>
           <span v-else class="text-muted-color">{{ ownerFallback }}</span>
         </template>
       </Column>
@@ -67,8 +67,8 @@ import { scopePath, type Scope } from '@/util/scope'
 /**
  * The latest few runs of a scope as a compact card; a clicked run opens in a drawer beside it,
  * stepping through the runs the card lists, with a link to the run's page under that scope.
- * The owner column names the organization in the system, the application and project inside
- * an organization.
+ * The owner column names the project a run is for, or else its application, preceded in the
+ * system by the organization.
  */
 const props = defineProps<{
   /** The icon tint of the page it sits on, one of TINTS. */
@@ -86,17 +86,15 @@ function nodeLeft(run: JobRun): StatusCondition | undefined {
 
 const listPath = computed(() => `${scopePath(props.scope)}/jobs`)
 
-const ownerHeader = computed(() => props.scope.organizationId ? 'Application / Project' : 'Organization')
+const ownerHeader = computed(() => props.scope.organizationId ? 'Application / Project' : 'Owner')
 const ownerFallback = computed(() => props.scope.organizationId ? 'organization' : 'system')
 
 function ownerOf(run: JobRun): string | null {
-  let ret: string | null
-  if (props.scope.organizationId) {
-    ret = run.applicationId ? [run.applicationId, run.projectId].filter(Boolean).join(' / ') : null
-  } else {
-    ret = run.organizationId
-  }
-  return ret
+  // a project's id starts with its application's, so a project's run names the project alone
+  const inOrganization = run.projectId ?? run.applicationId
+  return props.scope.organizationId
+      ? inOrganization
+      : [run.organizationId, inOrganization].filter(Boolean).join(' / ') || null
 }
 
 const shownRuns = computed(() => props.runs)
