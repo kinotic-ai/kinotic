@@ -101,6 +101,18 @@ export function useJobRunProgress(jobRunId: string) {
     }
   }
 
+  /** Marks the tasks still running at any depth of the given ones as cancelled, as their records are. */
+  function cancelRunning(nodes: JobTaskNode[]): void {
+    for (const node of nodes) {
+      if (node.status === ExecutionStatus.RUNNING) {
+        node.status = ExecutionStatus.CANCELLED
+        node.finished = node.finished ?? Date.now()
+        node.progress = null
+      }
+      cancelRunning(node.children)
+    }
+  }
+
   function applyEvent(event: JobRunEvent): void {
     switch (event.type) {
       case JobRunEventType.TASK_STARTED: {
@@ -125,6 +137,8 @@ export function useJobRunProgress(jobRunId: string) {
         node.status = ExecutionStatus.FAILED
         node.error = event.error
         node.finished = node.finished ?? Date.now()
+        // everything below a failed task has ended, so what still runs there was cancelled
+        cancelRunning(node.children)
         break
       }
       case JobRunEventType.TASK_PROGRESS: {
