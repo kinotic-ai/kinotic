@@ -45,7 +45,7 @@ The Azure cluster uses this layout:
 |---|---|
 | `elastic-system` | ECK operator |
 | `elastic` | Elasticsearch cluster |
-| `kinotic` | The Kinotic servers, TLS certs, load generator |
+| `kinotic` | The Kinotic servers, TLS certs |
 | `observability` | Loki, Tempo, Mimir, Alloy |
 
 ## Network Policy

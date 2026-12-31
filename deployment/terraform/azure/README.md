@@ -23,7 +23,6 @@ deployment/terraform/azure/
 │   ├── observability.tf
 │   ├── nodepools.tf
 │   ├── firecracker.tf
-│   ├── load-generator.tf
 │   ├── variables.tf
 │   ├── outputs.tf
 │   ├── terraform.tfvars
@@ -180,9 +179,6 @@ cd cluster
 
 # Beta (default)
 terraform apply
-
-# With load generator
-terraform apply -var="enable_load_generator=true"
 
 # With Firecracker VMs
 terraform apply -var="enable_firecracker=true"
