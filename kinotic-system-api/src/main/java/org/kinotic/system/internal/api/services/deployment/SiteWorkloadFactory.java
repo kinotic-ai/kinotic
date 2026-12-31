@@ -22,7 +22,8 @@ import java.util.stream.Stream;
 /**
  * Builds the one-shot workloads that act on a site's files in the sites account, which the
  * server itself never touches: the publish that uploads a deploy's built UIs, the removal
- * that deletes a site, and the build that stores the bundle of a user's view. Each carries nothing but the URLs issued for its run, holds no Kinotic
+ * that deletes a site, the build that stores the bundle of a user's view, and the removal that
+ * deletes a view's bundles. Each carries nothing but the URLs issued for its run, holds no Kinotic
  * credentials and no machine identity, and may reach the sites account's host alone.
  */
 @Component
@@ -76,6 +77,19 @@ public class SiteWorkloadFactory {
         workload.getEnvironment().put("KINOTIC_VIEW_SOURCE", view.getSource());
         workload.getSecrets().put("KINOTIC_VIEW_UPLOAD_URL", uploadUrl);
         allowSitesAccount(workload, uploadUrl);
+        return workload;
+    }
+
+    /**
+     * The removal workload of a user's view: deletes the bundles of all of its versions from one site, through a
+     * removal URL scoped to the view's folder there.
+     */
+    public Workload viewRemoval(UseView view, String removalUrl) {
+        Workload workload = siteWorkload("use-view-remove-" + view.getId(), "Removal of view " + view.getId(),
+                                         new WatchedParent(WatchedType.USE_VIEW, view.getOrganizationId(), view.getId()),
+                                         null, view.applicationKey(), "src/remove-ui.ts");
+        workload.getSecrets().put("KINOTIC_UI_REMOVAL_URL", removalUrl);
+        allowSitesAccount(workload, removalUrl);
         return workload;
     }
 

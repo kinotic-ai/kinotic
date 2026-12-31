@@ -18,6 +18,8 @@ kinotic:
   domain:
     # the portal the links open: the one kinotic-ui serves on 9090
     portalBaseUrl: http://localhost:9090
+    # the console the logged link of a refused chat turn opens
+    consoleBaseUrl: http://localhost:9091
     email:
       # no Azure Communication Services here: an invitation or verification send logs its link instead
       enabled: false

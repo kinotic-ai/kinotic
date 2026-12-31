@@ -47,6 +47,15 @@ Kinotic RPC — `kinotic-core`, `kinotic-api-gateway`, `kinotic-client`, `kinoti
 
 `kinotic-common` is Apache-licensed too and holds the server code Kinotic OS shares with a server built on Kinotic RPC alone (provider sign-in, in `org.kinotic.common.api.oidc`). It depends on no Kinotic OS module, which the same build check enforces, and not on `kinotic-core`. Shared code of that sort goes there as a package, never into core and never into a new module of its own.
 
+## The event bus prefers the local node
+
+A service request runs on the node it was sent from whenever that node hosts the service.
+`DefaultEventBusService.createDeliveryOptions` pins a `srv://` send to the local consumer with
+`setLocalOnly(true)`, and Vert.x round-robins across the cluster only when the node has no consumer
+for the address. A client's request is sent from the pod that holds its connection, so load balancer
+routing decides which pod handles it: sticky routing keeps a client's calls on the pod that holds its
+in-memory state. Never assume the event bus spreads the requests of one connection across pods.
+
 ## Don't guess from names
 
 Names suggest meaning but don't define it. Before using an annotation, framework hook, base class, or library helper you haven't used in this codebase before, read its source or docs and confirm what it actually does. Don't infer behaviour from a plausible-sounding name and ship it. If you can't verify the behaviour, ask — don't write a comment justifying the guess.

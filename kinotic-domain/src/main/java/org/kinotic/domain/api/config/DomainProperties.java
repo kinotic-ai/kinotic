@@ -74,6 +74,12 @@ public class DomainProperties {
      */
     private String portalBaseUrl;
 
+    /**
+     * Base URL of the system console as a browser reaches it (no trailing slash): where the system server's browser
+     * flows send the user, and the base of the links to the console in what the servers log.
+     */
+    private String consoleBaseUrl;
+
     @NotNull
     private Duration elasticConnectionTimeout = Duration.ofSeconds(5);
 

@@ -353,9 +353,7 @@ public class ServiceInvocationSupervisor {
                     if(validateReplyTo(incomingEvent)){
                         processInvocationRequest(incomingEvent);
                     }else{
-                        log.error("ReplyTo header is missing or invalid incoming message will be ignored\n{}", EventUtil.toString(
-                                incomingEvent,
-                                true));
+                        log.error("ReplyTo header is missing or invalid incoming message will be ignored: {}", incomingEvent.cri());
                     }
                 }
 

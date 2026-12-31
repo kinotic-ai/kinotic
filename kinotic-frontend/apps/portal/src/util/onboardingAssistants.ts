@@ -54,7 +54,7 @@ export const ASSISTANTS: Assistant[] = [
     id: 'grok',
     name: 'Grok',
     agent: 'Grok Build',
-    installCommands: ['grok plugin install kinotic-ai/agent-plugin --trust'],
+    installCommands: ['grok plugin install kinotic-ai/grok-plugin --trust'],
     ownServer: {
       how: 'by adding this to ~/.grok/config.toml',
       // Grok Build has no client metadata document of its own, so it signs in as the one Kinotic publishes

@@ -56,8 +56,8 @@ public interface LogService {
      *                   deployment's history names it
      * @param before     the {@code before} of the page read last, left out for the run's last lines
      * @param limit      the most lines to return, 1 to 500
-     * @return a {@link Future} emitting the page, failing when the participant may read no workload of
-     *         that id
+     * @return a {@link Future} emitting the page, or failing as not found when no workload has that id or
+     *         it is one the participant may not read
      */
     @McpTool
     Future<WorkloadLogPage> findWorkloadLog(String workloadId, @Nullable String before, int limit);
