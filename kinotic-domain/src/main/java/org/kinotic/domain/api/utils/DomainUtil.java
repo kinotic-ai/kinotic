@@ -131,6 +131,11 @@ public class DomainUtil {
     private static final Pattern EntityDefinitionNamePattern = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
     private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    // short enough to leave an application id most of a DNS label in <organizationId>--<applicationId>
+    private static final int ORGANIZATION_ID_LENGTH = 12;
+    // a letter first, so that an id never reads as a number
+    private static final String ORGANIZATION_ID_LETTERS = "abcdefghijklmnopqrstuvwxyz";
+    private static final String ORGANIZATION_ID_CHARACTERS = ORGANIZATION_ID_LETTERS + "0123456789";
     // Dash separator, not underscore: slugified ids become zone labels, and underscores are
     // illegal in a URI host (CRIs are valid URIs by convention)
     private static final Slugify SLUGIFY = Slugify.builder().build();
@@ -382,6 +387,25 @@ public class DomainUtil {
         byte[] bytes = new byte[numBytes];
         SECURE_RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
+     * A new organization's id: {@value #ORGANIZATION_ID_LENGTH} random lowercase letters and digits, starting with a
+     * letter, which {@link #validateOrganizationId} accepts.
+     *
+     * @return the id
+     */
+    public static String newOrganizationId() {
+        String ret;
+        do {
+            StringBuilder id = new StringBuilder(ORGANIZATION_ID_LENGTH);
+            id.append(ORGANIZATION_ID_LETTERS.charAt(SECURE_RANDOM.nextInt(ORGANIZATION_ID_LETTERS.length())));
+            while (id.length() < ORGANIZATION_ID_LENGTH) {
+                id.append(ORGANIZATION_ID_CHARACTERS.charAt(SECURE_RANDOM.nextInt(ORGANIZATION_ID_CHARACTERS.length())));
+            }
+            ret = id.toString();
+        } while (ret.startsWith(RESERVED_ID_PREFIX));
+        return ret;
     }
 
     /**

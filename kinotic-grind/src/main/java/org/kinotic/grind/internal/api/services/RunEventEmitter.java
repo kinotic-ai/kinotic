@@ -1,6 +1,7 @@
 package org.kinotic.grind.internal.api.services;
 
 import org.kinotic.grind.internal.model.SerializedState;
+import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.events.JobRunEvent;
 import org.kinotic.grind.api.model.events.TaskCompletedEvent;
 import org.kinotic.grind.api.model.events.TaskFailedEvent;
@@ -54,12 +55,12 @@ public class RunEventEmitter implements RunListener {
     }
 
     @Override
-    public void taskCompleted(String taskPath, Store store, String storedName,
+    public void taskCompleted(String taskPath, ExecutionStatus status, Store store, String storedName,
                               Object storedValue, SerializedState serializedState, JsonNode view) {
         if (view != null) {
             taskViewed(taskPath, view);
         }
-        sink.next(new TaskCompletedEvent(taskPath, store.getType(), storedName, storedValue,
+        sink.next(new TaskCompletedEvent(taskPath, status, store.getType(), storedName, storedValue,
                                          store.isWire() && serializedState != null ? serializedState.value() : null));
     }
 
@@ -69,7 +70,7 @@ public class RunEventEmitter implements RunListener {
     }
 
     @Override
-    public void runCompleted() {
+    public void runCompleted(ExecutionStatus status) {
         sink.complete();
     }
 

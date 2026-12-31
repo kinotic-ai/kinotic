@@ -105,6 +105,7 @@ const GROUPS: Record<AttentionType, { label: string, icon: Component, critical: 
   [AttentionType.FAILED_RUN]: { label: 'Failed runs', icon: markRaw(CircleAlert), critical: true },
   [AttentionType.FAILED_WORKLOAD]: { label: 'Failed workloads', icon: markRaw(Box), critical: true },
   [AttentionType.PLACEMENT_REFUSED]: { label: 'Placements refused for lack of room', icon: markRaw(Gauge), critical: true },
+  [AttentionType.RUN_WITH_WARNING]: { label: 'Runs with a warning', icon: markRaw(CircleAlert), critical: false },
   [AttentionType.WORKLOAD_ON_SILENT_NODE]: { label: 'Workloads on unresponsive nodes', icon: markRaw(TriangleAlert), critical: false },
   [AttentionType.UNREACHABLE_NODE]: { label: 'Unreachable nodes', icon: markRaw(Server), critical: false },
   [AttentionType.DRAINING_NODE]: { label: 'Draining nodes', icon: markRaw(Server), critical: false },

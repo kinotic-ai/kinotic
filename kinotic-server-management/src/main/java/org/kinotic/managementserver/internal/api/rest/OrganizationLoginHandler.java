@@ -90,6 +90,7 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
         router.post("/api/auth/org/login/find").handler(this::handleFind);
         router.post("/api/auth/org/login/social/start/:provider").handler(this::handleSocialStart);
         // one organization's login
+        router.get("/api/auth/org/login/:organization").handler(this::handleOrganization);
         router.get("/api/auth/org/login/:orgId/providers").handler(this::handleOrganizationProviders);
         router.post("/api/auth/org/login/:orgId").handler(this::handleLogin);
         router.post("/api/auth/org/login/:orgId/start/:configId").handler(this::handleStart);
@@ -232,6 +233,38 @@ public class OrganizationLoginHandler implements SuppliesGatewayRoutes, OidcFlow
                                  authEndpointSupport.respondError(ctx, 500, "Could not send the email");
                              }
                          });
+    }
+
+    /**
+     * {@code GET /api/auth/org/login/:organization} — the organization a person names by its id or by its name, as
+     * they typed it, {@code {id, name}}: for the login pages to address the organization by its id and to show its
+     * name. {@code 404} when no organization has the id or a name with the same slug.
+     */
+    private void handleOrganization(RoutingContext ctx) {
+        String named = ctx.pathParam("organization");
+        if (named == null || named.isBlank()) {
+            authEndpointSupport.respondError(ctx, 404, "Unknown organization: " + named);
+            return;
+        }
+        organizationService.findById(named)
+                           .compose(organization -> organization != null
+                                   ? Future.succeededFuture(organization)
+                                   : organizationService.findByName(named))
+                           .onSuccess(organization -> {
+                               if (organization == null) {
+                                   authEndpointSupport.respondError(ctx, 404, "Unknown organization: " + named);
+                               } else {
+                                   ctx.response()
+                                      .putHeader("Content-Type", "application/json")
+                                      .end(new JsonObject().put("id", organization.getId())
+                                                           .put("name", organization.getName())
+                                                           .encode());
+                               }
+                           })
+                           .onFailure(err -> {
+                               log.warn("Failed to find the organization {}: {}", named, err.getMessage());
+                               authEndpointSupport.respondError(ctx, 500, "Failed to find the organization");
+                           });
     }
 
     /**

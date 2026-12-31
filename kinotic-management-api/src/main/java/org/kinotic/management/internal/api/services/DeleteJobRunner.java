@@ -295,7 +295,7 @@ public class DeleteJobRunner {
         if (!projects.isEmpty()) {
             ret = JobDefinition.create("Delete the application's projects");
             for (Project project : projects) {
-                ret.jobDefinition(projectDeleteJob(project, participant));
+                ret.task(Tasks.fromJobDefinition(projectDeleteJob(project, participant)));
             }
         }
         return ret;

@@ -61,14 +61,6 @@ variable "kinotic_version" {
   type        = string
 }
 
-# ── Load Generator ────────────────────────────────────────────────────────────
-
-variable "enable_load_generator" {
-  description = "Deploy the load generator Job"
-  type        = bool
-  default     = false
-}
-
 # ── TLS ───────────────────────────────────────────────────────────────────────
 
 variable "lets_encrypt_email" {

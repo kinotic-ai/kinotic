@@ -64,10 +64,32 @@ export function organizationLoginPath(organizationId: string): string {
     return '/login/' + encodeURIComponent(organizationId)
 }
 
-/** An organization offered to the page, as `GET /api/auth/org/login/choices` lists it. */
+/**
+ * An organization by its id and name, as `GET /api/auth/org/login/choices` lists those offered to the page and
+ * `GET /api/auth/org/login/:organization` answers.
+ */
 export interface OrganizationChoice {
     id: string
     name: string
+}
+
+/**
+ * The organization a person names by its id or by its name, as they typed it: "acme corp" finds the organization
+ * "Acme Corp". Null when no organization is so named.
+ */
+export async function findOrganization(named: string): Promise<OrganizationChoice | null> {
+    const res = await fetch(apiUrl(`/api/auth/org/login/${encodeURIComponent(named)}`), { credentials: 'same-origin' })
+    let ret: OrganizationChoice | null = null
+    if (res.ok) {
+        const data = await res.json()
+        // a reserved word such as `choices` reaches another route, which answers with something else
+        if (typeof data?.id === 'string' && data.id.length > 0 && typeof data.name === 'string') {
+            ret = { id: data.id, name: data.name }
+        }
+    } else if (res.status !== 404) {
+        throw new Error(`The organization could not be found (${res.status})`)
+    }
+    return ret
 }
 
 /**
@@ -95,12 +117,25 @@ export async function loadOrganizationChoices(): Promise<OrganizationChoice[] | 
 }
 
 /**
- * The organization id named by what a person typed: the id itself, the organization's host
- * (`acme.kinotic.io`), whose first label is the id, or one of its sites' URLs
- * (`orders--web.acme.kinotic.io`), whose second label is. Empty when nothing was typed.
+ * The organization a person names by what they typed: its name or id as typed, or else the organization of a host
+ * (`acme.kinotic.io`, whose first label is its id) or of one of its sites' URLs (`orders--web.acme.kinotic.io`, whose
+ * second label is). Null when what was typed names none.
  */
-export function organizationSlug(typed: string): string {
-    let ret = typed.trim().toLowerCase()
+export async function findTypedOrganization(typed: string): Promise<OrganizationChoice | null> {
+    const named = typed.trim()
+    let ret = named ? await findOrganization(named) : null
+    if (ret === null) {
+        const label = hostLabel(named)
+        if (label && label !== named) {
+            ret = await findOrganization(label)
+        }
+    }
+    return ret
+}
+
+/** The label of `typed` that names an organization when it is a host or a URL. */
+function hostLabel(typed: string): string {
+    let ret = typed.toLowerCase()
     ret = ret.replace(/^[a-z]+:\/\//, '')
     const labels = (ret.split('/')[0] ?? '').split('.')
     // a site's label joins its names with --, which an organization id never contains

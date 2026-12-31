@@ -45,6 +45,12 @@ public interface Task<T> {
     ViewProducer getResultView();
 
     /**
+     * @return true when the definition does not need this {@link Task} to complete, as
+     *         {@link #continueOnFailure()} declares it
+     */
+    boolean isContinueOnFailure();
+
+    /**
      * @param store how the result is kept: its {@link StoreType} governs resume behavior, its name
      *              places the value in the job scope for later tasks, and its wire flag publishes
      *              the value to watchers of the run
@@ -92,6 +98,16 @@ public interface Task<T> {
      * @return a copy of this {@link Task} showing the view on completion
      */
     <V, S> Task<T> resultView(Class<S> source, BiFunction<V, S, TaskView<?>> producer);
+
+    /**
+     * Lets the definition go on when this task fails, for a task it does not need to complete. The
+     * other tasks run: those after it, and in a parallel definition those executing beside it, which
+     * a failure otherwise cancels. The definition then ends as {@link ExecutionStatus#WARNING}
+     * unless another task fails it. When another task returned this one to execute it, that task ends
+     * as {@link ExecutionStatus#WARNING} and its definition goes on in the same way.
+     * @return a copy of this {@link Task} whose failure does not fail the definition
+     */
+    Task<T> continueOnFailure();
 
     /**
      * Performs the work of this {@link Task}.

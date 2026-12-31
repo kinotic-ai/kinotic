@@ -8,6 +8,7 @@
 #     the operator places secrets in (secrets_dir)
 #   - vm.max_map_count for Elasticsearch, which shares the host's kernel
 #   - no link power saving on an Intel I226-V network chip, which can take the host off the network
+#   - no sleep for an ASMedia USB4 controller, which can freeze the host when it fails to wake
 #   - OCI images and uploaded files on the local datastore
 #   - kinotic-keepalive.timer, which restarts a container whose entrypoint exited, and leaves the
 #     time it did for the monitoring to read (monitoring.tf)
@@ -68,6 +69,15 @@ ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x125c",
 RULE
 udevadm control --reload
 udevadm trigger --action=add --subsystem-match=pci --attr-match=vendor=0x8086 --attr-match=device=0x125c
+
+# An ASMedia USB4 controller can fail to wake from its deepest sleep ("Unable to change power state from
+# D3cold to D0"), and the kernel tasks that wait for it then pile up until the host freezes. Its drivers
+# allow the sleep again as they load, so the rule also runs once a driver is bound.
+cat > /etc/udev/rules.d/90-kinotic-usb4.rules <<'RULE'
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x1b21", ATTR{d3cold_allowed}="0", ATTR{power/control}="on"
+RULE
+udevadm control --reload
+udevadm trigger --action=add --subsystem-match=pci --attr-match=vendor=0x1b21
 
 # Each container's console log, which LXC keeps open: 16 MB, one rotation
 cat > /etc/logrotate.d/kinotic <<'CONF'

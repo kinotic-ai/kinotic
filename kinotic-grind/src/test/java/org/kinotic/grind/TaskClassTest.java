@@ -81,6 +81,30 @@ public class TaskClassTest extends AbstractGrindTest {
     }
 
     @Test
+    public void eachTaskReceivesTheLatestValueOfItsType() throws Exception {
+        JobDefinition job = JobDefinition.fromTasks(RefiningTasks.class)
+                .name("refine").version("1")
+                .input(new ProjectRef("p1"));
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(List.of("p1 -> p1-fork-renamed"), probe.recorded);
+        // the instance constructed with the replaced value stays the run's one instance
+        assertEquals(1, probe.instantiations.get());
+    }
+
+    @Test
+    public void aResultReplacesOneOfItsDeclaredTypeWhateverTheirClasses() throws Exception {
+        JobDefinition job = JobDefinition.fromTasks(SchedulingTasks.class).name("schedule").version("1");
+
+        RunResult result = await(jobService.run(job, JobOwner.system()));
+
+        assertNull(result.error());
+        assertEquals(List.of("2027-01-04T12:00"), probe.recorded);
+    }
+
+    @Test
     public void duplicateOrdersAreRejectedAtCompile() {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                                                       () -> JobDefinition.fromTasks(DuplicateOrderTasks.class));

@@ -3,7 +3,7 @@
 # is 14 days old, so a compromised release has time to be caught and pulled first; dependabot-merge.yml
 # leaves every pull request that touches .github/ to the owner.
 #
-# Every JavaScript project gets security updates only: open-pull-requests-limit 0 turns off version
+# Every JavaScript project in use gets security updates only: open-pull-requests-limit 0 turns off version
 # updates, which security updates are not subject to. Each project has its own entry and group, so a
 # project's fixes arrive as one PR touching only its lockfile and merge without conflicting with
 # another project's. dependabot-merge.yml merges each PR once its checks pass.
@@ -57,16 +57,17 @@ updates:
         patterns:
           - "*"
 
+  # Projects nothing deployed uses: the load generator is idle and the Firecracker manager is R&D.
+  # ignore, unlike exclude-paths, covers security updates too.
   - package-ecosystem: npm
-    directory: /kinotic-js/load-generator
+    directories:
+      - /kinotic-js/load-generator
+      - /kinotic-js/vmm-r&d/firecracker-vmm-manager
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
-    groups:
-      load-generator-security:
-        applies-to: security-updates
-        patterns:
-          - "*"
+    ignore:
+      - dependency-name: "*"
 
   # The Kinotic RPC packages and the rest of the published workspace
   - package-ecosystem: bun
