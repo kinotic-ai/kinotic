@@ -46,7 +46,7 @@ export class StompConnectionManager {
     private teardown: Promise<void> | null = null
     private readonly INITIAL_RECONNECT_DELAY: number = 2000
     private readonly JITTER_MAX: number = 5000
-    private readonly MAX_RECONNECT_DELAY: number = 120000 // 2 mins
+    private readonly DEFAULT_MAX_RECONNECT_DELAY: number = 120000 // 2 mins
     private readonly CONNECTION_TIMEOUT: number = 10000
     private connectionAttempts: number = 0
     private debugLogger = debug('kinotic:stomp')
@@ -182,7 +182,7 @@ export class StompConnectionManager {
                 // has not arrived in time, and the close is a failed attempt that is retried like any other
                 connectionTimeout: this.CONNECTION_TIMEOUT,
                 reconnectDelay: this.INITIAL_RECONNECT_DELAY,
-                maxReconnectDelay: this.MAX_RECONNECT_DELAY,
+                maxReconnectDelay: options.maxReconnectDelay ?? this.DEFAULT_MAX_RECONNECT_DELAY,
                 reconnectTimeMode: ReconnectionTimeMode.EXPONENTIAL,
                 webSocketFactory: usesPreparedSocket ? takePreparedSocket : undefined,
                 beforeConnect: (): Promise<void> => {

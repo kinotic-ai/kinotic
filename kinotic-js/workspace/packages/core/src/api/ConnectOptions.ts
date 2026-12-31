@@ -103,6 +103,13 @@ export interface ConnectOptions {
     maxConnectionAttempts?: number | null
 
     /**
+     * The longest delay, in milliseconds, between two attempts to re-establish a lost connection: the delay
+     * doubles from 2 seconds after each failed attempt up to this, and a jitter of up to 5 seconds is added to
+     * it. Set to undefined or null for 2 minutes.
+     */
+    maxReconnectDelay?: number | null
+
+    /**
      * Controls whether session expiration is extended by gateway activity or by an active websocket connection.
      * Defaults to {@link SessionKeepAliveMode.ACTIVITY}.
      * Use {@link SessionKeepAliveMode.NONE} to remove the session when the websocket connection closes.

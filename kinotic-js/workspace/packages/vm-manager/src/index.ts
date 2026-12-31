@@ -1,5 +1,5 @@
 import { getJsBoxlite } from '@boxlite-ai/boxlite'
-import { Kinotic } from '@kinotic-ai/core'
+import { Kinotic, type ConnectOptions } from '@kinotic-ai/core'
 import { ensureNodeWebSocket } from '@kinotic-ai/core/node'
 import { VmNodeRegistration } from '@kinotic-ai/system-api'
 import { VmNodeOrchestrationServiceProxy } from '@kinotic-ai/system-api'
@@ -39,9 +39,11 @@ let reconnecting = false
 
 // The reconnect delay doubles from the initial value up to the maximum. The jitter is added
 // after that clamp, so a fleet of nodes that lost the server together stays spread out even
-// once every one of them has settled at the maximum delay.
+// once every one of them has settled at the maximum delay. The server counts a node's silence
+// from its own start, so the maximum and the jitter are kept well inside its heartbeat timeout:
+// a node is heard again soon after a server restart, however long the server was down.
 const RECONNECT_INITIAL_DELAY_MS = 2000
-const RECONNECT_MAX_DELAY_MS = 120000
+const RECONNECT_MAX_DELAY_MS = 15000
 const RECONNECT_MIN_JITTER_MS = 1000
 const RECONNECT_MAX_JITTER_MS = 5000
 
@@ -49,6 +51,10 @@ const RECONNECT_MAX_JITTER_MS = 5000
 // half-open socket answers neither the DISCONNECT frame nor the close, so a graceful disconnect on
 // one lasts the heartbeat timeout plus the WebSocket close timeout; the exit closes it instead.
 const DISCONNECT_TIMEOUT_MS = 5000
+
+// Server and credentials resolve from the environment: KINOTIC_SERVER_HOST/PORT/USE_SSL
+// and KINOTIC_CLIENT_ID/KINOTIC_CLIENT_SECRET (or KINOTIC_TOKEN), the node's machine.
+const CONNECT_OPTIONS: ConnectOptions = { maxReconnectDelay: RECONNECT_MAX_DELAY_MS }
 
 // The node runs whichever provider it is configured for and nothing else, so a provider it
 // cannot construct is a fatal misconfiguration rather than a capability to omit
@@ -142,7 +148,7 @@ function reconnectWhenTheBusStopsRetrying() {
                 try {
                     // Published services and observed destinations re-subscribe with the new
                     // connection, and the next heartbeat marks the node online again
-                    await Kinotic.connect()
+                    await Kinotic.connect(CONNECT_OPTIONS)
                     console.log('Reconnected to the Kinotic server')
                 } catch (e) {
                     delayMs = Math.min(delayMs * 2, RECONNECT_MAX_DELAY_MS)
@@ -160,7 +166,10 @@ function startHeartbeat(nodeOrchestrator: VmNodeOrchestrationServiceProxy,
                         provider: IVmProvider) {
     // The next beat is scheduled once this one has finished, so a heartbeat that outlives its
     // interval while the server is slow or unreachable never overlaps the one after it
+    let beating = false
+    let beatOnceDone = false
     const beat = async () => {
+        beating = true
         try {
             // A node that stopped enforcing something keeps its workloads but takes no more
             await nodeOrchestrator.heartbeat([...await provider.checkNodeHealth(),
@@ -177,11 +186,26 @@ function startHeartbeat(nodeOrchestrator: VmNodeOrchestrationServiceProxy,
         } catch (error) {
             console.error('Heartbeat failed:', error)
         } finally {
+            beating = false
             if (!shuttingDown) {
-                heartbeatTimer = setTimeout(beat, config.heartbeatIntervalMs)
+                heartbeatTimer = setTimeout(beat, beatOnceDone ? 0 : config.heartbeatIntervalMs)
             }
+            beatOnceDone = false
         }
     }
+    // A new connection is heard at once rather than at the next interval. The beat runs on a timer
+    // because the event bus reports the connection before it counts as connected, and a beat still
+    // running from before is followed at once by another, since it may have failed on the old one.
+    Kinotic.eventBus.connectionEstablished.subscribe(() => {
+        if (beating) {
+            beatOnceDone = true
+        } else if (!shuttingDown) {
+            if (heartbeatTimer) {
+                clearTimeout(heartbeatTimer)
+            }
+            heartbeatTimer = setTimeout(beat, 0)
+        }
+    })
     heartbeatTimer = setTimeout(beat, config.heartbeatIntervalMs)
 }
 
@@ -190,10 +214,8 @@ async function start() {
     // system zone. Must be set before DefaultVmManager is instantiated (@Publish registers there).
     Kinotic.zonePrefix = SYSTEM_API_ZONE
 
-    // Server and credentials resolve from the environment: KINOTIC_SERVER_HOST/PORT/USE_SSL
-    // and KINOTIC_CLIENT_ID/KINOTIC_CLIENT_SECRET (or KINOTIC_TOKEN), the node's machine.
     ensureNodeWebSocket()
-    const connected = await Kinotic.connect()
+    const connected = await Kinotic.connect(CONNECT_OPTIONS)
     // The node is the system machine the server authenticated: its id is the node's id, the scope the
     // VmManager service is hosted under, and the label on what the node ships
     const nodeId = connected.participant.id
