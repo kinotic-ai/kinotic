@@ -24,7 +24,8 @@ export interface IParticipant extends Identifiable<string> {
     metadata: Record<string, string>;
 
     /**
-     * Roles used to authorize the participant to perform actions.
+     * The roles the participant was authenticated with. A role granted in Kinotic OS is not among them: declare
+     * the permission a function needs, and the gateway checks it before the call reaches the service.
      */
     roles: string[];
 }
