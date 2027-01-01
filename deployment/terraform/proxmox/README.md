@@ -22,6 +22,11 @@ environment, the resolvers, the console log, the config files each store reads, 
 ownership of the directories each container mounts. The applier merges in the secrets the
 operator placed on the host, so nothing secret goes through terraform or its state.
 
+Proxmox creates a container only from an image whose layers name files by relative path, and the
+buildpacks that build Kinotic's images name them by absolute path. After it pulls an image,
+terraform runs `host/kinotic-relative-layer-paths.py` on the host, which removes the leading
+slashes from the pulled archive.
+
 Each container's state lives in a host directory and survives the container: the
 Elasticsearch data on ZFS datasets `/es1/data`, `/es2/data`, `/es3/data`, one pool per
 disk; everything else under `/var/lib/kinotic/data/<service>`; the config files under
@@ -464,6 +469,10 @@ build's `sha-` tag. It also takes `kinotic-frontend` as this checkout has it, an
 `releases.auto.tfvars.json` (gitignored), which this root reads, so a new tag replaces exactly
 the containers built from the old one.
 
+A redeploy pulls and prepares the new images before it replaces the first container, because
+terraform destroys a container before it pulls the image that replaces it. An image that cannot be
+pulled or prepared stops the deploy with every container still running.
+
 `redeploy.sh production` promotes stage's release: the same image tag, the portal and console
 built from the same commit in a worktree of their own, and the same vm-manager on production's
 nodes. It refuses a release whose UIs were built from uncommitted changes. Then the license key
@@ -565,10 +574,11 @@ Each refuses a plan that would change the other stack; a change to `main.tf` is 
   here: the applier restarts only the containers whose manifest or files changed.
 - **A newer image under the same tag** (a republished SNAPSHOT) is a replacement of the image
   and the containers built from it, which `redeploy.sh` does for the license key server; Kinotic's images move by tag instead. Every container's state is in host directories,
-  so it comes back with its data. By hand:
+  so it comes back with its data. By hand, the image before the container:
 
   ```bash
-  ../with-dev-server-secrets.sh terraform apply -replace='proxmox_oci_image.stack["kinotic-server-management"]' -replace='proxmox_virtual_environment_container.fleet["kinotic-server-management"]'
+  ../with-dev-server-secrets.sh terraform apply -replace='proxmox_oci_image.stack["kinotic-server-management"]' -target=terraform_data.relative_layer_paths
+  ../with-dev-server-secrets.sh terraform apply -replace='proxmox_virtual_environment_container.fleet["kinotic-server-management"]'
   ```
 
   A container replaced this way keeps its vmid, so run the applier yourself afterwards:

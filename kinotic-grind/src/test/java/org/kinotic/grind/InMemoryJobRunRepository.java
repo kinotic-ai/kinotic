@@ -10,6 +10,7 @@ import org.kinotic.grind.api.model.ExecutionStatus;
 import org.kinotic.grind.api.model.JobRun;
 import org.kinotic.grind.api.repositories.JobRunRepository;
 import org.kinotic.grind.api.model.TaskRecord;
+import org.springframework.beans.BeanUtils;
 
 import java.util.Comparator;
 import java.util.Date;
@@ -89,7 +90,10 @@ public class InMemoryJobRunRepository extends JobRunRepository {
 
     @Override
     public synchronized Future<TaskRecord> saveTask(TaskRecord taskRecord) {
-        savedTasks.put(taskRecord.getId(), taskRecord);
+        // a store keeps the record as it was written, while the engine goes on changing the one it wrote
+        TaskRecord written = new TaskRecord();
+        BeanUtils.copyProperties(taskRecord, written);
+        savedTasks.put(taskRecord.getId(), written);
         return completedOffThread(taskRecord);
     }
 

@@ -20,10 +20,13 @@ public class TaskRecordRepository extends AbstractRepository<TaskRecord> {
     }
 
     /**
-     * Returns the page of records for the given {@link org.kinotic.grind.api.model.JobRun} id.
+     * Returns the page of records for the given {@link org.kinotic.grind.api.model.JobRun} id, or fails
+     * when any of them could not be read.
      */
     public Future<Page<TaskRecord>> findAllForJobRun(String jobRunId, Pageable pageable) {
-        return findAll(pageable, b -> b.query(termFilter("jobRunId", jobRunId)));
+        // a resume executes again whatever it does not find completed, so a search that a failed shard
+        // left incomplete fails
+        return findAll(pageable, b -> b.allowPartialSearchResults(false).query(termFilter("jobRunId", jobRunId)));
     }
 
     /**

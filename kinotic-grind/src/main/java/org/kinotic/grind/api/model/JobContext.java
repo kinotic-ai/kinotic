@@ -5,7 +5,9 @@ package org.kinotic.grind.api.model;
  * available to later tasks: beans by type through {@code @Autowired} injection or
  * {@link #getBean(Class)}, named values through {@code @Value("${name}")} or
  * {@link #getProperty(String)}. Lookups fall through parent scopes down to the
- * application's own beans and configuration.
+ * application's own beans and configuration, and the nearest scope that holds a match
+ * provides it. An {@code @Autowired} field named as a stored bean takes that bean, whichever
+ * scope holds it.
  */
 public interface JobContext {
 
@@ -59,9 +61,12 @@ public interface JobContext {
 
     /**
      * Stores a bean for the given name, making it available for {@code @Autowired} injection
-     * and {@link #getBean(Class)} lookup.
+     * and {@link #getBean(Class)} lookup. Replaces a bean this scope already holds for
+     * the name.
      * @param name to store the bean under
      * @param bean to store
+     * @throws IllegalStateException if another task of the same parallel definition stored a bean
+     *         for the name
      */
     void storeBean(String name, Object bean);
 

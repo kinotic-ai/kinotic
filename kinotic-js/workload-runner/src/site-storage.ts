@@ -1,18 +1,21 @@
 /**
- * What the publish and removal entrypoints do with one site's directory in the platform's
- * sites storage account, through a URL that names the directory and carries a SAS scoped to
- * it: `<container URL>/<directory>?<sas>`, the directory being the URL's last path segment.
+ * What the publish, view build and removal entrypoints do with one site's directory, or one folder
+ * within it, in the system's sites storage account, through a URL that names the directory and
+ * carries a SAS scoped to it: `<container URL>/<directory>?<sas>`.
  * Files are listed and deleted through the account's blob endpoint, and a directory is deleted
  * through its Data Lake endpoint, which removes it and everything under it in one request.
  */
 
-/** One site's directory and the credential that acts on it. */
+/** The container of the sites account that holds every site's directory. */
+const SITES_CONTAINER = 'sites'
+
+/** One site's directory, or a folder within it, and the credential that acts on it. */
 export interface SiteTarget {
     /** The container's URL on the blob endpoint, e.g. https://stkinoticsites.blob.core.windows.net/sites */
     containerUrl: string
     /** The container's URL on the Data Lake endpoint, the same host on dfs */
     dfsContainerUrl: string
-    /** The site's directory in the container: the last segment of the URL's path */
+    /** The directory's path in the container: the site's hostname, followed by the folder's path when it is one */
     directory: string
     /** The SAS query, without the leading ? */
     query: string
@@ -32,11 +35,10 @@ export function parseSiteUrl(name: string, url: string): SiteTarget {
         throw new Error(`${name} carries no SAS query`)
     }
     const path = url.slice(0, query)
-    const slash = path.lastIndexOf('/')
-    const directory = path.slice(slash + 1)
-    const containerUrl = path.slice(0, slash)
-    if (!directory || !containerUrl.includes('://') || new URL(containerUrl).pathname === '/') {
-        throw new Error(`${name} names no directory in a container: ${path}`)
+    // an emulator's URL names the account before the container
+    const [, containerUrl, directory] = path.match(new RegExp(`^(\\w+://[^/]+/(?:[^/]+/)?${SITES_CONTAINER})/(.*[^/])$`)) ?? []
+    if (!containerUrl || !directory) {
+        throw new Error(`${name} names no directory in the ${SITES_CONTAINER} container: ${path}`)
     }
     return {
         containerUrl,

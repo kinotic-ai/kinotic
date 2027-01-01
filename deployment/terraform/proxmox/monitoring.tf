@@ -397,6 +397,7 @@ resource "proxmox_oci_image" "grafana" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/grafana/grafana:${var.grafana_version}"
+  overwrite    = false
 }
 
 resource "proxmox_virtual_environment_file" "monitoring" {

@@ -44,7 +44,7 @@
     "@opentelemetry/semantic-conventions": "1.40.0",
     "p-queue": "^9.3.3",
     "uuid": "^13.0.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "packageManager": "pnpm@10.33.0"
 }

@@ -455,6 +455,7 @@ resource "proxmox_oci_image" "stack" {
   datastore_id = var.files_datastore_id
   reference    = "docker.io/${each.value.reference}"
   file_name    = each.value.file_name
+  overwrite    = false
 }
 
 moved {
@@ -471,48 +472,93 @@ resource "proxmox_oci_image" "elasticsearch" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.elastic.co/elasticsearch/elasticsearch:${var.elasticsearch_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "loki" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/grafana/loki:${var.loki_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "tempo" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/grafana/tempo:${var.tempo_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "mimir" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/grafana/mimir:${var.mimir_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "gitea" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/gitea/gitea:${var.gitea_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "postgres" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/library/postgres:${var.postgres_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "license_key_server" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/kinoticai/license-key-server:${var.license_server_version}"
+  overwrite    = false
 }
 
 resource "proxmox_oci_image" "haproxy" {
   node_name    = var.proxmox_node
   datastore_id = var.files_datastore_id
   reference    = "docker.io/library/haproxy:${var.haproxy_version}"
+  overwrite    = false
+}
+
+# Proxmox refuses an image whose layers name files by absolute path, as the buildpacks that build Kinotic's
+# images do, so every image's paths are made relative once it is pulled. The rewrite changes the archive's
+# size, which each image's overwrite = false keeps from being pulled again.
+#
+# Terraform destroys a container it replaces before it pulls the new image: apply this resource on its own
+# first, as redeploy.sh does, and an image that cannot be pulled or rewritten leaves the containers running.
+resource "terraform_data" "relative_layer_paths" {
+  triggers_replace = sha256(file("${path.module}/host/kinotic-relative-layer-paths.py"))
+
+  provisioner "local-exec" {
+    command = "ssh -o BatchMode=yes root@${var.proxmox_host} python3 - ${join(" ", local.pulled_images)} < '${path.module}/host/kinotic-relative-layer-paths.py'"
+  }
+
+  lifecycle {
+    replace_triggered_by = [
+      proxmox_oci_image.stack,
+      proxmox_oci_image.elasticsearch,
+      proxmox_oci_image.loki,
+      proxmox_oci_image.tempo,
+      proxmox_oci_image.mimir,
+      proxmox_oci_image.gitea,
+      proxmox_oci_image.postgres,
+      proxmox_oci_image.license_key_server,
+      proxmox_oci_image.haproxy,
+      proxmox_oci_image.grafana,
+    ]
+  }
+}
+
+locals {
+  pulled_images = sort(distinct(concat(values(local.image_ids), proxmox_oci_image.grafana[*].id, [
+    proxmox_oci_image.postgres.id,
+    proxmox_oci_image.license_key_server.id,
+    proxmox_oci_image.haproxy.id,
+  ])))
 }
 
 # ── Files on the host ─────────────────────────────────────────────────────────
@@ -653,7 +699,7 @@ resource "proxmox_virtual_environment_container" "fleet" {
     ignore_changes = [started, console]
   }
 
-  depends_on = [proxmox_sdn_applier.private, terraform_data.prepare]
+  depends_on = [proxmox_sdn_applier.private, terraform_data.prepare, terraform_data.relative_layer_paths]
 }
 
 # The management server takes the vmid the single kinotic-server had, so the container is replaced in

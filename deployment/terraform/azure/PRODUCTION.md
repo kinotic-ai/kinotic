@@ -19,7 +19,6 @@ Status and next steps for the Azure deployment. Items are ordered by priority wi
 - [x] ES credential sync across namespaces — `es-secret-sync` Helm chart with RBAC and retry
 - [x] NetworkPolicy on ES — allows traffic from kinotic + elastic-system only
 - [x] `beta_mode` toggle — single command to scale from beta to production topology
-- [x] Load generator for sample data
 - [x] Observability — Loki (log storage), Tempo (trace storage), Mimir (metrics storage), Alloy (DaemonSet log collector)
 - [x] Azure Key Vault — the servers access it via workload identity (Secrets Officer role)
 - [x] Azure Communication Services — email via workload identity, custom domain (kinotic.ai) with automated DNS verification
@@ -32,7 +31,6 @@ Status and next steps for the Azure deployment. Items are ordered by priority wi
 - [ ] ES snapshots to Azure Blob Storage — without this, data loss on ES is unrecoverable. ECK supports `secureSettings` with an Azure snapshot repository
 - [ ] OIDC / identity provider for the servers — Entra ID App Registration is provisioned, needs to be wired into the servers' Spring config
 - [ ] CI/CD pipeline — automated image builds, terraform plan on PR, terraform apply on merge, image promotion between environments
-- [ ] Load generator bearer auth support — currently uses basic auth only, cannot run after OIDC is enabled as the sole auth provider
 - [ ] Alerting rules — configure alerts for ES cluster health, pod restarts, error rate spikes, disk pressure
 
 ## Should Have

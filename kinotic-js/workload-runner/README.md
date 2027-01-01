@@ -94,12 +94,12 @@ runs this workload.
 | `KINOTIC_UI_COMMIT` | the commit the UIs were built from | required |
 | `KINOTIC_WORKSPACE_DIR` | the checkout | `/workspace` |
 
-`remove-ui.ts` — one-shot, exits 0 on success. Deletes one site's directory and everything
-under it, through the removal URL issued for the site.
+`remove-ui.ts` — one-shot, exits 0 on success. Deletes one site's directory, or one folder within
+it such as a user's view, and everything under it, through the removal URL issued for it.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `KINOTIC_UI_REMOVAL_URL` | the site's directory in the sites account, with a SAS for that directory as its query | required |
+| `KINOTIC_UI_REMOVAL_URL` | the directory or folder in the sites account, with a SAS for that directory as its query | required |
 
 `build-view.ts` — one-shot, exits 0 on success. Bundles the source of one version of a view the
 assistant of the User Specific Experience wrote for a user, and stores the bundle as `view.js` in
@@ -185,6 +185,18 @@ as long as it is the same major and its minor version is no newer than the one i
 nothing, which the preload reports on stderr naming both versions. Pending spans are
 flushed when the process receives `SIGTERM`; a project that installs its own `SIGTERM` handler
 owns the exit after that flush. Without the endpoint variable the process runs uninstrumented.
+
+## Secrets
+
+A node that keeps secrets out of the environment (`CLOUD_HYPERVISOR`) gives a workload its
+secrets, such as `GIT_TOKEN` and `KINOTIC_CLIENT_SECRET`, in a file held in the node's memory. Every
+entrypoint loads that file into its own environment as it starts and deletes it, before it runs
+anything of the project's, so the project's install and build scripts find no file to read. A node
+that names no file (`BOXLITE`) has passed the secrets as environment variables already.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KINOTIC_SECRETS_FILE` | a JSON object of variable name to value, loaded and then deleted | unset: the secrets are in the environment |
 
 ## Logs
 

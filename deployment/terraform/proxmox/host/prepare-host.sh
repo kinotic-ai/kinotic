@@ -7,6 +7,8 @@
 #   - the directories the other containers keep config and state in (data_dir) and the one
 #     the operator places secrets in (secrets_dir)
 #   - vm.max_map_count for Elasticsearch, which shares the host's kernel
+#   - no link power saving on an Intel I226-V network chip, which can take the host off the network
+#   - no sleep for an ASMedia USB4 controller, which can freeze the host when it fails to wake
 #   - OCI images and uploaded files on the local datastore
 #   - kinotic-keepalive.timer, which restarts a container whose entrypoint exited, and leaves the
 #     time it did for the monitoring to read (monitoring.tf)
@@ -60,6 +62,23 @@ chmod 0700 "$SECRETS_DIR"
 echo 'vm.max_map_count = 262144' > /etc/sysctl.d/90-kinotic-elasticsearch.conf
 sysctl -q -p /etc/sysctl.d/90-kinotic-elasticsearch.conf
 
+# An Intel I226-V network chip can drop off its PCIe link while the link's power saving (ASPM L1) is on, and
+# the host then has no network until it is powered off ("igc: PCIe link lost, device now detached")
+cat > /etc/udev/rules.d/90-kinotic-network-chip.rules <<'RULE'
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x125c", ATTR{link/l1_aspm}="0"
+RULE
+udevadm control --reload
+udevadm trigger --action=add --subsystem-match=pci --attr-match=vendor=0x8086 --attr-match=device=0x125c
+
+# An ASMedia USB4 controller can fail to wake from its deepest sleep ("Unable to change power state from
+# D3cold to D0"), and the kernel tasks that wait for it then pile up until the host freezes. Its drivers
+# allow the sleep again as they load, so the rule also runs once a driver is bound.
+cat > /etc/udev/rules.d/90-kinotic-usb4.rules <<'RULE'
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x1b21", ATTR{d3cold_allowed}="0", ATTR{power/control}="on"
+RULE
+udevadm control --reload
+udevadm trigger --action=add --subsystem-match=pci --attr-match=vendor=0x1b21
+
 # Each container's console log, which LXC keeps open: 16 MB, one rotation
 cat > /etc/logrotate.d/kinotic <<'CONF'
 /var/log/kinotic/*.log {
@@ -102,6 +121,8 @@ chmod 0755 /usr/local/sbin/kinotic-keepalive
 cat > /etc/systemd/system/kinotic-keepalive.service <<'UNIT'
 [Unit]
 Description=Start kinotic containers whose entrypoint exited
+# Proxmox starts the containers in their order at boot; one still waiting its turn has not stopped by itself
+After=pve-guests.service
 
 [Service]
 Type=oneshot

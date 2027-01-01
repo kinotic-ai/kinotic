@@ -76,7 +76,7 @@ const props = defineProps<{
   projectId?: string
 }>()
 
-const CHIP_STATES = [ExecutionStatus.RUNNING, ExecutionStatus.COMPLETED, ExecutionStatus.FAILED]
+const CHIP_STATES = [ExecutionStatus.RUNNING, ExecutionStatus.COMPLETED, ExecutionStatus.WARNING, ExecutionStatus.FAILED]
 
 const route = useRoute()
 const router = useRouter()
@@ -109,6 +109,7 @@ const outcome = computed(() => {
   const total = statusCounts.value.total || 1
   return [
     { label: 'Completed', status: ExecutionStatus.COMPLETED, bar: 'bg-green-500' },
+    { label: 'Warning', status: ExecutionStatus.WARNING, bar: 'bg-amber-500' },
     { label: 'Failed', status: ExecutionStatus.FAILED, bar: 'bg-red-500' },
     { label: 'Running', status: ExecutionStatus.RUNNING, bar: 'bg-primary-500' }
   ].map(part => {
@@ -117,7 +118,8 @@ const outcome = computed(() => {
   })
 })
 
-const finished = computed(() => stateCount(ExecutionStatus.COMPLETED) + stateCount(ExecutionStatus.FAILED))
+const finished = computed(() =>
+    stateCount(ExecutionStatus.COMPLETED) + stateCount(ExecutionStatus.WARNING) + stateCount(ExecutionStatus.FAILED))
 
 const successRate = computed(() => finished.value === 0
     ? 0

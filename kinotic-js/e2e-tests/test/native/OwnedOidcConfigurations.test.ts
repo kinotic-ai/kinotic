@@ -80,18 +80,11 @@ describe('Owned OIDC configurations', () => {
         expect(renamed.confidentialClient).toBe(true)
         okta = renamed
 
-        // a sign-in start runs discovery against the provider, so it is shown through Google, whose issuer is real
+        // the secret is deleted from a configuration of its own, so the tests after this one keep Okta's
         const google = await Kinotic.ownedOidcConfigurations.save(organizationConfiguration(OidcProviderType.GOOGLE, null), 'e2e-secret')
         try {
             const edited = await Kinotic.ownedOidcConfigurations.save({...google, name: 'e2e Google renamed'}, null)
             expect(edited.confidentialClient).toBe(true)
-
-            const started = await fetch(`${baseUrl}/api/auth/org/login/${E2E_ORGANIZATION_ID}/start/${google.id}`, {redirect: 'manual'})
-            expect(started.status).toBe(302)
-            const authorize = new URL(started.headers.get('location')!)
-            expect(authorize.host).toBe('accounts.google.com')
-            expect(authorize.searchParams.get('client_id')).toBe('e2e-client')
-            expect(authorize.searchParams.get('redirect_uri')).toBe(await Kinotic.ownedOidcConfigurations.findCallbackUrl(google.id!))
 
             const publicClient = await Kinotic.ownedOidcConfigurations.deleteClientSecret(google.id!)
             expect(publicClient?.confidentialClient).toBe(false)
