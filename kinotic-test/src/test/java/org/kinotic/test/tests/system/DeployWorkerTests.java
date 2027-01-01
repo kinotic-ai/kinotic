@@ -43,7 +43,6 @@ import org.kinotic.management.api.model.workload.WorkloadProcessEnd;
 import org.kinotic.management.api.model.workload.WorkloadProcessEndType;
 import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
-import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDependenciesRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
@@ -1049,60 +1048,45 @@ public class DeployWorkerTests extends KinoticTestBase {
     }
 
     @Test
-    public void aWorkloadWithNoTypeIsReplacedOnceItsNodeHasToStartItAgain() throws Exception {
-        assertUntypedIsReplacedAfter("worker-untyped", new WorkloadStatusReport()
-                .setStatus(WorkloadStatus.RESTARTING)
-                .setFailure(new WorkloadFailure(WorkloadFailureType.NODE_LOST, "The host restarted"))
-                .setRestartAt(System.currentTimeMillis()));
-    }
-
-    @Test
-    public void aWorkloadWithNoTypeIsReplacedWhenItsNodeHasStartedItAgainAlready() throws Exception {
-        assertUntypedIsReplacedAfter("worker-untyped-restarted", new WorkloadStatusReport()
-                .setStatus(WorkloadStatus.RUNNING)
-                .setRestartCount(1));
-    }
-
-    /** A microservice's workload stored without a type is replaced by one with secrets once its node makes the report. */
-    private void assertUntypedIsReplacedAfter(String projectId, WorkloadStatusReport report) throws Exception {
-        deployable(projectId);
-        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
-        String untyped = awaitDeployed(deployment.getId(), null).getWorkloadId();
-        // a record written before workloads carried their type
-        Workload stored = await(workloads.findById(untyped));
-        await(workloads.saveSync(stored.setType(null)));
-
-        // the node reports the end of the run it is at
-        vmManager.held.get(untyped).setRestartCount(report.getRestartCount());
-        await(runAsNode(NODE_ID, () -> nodeOrchestration.reportWorkloadStatus(List.of(
-                report.setWorkloadId(untyped).setUpdated(System.currentTimeMillis())))));
-
-        MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), untyped);
-        assertNotEquals(untyped, replaced.getWorkloadId(), describe(replaced));
-        assertEquals(WorkloadStatus.STOPPED, await(workloads.findById(untyped)).getStatus());
-        Workload replacement = await(workloads.findById(replaced.getWorkloadId()));
-        assertEquals(WorkloadType.MICROSERVICE, replacement.getType());
-        assertNotNull(vmManager.issuedSecrets.get(replacement.getId()).get("KINOTIC_CLIENT_SECRET"));
-    }
-
-    @Test
-    public void eachStartOfAMicroserviceVmIsIssuedItsOwnSecret() throws Exception {
+    public void aMicroserviceIsStartedWithTheSecretOfItsMachineWhichItsRecordDoesNotHold() throws Exception {
         String projectId = "worker-secrets";
         deployable(projectId);
         MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
         MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
         String workloadId = deployed.getWorkloadId();
 
-        Map<String, String> first = vmManager.issuedSecrets.get(workloadId);
-        assertEquals(deployed.getMachineIdentityId(), first.get("KINOTIC_CLIENT_ID"));
-        assertNotNull(first.get("KINOTIC_CLIENT_SECRET"));
+        String secret = vmManager.startedWith.get(workloadId).get("KINOTIC_CLIENT_SECRET");
+        assertNotNull(secret);
+        assertNotEquals(Workload.REDACTED_SECRET_VALUE, secret);
         Workload stored = await(workloads.findById(workloadId));
-        assertFalse(stored.getEnvironment().containsKey("KINOTIC_CLIENT_SECRET"), "the record holds no secret");
+        assertEquals(deployed.getMachineIdentityId(), stored.getEnvironment().get("KINOTIC_CLIENT_ID"));
+        assertEquals(Map.of("KINOTIC_CLIENT_SECRET", Workload.REDACTED_SECRET_VALUE), stored.getSecrets(), "the record holds no secret");
+        assertFalse(stored.getEnvironment().containsKey("KINOTIC_CLIENT_SECRET"));
+    }
 
-        // the node starting the VM again is issued a new secret, which replaces the one before
-        Map<String, String> again = await(runAsNode(NODE_ID, () -> nodeOrchestration.issueWorkloadSecrets(workloadId)));
-        assertEquals(first.get("KINOTIC_CLIENT_ID"), again.get("KINOTIC_CLIENT_ID"));
-        assertNotEquals(first.get("KINOTIC_CLIENT_SECRET"), again.get("KINOTIC_CLIENT_SECRET"));
+    @Test
+    public void aMicroserviceWhoseNodeLostItsSecretsIsDeployedAgainWithANewSecret() throws Exception {
+        String projectId = "worker-secrets-lost";
+        deployable(projectId);
+        MicroserviceDeployment deployment = microservice(projectId, "api", new DeploymentState(DeploymentStatusType.RUNNING, COMMIT));
+        MicroserviceDeployment deployed = awaitDeployed(deployment.getId(), null);
+        String lost = deployed.getWorkloadId();
+        String firstSecret = vmManager.startedWith.get(lost).get("KINOTIC_CLIENT_SECRET");
+
+        // the node's host restarts, which takes its VMs and the memory its secrets were kept in
+        vmManager.held.clear();
+        vmManager.heldSecrets.clear();
+        await(vmManager.pass());
+
+        MicroserviceDeployment replaced = awaitDeployed(deployment.getId(), lost);
+        assertNotEquals(lost, replaced.getWorkloadId(), describe(replaced));
+        Workload ended = await(workloads.findById(lost));
+        assertEquals(WorkloadStatus.FAILED, ended.getStatus());
+        assertEquals(WorkloadFailureType.NODE_LOST, ended.getFailure().type());
+        assertEquals(deployed.getMachineIdentityId(), replaced.getMachineIdentityId(), "the microservice keeps its machine");
+        String secondSecret = vmManager.startedWith.get(replaced.getWorkloadId()).get("KINOTIC_CLIENT_SECRET");
+        assertNotNull(secondSecret);
+        assertNotEquals(firstSecret, secondSecret, "the secret the lost VM held is replaced");
     }
 
     @Test

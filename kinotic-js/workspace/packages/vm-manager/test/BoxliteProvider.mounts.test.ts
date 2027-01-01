@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 import { BoxliteProvider } from '@/internal/api/providers/BoxliteProvider'
 
-const NO_SECRETS = async () => ({})
+const NO_SECRETS = {}
 
 // Constructing the provider instantiates the boxlite runtime, which aborts the whole process
 // on a host without virtualization, so the gate is checked without touching boxlite. It must

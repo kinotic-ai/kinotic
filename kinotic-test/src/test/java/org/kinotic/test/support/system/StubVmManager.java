@@ -9,7 +9,6 @@ import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadProcess;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
-import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.api.services.workload.VmNodeOrchestrationService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
@@ -30,10 +29,11 @@ import java.util.function.Supplier;
  * Stand-in for the vm-manager of one node, as the server's contract with a node agent has it: asked to
  * reconcile, it reads the workloads assigned to its node and makes its own view match, calling the
  * server as the node's machine. A workload it does not hold is started with the secrets the server
- * issues for that start and reported RUNNING, a microservice's with its process up from
- * {@link #commitSha}, one being stopped is reported STOPPED, and one no longer
- * assigned is removed. A foreground run stays RUNNING until the test ends it with {@link #completeRun}.
- * The node's own restarts are not modelled: a test reports them as the node would.
+ * handed it for the workload and reported RUNNING, a detached one with its process up from
+ * {@link #commitSha}, one being stopped is reported STOPPED, and one no longer assigned is removed.
+ * A workload whose secrets it does not hold is reported ended, lost with its node. A foreground
+ * run stays RUNNING until the test ends it with {@link #completeRun}. The node's own restarts are
+ * not modelled: a test reports them as the node would.
  */
 @Slf4j
 public class StubVmManager implements VmManager {
@@ -41,8 +41,17 @@ public class StubVmManager implements VmManager {
     /** The node's view of each workload it holds, keyed by workload id. */
     public final Map<String, Workload> held = Collections.synchronizedMap(new LinkedHashMap<>());
 
-    /** The secrets issued for each start, keyed by workload id, the latest start's last. */
-    public final Map<String, Map<String, String>> issuedSecrets = Collections.synchronizedMap(new LinkedHashMap<>());
+    /**
+     * The secrets the node holds, keyed by workload id, as the server handed them over. A test clears
+     * it to restart the node's host, which is where a real node loses them.
+     */
+    public final Map<String, Map<String, String>> heldSecrets = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    /** The secrets each workload was last started with, keyed by workload id. */
+    public final Map<String, Map<String, String>> startedWith = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    /** While set, the node refuses the secrets it is handed. */
+    public volatile boolean refuseSecrets;
 
     /** The node's view of the most recently started workload. */
     public volatile Workload lastStarted;
@@ -96,6 +105,18 @@ public class StubVmManager implements VmManager {
         return Future.succeededFuture();
     }
 
+    @Override
+    public Future<Void> holdSecrets(String workloadId, Map<String, String> secrets) {
+        Future<Void> ret;
+        if (refuseSecrets) {
+            ret = Future.failedFuture(new IllegalStateException("The node has nowhere in memory to keep secrets"));
+        } else {
+            heldSecrets.put(workloadId, Map.copyOf(secrets));
+            ret = Future.succeededFuture();
+        }
+        return ret;
+    }
+
     /**
      * Runs one pass after any already running, as the node's heartbeat does.
      *
@@ -141,7 +162,7 @@ public class StubVmManager implements VmManager {
         this.commitSha = commitSha;
         Future<Void> ret = Future.succeededFuture();
         for (Workload run : List.copyOf(held.values())) {
-            if (run.getType() == WorkloadType.MICROSERVICE && run.getStatus() == WorkloadStatus.RUNNING) {
+            if (run.isDetached() && run.getStatus() == WorkloadStatus.RUNNING) {
                 ret = ret.compose(v -> reportProcess(run.getId(), new WorkloadProcess(commitSha, true, null, 0)));
             }
         }
@@ -161,6 +182,7 @@ public class StubVmManager implements VmManager {
         for (String id : List.copyOf(held.keySet())) {
             if (!assignedIds.contains(id)) {
                 held.remove(id);
+                heldSecrets.remove(id);
                 removed.add(id);
             }
         }
@@ -190,8 +212,17 @@ public class StubVmManager implements VmManager {
     }
 
     private Future<Void> ensureRunning(Workload assigned) {
+        boolean running = held.containsKey(assigned.getId());
+        // a detached workload is started again whenever its run ends, so it needs its secrets all along
+        boolean lacksSecrets = (assigned.isDetached() || !running)
+                && assigned.getSecrets() != null && !assigned.getSecrets().isEmpty()
+                && !heldSecrets.containsKey(assigned.getId());
         Future<Void> ret;
-        if (held.containsKey(assigned.getId())) {
+        if (lacksSecrets) {
+            WorkloadFailure lost = new WorkloadFailure(WorkloadFailureType.NODE_LOST, "The node no longer holds the secrets the workload starts with");
+            ret = report(assigned.getId(), WorkloadStatus.FAILED, null, lost, assigned.getRestartCount())
+                    .onSuccess(_ -> held.remove(assigned.getId()));
+        } else if (running) {
             ret = Future.succeededFuture();
         } else {
             held.put(assigned.getId(), assigned);
@@ -204,25 +235,17 @@ public class StubVmManager implements VmManager {
                 assigned.setStatus(WorkloadStatus.FAILED).setFailure(failure);
                 attempt = report(assigned.getId(), WorkloadStatus.FAILED, null, failure, assigned.getRestartCount());
             } else {
-                attempt = asNode(() -> nodeOrchestration.issueWorkloadSecrets(assigned.getId()))
-                        .transform(issued -> {
-                            Future<Void> reported;
-                            if (issued.succeeded()) {
-                                issuedSecrets.put(assigned.getId(), issued.result());
-                                assigned.setStatus(WorkloadStatus.RUNNING);
-                                if (assigned.getType() == WorkloadType.MICROSERVICE) {
-                                    assigned.setProcess(new WorkloadProcess(commitSha, true, null, 0));
-                                }
-                                reported = report(assigned.getId(), WorkloadStatus.RUNNING, null, null, assigned.getRestartCount())
-                                        .compose(v -> onStart == null ? Future.succeededFuture() : onStart.apply(assigned));
-                            } else {
-                                // the node records a start whose secrets were refused as a refused start
-                                WorkloadFailure refused = new WorkloadFailure(WorkloadFailureType.START_REFUSED, issued.cause().getMessage());
-                                assigned.setStatus(WorkloadStatus.FAILED).setFailure(refused);
-                                reported = report(assigned.getId(), WorkloadStatus.FAILED, null, refused, assigned.getRestartCount());
-                            }
-                            return reported;
-                        });
+                Map<String, String> secrets = heldSecrets.getOrDefault(assigned.getId(), Map.of());
+                startedWith.put(assigned.getId(), secrets);
+                assigned.setStatus(WorkloadStatus.RUNNING);
+                if (assigned.isDetached()) {
+                    assigned.setProcess(new WorkloadProcess(commitSha, true, null, 0));
+                } else {
+                    // a foreground run happens once, so the node keeps its secrets no longer
+                    heldSecrets.remove(assigned.getId());
+                }
+                attempt = report(assigned.getId(), WorkloadStatus.RUNNING, null, null, assigned.getRestartCount())
+                        .compose(v -> onStart == null ? Future.succeededFuture() : onStart.apply(assigned));
             }
             ret = attempt.onComplete(_ -> reached.countDown());
         }

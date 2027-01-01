@@ -1,6 +1,7 @@
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
 import type { IVmManager } from '@/api/IVmManager'
 import type { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
+import type { IWorkloadSecretRepository } from '@/internal/api/storage/IWorkloadSecretRepository'
 import { Publish, Scope } from '@kinotic-ai/core'
 import { WorkloadFailureType, WorkloadStatus, type Workload } from '@kinotic-ai/management-api'
 import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
@@ -13,6 +14,9 @@ const LOSS_BACKOFF_INITIAL_MS = 5_000
 const LOSS_BACKOFF_MAX_MS = 30_000
 // A run that stayed up this long ends the streak of failures its backoff counts
 const BACKOFF_RESET_AFTER_MS = 10 * 60_000
+// The server hands a workload's secrets over before it records the workload as assigned, so secrets
+// with no assigned workload are kept this long before they are taken for left over
+const UNASSIGNED_SECRETS_GRACE_MS = 5 * 60_000
 
 /** A restart the node has scheduled for a detached workload whose run ended. */
 interface PendingRestart {
@@ -33,12 +37,14 @@ interface Streak {
  *
  * Each pass reads the node's assigned workloads from the server and makes the node match them:
  * a VM no longer assigned is stopped and removed, an assigned workload being stopped is stopped
- * and its end reported, and an assigned workload with no VM is started with secrets the server
- * issues for that start. A detached workload is started again whenever its run ends, after a
- * backoff that grows with the failures in a row: Kubernetes' CrashLoopBackOff for a run that
- * ended on its own or could not start, and a short one for a run lost with the node. It goes on
- * for as long as the workload is assigned: whether a failing workload is worth running is the
- * server's decision, made from what this node reports.
+ * and its end reported, and an assigned workload with no VM is started with the secrets the
+ * server handed this node for it, which the node keeps for as long as the workload is assigned.
+ * A detached workload is started again whenever its run ends, after a backoff that grows with
+ * the failures in a row: Kubernetes' CrashLoopBackOff for a run that ended on its own or could
+ * not start, and a short one for a run lost with the node. It goes on for as long as the workload
+ * is assigned: whether a failing workload is worth running is the server's decision, made from
+ * what this node reports. A workload whose secrets this node no longer holds is reported ended,
+ * lost with its node, for whoever deployed it to deploy again.
  *
  * The {@link Scope} getter registers this service under the node's id, which is where the
  * orchestrator's nudge is addressed.
@@ -52,6 +58,7 @@ export class DefaultVmManager implements IVmManager {
 
     private readonly provider: IVmProvider
     private readonly nodeOrchestrator: VmNodeOrchestrationServiceProxy
+    private readonly secrets: IWorkloadSecretRepository
     private readonly alloyManager: AlloyManager | null
 
     private readonly restarts = new Map<string, PendingRestart>()
@@ -76,14 +83,17 @@ export class DefaultVmManager implements IVmManager {
     /**
      * @param provider the provider every workload on this node runs on, chosen by the node's
      *        configuration rather than by the workloads it is given
+     * @param secrets where this node keeps the secrets of the workloads assigned to it
      */
     constructor(nodeId: string,
                 provider: IVmProvider,
                 nodeOrchestrator: VmNodeOrchestrationServiceProxy,
+                secrets: IWorkloadSecretRepository,
                 alloyManager: AlloyManager | null = null) {
         this.nodeId = nodeId
         this.provider = provider
         this.nodeOrchestrator = nodeOrchestrator
+        this.secrets = secrets
         this.alloyManager = alloyManager
     }
 
@@ -91,6 +101,11 @@ export class DefaultVmManager implements IVmManager {
         console.log('[vm-manager] <- reconcile()')
         // answered at once: the pass can take as long as an image pull, and the server only asks for one
         void this.requestPass()
+    }
+
+    async holdSecrets(workloadId: string, secrets: Record<string, string>): Promise<void> {
+        console.log(`[vm-manager] <- holdSecrets(${workloadId}) names=${Object.keys(secrets).join(',')}`)
+        this.secrets.save(workloadId, secrets)
     }
 
     /**
@@ -165,6 +180,7 @@ export class DefaultVmManager implements IVmManager {
                     .catch(error => console.error(`Failed to report the end of workload ${id}:`, error))
                 await Promise.race([reported, Bun.sleep(reportTimeoutMs)])
                 await this.destroy(id)
+                this.secrets.delete(id)
             } catch (error) {
                 console.error(`Failed to end workload ${id}:`, error)
             }
@@ -216,6 +232,11 @@ export class DefaultVmManager implements IVmManager {
                 await this.runAssigned(workload, held.get(workload.id!))
             }
         }
+        for (const id of this.secrets.findIdsSavedBefore(Date.now() - UNASSIGNED_SECRETS_GRACE_MS)) {
+            if (!assignedById.has(id) && !this.starts.has(id)) {
+                this.secrets.delete(id)
+            }
+        }
         await this.refreshShipping()
     }
 
@@ -237,6 +258,7 @@ export class DefaultVmManager implements IVmManager {
         } catch (error) {
             console.error(`Failed to remove workload ${id}, which is no longer assigned to this node:`, error)
         }
+        this.secrets.delete(id)
     }
 
     private async stopAssigned(assigned: Workload, held: Workload | undefined): Promise<void> {
@@ -277,7 +299,12 @@ export class DefaultVmManager implements IVmManager {
 
     private async runAssigned(assigned: Workload, held: Workload | undefined): Promise<void> {
         const id = assigned.id!
-        if (held === undefined) {
+        // a detached workload is started again whenever its run ends, so this node runs one only while
+        // it holds what a start needs; a foreground run needs its secrets for the one start it gets
+        const needsSecretsNow = (assigned.detached ?? true) || (held === undefined && assigned.status === WorkloadStatus.STARTING)
+        if (needsSecretsNow && Object.keys(assigned.secrets ?? {}).length > 0 && this.secrets.find(id) === null) {
+            await this.handBack(assigned, held)
+        } else if (held === undefined) {
             if (assigned.status === WorkloadStatus.STARTING) {
                 this.start(assigned, assigned.restartCount)
             } else if (assigned.detached) {
@@ -309,6 +336,32 @@ export class DefaultVmManager implements IVmManager {
         }
     }
 
+    // Ends a workload this node cannot start, for want of its secrets: after a host restart, which
+    // empties the memory they were kept in, or for a workload assigned before nodes kept them. The end is
+    // reported before the VM is removed, so it is the outcome the server records rather than the stop that
+    // removing the VM makes; a report that fails leaves everything for the next pass.
+    private async handBack(assigned: Workload, held: Workload | undefined): Promise<void> {
+        const id = assigned.id!
+        try {
+            await this.nodeOrchestrator.reportWorkloadStatus([{
+                workloadId: id,
+                status: WorkloadStatus.FAILED,
+                exitCode: held?.exitCode ?? null,
+                failure: { type: WorkloadFailureType.NODE_LOST, message: 'The node no longer holds the secrets the workload starts with' },
+                process: null,
+                restartCount: Math.max(held?.restartCount ?? 0, assigned.restartCount ?? 0),
+                restartAt: null,
+                updated: Date.now(),
+            }])
+            console.log(`[vm-manager] workload ${id} handed back: this node no longer holds its secrets`)
+            if (held !== undefined) {
+                await this.remove(held)
+            }
+        } catch (error) {
+            console.error(`Failed to hand back workload ${id}, whose secrets this node no longer holds:`, error)
+        }
+    }
+
     // Not awaited by the pass, so a long image pull holds up no other workload. The provider
     // holds the workload from the call on, so the next pass sees it as starting.
     private start(workload: Workload, restartCount: number): void {
@@ -330,11 +383,13 @@ export class DefaultVmManager implements IVmManager {
         this.stopping.delete(id)
         console.log(`[vm-manager] starting ${workload.name} [${id}] image=${workload.image} restart=${restartCount}`)
         try {
-            await this.provider.start(workload, () => this.nodeOrchestrator.issueWorkloadSecrets(id))
+            await this.provider.start(workload, this.secrets.find(id) ?? {})
             const streak = this.streaks.get(id) ?? { failures: 0, runningSince: 0 }
             streak.runningSince = Date.now()
             this.streaks.set(id, streak)
             if (!workload.detached) {
+                // a foreground run happens once, so nothing starts it again with them
+                this.secrets.delete(id)
                 // a foreground run's end is reported the moment its guest exits
                 this.provider.awaitExit(id).catch(error => console.error(`Failed to watch workload ${id} exit:`, error))
             }

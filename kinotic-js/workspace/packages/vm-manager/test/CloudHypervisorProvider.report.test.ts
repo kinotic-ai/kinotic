@@ -7,7 +7,7 @@ import type { ContainerCreateOptions } from 'dockerode'
 import { Workload, WorkloadProcessEndType, WorkloadStatus, type WorkloadProcess } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
-const NO_SECRETS = async () => ({})
+const NO_SECRETS = {}
 const COMMIT = 'a'.repeat(40)
 
 // The daemon alone is a stub: the guest is a test writing to the directory the provider bound into it
@@ -44,7 +44,7 @@ describe('CloudHypervisorProvider process reports', () => {
                 return container
             },
         } as unknown as Docker
-        return new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), undefined, null,
+        return new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), join(baseDir, 'guest-secrets'), undefined, null,
                                            workload => into.push(structuredClone(workload)))
     }
 

@@ -60,13 +60,15 @@ export interface AlloyManagerOptions {
 export class AlloyManager {
 
     /**
-     * The environment a guest is started with: the workload's own and the secrets issued for this
-     * start, and — when it holds an
+     * The environment a guest is started with: the workload's own, the given secrets over it,
+     * and — when it holds an
      * endpoint — the service name its spans and metrics are grouped by defaulted to the
      * workload's name beneath it, and the OTLP exporter configuration for that endpoint over
      * it, in the standard OpenTelemetry variables every SDK reads. Each signal the endpoint
      * does not accept is turned off, since the receiver would refuse it.
      *
+     * @param secrets the secret values the guest takes from its environment, empty for a guest that
+     *        is given them another way
      * @param host the address the guest reaches its node on, which each provider knows
      */
     static guestEnvironment(workload: Workload, secrets: Record<string, string>, host: string,

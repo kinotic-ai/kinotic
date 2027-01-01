@@ -827,21 +827,51 @@ public class WorkloadOrchestrationTests extends KinoticTestBase {
     }
 
     @Test
-    public void secretsAreIssuedOnlyToTheNodeOfAWorkloadThatShouldRun() throws Exception {
+    public void secretsReachTheNodeOfTheWorkloadAloneAndTheRecordHoldsTheirNames() throws Exception {
         registered(OTHER_NODE_ID, 4, 4096, 10240);
-        Workload deployed = deployAndPass(newWorkload().setNodeId(NODE_ID).setEnvironment(new LinkedHashMap<>(Map.of("LOG_LEVEL", "debug"))));
+        StubVmManager other = vmManager(OTHER_NODE_ID);
 
-        // a workload of no type has nothing to issue, and its environment is persisted verbatim
-        assertEquals(Map.of(), vmManager.issuedSecrets.get(deployed.getId()));
-        assertEquals("debug", workload(deployed.getId()).getEnvironment().get("LOG_LEVEL"));
+        Workload deployed = deployAndPass(newWorkload().setNodeId(NODE_ID)
+                                                       .setEnvironment(new LinkedHashMap<>(Map.of("LOG_LEVEL", "debug")))
+                                                       .setSecrets(new LinkedHashMap<>(Map.of("GIT_TOKEN", "secret"))));
 
-        assertInstanceOf(AuthorizationException.class, assertThrows(Exception.class,
-                () -> await(runAsNode(OTHER_NODE_ID, () -> nodeOrchestration.issueWorkloadSecrets(deployed.getId())))).getCause(),
-                         "another node is issued nothing for it");
-        call(() -> orchestration.stopWorkload(deployed.getId()));
-        assertInstanceOf(AuthorizationException.class, assertThrows(Exception.class,
-                () -> await(runAsNode(NODE_ID, () -> nodeOrchestration.issueWorkloadSecrets(deployed.getId())))).getCause(),
-                         "a workload being stopped is issued nothing");
+        assertEquals(Map.of("GIT_TOKEN", "secret"), vmManager.startedWith.get(deployed.getId()));
+        assertTrue(other.heldSecrets.isEmpty(), "another node is handed nothing of it");
+        // plain environment entries persist verbatim; of a secret the record keeps the name
+        Workload stored = workload(deployed.getId());
+        assertEquals("debug", stored.getEnvironment().get("LOG_LEVEL"));
+        assertEquals(Map.of("GIT_TOKEN", Workload.REDACTED_SECRET_VALUE), stored.getSecrets());
+        assertEquals(Map.of("GIT_TOKEN", Workload.REDACTED_SECRET_VALUE), deployed.getSecrets());
+    }
+
+    @Test
+    public void aDeployWhoseNodeDoesNotTakeItsSecretsFailsAndAssignsNothing() throws Exception {
+        VmNode before = node();
+        vmManager.refuseSecrets = true;
+
+        assertThrows(Exception.class, () -> call(() -> orchestration.deployWorkload(
+                newWorkload().setSecrets(new LinkedHashMap<>(Map.of("GIT_TOKEN", "secret"))))));
+
+        assertEquals(0, await(workloads.findAllForNode(NODE_ID, Pageable.create(0, 10, null))).getContent().size());
+        assertEquals(before.getFreeCpus(), node().getFreeCpus(), "the room reserved for it is handed back");
+        assertEquals(before.getFreeMemoryMb(), node().getFreeMemoryMb());
+    }
+
+    @Test
+    public void aDetachedWorkloadWhoseNodeLostItsSecretsEndsLostWithItsNode() throws Exception {
+        Workload deployed = deployAndPass(newWorkload().setSecrets(new LinkedHashMap<>(Map.of("GIT_TOKEN", "secret"))));
+        VmNode running = node();
+
+        // the node's host restarts, which takes its VMs and the memory its secrets were kept in
+        vmManager.held.clear();
+        vmManager.heldSecrets.clear();
+        await(vmManager.pass());
+
+        Workload ended = workload(deployed.getId());
+        assertEquals(WorkloadStatus.FAILED, ended.getStatus());
+        assertEquals(WorkloadFailureType.NODE_LOST, ended.getFailure().type());
+        assertEquals(1, vmManager.started.size(), "a workload without its secrets is not started again");
+        assertEquals(running.getFreeCpus() + deployed.getCpus(), node().getFreeCpus(), "its room is released");
     }
 
     @Test

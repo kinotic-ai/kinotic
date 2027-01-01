@@ -30,7 +30,6 @@ import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
-import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
 import org.kinotic.system.api.config.KinoticSystemApiProperties;
@@ -42,21 +41,19 @@ import org.kinotic.system.api.services.workload.VmManagerProxy;
 import org.kinotic.system.api.model.workload.VmNodeRegistration;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
 /**
  * Keeps the record of each node true to what the node says and to what the system can infer, serves
- * each node the workloads assigned to it and the secrets of their starts, and is the node's worker: the
- * reconcile master calls {@link #reconcile(VmNode)} for a node whose record changed, for one not in its
+ * each node the workloads assigned to it, and is the node's worker: the reconcile master calls
+ * {@link #reconcile(VmNode)} for a node whose record changed, for one not in its
  * desired state, and whenever the node's heartbeat would next be overdue, so a node that falls silent is
  * marked unreachable with every workload still open on it, the work of one that stays silent is moved to
  * other nodes, and a node whose deregistration was asked for is finalized.
@@ -82,8 +79,6 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     private final PlacementAlertRecorder placementAlertRecorder;
     private final WorkloadRepository workloadRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
-    // the issuers build workloads through the orchestration, which places them through this service
-    private final ObjectProvider<WorkloadSecretIssuer> secretIssuers;
     private final EventBusService eventBusService;
     private final SecurityContext securityContext;
     private final Vertx vertx;
@@ -204,32 +199,6 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     @Override
     public Future<List<Workload>> findAssignedWorkloads() {
         return asNodeMachine(machine -> workloadRepository.findOpenForNode(machine.getId()));
-    }
-
-    @Override
-    public Future<Map<String, String>> issueWorkloadSecrets(String workloadId) {
-        Validate.notNull(workloadId, "Workload id cannot be null");
-        return asNodeMachine(machine -> workloadRepository.findById(workloadId)
-                .compose(workload -> {
-                    Future<Map<String, String>> ret;
-                    if (workload == null || !machine.getId().equals(workload.getNodeId())
-                            || !workload.getStatus().isOpen() || workload.getStatus() == WorkloadStatus.STOPPING) {
-                        ret = Future.failedFuture(new AuthorizationException("Workload " + workloadId + " is not assigned to run on node "
-                                + machine.getId()));
-                    } else if (workload.getType() == null) {
-                        ret = Future.succeededFuture(Map.of());
-                    } else {
-                        ret = issuerOf(workload.getType()).issueSecrets(workload);
-                    }
-                    return ret;
-                }));
-    }
-
-    private WorkloadSecretIssuer issuerOf(WorkloadType type) {
-        return secretIssuers.orderedStream()
-                            .filter(issuer -> issuer.issuedTypes().contains(type))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("No secret issuer for workload type " + type));
     }
 
     @Override

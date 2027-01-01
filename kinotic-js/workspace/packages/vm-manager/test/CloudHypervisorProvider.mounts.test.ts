@@ -6,7 +6,7 @@ import type Docker from 'dockerode'
 import { Workload, WorkloadStatus } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
-const NO_SECRETS = async () => ({})
+const NO_SECRETS = {}
 
 // Mount validation runs before the provider touches Docker, so a stub whose first call
 // throws this sentinel both proves validation passed and stops the start there
@@ -20,7 +20,7 @@ describe('CloudHypervisorProvider volume mount preparation', () => {
 
     beforeEach(() => {
         baseDir = join(tmpdir(), `clh-mounts-${crypto.randomUUID()}`)
-        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'))
+        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), join(baseDir, 'guest-secrets'))
     })
 
     afterEach(() => {

@@ -13,9 +13,7 @@ import org.kinotic.management.api.model.deployment.DeploymentState;
 import org.kinotic.management.api.model.deployment.DeploymentStatus;
 import org.kinotic.management.api.model.deployment.DeploymentStatusType;
 import org.kinotic.management.api.model.deployment.UiDeployment;
-import org.kinotic.management.api.model.workload.Workload;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
-import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.UiDeploymentRepository;
 import org.kinotic.management.api.services.WorkloadRemovalService;
@@ -23,13 +21,10 @@ import org.kinotic.system.api.config.KinoticSystemApiProperties;
 import org.kinotic.system.api.services.deployment.SiteStorageService;
 import org.kinotic.system.api.services.deployment.UiDeploymentProvisioner;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
-import org.kinotic.system.internal.api.services.workload.WorkloadSecretIssuer;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * Keeps each UI of a deployed project served as its deployment says it should: the worker the
@@ -43,7 +38,7 @@ import java.util.Set;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class UiDeployOrchestrator implements Reconciler<UiDeployment>, WorkloadSecretIssuer {
+public class UiDeployOrchestrator implements Reconciler<UiDeployment> {
 
     /** How long between checks of a site that does not yet serve its commit. */
     static final Duration CHECK_INTERVAL = Duration.ofSeconds(30);
@@ -113,8 +108,8 @@ public class UiDeployOrchestrator implements Reconciler<UiDeployment>, WorkloadS
     }
 
     /**
-     * Deletes the site's directory through a removal workload on any node with room, each start of which
-     * is issued a URL scoped to that directory, then the record. A project never deployed has no node, and its site no files,
+     * Deletes the site's directory through a removal workload on any node with room, with a URL scoped
+     * to that directory, then the record. A project never deployed has no node, and its site no files,
      * nor does a site in an environment whose site storage is disabled; a removal that fails keeps the
      * record, so the reconcile is retried until the files are gone, and the records and logs of the
      * removal workloads are deleted before the record.
@@ -127,7 +122,9 @@ public class UiDeployOrchestrator implements Reconciler<UiDeployment>, WorkloadS
                     if (project == null || project.getNodeId() == null || !properties.getSystemApi().getUiDeployment().storesSites()) {
                         ret = Future.succeededFuture();
                     } else {
-                        ret = workloadOrchestrationService.deployWorkload(siteWorkloadFactory.removal(current))
+                        ret = siteStorageService.issueRemovalUrl(domainProperties.getDomain().getPublishedSites().resolveHostname(current.getId()), REMOVAL_URL_TTL)
+                                .map(url -> siteWorkloadFactory.removal(current, url))
+                                .compose(workloadOrchestrationService::deployWorkload)
                                 .compose(finished -> {
                                     Future<Void> removed;
                                     if (finished.getStatus() == WorkloadStatus.STOPPED && Integer.valueOf(0).equals(finished.getExitCode())) {
@@ -145,20 +142,5 @@ public class UiDeployOrchestrator implements Reconciler<UiDeployment>, WorkloadS
                         new WatchedParent(WatchedType.UI_DEPLOYMENT, current.getOrganizationId(), current.getId())))
                 .compose(v -> uiDeploymentRepository.deleteByIdSync(current.getId()))
                 .map(Requeue.NONE);
-    }
-
-    @Override
-    public Set<WorkloadType> issuedTypes() {
-        return Set.of(WorkloadType.SITE_REMOVAL);
-    }
-
-    /**
-     * Issues the URL deleting the directory of the site the removal workload belongs to.
-     */
-    @Override
-    public Future<Map<String, String>> issueSecrets(Workload workload) {
-        String siteId = workload.getState().getParent().id();
-        return siteStorageService.issueRemovalUrl(domainProperties.getDomain().getPublishedSites().resolveHostname(siteId), REMOVAL_URL_TTL)
-                                 .map(url -> Map.of("KINOTIC_UI_REMOVAL_URL", url));
     }
 }

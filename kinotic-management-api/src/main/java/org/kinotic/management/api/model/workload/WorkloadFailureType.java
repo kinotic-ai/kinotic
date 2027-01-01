@@ -17,7 +17,10 @@ public enum WorkloadFailureType {
     /** The node could not create or boot the VM: a spec it rejected, a mount or quota it could not apply. */
     START_REFUSED("The node could not start the VM"),
 
-    /** The run ended with its node: the host restarted, the VM vanished, or the node was deregistered. */
+    /**
+     * The run ended with its node: the host restarted, the VM vanished, the node was deregistered, or
+     * the node no longer held the workload's secrets.
+     */
     NODE_LOST("The VM ended with its node");
 
     /**

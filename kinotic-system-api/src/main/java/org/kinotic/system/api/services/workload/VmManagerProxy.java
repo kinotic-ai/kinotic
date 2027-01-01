@@ -4,6 +4,8 @@ import io.vertx.core.Future;
 import org.kinotic.core.api.annotations.Proxy;
 import org.kinotic.core.api.annotations.Scope;
 
+import java.util.Map;
+
 
 /**
  * Proxy interface for the VmManager instance running on a specific node, which keeps the node's VMs
@@ -26,5 +28,16 @@ public interface VmManagerProxy {
      * @return a future that will complete once the node has taken the request
      */
     Future<Void> reconcile(@Scope String nodeId);
+
+    /**
+     * Hands the node the secrets of a workload about to be assigned to it. The node keeps them in
+     * memory until the workload is no longer assigned to it, and gives them to the guest at every
+     * start of the workload's VM.
+     * @param nodeId the id of the node to route to
+     * @param workloadId the id of the workload the secrets belong to
+     * @param secrets the secret values by name
+     * @return a future that will complete once the node holds the secrets
+     */
+    Future<Void> holdSecrets(@Scope String nodeId, String workloadId, Map<String, String> secrets);
 
 }

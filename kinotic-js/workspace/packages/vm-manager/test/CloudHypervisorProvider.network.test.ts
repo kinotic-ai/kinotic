@@ -8,7 +8,7 @@ import { NetworkMode, NetworkPolicy, Workload } from '@kinotic-ai/management-api
 import { EgressPolicyManager } from '@/internal/api/EgressPolicyManager'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
-const NO_SECRETS = async () => ({})
+const NO_SECRETS = {}
 
 // Pinned by digest, which the provider never pulls once the daemon reports it present
 const IMAGE = `oven/bun@sha256:${'0'.repeat(64)}`
@@ -35,7 +35,7 @@ describe.skipIf(new EgressPolicyManager().enforces())('CloudHypervisorProvider n
                 throw CREATE_SENTINEL
             },
         } as unknown as Docker
-        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'))
+        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), join(baseDir, 'guest-secrets'))
     })
 
     afterEach(() => {

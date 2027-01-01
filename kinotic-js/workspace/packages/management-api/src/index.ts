@@ -148,7 +148,6 @@ export * from '@/api/model/workload/WorkloadProcess'
 export * from '@/api/model/workload/WorkloadProcessEnd'
 export * from '@/api/model/workload/WorkloadProcessEndType'
 export * from '@/api/model/workload/WorkloadFailureType'
-export * from '@/api/model/workload/WorkloadType'
 export * from '@/api/model/workload/WorkloadLog'
 export * from '@/api/model/workload/WorkloadStatus'
 

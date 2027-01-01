@@ -10,7 +10,6 @@ import org.kinotic.system.api.model.workload.VmNodeRegistration;
 import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * Service responsible for tracking and managing VmManager nodes in the cluster.
@@ -62,18 +61,6 @@ public interface VmNodeOrchestrationService {
      *         {@code AuthorizationException} when the caller is not a system machine
      */
     Future<List<Workload>> findAssignedWorkloads();
-
-    /**
-     * Issues the secret environment variables of one start of a workload assigned to the calling
-     * machine's node, as the workload's {@link Workload#getType() type} decides them; a workload
-     * without a type is issued none. The values are disclosed only here and only to that node, and an
-     * issue rotates the credentials an earlier start of the workload was given.
-     *
-     * @param workloadId the id of the workload the node is about to start
-     * @return a future that will complete with the variables by name, or fail when the workload is not
-     *         assigned to the caller's node or is not to run
-     */
-    Future<Map<String, String>> issueWorkloadSecrets(String workloadId);
 
     /**
      * Applies the calling machine's node's report of its workloads' actual statuses. The vm-manager sends a

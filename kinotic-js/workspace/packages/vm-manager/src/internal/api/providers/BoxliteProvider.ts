@@ -284,7 +284,7 @@ export class BoxliteProvider implements IVmProvider {
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
+    async start(workload: Workload, secrets: Record<string, string>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
@@ -328,8 +328,6 @@ export class BoxliteProvider implements IVmProvider {
                 console.log(`Workload ${id} image ${workload.image} resolved to ${image}`)
             }
 
-            // issued after the pull, so a URL with a short life is not spent waiting on the registry
-            const secrets = await issueSecrets()
             // The guest learns its endpoint from the environment, so it is issued before the box
             const otlp = this.alloyManager?.issueEndpoint(workload, OTLP_LISTEN_ADDRESS) ?? null
 

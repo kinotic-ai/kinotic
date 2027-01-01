@@ -257,6 +257,25 @@ describe('supervise entrypoint', () => {
             }, 40_000)
         }
 
+        it('gives the microservice the secrets of the file the node names, and deletes the file', async () => {
+            const secretsFile = join(appDir, 'secrets.json')
+            writeFileSync(secretsFile, JSON.stringify({ KINOTIC_CLIENT_SECRET: 'machine-secret' }))
+            writeFileSync(join(appDir, 'service.ts'),
+                          `import { existsSync, writeFileSync } from 'node:fs'
+                           writeFileSync('seen.json', JSON.stringify({
+                               secret: process.env.KINOTIC_CLIENT_SECRET,
+                               file: process.env.KINOTIC_SECRETS_FILE ?? null,
+                               fileExists: existsSync(${JSON.stringify(secretsFile)}),
+                           }))
+                           throw new Error(\`refused \${process.env.KINOTIC_CLIENT_SECRET}\`)`)
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_SECRETS_FILE: secretsFile })
+
+            // a secret that arrived in the file is kept out of the report as one from the environment is
+            expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBe('error: refused ***')
+            expect(JSON.parse(readFileSync(join(appDir, 'seen.json'), 'utf-8')))
+                .toEqual({ secret: 'machine-secret', file: null, fileExists: false })
+        }, 40_000)
+
         it('leaves the credentials of the microservice out of what it reports', async () => {
             writeFileSync(join(appDir, 'service.ts'), 'throw new Error(`refused ${process.env.KINOTIC_CLIENT_SECRET}`)')
             startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_CLIENT_SECRET: 'machine-secret' })

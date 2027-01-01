@@ -47,17 +47,6 @@ export class VmNodeOrchestrationServiceProxy {
     }
 
     /**
-     * Issues the secret environment variables of one start of a workload assigned to this node, which
-     * the guest receives beside the workload's environment and the node never stores. Each issue
-     * rotates the credentials an earlier start was given.
-     * @param workloadId the id of the workload about to be started
-     * @return a Promise resolving to the variables by name
-     */
-    public issueWorkloadSecrets(workloadId: string): Promise<Record<string, string>> {
-        return this.serviceProxy.invoke('issueWorkloadSecrets', [workloadId])
-    }
-
-    /**
      * Reports the status of workloads on this node, which the server's records follow.
      * @param reports one report per workload
      */

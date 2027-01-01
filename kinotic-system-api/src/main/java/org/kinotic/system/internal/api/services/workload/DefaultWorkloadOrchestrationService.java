@@ -87,8 +87,12 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                             .setStatus(WorkloadStatus.STARTING)
                             .setRestartCount(0)
                             .setRestartAt(null);
-                    return workloadRepository.saveSync(workload)
-                            // the reservation is the workload's; a record that cannot be written hands it back
+                    return handSecrets(node.getId(), workload)
+                            .compose(held -> {
+                                DefaultWorkloadService.redactSecrets(workload);
+                                return workloadRepository.saveSync(workload);
+                            })
+                            // the reservation is the workload's; a deploy that went no further hands it back
                             .recover(error -> vmNodeRepository.releaseSync(node.getId(), workload)
                                                               .onSuccess(_ -> placementAlertRecorder.roomChanged(node.getId()))
                                                               .transform(_ -> Future.failedFuture(error)));
@@ -176,19 +180,37 @@ public class DefaultWorkloadOrchestrationService implements WorkloadOrchestratio
                      .map(all -> all.<Boolean>list().contains(true));
     }
 
+    // The node is handed the values before the record assigns it the workload, so a workload a node
+    // reads as assigned is one whose secrets it was given
+    private Future<Void> handSecrets(String nodeId, Workload workload) {
+        Future<Void> ret;
+        if (workload.getSecrets() == null || workload.getSecrets().isEmpty()) {
+            ret = Future.succeededFuture();
+        } else {
+            ret = vmManagerProxy.holdSecrets(nodeId, workload.getId(), workload.getSecrets())
+                                .onFailure(error -> verifyIfUnreachable(nodeId, error));
+        }
+        return ret;
+    }
+
     // The node reads what is assigned to it on every heartbeat, so a request that is lost only delays
-    // the change until then; a call the bus could not deliver is the earliest sign a node is gone, and
-    // the orchestrator checks the node at once instead of waiting for the heartbeat timeout
+    // the change until then
     private void askToReconcile(String nodeId) {
         vmManagerProxy.reconcile(nodeId)
                       .onFailure(error -> {
                           log.debug("Node {} was not asked to reconcile, its next heartbeat does: {}", nodeId, error.getMessage());
-                          if (KinoticUtil.isServiceUnreachable(error)) {
-                              nodeOrchestrationService.verifyNode(nodeId)
-                                                      .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager",
-                                                                                         nodeId, verifyError));
-                          }
+                          verifyIfUnreachable(nodeId, error);
                       });
+    }
+
+    // A call the bus could not deliver is the earliest sign a node is gone, so the orchestrator checks
+    // the node at once instead of waiting for the heartbeat timeout
+    private void verifyIfUnreachable(String nodeId, Throwable error) {
+        if (KinoticUtil.isServiceUnreachable(error)) {
+            nodeOrchestrationService.verifyNode(nodeId)
+                                    .onFailure(verifyError -> log.warn("Could not verify node {} after an unreachable vm-manager",
+                                                                       nodeId, verifyError));
+        }
     }
 
     @Override

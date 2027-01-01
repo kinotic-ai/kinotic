@@ -1,3 +1,5 @@
+// first, so the credentials read below include the ones the node gave in a file
+import './secrets.ts'
 import type { ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, openSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
@@ -151,9 +153,9 @@ export function forwardOutput(child: ChildProcess): OutputTail {
 }
 
 /**
- * The credentials the workload is given. They are read when this module loads, ahead of the
- * entrypoint's own code, which removes GIT_TOKEN from the environment before running anything of
- * the project's.
+ * The credentials the workload is given, in its environment or in the file of secrets.ts. They are
+ * read when this module loads, ahead of the entrypoint's own code, which removes GIT_TOKEN from the
+ * environment before running anything of the project's.
  */
 const CREDENTIALS = ['GIT_TOKEN', 'KINOTIC_CLIENT_SECRET', 'KINOTIC_TOKEN']
     .map(name => process.env[name])

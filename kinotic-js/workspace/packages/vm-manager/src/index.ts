@@ -10,9 +10,13 @@ import { EgressPolicyManager } from '@/internal/api/EgressPolicyManager'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
 import { VmManagerConfig } from '@/api/VmManagerConfig'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
+import type { IWorkloadSecretRepository } from '@/internal/api/storage/IWorkloadSecretRepository'
+import { InMemoryWorkloadSecretRepository } from '@/internal/api/storage/InMemoryWorkloadSecretRepository'
+import { TmpfsWorkloadSecretRepository } from '@/internal/api/storage/TmpfsWorkloadSecretRepository'
 import { SYSTEM_API_ZONE, VmProviderType } from '@kinotic-ai/system-api'
 import type { Workload } from '@kinotic-ai/management-api'
 import Docker from 'dockerode'
+import { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 
@@ -70,6 +74,7 @@ function createProvider(onStatusChanged: (workload: Workload) => void): IVmProvi
         ret = new CloudHypervisorProvider(join(config.vmStateDir, 'cloud-hypervisor'),
                                           new Docker(),
                                           config.workloadDataDir,
+                                          join(config.workloadSecretsDir, 'guest'),
                                           egress,
                                           config.workloadDns ?? null,
                                           onStatusChanged,
@@ -196,7 +201,19 @@ async function start() {
     await provider.recover()
 
     // Create and register the VmManager service (automatically registered via @Publish + @Scope)
-    vmManager = new DefaultVmManager(nodeId, provider, nodeOrchestrator, alloyManager)
+    // A Cloud Hypervisor node has /run to keep secrets on; a developer machine running boxlite may not
+    let secrets: IWorkloadSecretRepository
+    if (provider.type === VmProviderType.CLOUD_HYPERVISOR) {
+        secrets = new TmpfsWorkloadSecretRepository(join(config.workloadSecretsDir, 'held'))
+        // the first line of /proc/swaps is a header, and each line after it a swap device in use
+        if (existsSync('/proc/swaps') && readFileSync('/proc/swaps', 'utf-8').trim().split('\n').length > 1) {
+            console.warn('This node has swap enabled, so workload secrets held in memory can be written to its '
+                         + 'disk. Turn swap off. See deployment/vm-node/README.md')
+        }
+    } else {
+        secrets = new InMemoryWorkloadSecretRepository()
+    }
+    vmManager = new DefaultVmManager(nodeId, provider, nodeOrchestrator, secrets, alloyManager)
 
     // Resume shipping the recovered workloads' telemetry, which also downloads and launches
     // Alloy here rather than inside whichever start comes first

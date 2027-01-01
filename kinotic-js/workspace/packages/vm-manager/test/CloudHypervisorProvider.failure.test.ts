@@ -6,7 +6,7 @@ import type Docker from 'dockerode'
 import { Workload, WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
-const NO_SECRETS = async () => ({})
+const NO_SECRETS = {}
 
 // The start fails at its first Docker call, the image lookup, so neither the cleanup that follows nor
 // a later stop finds a container
@@ -27,7 +27,7 @@ describe('CloudHypervisorProvider failures', () => {
 
     beforeEach(() => {
         baseDir = join(tmpdir(), `clh-failure-${crypto.randomUUID()}`)
-        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'))
+        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), join(baseDir, 'guest-secrets'))
     })
 
     afterEach(() => {
@@ -91,7 +91,7 @@ describe('CloudHypervisorProvider failures', () => {
                 stop: async () => { stopped.push(id) },
             }),
         } as unknown as Docker
-        provider = new CloudHypervisorProvider(join(baseDir, 'state-leftover'), leftover, join(baseDir, 'data'))
+        provider = new CloudHypervisorProvider(join(baseDir, 'state-leftover'), leftover, join(baseDir, 'data'), join(baseDir, 'guest-secrets'))
 
         await expect(provider.start(workload('wl-leftover'), NO_SECRETS)).rejects.toThrow('inspect timed out')
         await provider.stop('wl-leftover')

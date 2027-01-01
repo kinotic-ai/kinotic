@@ -27,7 +27,6 @@ import org.kinotic.management.api.model.workload.WorkloadFailure;
 import org.kinotic.management.api.model.workload.WorkloadFailureType;
 import org.kinotic.management.api.model.workload.WorkloadProcess;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
-import org.kinotic.management.api.model.workload.WorkloadType;
 import org.kinotic.management.api.repositories.AlertRepository;
 import org.kinotic.management.api.repositories.MicroserviceDeploymentRepository;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
@@ -38,12 +37,10 @@ import org.kinotic.system.api.exceptions.PlacementRefusedException;
 import org.kinotic.system.api.model.workload.VmNode;
 import org.kinotic.system.api.services.workload.WorkloadOrchestrationService;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
-import org.kinotic.system.internal.api.services.workload.WorkloadSecretIssuer;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Date;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -82,7 +79,7 @@ import java.util.stream.Stream;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDeployment>, WorkloadSecretIssuer {
+public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDeployment> {
 
     // How often a microservice whose node is not taking workloads looks again: the longest it stays
     // down once the node is back
@@ -142,30 +139,6 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                         .compose(found -> ensureRunning(current, desired, found.resultAt(0), found.resultAt(1)));
         }
         return ret;
-    }
-
-    @Override
-    public Set<WorkloadType> issuedTypes() {
-        return Set.of(WorkloadType.MICROSERVICE);
-    }
-
-    @Override
-    public Future<Map<String, String>> issueSecrets(Workload workload) {
-        String deploymentId = workload.getState().getParent().id();
-        return microserviceDeploymentRepository.findById(deploymentId)
-                .compose(deployment -> {
-                    Future<Map<String, String>> ret;
-                    if (deployment == null) {
-                        ret = Future.failedFuture(new IllegalStateException("Microservice deployment " + deploymentId + " no longer exists"));
-                    } else {
-                        ret = projectRepository.findById(deployment.getProjectId(), deployment.getOrganizationId())
-                                .compose(project -> project == null
-                                        ? Future.failedFuture(new IllegalStateException("Project " + deployment.getProjectId() + " no longer exists"))
-                                        : projectDeployIdentityService.issueRuntimeCredentials(project, deployment))
-                                .map(projectWorkloadFactory::connectionSecrets);
-                    }
-                    return ret;
-                });
     }
 
     private Future<Workload> workloadOf(MicroserviceDeployment deployment) {
@@ -235,12 +208,8 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private Future<Requeue> ensureWorkload(MicroserviceDeployment current, DeploymentState desired, Workload workload,
                                            ProjectDeployment target, MicroserviceArtifact artifact) {
         boolean open = workload != null && workload.getStatus().isOpen();
-        // a workload placed before workloads carried their type is issued no secrets, so a VM of one that its
-        // node has to start again, or already has, cannot connect, and the workload is replaced instead
-        boolean restartable = workload == null || workload.getType() != null
-                || (workload.getStatus() != WorkloadStatus.RESTARTING && workload.getRestartCount() == 0);
         Future<Requeue> ret;
-        if (open && startedAs(current, artifact) && restartable && !waitedForEarlierIntent(current, workload)) {
+        if (open && startedAs(current, artifact) && !waitedForEarlierIntent(current, workload)) {
             // the running supervisor picks the new commit up through the reload sentinel the sync workload wrote
             ret = answerFrom(current, desired, workload);
         } else if (open) {
@@ -294,10 +263,7 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
     private Future<Requeue> answerFromProcess(MicroserviceDeployment current, DeploymentState desired, Workload workload) {
         WorkloadProcess process = workload.getProcess();
         Future<Requeue> ret;
-        if (workload.getType() == null) {
-            // a workload placed before workloads carried their type reports no process, so its VM answers for it
-            ret = answerUp(current, desired, workload);
-        } else if (process == null || !speaksFor(current, desired, workload)) {
+        if (process == null || !speaksFor(current, desired, workload)) {
             ret = reportUnanswered(current, DeploymentStatusType.STARTING, null, null);
         } else if (process.up()) {
             ret = answerUp(current, desired, workload);
@@ -404,11 +370,15 @@ public class MicroserviceDeployOrchestrator implements Reconciler<MicroserviceDe
                         ret = refused(current, "Node " + target.getNodeId() + " is not taking workloads; the microservice starts once it is",
                                       NODE_WAIT);
                     } else {
-                        Workload workload = projectWorkloadFactory.runtime(project, target.getNodeId(), target.getHostDir(), current,
-                                                                           entryPointOf(artifact), artifact.allowedHosts());
-                        workload.setId(UUID.randomUUID().toString());
-                        ret = microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(), entryPointOf(artifact), artifact.allowedHosts())
-                                .compose(recorded -> workloadOrchestrationService.deployWorkloadKeepingRoom(workload, keptFor(current)))
+                        ret = projectDeployIdentityService.issueRuntimeCredentials(project, current)
+                                .compose(credentials -> {
+                                    Workload workload = projectWorkloadFactory.runtime(project, target.getNodeId(), target.getHostDir(), current,
+                                                                                       entryPointOf(artifact), artifact.allowedHosts(), credentials);
+                                    workload.setId(UUID.randomUUID().toString());
+                                    return microserviceDeploymentRepository.recordWorkload(current.getId(), workload.getId(),
+                                                                                           entryPointOf(artifact), artifact.allowedHosts())
+                                            .compose(recorded -> workloadOrchestrationService.deployWorkloadKeepingRoom(workload, keptFor(current)));
+                                })
                                 .compose(assigned -> clearRefusal(current))
                                 .map(Requeue.NONE)
                                 // the failure is reported before the pass fails, so the deploy job and the console see why

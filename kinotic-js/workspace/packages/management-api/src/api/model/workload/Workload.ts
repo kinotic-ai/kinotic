@@ -1,7 +1,6 @@
 import type { Watched } from '@/api/model/reconcile/Watched'
 import { WatchedState } from '@/api/model/reconcile/WatchedState'
 import { WorkloadStatus } from '@/api/model/workload/WorkloadStatus'
-import type { WorkloadType } from '@/api/model/workload/WorkloadType'
 import type { WorkloadFailure } from '@/api/model/workload/WorkloadFailure'
 import type { WorkloadProcess } from '@/api/model/workload/WorkloadProcess'
 import type { VolumeMount } from '@/api/model/workload/VolumeMount'
@@ -24,12 +23,6 @@ export class Workload implements Watched {
      * Human-readable name for the workload.
      */
     public name: string
-
-    /**
-     * What the workload is for, which decides the secrets its node is issued for each start of its
-     * VM; null for a workload that is issued none.
-     */
-    public type: WorkloadType | null = null
 
     /**
      * Optional description of the workload.
@@ -98,9 +91,9 @@ export class Workload implements Watched {
     /**
      * When true the workload runs until it is stopped: its VM survives restarts of the vm-manager
      * process, and whenever the VM ends its node starts it again, after a wait that grows with each
-     * failure in a row, and the workload ends only when it is stopped or its node is lost. When false
-     * the workload runs once in the foreground: it ends with its VM, STOPPED or FAILED with the exit
-     * code set, and a deploy of it completes only then.
+     * failure in a row, and the workload ends only when it is stopped, its node is lost, or its node no
+     * longer holds its secrets. When false the workload runs once in the foreground: it ends with its
+     * VM, STOPPED or FAILED with the exit code set, and a deploy of it completes only then.
      */
     public detached: boolean = true
 
@@ -155,11 +148,22 @@ export class Workload implements Watched {
     public state: WatchedState = new WatchedState()
 
     /**
-     * Optional environment variables to pass to the VM. Persisted verbatim on the workload record: a
-     * secret the guest needs is issued to its node for each start by the workload's type and is never
-     * part of the workload.
+     * Optional environment variables to pass to the VM. Persisted verbatim on the workload
+     * record — put values that must not be readable there in secrets instead.
      */
     public environment: Record<string, string> = {}
+
+    /**
+     * Optional secret values the guest is given, by name, at every start of its VM. A deploy hands
+     * the values to the workload's node, which keeps them in memory for as long as the workload is
+     * assigned to it; the persisted workload record holds a masked value for every entry, so reading
+     * a workload back returns the names and never the values.
+     *
+     * The guest of a Cloud Hypervisor node reads them from the file its KINOTIC_SECRETS_FILE variable
+     * names, a JSON object of name to value held in memory; the guest of a Boxlite node is passed
+     * them as environment variables, which override environment on a duplicate name.
+     */
+    public secrets: Record<string, string> = {}
 
     /**
      * Port mappings that expose guest ports on the host.

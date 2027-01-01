@@ -1,6 +1,6 @@
 import Docker from 'dockerode'
 import type { ContainerCreateOptions, ContainerInspectInfo, NetworkInspectInfo } from 'dockerode'
-import { mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
 import { ProcessReportWatcher } from '@/internal/api/ProcessReportWatcher'
@@ -33,6 +33,10 @@ const MANAGED_BY = 'kinotic-vm-manager'
 /** Where a detached workload's guest reports what its process is doing, on a mount of its own. */
 const GUEST_REPORT_DIR = '/run/kinotic'
 const REPORT_FILE = 'process.json'
+
+/** Where a workload's guest finds its secrets, on a mount of its own that lives in the node's memory. */
+const GUEST_SECRETS_DIR = '/run/kinotic-secrets'
+const SECRETS_FILE = 'secrets.json'
 
 // The smallest cap a mount can carry; a report is a few hundred bytes
 const REPORT_DIR_LIMIT_MB = 1
@@ -74,6 +78,8 @@ export class CloudHypervisorProvider implements IVmProvider {
     private readonly stateDir: string
     private readonly docker: Docker
     private readonly workloadDataDir: string
+    // Base of the directories, one per workload, that hold the copy of its secrets a guest is given
+    private readonly guestSecretsDir: string
     private readonly quotas = new MountQuotaManager()
     private readonly mounts: VolumeMountManager
     private readonly processReports = new ProcessReportWatcher(workload => this.persist(workload))
@@ -88,6 +94,7 @@ export class CloudHypervisorProvider implements IVmProvider {
     constructor(stateDir: string,
                 docker: Docker,
                 workloadDataDir: string,
+                guestSecretsDir: string,
                 egress: EgressPolicyManager = new EgressPolicyManager(),
                 resolver: string | null = null,
                 onStatusChanged: ((workload: Workload) => void) | null = null,
@@ -95,6 +102,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         this.stateDir = stateDir
         this.docker = docker
         this.workloadDataDir = resolve(workloadDataDir)
+        this.guestSecretsDir = guestSecretsDir
         this.egress = egress
         this.resolver = resolver
         this.onStatusChanged = onStatusChanged
@@ -108,9 +116,13 @@ export class CloudHypervisorProvider implements IVmProvider {
      * Builds the Docker create options for a workload. Entrypoint and cmd follow Kubernetes
      * semantics: a declared entrypoint runs exactly as given, suppressing the image CMD unless
      * the workload declares its own. The environment is the guest's finished one, but for where a
-     * detached workload reports what its process is doing.
+     * detached workload reports what its process is doing and where the guest finds its secrets.
+     *
+     * @param secretsDir the host directory holding the guest's copy of its secrets, or null for a
+     *        workload that has none
      */
-    private buildCreateOptions(workload: Workload, networkMode: NetworkMode, environment: Record<string, string>): ContainerCreateOptions {
+    private buildCreateOptions(workload: Workload, networkMode: NetworkMode, environment: Record<string, string>,
+                               secretsDir: string | null): ContainerCreateOptions {
         const logPolicy = workload.logPolicy ?? { maxSizeMb: 10, maxFiles: 3 }
 
         const exposedPorts: Record<string, Record<string, never>> = {}
@@ -131,6 +143,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             Env: Object.entries({
                 ...environment,
                 ...(this.reports(workload) ? { KINOTIC_STATUS_FILE: `${GUEST_REPORT_DIR}/${REPORT_FILE}` } : {}),
+                ...(secretsDir !== null ? { KINOTIC_SECRETS_FILE: `${GUEST_SECRETS_DIR}/${SECRETS_FILE}` } : {}),
             }).map(([key, value]) => `${key}=${value}`),
             ...(workload.entrypoint.length > 0
                 ? { Entrypoint: workload.entrypoint, Cmd: workload.cmd }
@@ -145,8 +158,12 @@ export class CloudHypervisorProvider implements IVmProvider {
                 // Needs overlay2 on an XFS filesystem mounted with pquota, which the node's
                 // provisioning supplies; without it the daemon refuses the container outright
                 ...(workload.diskSizeMb > 0 ? { StorageOpt: { size: `${workload.diskSizeMb}m` } } : {}),
-                Binds: this.withReportMount(workload).volumeMounts.map(({ hostPath, guestPath, readOnly }) =>
-                    `${hostPath}:${guestPath}:${readOnly ? 'ro' : 'rw'}`),
+                Binds: [
+                    ...this.withReportMount(workload).volumeMounts.map(({ hostPath, guestPath, readOnly }) =>
+                        `${hostPath}:${guestPath}:${readOnly ? 'ro' : 'rw'}`),
+                    // writable, so the guest can delete the copy once it has read it
+                    ...(secretsDir !== null ? [`${secretsDir}:${GUEST_SECRETS_DIR}:rw`] : []),
+                ],
                 LogConfig: {
                     Type: 'json-file',
                     Config: {
@@ -227,7 +244,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
+    async start(workload: Workload, secrets: Record<string, string>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
@@ -257,8 +274,6 @@ export class CloudHypervisorProvider implements IVmProvider {
             }
             // A container left by a previous run of this workload would collide on the name
             await this.removeContainer(id)
-            // issued after the pull, so a URL with a short life is not spent waiting on the registry
-            const secrets = await issueSecrets()
 
             const otlp = await this.issueEndpoint(workload)
             this.requireEnforcement(workload, otlp !== null)
@@ -267,7 +282,8 @@ export class CloudHypervisorProvider implements IVmProvider {
             const container = await this.docker.createContainer(
                 this.buildCreateOptions(workload,
                                         this.networkModeOf(workload, otlp !== null),
-                                        AlloyManager.guestEnvironment(workload, secrets, otlp?.listenAddress ?? '', otlp)))
+                                        AlloyManager.guestEnvironment(workload, {}, otlp?.listenAddress ?? '', otlp),
+                                        this.writeGuestSecrets(id, secrets)))
             await container.start()
 
             const info = await container.inspect()
@@ -281,6 +297,7 @@ export class CloudHypervisorProvider implements IVmProvider {
             workload.status = WorkloadStatus.FAILED
             workload.failure = Util.startFailure(error)
             this.containers.delete(id)
+            rmSync(this.guestSecretsDirOf(id), { recursive: true, force: true })
             // a step after container.start() can fail with the guest already up; when this removal
             // fails too, stop() stops the guest that is left
             await this.removeContainer(id).catch(removeError =>
@@ -343,6 +360,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         this.processReports.unwatch(workloadId)
         this.mounts.releaseQuotas(this.withReportMount(workload))
         rmSync(this.reportDir(workloadId), { recursive: true, force: true })
+        rmSync(this.guestSecretsDirOf(workloadId), { recursive: true, force: true })
         this.egress.release(workloadId)
         this.alloyManager?.releaseEndpoint(workloadId)
 
@@ -645,6 +663,34 @@ export class CloudHypervisorProvider implements IVmProvider {
                                { hostPath: this.reportDir(workload.id!), guestPath: GUEST_REPORT_DIR, readOnly: false, sizeLimitMb: REPORT_DIR_LIMIT_MB }],
             }
             : workload
+    }
+
+    private guestSecretsDirOf(workloadId: string): string {
+        return join(this.guestSecretsDir, workloadId)
+    }
+
+    /**
+     * Writes the copy of the secrets that this start's guest is given, replacing the one an earlier
+     * start left, in a directory of its own in the node's memory.
+     *
+     * @return the directory to mount into the guest, or null when there are no secrets
+     */
+    private writeGuestSecrets(workloadId: string, secrets: Record<string, string>): string | null {
+        const dir = this.guestSecretsDirOf(workloadId)
+        rmSync(dir, { recursive: true, force: true })
+        let ret: string | null = null
+        if (Object.keys(secrets).length > 0) {
+            mkdirSync(this.guestSecretsDir, { recursive: true, mode: 0o700 })
+            // mkdir leaves the mode of a directory that already existed as it was
+            chmodSync(this.guestSecretsDir, 0o700)
+            Util.requireMemoryBacked(this.guestSecretsDir)
+            // Readable by any user, so a guest that does not run as root can read its secrets; on the
+            // host the directory above, which only root can enter, is what keeps them from everyone else
+            mkdirSync(dir, { mode: 0o755 })
+            writeFileSync(join(dir, SECRETS_FILE), JSON.stringify(secrets), { mode: 0o644 })
+            ret = dir
+        }
+        return ret
     }
 
     private watchReport(workload: Workload): void {

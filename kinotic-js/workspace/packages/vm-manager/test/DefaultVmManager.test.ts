@@ -3,20 +3,25 @@ import { Workload, WorkloadFailureType, WorkloadProcessEndType, WorkloadStatus, 
 import type { VmNodeOrchestrationServiceProxy, WorkloadStatusReport } from '@kinotic-ai/system-api'
 import { DefaultVmManager } from '@/internal/api/DefaultVmManager'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
+import { InMemoryWorkloadSecretRepository } from '@/internal/api/storage/InMemoryWorkloadSecretRepository'
 
 // A provider whose VMs are records alone, which passes on every status it records as the real ones do
 class RecordingProvider {
     readonly held = new Map<string, Workload>()
     readonly starts: string[] = []
+    readonly startedWith: Record<string, string>[] = []
     readonly stops: string[] = []
     failStop = false
+    // what a start waits on before its VM is up, as a real one waits on its image
+    imagePulled: Promise<void> = Promise.resolve()
     onStatusChanged: (workload: Workload) => void = () => {}
 
-    async start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload> {
+    async start(workload: Workload, secrets: Record<string, string>): Promise<Workload> {
         this.held.set(workload.id!, workload)
         this.record(workload, WorkloadStatus.STARTING, null, null)
-        await issueSecrets()
+        await this.imagePulled
         this.starts.push(workload.id!)
+        this.startedWith.push(secrets)
         this.record(workload, WorkloadStatus.RUNNING, null, null)
         return workload
     }
@@ -75,7 +80,7 @@ describe('DefaultVmManager', () => {
     let assigned: Workload[]
     let reports: WorkloadStatusReport[]
     let rejectReports: boolean
-    let issueSecrets: () => Promise<Record<string, string>>
+    let secrets: InMemoryWorkloadSecretRepository
     let manager: DefaultVmManager
 
     beforeEach(() => {
@@ -83,10 +88,9 @@ describe('DefaultVmManager', () => {
         assigned = []
         reports = []
         rejectReports = false
-        issueSecrets = async () => ({})
+        secrets = new InMemoryWorkloadSecretRepository()
         const server = {
             findAssignedWorkloads: async () => structuredClone(assigned),
-            issueWorkloadSecrets: () => issueSecrets(),
             reportWorkloadStatus: async (reported: WorkloadStatusReport[]) => {
                 if (rejectReports) {
                     throw new Error('the server is gone')
@@ -94,7 +98,7 @@ describe('DefaultVmManager', () => {
                 reports.push(...reported)
             },
         } as unknown as VmNodeOrchestrationServiceProxy
-        manager = new DefaultVmManager('node-1', provider as unknown as IVmProvider, server)
+        manager = new DefaultVmManager('node-1', provider as unknown as IVmProvider, server, secrets)
         provider.onStatusChanged = workload => manager.onStatusChanged(workload)
     })
 
@@ -143,8 +147,8 @@ describe('DefaultVmManager', () => {
     })
 
     it('removes a workload unassigned while it starts once its start has settled', async () => {
-        const secrets = Promise.withResolvers<Record<string, string>>()
-        issueSecrets = () => secrets.promise
+        const pull = Promise.withResolvers<void>()
+        provider.imagePulled = pull.promise
         assign('wl-1')
         await manager.requestPass()
 
@@ -153,11 +157,96 @@ describe('DefaultVmManager', () => {
         // removed now, the guest the start brings up would be one the node does not know of
         expect([...provider.held.keys()]).toEqual(['wl-1'])
 
-        secrets.resolve({})
+        pull.resolve()
         await until(() => provider.starts.length === 1)
         await manager.requestPass()
         expect(provider.stops).toEqual(['wl-1'])
         expect(provider.held.size).toBe(0)
+    })
+
+    // The record of a workload names its secrets and masks their values, as the server saves it
+    function assignWithSecrets(id: string, detached = true): Workload {
+        const workload = assign(id, detached)
+        workload.secrets = { TOKEN: '<redacted>' }
+        return workload
+    }
+
+    it('starts a workload with the secrets it was handed, and again with them when its run ends', async () => {
+        await manager.holdSecrets('wl-1', { TOKEN: 's3cret' })
+        assignWithSecrets('wl-1')
+        await manager.requestPass()
+        await until(() => provider.starts.length === 1)
+
+        provider.end('wl-1', WorkloadStatus.FAILED, null, { type: WorkloadFailureType.NODE_LOST, message: null })
+        await until(() => provider.starts.length === 2)
+
+        expect(provider.startedWith).toEqual([{ TOKEN: 's3cret' }, { TOKEN: 's3cret' }])
+        expect(reports.some(report => report.status === WorkloadStatus.FAILED)).toBe(false)
+    })
+
+    it('hands back a detached workload whose secrets it does not hold, without starting it', async () => {
+        assignWithSecrets('wl-1')
+        await manager.requestPass()
+
+        expect(provider.starts).toEqual([])
+        expect(reports).toHaveLength(1)
+        expect(reports[0]).toMatchObject({ workloadId: 'wl-1', status: WorkloadStatus.FAILED,
+                                           failure: { type: WorkloadFailureType.NODE_LOST } })
+    })
+
+    it('hands back a running workload whose secrets it no longer holds, and removes its VM', async () => {
+        await manager.holdSecrets('wl-1', { TOKEN: 's3cret' })
+        assignWithSecrets('wl-1')
+        await manager.requestPass()
+        await until(() => reports.some(report => report.status === WorkloadStatus.RUNNING))
+        reports.length = 0
+
+        secrets.delete('wl-1')
+        await manager.requestPass()
+
+        // the loss is reported ahead of the stop that removing the VM makes, so it is the outcome the server keeps
+        expect(reports[0]).toMatchObject({ workloadId: 'wl-1', status: WorkloadStatus.FAILED,
+                                           failure: { type: WorkloadFailureType.NODE_LOST } })
+        expect(provider.stops).toEqual(['wl-1'])
+        expect(provider.held.size).toBe(0)
+    })
+
+    it('keeps a workload it cannot hand back, and hands it back on a later pass', async () => {
+        assignWithSecrets('wl-1')
+        rejectReports = true
+        await manager.requestPass()
+        expect(provider.starts).toEqual([])
+
+        rejectReports = false
+        await manager.requestPass()
+        expect(reports[0]).toMatchObject({ status: WorkloadStatus.FAILED, failure: { type: WorkloadFailureType.NODE_LOST } })
+    })
+
+    it('forgets the secrets of a foreground workload once its VM has started, and lets it run', async () => {
+        await manager.holdSecrets('wl-1', { TOKEN: 's3cret' })
+        assignWithSecrets('wl-1', false)
+        await manager.requestPass()
+        await until(() => provider.starts.length === 1)
+        await until(() => secrets.find('wl-1') === null)
+
+        assigned[0]!.status = WorkloadStatus.RUNNING
+        await manager.requestPass()
+
+        expect(provider.startedWith).toEqual([{ TOKEN: 's3cret' }])
+        expect(reports.some(report => report.status === WorkloadStatus.FAILED)).toBe(false)
+        expect(provider.held.size).toBe(1)
+    })
+
+    it('forgets the secrets of a workload that is no longer assigned', async () => {
+        await manager.holdSecrets('wl-1', { TOKEN: 's3cret' })
+        assignWithSecrets('wl-1')
+        await manager.requestPass()
+        await until(() => provider.starts.length === 1)
+
+        assigned = []
+        await manager.requestPass()
+
+        expect(secrets.find('wl-1')).toBeNull()
     })
 
     it('waits ten seconds to start a run that exited again', async () => {

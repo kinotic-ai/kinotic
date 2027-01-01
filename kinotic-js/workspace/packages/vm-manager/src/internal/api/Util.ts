@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, statfsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type WorkloadFailure, WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
 import { ImagePullError } from '@/internal/api/ImagePullError'
@@ -8,6 +8,10 @@ const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
 
 // The boot a state directory's workloads were last supervised in, beside their state files
 const RECORDED_BOOT_FILE = 'host-boot-id'
+
+// What statfs reports as the type of the two filesystems that live in memory
+const TMPFS_MAGIC = 0x01021994
+const RAMFS_MAGIC = 0x858458f6
 
 /** Docker Hub's registry API host, which differs from the docker.io name images carry. */
 const DOCKER_HUB_REGISTRY = 'registry-1.docker.io'
@@ -32,6 +36,17 @@ export class Util {
     public static writeJsonAtomically(file: string, value: unknown): void {
         writeFileSync(`${file}.tmp`, JSON.stringify(value))
         renameSync(`${file}.tmp`, file)
+    }
+
+    /**
+     * Fails unless the directory is on a filesystem that lives in memory, tmpfs or ramfs, which is
+     * where a secret is kept so that it reaches no disk.
+     */
+    public static requireMemoryBacked(dir: string): void {
+        const type = statfsSync(dir).type
+        if (type !== TMPFS_MAGIC && type !== RAMFS_MAGIC) {
+            throw new Error(`${dir} is not on a memory-backed filesystem (tmpfs or ramfs), so secrets kept there would reach a disk`)
+        }
     }
 
     /**

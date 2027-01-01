@@ -38,13 +38,13 @@ export interface IVmProvider {
     /**
      * Starts a new VM for the given workload, resolving as soon as the VM is running. A
      * non-detached workload's outcome is observed separately through {@link awaitExit}. The
-     * secrets are given to the guest alone, and kept nowhere on the node. A start that fails,
-     * issuing the secrets included, records the workload FAILED with why and rejects.
+     * secrets are given to the guest alone and written to no disk. A start that fails records the
+     * workload FAILED with why and rejects.
      * @param workload the workload configuration
-     * @param issueSecrets issues the secret environment variables of this start
+     * @param secrets the secret values the guest is given, by name
      * @return a Promise resolving to the workload with updated status
      */
-    start(workload: Workload, issueSecrets: () => Promise<Record<string, string>>): Promise<Workload>
+    start(workload: Workload, secrets: Record<string, string>): Promise<Workload>
 
     /**
      * Waits for a running workload's run to end, resolving with its final status and exit
