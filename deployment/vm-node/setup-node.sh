@@ -232,6 +232,14 @@ systemctl is-active --quiet dnsmasq || fail "dnsmasq is not running; journalctl 
 echo "  listening on    : $BRIDGE_ADDRESS:53 (give the vm-manager KINOTIC_WORKLOAD_DNS=$BRIDGE_ADDRESS)"
 echo "  upstream        : $(grep -E '^nameserver' /run/systemd/resolve/resolv.conf | awk '{print $2}' | paste -sd ' ')"
 
+step "Swap off, so workload secrets held in memory stay off the disk"
+# The vm-manager keeps each workload's secrets in files under /run, which is memory. Memory the
+# kernel swaps out is written to a disk, so a node runs without swap. The fstab edit keeps it off
+# after a reboot.
+swapoff -a
+sed -ri '/^[^#].*[[:space:]]swap[[:space:]]/ s/^/#/' /etc/fstab
+echo "  swap devices    : $(swapon --noheadings --show | wc -l)"
+
 step "Verifying the node"
 "$HERE/verify-node.sh"
 

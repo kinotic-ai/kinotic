@@ -106,6 +106,15 @@ public abstract class KinoticTestBase {
      * {@link #runAsOrganization(Supplier)} does with {@link #TEST_ORGANIZATION_PARTICIPANT}.
      */
     protected <T> Future<T> runAs(ScopedParticipant participant, Supplier<Future<T>> supplier) {
+        return runAs(vertx, securityContext, participant, supplier);
+    }
+
+    /**
+     * Runs the supplied async operation on a Vert.x context of {@code vertx} with the given participant
+     * bound, for a test fixture that calls the server as a participant of its own.
+     */
+    public static <T> Future<T> runAs(Vertx vertx, SecurityContext securityContext, ScopedParticipant participant,
+                                      Supplier<Future<T>> supplier) {
         Promise<T> promise = Promise.promise();
         Context context = vertx.getOrCreateContext();
         context.runOnContext(v -> {

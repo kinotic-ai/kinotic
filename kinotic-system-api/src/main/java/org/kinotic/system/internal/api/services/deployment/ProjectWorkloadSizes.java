@@ -68,13 +68,15 @@ public final class ProjectWorkloadSizes {
     }
 
     /**
-     * @return the room a node needs to be given a new project: the sync VM's, beside the room it keeps
+     * @param microservices how many microservices the project is known to run, none before its first build
+     * @return the room a node needs to be given a project it does not have: the sync VM's and every
+     *         microservice's, beside the room it keeps
      */
-    public static PlacementRequest newProjectRoom() {
+    public static PlacementRequest newProjectRoom(int microservices) {
         PlacementRequest kept = keptForDeployments();
-        return new PlacementRequest().setCpus(kept.getCpus() + SYNC_CPUS)
-                                     .setMemoryMb(kept.getMemoryMb() + SYNC_MEMORY_MB)
-                                     .setDiskMb(kept.getDiskMb() + SYNC_DISK_SIZE_MB);
+        return new PlacementRequest().setCpus(kept.getCpus() + SYNC_CPUS + microservices * RUNTIME_CPUS)
+                                     .setMemoryMb(kept.getMemoryMb() + SYNC_MEMORY_MB + microservices * RUNTIME_MEMORY_MB)
+                                     .setDiskMb(kept.getDiskMb() + SYNC_DISK_SIZE_MB + microservices * RUNTIME_DISK_SIZE_MB);
     }
 
     /**

@@ -311,6 +311,32 @@ describe('sync entrypoint', () => {
         expect(readFileSync(join(workspaceDir, 'postinstall.txt'), 'utf-8').trim()).toBe('token=')
     }, 30_000)
 
+    it('takes the token from the file the node names, which the project\'s install scripts cannot read', () => {
+        writeFileSync(join(seedDir, 'package.json'), JSON.stringify({
+            name: 'fixture',
+            version: '1.0.0',
+            scripts: { postinstall: 'echo "token=$GIT_TOKEN file=$(cat "$SECRETS_PATH" 2>/dev/null)" > postinstall.txt' },
+        }))
+        git(seedDir, 'add', '.')
+        git(seedDir, 'commit', '-m', 'postinstall')
+        git(seedDir, 'push', `file://${originDir}`, 'main')
+        const secretsFile = join(baseDir, 'secrets.json')
+        writeFileSync(secretsFile, JSON.stringify({ GIT_TOKEN: 'ghs_fixture_token' }))
+
+        const result = runSync({
+            GIT_CLONE_URL: `file://${originDir}`,
+            GIT_REF: git(seedDir, 'rev-parse', 'HEAD'),
+            KINOTIC_SECRETS_FILE: secretsFile,
+            SECRETS_PATH: secretsFile,
+            KINOTIC_WORKSPACE_DIR: workspaceDir,
+        })
+
+        expect(result.status).toBe(0)
+        expect(existsSync(secretsFile)).toBe(false)
+        expect(readFileSync(join(workspaceDir, 'postinstall.txt'), 'utf-8').trim()).toBe('token= file=')
+        expect(`${result.stdout}${result.stderr}`).not.toContain('ghs_fixture_token')
+    }, 30_000)
+
     it('never persists the token into the shared checkout', () => {
         const sha = git(seedDir, 'rev-parse', 'HEAD')
 

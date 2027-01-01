@@ -19,9 +19,10 @@ describe('supervise entrypoint', () => {
     afterEach(async () => {
         // SIGTERM lets the supervisor stop its microservice; a SIGKILL would orphan it
         if (supervisor) {
-            const exited = new Promise<void>(resolve => supervisor!.once('exit', () => resolve()))
-            supervisor.kill('SIGTERM')
-            await Promise.race([exited, Bun.sleep(5_000).then(() => supervisor?.kill('SIGKILL'))])
+            const stopping = supervisor
+            const exited = new Promise<void>(resolve => stopping.once('exit', () => resolve()))
+            stopping.kill('SIGTERM')
+            await Promise.race([exited, Bun.sleep(5_000).then(() => stopping.kill('SIGKILL'))])
         }
         supervisor = null
         rmSync(appDir, { recursive: true, force: true })
@@ -117,28 +118,181 @@ describe('supervise entrypoint', () => {
                        process.exit(1)`)
         startSupervisor()
 
-        // Two starts prove the crash respawn; the first backoff is one second
+        // Two starts prove the crash respawn; the first comes at once
         await waitForStarts(2, 10_000)
     }, 40_000)
 
-    it('ends the workload when the microservice ends every time it is started, whatever its exit code', async () => {
-        // The backoffs add up to five minutes, so the supervisor's own timers run a thousand times faster
-        const preload = join(appDir, 'fast-timers.ts')
-        writeFileSync(preload,
-                      `const setTimer = globalThis.setTimeout
-                       globalThis.setTimeout = ((callback: () => void, ms: number) => setTimer(callback, ms / 1000)) as typeof setTimeout`)
-        writeFileSync(join(appDir, 'service.ts'),
-                      `import { appendFileSync } from 'node:fs'
-                       appendFileSync('starts.log', 'start\\n')
-                       process.exit(0)`)
-        startSupervisor({}, ['--preload', preload])
+    describe('process report', () => {
 
-        const exitCode = await new Promise<number | null>(resolve => supervisor!.once('exit', code => resolve(code)))
-        supervisor = null
+        interface ProcessReport {
+            commitSha: string | null
+            up: boolean
+            lastEnd: { type: string, exitCode: number, message: string | null } | null
+            crashCount: number
+        }
 
-        expect(exitCode).toBe(70)
-        expect(startCount()).toBe(15)
-    }, 60_000)
+        let statusFile: string
+
+        beforeEach(() => {
+            statusFile = join(appDir, 'status.json')
+        })
+
+        async function waitForReport(what: string, matches: (report: ProcessReport) => boolean): Promise<ProcessReport> {
+            const deadline = Date.now() + 20_000
+            let last: ProcessReport | null = null
+            while (last === null || !matches(last)) {
+                if (Date.now() > deadline) {
+                    throw new Error(`never reported ${what}; last: ${JSON.stringify(last)}`)
+                }
+                await Bun.sleep(20)
+                last = existsSync(statusFile) ? JSON.parse(readFileSync(statusFile, 'utf-8')) : null
+            }
+            return last
+        }
+
+        it('reports the commit that is up, and the next one once it is loaded', async () => {
+            writeFileSync(join(appDir, 'service.ts'), 'setInterval(() => {}, 1000)')
+            writeSentinel('sha-1')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
+
+            expect(await waitForReport('sha-1 starting', report => !report.up))
+                .toEqual({ commitSha: 'sha-1', up: false, lastEnd: null, crashCount: 0 })
+            await waitForReport('sha-1 up', report => report.up && report.commitSha === 'sha-1')
+
+            writeSentinel('sha-2')
+            await waitForReport('sha-2 starting', report => !report.up && report.commitSha === 'sha-2')
+            await waitForReport('sha-2 up', report => report.up && report.commitSha === 'sha-2')
+        }, 40_000)
+
+        it('keeps restarting a microservice that ends every time, and reports how often and how it ended', async () => {
+            // The backoffs add up to an hour, so the supervisor waits a thousandth of each and notes it
+            const preload = join(appDir, 'fast-respawn.ts')
+            writeFileSync(preload,
+                          `import { appendFileSync } from 'node:fs'
+                           const setTimer = globalThis.setTimeout
+                           globalThis.setTimeout = ((callback: () => void, ms: number) => {
+                               const respawn = callback.name === 'startChild'
+                               if (respawn) {
+                                   appendFileSync(${JSON.stringify(join(appDir, 'backoffs.log'))}, ms / 1000 + ' ')
+                               }
+                               return setTimer(callback, respawn ? ms / 1000 : ms)
+                           }) as typeof setTimeout`)
+            writeFileSync(join(appDir, 'service.ts'), 'process.exit(3)')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile }, ['--preload', preload])
+
+            const crashed = await waitForReport('many crashes', report => report.crashCount >= 20)
+            expect(crashed.up).toBe(false)
+            expect(crashed.lastEnd).toEqual({ type: 'EXITED', exitCode: 3, message: null })
+            expect(supervisor!.exitCode).toBeNull()
+            expect(readFileSync(join(appDir, 'backoffs.log'), 'utf-8')).toStartWith('0 10 20 40 80 160 300 300 300 ')
+        }, 40_000)
+
+        it('reports a microservice that recovered as up, and starts its count over once it has stayed up', async () => {
+            // a hundredth of the backoff, and of the waits for a process that has crashed to be up and to be stable
+            const preload = join(appDir, 'fast-recovery.ts')
+            writeFileSync(preload,
+                          `const setTimer = globalThis.setTimeout
+                           globalThis.setTimeout = ((callback: () => void, ms: number) =>
+                               setTimer(callback, ms >= 10_000 ? ms / 100 : ms)) as typeof setTimeout`)
+            writeFileSync(join(appDir, 'service.ts'),
+                          `import { appendFileSync, readFileSync } from 'node:fs'
+                           appendFileSync('starts.log', 'start\\n')
+                           if (readFileSync('starts.log', 'utf-8').split('\\n').length < 4) {
+                               throw new Error('no database yet')
+                           }
+                           setInterval(() => {}, 1000)`)
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile }, ['--preload', preload])
+
+            const recovered = await waitForReport('the recovery', report => report.up)
+            expect(recovered.crashCount).toBe(2)
+            expect(recovered.lastEnd!.message).toBe('error: no database yet')
+            expect(await waitForReport('a count started over', report => report.crashCount === 0 && report.up))
+                .toEqual({ commitSha: null, up: true, lastEnd: null, crashCount: 0 })
+        }, 40_000)
+
+        it('counts the crashes of a commit from its own first start', async () => {
+            writeFileSync(join(appDir, 'service.ts'), 'process.exit(1)')
+            writeSentinel('sha-1')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
+            expect((await waitForReport('two crashes', report => report.crashCount === 2)).up).toBe(false)
+
+            writeFileSync(join(appDir, 'service.ts'), 'process.kill(process.pid, "SIGKILL")')
+            writeSentinel('sha-2')
+            const killed = await waitForReport('a crash of sha-2', report => report.commitSha === 'sha-2' && report.crashCount > 0)
+            expect(killed.crashCount).toBe(1)
+            expect(killed.lastEnd).toEqual({ type: 'KILLED', exitCode: 137, message: null })
+        }, 40_000)
+
+        // Each service is run by bun itself, whose own words say what went wrong
+        const ends: Array<{ what: string, service: string | null, type: string, message: string }> = [
+            { what: 'an error nobody caught', type: 'EXITED', message: 'TypeError: no database url',
+              service: `console.log('starting')\nthrow new TypeError('no database url')` },
+            { what: 'a dependency that does not answer', type: 'EXITED', message: 'error: connect ECONNREFUSED 127.0.0.1:1',
+              service: `import net from 'node:net'\nnet.connect(1, '127.0.0.1')` },
+            { what: 'a dependency that answers with something else', type: 'EXITED', message: 'SyntaxError: JSON Parse error',
+              service: `JSON.parse('<html>')` },
+            { what: 'an exit after a line of its own', type: 'EXITED', message: 'giving up',
+              service: `console.log('giving up')\nprocess.exit(1)` },
+            { what: 'an entry file that is missing', type: 'NOT_LOADED', message: 'error: Module not found "service.ts"', service: null },
+            { what: 'a module that is missing', type: 'NOT_LOADED', message: `error: Cannot find module './nope'`,
+              service: `import nope from './nope'\nconsole.log(nope)` },
+            { what: 'an export that is missing', type: 'NOT_LOADED', message: `SyntaxError: Export named 'nope' not found`,
+              service: `import { nope } from './other.ts'\nconsole.log(nope)` },
+            { what: 'code that does not parse', type: 'NOT_LOADED', message: 'error: Unexpected ;', service: 'const a = ;' },
+            { what: 'memory it could not have', type: 'OUT_OF_MEMORY', message: 'RangeError: Out of memory',
+              service: `throw new RangeError('Out of memory')` },
+        ]
+        for (const { what, service, type, message } of ends) {
+            it(`says that the microservice ended for ${what}`, async () => {
+                writeFileSync(join(appDir, 'other.ts'), 'export const other = 1')
+                if (service !== null) {
+                    writeFileSync(join(appDir, 'service.ts'), service)
+                }
+                startSupervisor({ KINOTIC_STATUS_FILE: statusFile })
+
+                const { lastEnd } = await waitForReport('a crash', report => report.lastEnd !== null)
+                expect(lastEnd!.type).toBe(type)
+                expect(lastEnd!.exitCode).toBe(1)
+                expect(lastEnd!.message).toStartWith(message)
+            }, 40_000)
+        }
+
+        it('gives the microservice the secrets of the file the node names, and deletes the file', async () => {
+            const secretsFile = join(appDir, 'secrets.json')
+            writeFileSync(secretsFile, JSON.stringify({ KINOTIC_CLIENT_SECRET: 'machine-secret' }))
+            writeFileSync(join(appDir, 'service.ts'),
+                          `import { existsSync, writeFileSync } from 'node:fs'
+                           writeFileSync('seen.json', JSON.stringify({
+                               secret: process.env.KINOTIC_CLIENT_SECRET,
+                               file: process.env.KINOTIC_SECRETS_FILE ?? null,
+                               fileExists: existsSync(${JSON.stringify(secretsFile)}),
+                           }))
+                           throw new Error(\`refused \${process.env.KINOTIC_CLIENT_SECRET}\`)`)
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_SECRETS_FILE: secretsFile })
+
+            // a secret that arrived in the file is kept out of the report as one from the environment is
+            expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBe('error: refused ***')
+            expect(JSON.parse(readFileSync(join(appDir, 'seen.json'), 'utf-8')))
+                .toEqual({ secret: 'machine-secret', file: null, fileExists: false })
+        }, 40_000)
+
+        it('leaves the credentials of the microservice out of what it reports', async () => {
+            writeFileSync(join(appDir, 'service.ts'), 'throw new Error(`refused ${process.env.KINOTIC_CLIENT_SECRET}`)')
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_CLIENT_SECRET: 'machine-secret' })
+
+            expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBe('error: refused ***')
+        }, 40_000)
+
+        it('reports no part of a credential that scrolled half out of the output it keeps', async () => {
+            // the 64 KiB kept of the line start in the middle of the credential
+            writeFileSync(join(appDir, 'service.ts'),
+                          `process.stdout.write(process.env.KINOTIC_CLIENT_SECRET + '.'.repeat(64 * 1024 - 8) + '\\n')
+                           process.exitCode = 1`)
+            startSupervisor({ KINOTIC_STATUS_FILE: statusFile, KINOTIC_CLIENT_SECRET: 'machine-secret' })
+
+            expect((await waitForReport('a crash', report => report.lastEnd !== null)).lastEnd!.message).toBeNull()
+        }, 40_000)
+    })
 
     it('reports a project whose OpenTelemetry API is newer than the one its SDK is registered with', async () => {
         const logDir = join(appDir, 'logs')

@@ -152,13 +152,28 @@ with code 1 either way.
 | `KINOTIC_APP_DIR` | the read-only checkout mount | `/app` |
 | `KINOTIC_APP_ENTRY` | entry file relative to the checkout | `packages/microservices/main/src/main.ts` |
 | `KINOTIC_RELOAD_POLL_MS` | sentinel poll interval | `1000` |
+| `KINOTIC_STATUS_FILE` | file the state of the process is reported in | set by the node; unset: nothing is reported |
 | `KINOTIC_ORGANIZATION_ID`, `KINOTIC_APPLICATION_ID` | the application the microservice belongs to, passed through to it and read with `deployedApplication()` from `@kinotic-ai/app-api` | set by the deployment |
 
-A microservice process that dies is respawned with a backoff doubling from 1s to 30s; a
-sentinel change restarts it immediately. One that ends within 30s of starting fifteen times in a
-row, whatever its exit code, ends the workload with exit code 70, which the system server reads as a
-failure of the microservice itself: it starts another VM after an hour, or at once for a new
-deployment or a restart.
+A microservice process that dies is respawned with the backoff Kubernetes gives a pod's container, for as
+long as the VM runs: at once after the first crash, then after 10s doubled by each crash in a row, up to 5
+minutes. A sentinel change restarts it immediately. A run that stays up 10 minutes starts the backoff and
+the count of crashes over.
+
+The supervisor reports what the process does and decides nothing from it. It writes each change to
+`KINOTIC_STATUS_FILE`, as JSON, for the node to pass on to the system server, which reports a
+microservice that keeps crashing as crash looping:
+
+| Field | Meaning |
+|---|---|
+| `commitSha` | the commit the process was started from, read from the sentinel |
+| `up` | whether the process has stayed up since it was started, for 3s, or for 30s after a crash |
+| `lastEnd` | how the process last ended: its `type`, its `exitCode`, 128 plus the signal number for a signal, and as `message` the last error it printed, without the credentials the VM holds |
+| `crashCount` | how many times in a row the process has ended without staying up for 10 minutes; a new commit starts it over |
+
+`lastEnd.type` is what the supervisor makes of the exit and of the end of the output: `NOT_LOADED` when bun
+could not load the entry file or a module, `OUT_OF_MEMORY` when the kernel killed the process for want of
+memory or it said so itself, `KILLED` for any other signal, and `EXITED` for the rest.
 
 The process runs with `src/instrumentation.ts` preloaded (`bun --preload`), which starts the
 OpenTelemetry Node SDK when `OTEL_EXPORTER_OTLP_ENDPOINT` is set — the node sets it, with the
@@ -170,6 +185,18 @@ as long as it is the same major and its minor version is no newer than the one i
 nothing, which the preload reports on stderr naming both versions. Pending spans are
 flushed when the process receives `SIGTERM`; a project that installs its own `SIGTERM` handler
 owns the exit after that flush. Without the endpoint variable the process runs uninstrumented.
+
+## Secrets
+
+A node that keeps secrets out of the environment (`CLOUD_HYPERVISOR`) gives a workload its
+secrets, such as `GIT_TOKEN` and `KINOTIC_CLIENT_SECRET`, in a file held in the node's memory. Every
+entrypoint loads that file into its own environment as it starts and deletes it, before it runs
+anything of the project's, so the project's install and build scripts find no file to read. A node
+that names no file (`BOXLITE`) has passed the secrets as environment variables already.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KINOTIC_SECRETS_FILE` | a JSON object of variable name to value, loaded and then deleted | unset: the secrets are in the environment |
 
 ## Logs
 

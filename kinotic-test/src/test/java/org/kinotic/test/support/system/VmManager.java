@@ -1,9 +1,8 @@
 package org.kinotic.test.support.system;
 
 import io.vertx.core.Future;
-import org.kinotic.management.api.model.workload.Workload;
 
-import java.util.List;
+import java.util.Map;
 
 /**
  * What a node's vm-manager serves, as {@link org.kinotic.system.api.services.workload.VmManagerProxy} invokes
@@ -12,14 +11,8 @@ import java.util.List;
  */
 public interface VmManager {
 
-    Future<Workload> startWorkload(Workload workload);
+    Future<Void> reconcile();
 
-    Future<Void> stopWorkload(String workloadId);
-
-    Future<Void> destroyWorkload(String workloadId);
-
-    Future<Workload> getWorkload(String workloadId);
-
-    Future<List<Workload>> listWorkloads();
+    Future<Void> holdSecrets(String workloadId, Map<String, String> secrets);
 
 }

@@ -111,8 +111,8 @@ steps:
    VM on its first appearance, and a running one is kept, its supervisor restarting the
    process onto the new commit. A VM whose entry module the commit moved, whose
    `allowedHosts` (`services` skill) the commit changed, or whose run has ended, is
-   replaced by a fresh one; the old VM is stopped first. A microservice that cannot be left running is
-   recorded `FAILED` with the reason, the others still deploy, and the step fails naming it.
+   replaced by a fresh one; the old VM is stopped first. A microservice that does not
+   come up is recorded with the reason, the others still deploy, and the step fails naming it.
 5. **Publish UIs** — uploads every UI the build VM built to its site through a short-lived
    publish VM that holds one upload URL per site and no Kinotic credentials. A UI's first
    publish mints its site's hostname; later publishes switch the site to the new commit.
@@ -131,12 +131,14 @@ Consequences worth stating to a user:
   collapse to the newest commit; intermediate commits are skipped, not queued.
 - Redelivering the same push is harmless — syncing a commit twice converges.
 - The runtime restarts your services as whole processes. There is no hot reload of a
-  single class. A process that exits is started again: inside the VM with a backoff from one
-  second to thirty, and when the VM's run itself ends, the platform replaces the VM after a
-  wait that doubles with each failure since the last deployment, from thirty seconds to ten
-  minutes (`restartAt` on the microservice's deployment says when). A microservice that ends
-  within thirty seconds of starting fifteen times in a row is reported `FAILED` and tried again
-  every hour: read its log, then push a fix. A new push or a restart starts it again at once.
+  single class. A process that exits is started again: inside the VM at once the first time,
+  then after ten seconds doubled by each end in a row up to five minutes, and when the VM's run itself ends, its node starts the VM again after a
+  wait that doubles with each failure in a row, from ten seconds to five minutes (`restartAt`
+  on the microservice's deployment says when, and `failureMessage` why it ended). A run that
+  stays up ten minutes starts the count again. A microservice whose process ended is
+  `RESTARTING`, and `CRASH_LOOPING` from the third time in a row; it is started again for as long
+  as it takes, and a push or a restart starts it at once. `failureMessage` carries the last error it printed: read it, and the
+  log when that is not enough, then push a fix.
 - **A microservice that disappears from a commit is removed by that commit's deployment**: its
   VM is stopped and its machine identity, deployment and logs are deleted. A commit that brings
   it back deploys it as a new one. A UI that disappears is marked **orphaned** instead: its site
@@ -180,7 +182,7 @@ with the pushed commit. `state.observed` is what the deployment is:
 |---|---|---|
 | `DEPLOYING` | A job is running for the latest qualifying push; `observed.commitSha` retains the previous successful deployment | Wait and re-check; the job page shows live steps |
 | `RUNNING` | Every step passed; `observed.commitSha` is live | Compare `observed.commitSha` to the pushed commit |
-| `FAILED` | The last deployment failed | Read `failureMessage` and the individual microservice/UI records; the project's retained `observed.commitSha` does not establish what is serving after a partial deployment. A `failureMessage` about the Kinotic beta cloud is a free beta limit, not a broken build: explain it as the `create-app` skill's **Beta limits** section says. `NO_ROOM` in `state.conditions` is not a broken build either: Kinotic deploys the commit again by itself once there is room, so wait and do not push again |
+| `FAILED` | The last deployment failed | Read `failureMessage` and the individual microservice/UI records; the project's retained `observed.commitSha` does not establish what is serving after a partial deployment. A `failureMessage` about the Kinotic beta cloud is a free beta limit, not a broken build: explain it as the `create-app` skill's **Beta limits** section says. `NO_ROOM` or `NODE_LOST` in `state.conditions` is not a broken build either: the node had no room, or it restarted or stopped answering during the build, and Kinotic deploys the commit again by itself once a node takes it, so wait and do not push again |
 
 The deployment completed successfully when `state.observed.phase` is `RUNNING` and
 `state.observed.commitSha` is the pushed commit. Poll rather than assume: after pushing,
@@ -200,8 +202,12 @@ Each microservice and each UI has a deployment record of its own, in the same `s
 - `Microservice Deployment Service Find All For Project` (`{"projectId": "<id>"}`) lists the
   project's microservices with `workloadId`, `machineIdentityId`, `entryPoint`,
   `allowedHosts` (the hosts its running VM was started with), `failureMessage` and
-  `restartAt`. `state.observed.phase` is `DEPLOYED` (the VM runs the
-  microservice at `observed.commitSha`) or `FAILED` (`failureMessage` says why).
+  `restartAt`. `state.observed.phase` is `STARTING`, `DEPLOYED` (the microservice is up at
+  `observed.commitSha`), `RESTARTING` (it ended or could not be started, and is started again),
+  `CRASH_LOOPING` (its process keeps ending, and is still started again),
+  `WAITING_FOR_ROOM` (it is started once its node has room; after three minutes the whole project is
+  moved to another node that has room for it, if there is one, so wait and do not push again) or `FAILED` (nothing starts it again
+  until a push or a restart); `failureMessage` says why it is not up.
   `state.conditions` carries
   `NODE_UNREACHABLE` while the platform cannot reach the node.
   `Microservice Deployment Service Restart` (`{"deploymentId": "<the record's id>"}`) runs a microservice in a

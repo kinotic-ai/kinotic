@@ -1,4 +1,17 @@
-import { renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, statfsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type WorkloadFailure, WorkloadFailureType, WorkloadStatus } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
+
+// Linux gives every boot of the host a fresh random id here
+const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
+
+// The boot a state directory's workloads were last supervised in, beside their state files
+const RECORDED_BOOT_FILE = 'host-boot-id'
+
+// What statfs reports as the type of the two filesystems that live in memory
+const TMPFS_MAGIC = 0x01021994
+const RAMFS_MAGIC = 0x858458f6
 
 /** Docker Hub's registry API host, which differs from the docker.io name images carry. */
 const DOCKER_HUB_REGISTRY = 'registry-1.docker.io'
@@ -23,6 +36,62 @@ export class Util {
     public static writeJsonAtomically(file: string, value: unknown): void {
         writeFileSync(`${file}.tmp`, JSON.stringify(value))
         renameSync(`${file}.tmp`, file)
+    }
+
+    /**
+     * Fails unless the directory is on a filesystem that lives in memory, tmpfs or ramfs, which is
+     * where a secret is kept so that it reaches no disk.
+     */
+    public static requireMemoryBacked(dir: string): void {
+        const type = statfsSync(dir).type
+        if (type !== TMPFS_MAGIC && type !== RAMFS_MAGIC) {
+            throw new Error(`${dir} is not on a memory-backed filesystem (tmpfs or ramfs), so secrets kept there would reach a disk`)
+        }
+    }
+
+    /**
+     * Why a start that threw the given error failed: its image, when the error is an
+     * {@link ImagePullError}, and otherwise the node's refusal to create or boot the VM.
+     */
+    public static startFailure(error: unknown): WorkloadFailure {
+        return {
+            type: error instanceof ImagePullError ? WorkloadFailureType.IMAGE_PULL : WorkloadFailureType.START_REFUSED,
+            message: error instanceof Error ? error.message : String(error)
+        }
+    }
+
+    /**
+     * Why a run whose guest ended with the given status failed: its process exiting, or null for a
+     * run that did not fail.
+     */
+    public static exitFailure(status: WorkloadStatus): WorkloadFailure | null {
+        return status === WorkloadStatus.FAILED ? { type: WorkloadFailureType.EXITED, message: null } : null
+    }
+
+    /**
+     * Whether the host has booted since {@link recordHostBoot} last ran for the state directory,
+     * so every VM its workloads ran in ended with the host. False when the directory has no boot
+     * recorded, and on a host that exposes no boot id.
+     */
+    public static hostRebootedSince(stateDir: string): boolean {
+        const current = Util.currentBootId()
+        const file = join(stateDir, RECORDED_BOOT_FILE)
+        return current !== null && existsSync(file) && readFileSync(file, 'utf-8').trim() !== current
+    }
+
+    /**
+     * Records the host's current boot for the state directory, which {@link hostRebootedSince}
+     * compares against. Does nothing on a host that exposes no boot id.
+     */
+    public static recordHostBoot(stateDir: string): void {
+        const current = Util.currentBootId()
+        if (current !== null) {
+            writeFileSync(join(stateDir, RECORDED_BOOT_FILE), current)
+        }
+    }
+
+    private static currentBootId(): string | null {
+        return existsSync(BOOT_ID_PATH) ? readFileSync(BOOT_ID_PATH, 'utf-8').trim() : null
     }
 
     /**

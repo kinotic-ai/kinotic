@@ -1,12 +1,12 @@
 import type { IKinotic, IServiceProxy } from '@kinotic-ai/core'
-import { SYSTEM_API_ZONE } from '@kinotic-ai/management-api'
+import { SYSTEM_API_ZONE, type Workload } from '@kinotic-ai/management-api'
 import type { VmNode } from '@/api/model/workload/VmNode'
 import type { VmNodeRegistration } from '@/api/model/workload/VmNodeRegistration'
 import type { WorkloadStatusReport } from '@/api/model/workload/WorkloadStatusReport'
 
 /**
- * Proxy for communicating with the VmNodeOrchestrationService on the Kinotic server.
- * Used by the vm-manager to register itself and send heartbeats.
+ * Proxy for communicating with the VmNodeOrchestrationService on the Kinotic server. Used by the
+ * vm-manager to register itself, send heartbeats, read the workloads assigned to it and report on them.
  */
 export class VmNodeOrchestrationServiceProxy {
 
@@ -38,12 +38,31 @@ export class VmNodeOrchestrationServiceProxy {
     }
 
     /**
-     * Reports the actual status of workloads on this node so the server's records track
-     * transitions the orchestrator did not initiate.
+     * The workloads assigned to this node that have not ended: each one STOPPING is to be stopped, and
+     * every other one is to run. A VM of a workload not listed is to be stopped and removed.
+     * @return a Promise resolving to the assigned workloads
+     */
+    public findAssignedWorkloads(): Promise<Workload[]> {
+        return this.serviceProxy.invoke('findAssignedWorkloads', [])
+    }
+
+    /**
+     * Reports the status of workloads on this node, which the server's records follow.
      * @param reports one report per workload
      */
     public reportWorkloadStatus(reports: WorkloadStatusReport[]): Promise<void> {
         return this.serviceProxy.invoke('reportWorkloadStatus', [reports])
+    }
+
+    /**
+     * Tells which of the project checkouts on this node belong to no project deployed here, since the
+     * project was deleted or moved to another node.
+     * @param hostDirs the checkouts on this node, each a directory `<organizationId>/<projectId>` below the
+     *        workload data directory's `projects`
+     * @return a Promise resolving to the directories to delete
+     */
+    public findUnusedCheckouts(hostDirs: string[]): Promise<string[]> {
+        return this.serviceProxy.invoke('findUnusedCheckouts', [hostDirs])
     }
 
     /**

@@ -8,6 +8,8 @@ import { NetworkMode, NetworkPolicy, Workload } from '@kinotic-ai/management-api
 import { EgressPolicyManager } from '@/internal/api/EgressPolicyManager'
 import { CloudHypervisorProvider } from '@/internal/api/providers/CloudHypervisorProvider'
 
+const NO_SECRETS = {}
+
 // Pinned by digest, which the provider never pulls once the daemon reports it present
 const IMAGE = `oven/bun@sha256:${'0'.repeat(64)}`
 // The network decision is made by the time the container is created, so a stub that records
@@ -33,7 +35,7 @@ describe.skipIf(new EgressPolicyManager().enforces())('CloudHypervisorProvider n
                 throw CREATE_SENTINEL
             },
         } as unknown as Docker
-        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'))
+        provider = new CloudHypervisorProvider(join(baseDir, 'state'), docker, join(baseDir, 'data'), join(baseDir, 'guest-secrets'))
     })
 
     afterEach(() => {
@@ -50,18 +52,18 @@ describe.skipIf(new EgressPolicyManager().enforces())('CloudHypervisorProvider n
     }
 
     it('creates a workload whose policy grants nothing with no network, where the bridge would withhold nothing', async () => {
-        await expect(provider.start(workload(NetworkMode.ENABLED, []))).rejects.toThrow(CREATE_SENTINEL.message)
+        await expect(provider.start(workload(NetworkMode.ENABLED, []), NO_SECRETS)).rejects.toThrow(CREATE_SENTINEL.message)
         expect(created?.HostConfig?.NetworkMode).toBe('none')
     })
 
     it('refuses a workload declaring destinations the node cannot grant', async () => {
-        await expect(provider.start(workload(NetworkMode.ENABLED, ['github.com'])))
+        await expect(provider.start(workload(NetworkMode.ENABLED, ['github.com']), NO_SECRETS))
             .rejects.toThrow(/does not deny workload egress by default/)
         expect(created).toBeNull()
     })
 
     it('keeps a workload that disabled its network off it', async () => {
-        await expect(provider.start(workload(NetworkMode.DISABLED, []))).rejects.toThrow(CREATE_SENTINEL.message)
+        await expect(provider.start(workload(NetworkMode.DISABLED, []), NO_SECRETS)).rejects.toThrow(CREATE_SENTINEL.message)
         expect(created?.HostConfig?.NetworkMode).toBe('none')
     })
 })

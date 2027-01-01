@@ -44,14 +44,22 @@ public class DefaultWorkloadService extends AbstractCrudService<Workload> implem
         Validate.notNull(entity, "Workload cannot be null");
         Validate.notNull(entity.getName(), "Workload name cannot be null");
         Validate.notNull(entity.getImage(), "Workload image cannot be null");
-        // only the node ever receives a secret value: a save through this API, whatever the caller sent, keeps
-        // the keys and writes the marker the orchestration's own record holds
-        if (entity.getSecrets() != null && !entity.getSecrets().isEmpty()) {
-            Map<String, String> redacted = new LinkedHashMap<>();
-            entity.getSecrets().keySet().forEach(key -> redacted.put(key, Workload.REDACTED_SECRET_VALUE));
-            entity.setSecrets(redacted);
-        }
+        // only the node ever receives a secret value: a save through this API, whatever the caller sent,
+        // keeps the names and writes the marker the orchestration's own record holds
+        redactSecrets(entity);
         return Future.succeededFuture();
+    }
+
+    /**
+     * Replaces every value of the workload's secrets with {@value Workload#REDACTED_SECRET_VALUE}, which
+     * is what a workload's record holds of them.
+     */
+    static void redactSecrets(Workload workload) {
+        if (workload.getSecrets() != null && !workload.getSecrets().isEmpty()) {
+            Map<String, String> redacted = new LinkedHashMap<>();
+            workload.getSecrets().keySet().forEach(name -> redacted.put(name, Workload.REDACTED_SECRET_VALUE));
+            workload.setSecrets(redacted);
+        }
     }
 
 }

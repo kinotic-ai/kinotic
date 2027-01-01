@@ -86,6 +86,12 @@ export class VmManagerConfig {
     /** Workload state persisted for recovery across vm-manager restarts. Fixed location, not per-environment. */
     readonly vmStateDir: string = path.join(os.homedir(), '.kinotic', 'vm-state')
 
+    /**
+     * Where a Cloud Hypervisor node keeps the secrets of the workloads assigned to it, and the copy
+     * each VM is given: under /run, which lives in memory. Fixed location, not per-environment.
+     */
+    readonly workloadSecretsDir: string = '/run/kinotic/workload-secrets'
+
     /** Alloy's generated config, WAL, and downloaded binaries. Fixed location, not per-environment. */
     readonly alloyDataDir: string = path.join(os.homedir(), '.kinotic', 'alloy')
 }

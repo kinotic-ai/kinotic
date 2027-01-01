@@ -12,7 +12,6 @@ import io.vertx.core.Vertx;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.Validate;
-import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.crud.Sort;
 import org.kinotic.core.api.event.CRI;
 import org.kinotic.core.api.event.EventBusService;
@@ -27,6 +26,9 @@ import org.kinotic.domain.api.model.WatchedType;
 import org.kinotic.core.api.service.ServiceIdentifier;
 import org.kinotic.core.api.utils.KinoticUtil;
 import org.kinotic.management.api.model.workload.Workload;
+import org.kinotic.management.api.model.workload.WorkloadFailure;
+import org.kinotic.management.api.model.workload.WorkloadFailureType;
+import org.kinotic.management.api.model.workload.WorkloadRun;
 import org.kinotic.management.api.model.workload.WorkloadStatus;
 import org.kinotic.management.api.repositories.ProjectDeploymentRepository;
 import org.kinotic.management.api.repositories.WorkloadRepository;
@@ -41,28 +43,27 @@ import org.kinotic.system.api.model.workload.WorkloadStatusReport;
 import org.kinotic.system.internal.api.repositories.VmNodeRepository;
 import org.springframework.stereotype.Component;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 /**
- * Keeps the record of each node true to what the node says and to what the platform can infer, and is
- * the node's worker: the reconcile master calls {@link #reconcile(VmNode)} for a node whose record
- * changed, for one not in its desired state, and whenever the node's heartbeat would next be overdue,
- * so a node that falls silent is marked unreachable with every run still open on it, the work of one that
- * stays silent is moved to other nodes, and a node whose deregistration was asked for is finalized.
+ * Keeps the record of each node true to what the node says and to what the system can infer, serves
+ * each node the workloads assigned to it, and is the node's worker: the reconcile master calls
+ * {@link #reconcile(VmNode)} for a node whose record changed, for one not in its
+ * desired state, and whenever the node's heartbeat would next be overdue, so a node that falls silent is
+ * marked unreachable with every workload still open on it, the work of one that stays silent is moved to
+ * other nodes, and a node whose deregistration was asked for is finalized.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationService, Reconciler<VmNode> {
-
-    // Running workloads read per node in one page: what a node can host is far below this
-    private static final int WORKLOAD_PAGE_SIZE = 500;
 
     // Rebuilds a registration may make before it gives up on room that deploys keep taking and returning
     private static final int INVENTORY_ATTEMPTS = 5;
@@ -81,8 +82,6 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     private final WorkloadRepository workloadRepository;
     private final ProjectDeploymentRepository projectDeploymentRepository;
     private final EventBusService eventBusService;
-    @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
-    private final VmManagerProxy vmManagerProxy;
     private final SecurityContext securityContext;
     private final Vertx vertx;
 
@@ -120,9 +119,8 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
      */
     private Future<Void> recordInventory(String nodeId, String name, VmNodeRegistration registration, int attempt) {
         return vmNodeRepository.findById(nodeId)
-                .compose(asRead -> workloadRepository.findRunningForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
-                        .compose(running -> {
-                            List<Workload> open = running.getContent();
+                .compose(asRead -> workloadRepository.findOpenForNode(nodeId)
+                        .compose(open -> {
                             VmNode inventory = new VmNode(nodeId, name, registration.getHostname())
                                     .setProviderType(registration.getProviderType())
                                     .setTotalCpus(registration.getTotalCpus())
@@ -201,12 +199,33 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     }
 
     @Override
+    public Future<List<Workload>> findAssignedWorkloads() {
+        return asNodeMachine(machine -> workloadRepository.findOpenForNode(machine.getId()));
+    }
+
+    @Override
     public Future<Void> reportWorkloadStatus(List<WorkloadStatusReport> reports) {
         Validate.notNull(reports, "Reports cannot be null");
         return asNodeMachine(machine -> Future.all(reports.stream()
                                                           .map(report -> applyStatusReport(machine.getId(), report))
                                                           .toList())
                                               .mapEmpty());
+    }
+
+    @Override
+    public Future<List<String>> findUnusedCheckouts(List<String> hostDirs) {
+        Validate.notNull(hostDirs, "Host dirs cannot be null");
+        return asNodeMachine(machine -> FutureUtil.collectSequentially(hostDirs, hostDir -> isUsed(machine.getId(), hostDir))
+                                                  .map(used -> IntStream.range(0, hostDirs.size())
+                                                                        .filter(i -> !used.get(i))
+                                                                        .mapToObj(hostDirs::get)
+                                                                        .toList()));
+    }
+
+    private Future<Boolean> isUsed(String nodeId, String hostDir) {
+        Path checkout = Path.of(hostDir);
+        return projectDeploymentRepository.findById(checkout.getFileName().toString(), checkout.getParent().getFileName().toString())
+                                          .map(deployment -> deployment != null && nodeId.equals(deployment.getNodeId()));
     }
 
     // an operator removes any node; a node's machine asks for no other node's removal. null when the caller may remove it
@@ -250,70 +269,45 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
         return workloadRepository.findById(report.getWorkloadId())
                 .compose(workload -> {
                     Future<Void> ret;
-
-                    if (workload == null) {
-                        if (report.getStatus().isOpen()) {
-                            destroyLeftover(nodeId, report.getWorkloadId());
-                        }
+                    if (workload == null || workload.getStatus().isComplete()) {
+                        // deleted or ended since the node recorded the status; a VM it still holds is not
+                        // among its assigned workloads, so the node stops it on its own
                         ret = Future.succeededFuture();
                     } else if (!nodeId.equals(workload.getNodeId())) {
                         log.warn("Ignoring status report from node {} for workload {} deployed on node {}",
                                  nodeId, report.getWorkloadId(), workload.getNodeId());
                         ret = Future.succeededFuture();
-                    } else if (workload.getStatus().isComplete() && report.getStatus().isOpen()) {
-                        destroyLeftover(nodeId, report.getWorkloadId());
-                        ret = Future.succeededFuture();
                     } else if (StatusConditions.has(workload.getState().getConditions(), StatusConditionType.NODE_UNREACHABLE)) {
-                        // The condition was set from the node's silence, so the report that ends the
-                        // silence is applied whatever it says and whether or not the status moved: the
-                        // node is the authority on its run
-                        log.info("Workload {} status {} -> {} per report from node {}, reachable again",
-                                 report.getWorkloadId(), workload.getStatus(), report.getStatus(), nodeId);
+                        log.info("Workload {} reported {} by node {}, reachable again", report.getWorkloadId(), report.getStatus(), nodeId);
                         ret = workloadRepository.clearCondition(workload.getId(), StatusConditionType.NODE_UNREACHABLE, "node " + nodeId)
                                              .compose(cleared -> applyReport(nodeId, workload, report));
-                    } else if (workload.getStatus() == report.getStatus()) {
-                        // Same state; still adopt an exit code the record lacks — stopWorkload
-                        // records STOPPED before the node's exit-code-bearing report arrives
-                        if (report.getExitCode() != null && workload.getExitCode() == null) {
-                            ret = workloadRepository.updateRunSync(workload.getId(), workload.getStatus(), report.getExitCode(), "node " + nodeId)
-                                                 .mapEmpty();
-                        } else {
-                            ret = Future.succeededFuture();
-                        }
-                    } else if (!report.getStatus().isAfter(workload.getStatus())) {
-                        // A run only moves forward, so a report of an earlier state is a snapshot the
-                        // node took before the record's last transition, whichever clock stamped it
-                        ret = Future.succeededFuture();
                     } else {
-                        log.info("Workload {} status {} -> {} per report from node {}",
-                                 report.getWorkloadId(), workload.getStatus(), report.getStatus(), nodeId);
                         ret = applyReport(nodeId, workload, report);
                     }
-
                     return ret;
                 });
     }
 
-    // A VM still up after its run was recorded ended is one a lost node came back with, and its replacement
-    // may be running on another node. The node reports it with every heartbeat until it is gone, so a
-    // destroy that fails is asked for again
-    private void destroyLeftover(String nodeId, String workloadId) {
-        log.warn("Destroying workload {}: node {} still runs it, and its run has ended", workloadId, nodeId);
-        vmManagerProxy.destroyWorkload(nodeId, workloadId)
-                      .onFailure(error -> log.warn("Workload {} left on node {} could not be destroyed", workloadId, nodeId, error));
-    }
-
-    // Records the report's status and exit code, and returns the run's room when the report is what
-    // ended it: a run the platform had recorded ended keeps its outcome, and its room stays returned
+    // Records the report, which the repository declines when the record is past it, and returns the
+    // workload's room when the report is what ended it
     private Future<Void> applyReport(String nodeId, Workload workload, WorkloadStatusReport report) {
+        WorkloadRun run = new WorkloadRun(report.getStatus(), report.getExitCode(), report.getFailure(), report.getProcess(),
+                                          report.getRestartCount(),
+                                          report.getRestartAt() == null ? null : new Date(report.getRestartAt()));
         Future<Void> ret;
         if (report.getStatus().isComplete()) {
-            ret = workloadRepository.endRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
+            ret = workloadRepository.endRunSync(workload.getId(), run, "node " + nodeId)
                                  .compose(ended -> ended
                                          ? vmNodeRepository.releaseSync(nodeId, workload).onSuccess(v -> placementAlertRecorder.roomChanged(nodeId))
                                          : Future.succeededFuture());
         } else {
-            ret = workloadRepository.updateRunSync(workload.getId(), report.getStatus(), report.getExitCode(), "node " + nodeId)
+            ret = workloadRepository.updateRunSync(workload.getId(), run, "node " + nodeId)
+                                 .onSuccess(applied -> {
+                                     if (applied && report.getStatus() != workload.getStatus()) {
+                                         log.info("Workload {} status {} -> {} (run {}) per report from node {}", workload.getId(),
+                                                  workload.getStatus(), report.getStatus(), report.getRestartCount(), nodeId);
+                                     }
+                                 })
                                  .mapEmpty();
         }
         return ret;
@@ -337,10 +331,10 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                         // silence left open: the finalizer records its open runs FAILED
                         ret = vmNodeRepository.requestDeletion(nodeId, "deregisterNode");
                     } else {
-                        ret = workloadRepository.countRunningForNode(nodeId)
+                        ret = workloadRepository.countOpenForNode(nodeId)
                                 .compose(count -> count > 0
                                         ? Future.failedFuture(new IllegalStateException("Cannot deregister node with running workloads. "
-                                                + "Stop or destroy the workloads running on node " + nodeId + " first."))
+                                                + "Stop the workloads running on node " + nodeId + " first."))
                                         : vmNodeRepository.requestDeletion(nodeId, "deregisterNode"));
                     }
                     return ret;
@@ -491,9 +485,9 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
     }
 
     /**
-     * Records every run still open on the node FAILED, which routes each to the deployment it belongs to,
-     * and asks for every project on the node to be deployed again, which gives it another node. Each project
-     * is asked for once, so the call may be repeated.
+     * Records every workload still open on the node FAILED, which routes each to the deployment it belongs
+     * to, and asks for every project on the node to be deployed again, which gives it another node. Each
+     * project is asked for once, so the call may be repeated.
      *
      * @param nodeId the node, already marked lost or its removal asked for, so a deployment that starts now leaves it
      * @param since  when it was
@@ -511,17 +505,19 @@ public class DefaultVmNodeOrchestrationService implements VmNodeOrchestrationSer
                                                                project -> projectDeploymentRepository.renewDesired(project.getId(), project.getOrganizationId(), source))));
     }
 
+    // A node that comes back finds the workload no longer assigned to it, and stops the VM it still runs
     private Future<Void> endRun(String nodeId, Workload workload, String source) {
         log.warn("Recording workload {} FAILED after the {}: it was {}", workload.getId(), source, workload.getStatus());
+        WorkloadFailure lost = new WorkloadFailure(WorkloadFailureType.NODE_LOST, "ended by the " + source);
         // a run marked unreachable is left alone by the deployment it belongs to, and this one has ended
         return workloadRepository.clearCondition(workload.getId(), StatusConditionType.NODE_UNREACHABLE, source)
-                                 .compose(v -> workloadRepository.endRunSync(workload.getId(), WorkloadStatus.FAILED, null, source))
+                                 .compose(v -> workloadRepository.endRunSync(workload.getId(), WorkloadRun.failed(WorkloadStatus.FAILED, lost), source))
                                  .compose(ended -> ended ? vmNodeRepository.releaseSync(nodeId, workload) : Future.succeededFuture());
     }
 
-    // Applies the change to every open run on the node, one at a time
+    // Applies the change to every open workload on the node, one at a time
     private Future<Void> forEachOpenRun(String nodeId, Function<Workload, Future<Void>> change) {
-        return workloadRepository.findRunningForNode(nodeId, Pageable.create(0, WORKLOAD_PAGE_SIZE, null))
-                .compose(page -> FutureUtil.forEachSequentially(page.getContent(), change));
+        return workloadRepository.findOpenForNode(nodeId)
+                .compose(open -> FutureUtil.forEachSequentially(open, change));
     }
 }

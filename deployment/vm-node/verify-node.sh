@@ -44,6 +44,10 @@ grep -q "$DOCKER_DATA" /etc/fstab \
 DRIVER="$(docker info -f '{{.Driver}}' 2>/dev/null)"
 check "$DRIVER" "overlay2" "storage driver" ""
 
+# --- workload secrets ----------------------------------------------------------------------
+check "$(swapon --noheadings --show 2>/dev/null | wc -l)" "0" "swap devices" "secrets in memory stay off the disk"
+check "$(findmnt -n -o FSTYPE --target /run 2>/dev/null)" "tmpfs" "/run filesystem" "where the vm-manager keeps them"
+
 # --- network policy plumbing ---------------------------------------------------------------
 check "$(sysctl -n net.bridge.bridge-nf-call-iptables 2>/dev/null)" "1" "bridge netfilter" "iptables sees bridged traffic"
 ICC="$(docker network inspect bridge -f '{{index .Options "com.docker.network.bridge.enable_icc"}}' 2>/dev/null)"

@@ -59,6 +59,7 @@ assuming them, and why the vm-manager re-checks them on every heartbeat.
 | `kinotic-node-firewall.service` | Guests can read Azure IMDS, its signed attested document, and the WireServer goal state |
 | `dnsmasq` on the bridge address, `/etc/dnsmasq.d/kinotic-node.conf` | A hostname in an allowlist cannot be enforced, and the vm-manager refuses any workload naming one |
 | `live-restore` | A dockerd restart kills every workload on the node |
+| No swap, with no swap entry in `fstab` | The secrets the vm-manager keeps in memory under `/run/kinotic/workload-secrets` can be written to the node's disk |
 
 ### The firewall floor
 

@@ -17,7 +17,10 @@ public enum StatusConditionType {
     /**
      * The node has been unreachable for so long that the system stopped waiting for it: the runs left
      * open on it are recorded failed and its projects are deployed on other nodes. Set on a node, beside
-     * NODE_UNREACHABLE, by its worker; cleared when the node is heard again.
+     * NODE_UNREACHABLE, by its worker; cleared when the node is heard again. On a project's deployment, it
+     * says that a workload of the last deployment run was cut off by its node, which restarted or stopped
+     * answering: set by that run, and cleared by the deployment's worker when it starts the next one,
+     * which it does once a node takes the project's workloads.
      */
     NODE_LOST,
 

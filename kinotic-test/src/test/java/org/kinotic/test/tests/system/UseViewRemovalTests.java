@@ -98,7 +98,7 @@ public class UseViewRemovalTests extends KinoticTestBase {
                                                       .setUpdated(new Date()),
                                     "test"));
         }
-        vmManager = new StubVmManager();
+        vmManager = new StubVmManager(NODE_ID, nodeOrchestration, vertx, securityContext);
         await(runAsNode(NODE_ID, () -> nodeOrchestration.registerNode(NodeFixtures.registration(NODE_ID, 4, 4096, 10240))));
         await(serviceRegistry.register(NodeFixtures.vmManagerAddress(NODE_ID), VmManager.class, vmManager));
     }
@@ -176,12 +176,16 @@ public class UseViewRemovalTests extends KinoticTestBase {
 
     private void endRemovalsWith(int exitCode) {
         vmManager.onStart = workload -> {
-            String removalUrl = workload.getSecrets().get("KINOTIC_UI_REMOVAL_URL");
+            // the record the node reads names the secret; its value is what the node was handed for the start
+            String removalUrl = vmManager.startedWith.get(workload.getId()).get("KINOTIC_UI_REMOVAL_URL");
+            Future<Void> ret;
             if (removalUrl != null) {
                 removalUrls.add(removalUrl);
-                vmManager.completeRun(exitCode == 0 ? WorkloadStatus.STOPPED : WorkloadStatus.FAILED, exitCode);
+                ret = vmManager.completeRun(exitCode == 0 ? WorkloadStatus.STOPPED : WorkloadStatus.FAILED, exitCode);
+            } else {
+                ret = Future.succeededFuture();
             }
-            return Future.succeededFuture();
+            return ret;
         };
     }
 

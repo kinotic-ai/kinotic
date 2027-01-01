@@ -35,12 +35,13 @@ public class DefaultDeploymentOperationsService implements DeploymentOperationsS
                     } else if (deployment.getWorkloadId() == null) {
                         ret = microserviceDeploymentRepository.renewDesired(deployment.getId(), "restartMicroservice");
                     } else {
-                        // a VM still running is stopped, and the run's end brings its worker back to replace it; one
-                        // that is not asks the worker to answer the intent again
+                        // the intent is renewed even when a VM is stopped for it, since one its worker gave up on is
+                        // replaced only for a new intent; the stop comes first, so the worker never answers from that VM
                         ret = workloadRepository.findById(deployment.getWorkloadId())
                                 .compose(workload -> workload != null && workload.getStatus().isOpen()
                                         ? workloadOrchestrationService.stopWorkload(workload.getId())
-                                        : microserviceDeploymentRepository.renewDesired(deployment.getId(), "restartMicroservice"));
+                                        : Future.succeededFuture())
+                                .compose(v -> microserviceDeploymentRepository.renewDesired(deployment.getId(), "restartMicroservice"));
                     }
                     return ret;
                 });

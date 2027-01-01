@@ -1,8 +1,9 @@
 import Docker from 'dockerode'
 import type { ContainerCreateOptions, ContainerInspectInfo, NetworkInspectInfo } from 'dockerode'
-import { mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { IVmProvider } from '@/internal/api/providers/IVmProvider'
+import { ProcessReportWatcher } from '@/internal/api/ProcessReportWatcher'
 import { Util } from '@/internal/api/Util'
 import { MountQuotaManager } from '@/internal/api/storage/MountQuotaManager'
 import { VolumeMountManager } from '@/internal/api/storage/VolumeMountManager'
@@ -12,7 +13,8 @@ import type { OtlpEndpoint } from '@/internal/api/model/OtlpEndpoint'
 import { AlloyManager } from '@/internal/api/telemetry/AlloyManager'
 import { LogFormat } from '@/internal/api/model/LogFormat'
 import { VmProviderType } from '@kinotic-ai/system-api'
-import { Workload, WorkloadStatus, NetworkMode, PortProtocol } from '@kinotic-ai/management-api'
+import { Workload, WorkloadFailureType, WorkloadStatus, NetworkMode, PortProtocol } from '@kinotic-ai/management-api'
+import { ImagePullError } from '@/internal/api/ImagePullError'
 
 /**
  * The Docker runtime that boots each container as a Cloud Hypervisor micro VM. Registered in
@@ -27,6 +29,17 @@ const WORKLOAD_LABEL = 'ai.kinotic.workload'
 /** Distinguishes this node's workload containers from anything else running on the daemon. */
 const MANAGED_BY_LABEL = 'ai.kinotic.managed-by'
 const MANAGED_BY = 'kinotic-vm-manager'
+
+/** Where a detached workload's guest reports what its process is doing, on a mount of its own. */
+const GUEST_REPORT_DIR = '/run/kinotic'
+const REPORT_FILE = 'process.json'
+
+/** Where a workload's guest finds its secrets, on a mount of its own that lives in the node's memory. */
+const GUEST_SECRETS_DIR = '/run/kinotic-secrets'
+const SECRETS_FILE = 'secrets.json'
+
+// The smallest cap a mount can carry; a report is a few hundred bytes
+const REPORT_DIR_LIMIT_MB = 1
 
 // Grace period before the guest is killed, matching the boxlite provider's stop behaviour
 const STOP_TIMEOUT_SECONDS = 10
@@ -65,8 +78,11 @@ export class CloudHypervisorProvider implements IVmProvider {
     private readonly stateDir: string
     private readonly docker: Docker
     private readonly workloadDataDir: string
+    // Base of the directories, one per workload, that hold the copy of its secrets a guest is given
+    private readonly guestSecretsDir: string
     private readonly quotas = new MountQuotaManager()
     private readonly mounts: VolumeMountManager
+    private readonly processReports = new ProcessReportWatcher(workload => this.persist(workload))
     private readonly egress: EgressPolicyManager
     private readonly resolver: string | null
     private readonly onStatusChanged: ((workload: Workload) => void) | null
@@ -78,6 +94,7 @@ export class CloudHypervisorProvider implements IVmProvider {
     constructor(stateDir: string,
                 docker: Docker,
                 workloadDataDir: string,
+                guestSecretsDir: string,
                 egress: EgressPolicyManager = new EgressPolicyManager(),
                 resolver: string | null = null,
                 onStatusChanged: ((workload: Workload) => void) | null = null,
@@ -85,6 +102,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         this.stateDir = stateDir
         this.docker = docker
         this.workloadDataDir = resolve(workloadDataDir)
+        this.guestSecretsDir = guestSecretsDir
         this.egress = egress
         this.resolver = resolver
         this.onStatusChanged = onStatusChanged
@@ -97,9 +115,14 @@ export class CloudHypervisorProvider implements IVmProvider {
     /**
      * Builds the Docker create options for a workload. Entrypoint and cmd follow Kubernetes
      * semantics: a declared entrypoint runs exactly as given, suppressing the image CMD unless
-     * the workload declares its own. The environment is the guest's finished one.
+     * the workload declares its own. The environment is the guest's finished one, but for where a
+     * detached workload reports what its process is doing and where the guest finds its secrets.
+     *
+     * @param secretsDir the host directory holding the guest's copy of its secrets, or null for a
+     *        workload that has none
      */
-    private buildCreateOptions(workload: Workload, networkMode: NetworkMode, environment: Record<string, string>): ContainerCreateOptions {
+    private buildCreateOptions(workload: Workload, networkMode: NetworkMode, environment: Record<string, string>,
+                               secretsDir: string | null): ContainerCreateOptions {
         const logPolicy = workload.logPolicy ?? { maxSizeMb: 10, maxFiles: 3 }
 
         const exposedPorts: Record<string, Record<string, never>> = {}
@@ -117,7 +140,11 @@ export class CloudHypervisorProvider implements IVmProvider {
             name: workload.id!,
             Image: workload.image,
             Labels: { [WORKLOAD_LABEL]: workload.id!, [MANAGED_BY_LABEL]: MANAGED_BY },
-            Env: Object.entries(environment).map(([key, value]) => `${key}=${value}`),
+            Env: Object.entries({
+                ...environment,
+                ...(this.reports(workload) ? { KINOTIC_STATUS_FILE: `${GUEST_REPORT_DIR}/${REPORT_FILE}` } : {}),
+                ...(secretsDir !== null ? { KINOTIC_SECRETS_FILE: `${GUEST_SECRETS_DIR}/${SECRETS_FILE}` } : {}),
+            }).map(([key, value]) => `${key}=${value}`),
             ...(workload.entrypoint.length > 0
                 ? { Entrypoint: workload.entrypoint, Cmd: workload.cmd }
                 : workload.cmd.length > 0 ? { Cmd: workload.cmd } : {}),
@@ -131,8 +158,12 @@ export class CloudHypervisorProvider implements IVmProvider {
                 // Needs overlay2 on an XFS filesystem mounted with pquota, which the node's
                 // provisioning supplies; without it the daemon refuses the container outright
                 ...(workload.diskSizeMb > 0 ? { StorageOpt: { size: `${workload.diskSizeMb}m` } } : {}),
-                Binds: workload.volumeMounts.map(({ hostPath, guestPath, readOnly }) =>
-                    `${hostPath}:${guestPath}:${readOnly ? 'ro' : 'rw'}`),
+                Binds: [
+                    ...this.withReportMount(workload).volumeMounts.map(({ hostPath, guestPath, readOnly }) =>
+                        `${hostPath}:${guestPath}:${readOnly ? 'ro' : 'rw'}`),
+                    // writable, so the guest can delete the copy once it has read it
+                    ...(secretsDir !== null ? [`${secretsDir}:${GUEST_SECRETS_DIR}:rw`] : []),
+                ],
                 LogConfig: {
                     Type: 'json-file',
                     Config: {
@@ -191,6 +222,7 @@ export class CloudHypervisorProvider implements IVmProvider {
     }
 
     async recover(): Promise<void> {
+        const hostRebooted = Util.hostRebootedSince(this.stateDir)
         for (const file of readdirSync(this.stateDir)) {
             if (!file.endsWith('.json')) {
                 continue
@@ -203,19 +235,24 @@ export class CloudHypervisorProvider implements IVmProvider {
                 continue
             }
             this.workloads.set(workload.id!, workload)
-            await this.recoverContainer(workload)
+            await this.recoverContainer(workload, hostRebooted)
         }
+        // recorded only once every workload was recovered, so a recovery cut short is done again
+        // as after a reboot
+        Util.recordHostBoot(this.stateDir)
         this.egress.reconcile(new Set(this.containers.keys()))
         this.alloyManager?.reconcileEndpoints(new Set(this.workloads.keys()))
     }
 
-    async start(workload: Workload): Promise<Workload> {
+    async start(workload: Workload, secrets: Record<string, string>): Promise<Workload> {
         const id = workload.id ?? crypto.randomUUID()
         workload.id = id
         workload.status = WorkloadStatus.STARTING
         workload.created = new Date().toISOString()
         workload.updated = new Date().toISOString()
         workload.exitCode = null
+        workload.failure = null
+        workload.process = null
 
         this.workloads.set(id, workload)
         // STARTING is persisted first so a crash mid-boot is visible to recover()
@@ -223,12 +260,18 @@ export class CloudHypervisorProvider implements IVmProvider {
 
         this.starting.add(id)
         try {
-            this.mounts.prepare(workload)
+            // A report left by a previous run of this workload is not this run's
+            rmSync(this.reportDir(id), { recursive: true, force: true })
+            this.mounts.prepare(this.withReportMount(workload))
             // A node provisioned for this provider carries project quotas, so a cap it cannot
             // enforce is a node fault rather than a limit of what it can do
             this.mounts.requireEnforceableQuotas(workload)
-            this.mounts.applyQuotas(workload)
-            await this.ensureImage(workload.image)
+            this.mounts.applyQuotas(this.withReportMount(workload))
+            try {
+                await this.ensureImage(workload.image)
+            } catch (error) {
+                throw new ImagePullError(error)
+            }
             // A container left by a previous run of this workload would collide on the name
             await this.removeContainer(id)
 
@@ -239,7 +282,8 @@ export class CloudHypervisorProvider implements IVmProvider {
             const container = await this.docker.createContainer(
                 this.buildCreateOptions(workload,
                                         this.networkModeOf(workload, otlp !== null),
-                                        AlloyManager.guestEnvironment(workload, otlp?.listenAddress ?? '', otlp)))
+                                        AlloyManager.guestEnvironment(workload, {}, otlp?.listenAddress ?? '', otlp),
+                                        this.writeGuestSecrets(id, secrets)))
             await container.start()
 
             const info = await container.inspect()
@@ -248,9 +292,16 @@ export class CloudHypervisorProvider implements IVmProvider {
 
             workload.status = WorkloadStatus.RUNNING
             this.exitWatches.set(id, this.watchExit(workload))
+            this.watchReport(workload)
         } catch (error) {
             workload.status = WorkloadStatus.FAILED
+            workload.failure = Util.startFailure(error)
             this.containers.delete(id)
+            rmSync(this.guestSecretsDirOf(id), { recursive: true, force: true })
+            // a step after container.start() can fail with the guest already up; when this removal
+            // fails too, stop() stops the guest that is left
+            await this.removeContainer(id).catch(removeError =>
+                console.error(`Failed to remove the container of workload ${id} after its start failed:`, removeError))
             throw error
         } finally {
             this.starting.delete(id)
@@ -269,13 +320,28 @@ export class CloudHypervisorProvider implements IVmProvider {
 
     async stop(workloadId: string): Promise<void> {
         const workload = this.requireWorkload(workloadId)
+        // a run that has ended keeps its outcome, so stopping it again succeeds and changes nothing
+        if (workload.status === WorkloadStatus.STOPPED) {
+            return
+        }
+        if (workload.status === WorkloadStatus.FAILED) {
+            await this.stopLeftoverGuest(workloadId)
+            return
+        }
 
         workload.status = WorkloadStatus.STOPPING
         workload.updated = new Date().toISOString()
         this.persist(workload)
 
         const container = this.docker.getContainer(workloadId)
-        await container.stop({ t: STOP_TIMEOUT_SECONDS })
+        try {
+            await container.stop({ t: STOP_TIMEOUT_SECONDS })
+        } catch (error) {
+            // docker answers 304 for a container whose guest exited before the stop reached it
+            if ((error as { statusCode?: number }).statusCode !== 304) {
+                throw error
+            }
+        }
         workload.exitCode = (await container.inspect()).State.ExitCode
         this.egress.release(workloadId)
 
@@ -291,7 +357,10 @@ export class CloudHypervisorProvider implements IVmProvider {
         }
 
         await this.removeContainer(workloadId)
-        this.mounts.releaseQuotas(workload)
+        this.processReports.unwatch(workloadId)
+        this.mounts.releaseQuotas(this.withReportMount(workload))
+        rmSync(this.reportDir(workloadId), { recursive: true, force: true })
+        rmSync(this.guestSecretsDirOf(workloadId), { recursive: true, force: true })
         this.egress.release(workloadId)
         this.alloyManager?.releaseEndpoint(workloadId)
 
@@ -332,7 +401,7 @@ export class CloudHypervisorProvider implements IVmProvider {
 
     // Reconciles a persisted workload with the actual container state, reattaching when it is
     // still running
-    private async recoverContainer(workload: Workload): Promise<void> {
+    private async recoverContainer(workload: Workload, hostRebooted: boolean): Promise<void> {
         const id = workload.id!
         let info: Docker.ContainerInspectInfo | null = null
         try {
@@ -353,14 +422,22 @@ export class CloudHypervisorProvider implements IVmProvider {
             if (info.State.Running) {
                 workload.status = WorkloadStatus.RUNNING
                 this.exitWatches.set(id, this.watchExit(workload))
+                this.watchReport(workload)
                 console.log(`Reattached to running workload ${id} (container ${info.Id.slice(0, 12)})`)
+            } else if (hostRebooted && workload.status !== WorkloadStatus.STOPPING) {
+                // the guest ended with the host, not on its own, so the code docker gives it is not the guest's
+                workload.status = WorkloadStatus.FAILED
+                workload.exitCode = null
+                workload.failure = { type: WorkloadFailureType.NODE_LOST, message: 'The host restarted' }
             } else {
                 workload.status = this.exitedStatus(workload, info)
                 workload.exitCode = info.State.ExitCode
+                workload.failure = Util.exitFailure(workload.status)
             }
         } catch (error) {
             console.error(`Failed to reattach workload ${id}:`, error)
             workload.status = WorkloadStatus.FAILED
+            workload.failure = { type: WorkloadFailureType.NODE_LOST, message: `The VM could not be reattached: ${(error as Error).message}` }
         }
         workload.updated = new Date().toISOString()
         this.persist(workload)
@@ -377,6 +454,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         }
         let status: WorkloadStatus
         let exitCode: number | null = workload.exitCode
+        let gone = false
         try {
             const info = await this.docker.getContainer(workload.id!).inspect()
             if (info.State.Running) {
@@ -388,6 +466,7 @@ export class CloudHypervisorProvider implements IVmProvider {
         } catch {
             // The container is gone while the workload record says it should be live
             status = WorkloadStatus.FAILED
+            gone = true
         }
         // destroy() can tear the workload down while inspect is in flight; persisting here
         // would resurrect the state file it removed
@@ -397,6 +476,9 @@ export class CloudHypervisorProvider implements IVmProvider {
         if (status !== workload.status || exitCode !== workload.exitCode) {
             workload.status = status
             workload.exitCode = exitCode
+            workload.failure = gone
+                    ? { type: WorkloadFailureType.NODE_LOST, message: 'The container is gone' }
+                    : Util.exitFailure(status)
             workload.updated = new Date().toISOString()
             this.egress.release(workload.id!)
             this.persist(workload)
@@ -547,6 +629,73 @@ export class CloudHypervisorProvider implements IVmProvider {
             if ((error as { statusCode?: number }).statusCode !== 404) {
                 throw error
             }
+        }
+    }
+
+    // A failed run keeps its outcome; only a guest its start could not remove is still up
+    private async stopLeftoverGuest(workloadId: string): Promise<void> {
+        try {
+            await this.docker.getContainer(workloadId).stop({ t: STOP_TIMEOUT_SECONDS })
+        } catch (error) {
+            // 404: the run left no container; 304: its guest is not running
+            const statusCode = (error as { statusCode?: number }).statusCode
+            if (statusCode !== 404 && statusCode !== 304) {
+                throw error
+            }
+        }
+    }
+
+    // A foreground run's outcome is its exit, so only a detached workload has more to report
+    private reports(workload: Workload): boolean {
+        return workload.detached ?? true
+    }
+
+    private reportDir(workloadId: string): string {
+        return join(this.workloadDataDir, 'process-reports', workloadId)
+    }
+
+    // The workload with the mount its guest reports through, beside the ones it declares
+    private withReportMount(workload: Workload): Workload {
+        return this.reports(workload)
+            ? {
+                ...workload,
+                volumeMounts: [...workload.volumeMounts,
+                               { hostPath: this.reportDir(workload.id!), guestPath: GUEST_REPORT_DIR, readOnly: false, sizeLimitMb: REPORT_DIR_LIMIT_MB }],
+            }
+            : workload
+    }
+
+    private guestSecretsDirOf(workloadId: string): string {
+        return join(this.guestSecretsDir, workloadId)
+    }
+
+    /**
+     * Writes the copy of the secrets that this start's guest is given, replacing the one an earlier
+     * start left, in a directory of its own in the node's memory.
+     *
+     * @return the directory to mount into the guest, or null when there are no secrets
+     */
+    private writeGuestSecrets(workloadId: string, secrets: Record<string, string>): string | null {
+        const dir = this.guestSecretsDirOf(workloadId)
+        rmSync(dir, { recursive: true, force: true })
+        let ret: string | null = null
+        if (Object.keys(secrets).length > 0) {
+            mkdirSync(this.guestSecretsDir, { recursive: true, mode: 0o700 })
+            // mkdir leaves the mode of a directory that already existed as it was
+            chmodSync(this.guestSecretsDir, 0o700)
+            Util.requireMemoryBacked(this.guestSecretsDir)
+            // Readable by any user, so a guest that does not run as root can read its secrets; on the
+            // host the directory above, which only root can enter, is what keeps them from everyone else
+            mkdirSync(dir, { mode: 0o755 })
+            writeFileSync(join(dir, SECRETS_FILE), JSON.stringify(secrets), { mode: 0o644 })
+            ret = dir
+        }
+        return ret
+    }
+
+    private watchReport(workload: Workload): void {
+        if (this.reports(workload)) {
+            this.processReports.watch(workload, join(this.reportDir(workload.id!), REPORT_FILE))
         }
     }
 

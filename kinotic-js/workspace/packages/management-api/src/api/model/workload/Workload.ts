@@ -1,6 +1,8 @@
 import type { Watched } from '@/api/model/reconcile/Watched'
 import { WatchedState } from '@/api/model/reconcile/WatchedState'
 import { WorkloadStatus } from '@/api/model/workload/WorkloadStatus'
+import type { WorkloadFailure } from '@/api/model/workload/WorkloadFailure'
+import type { WorkloadProcess } from '@/api/model/workload/WorkloadProcess'
 import type { VolumeMount } from '@/api/model/workload/VolumeMount'
 import type { PortMapping } from '@/api/model/workload/PortMapping'
 import { NetworkPolicy } from '@/api/model/workload/NetworkPolicy'
@@ -87,11 +89,11 @@ export class Workload implements Watched {
     public telemetry: boolean = false
 
     /**
-     * When true the VM runs detached from the vm-manager process and survives its restarts,
-     * and the call that starts its run completes as soon as it is running.
-     * When false the workload runs in the foreground: it ends when the vm-manager exits,
-     * and calls that start its run complete only once the run has ended — STOPPED or
-     * FAILED, with the exit code set.
+     * When true the workload runs until it is stopped: its VM survives restarts of the vm-manager
+     * process, and whenever the VM ends its node starts it again, after a wait that grows with each
+     * failure in a row, and the workload ends only when it is stopped, its node is lost, or its node no
+     * longer holds its secrets. When false the workload runs once in the foreground: it ends with its
+     * VM, STOPPED or FAILED with the exit code set, and a deploy of it completes only then.
      */
     public detached: boolean = true
 
@@ -101,16 +103,41 @@ export class Workload implements Watched {
     public status: WorkloadStatus = WorkloadStatus.PENDING
 
     /**
-     * The exit status of the workload's process once it has stopped, null while it has not.
-     * A workload killed by a signal reports 128 plus the signal number, so 137 is a SIGKILL —
-     * which is what a workload that exceeded its memory limit receives, with no chance to
-     * shut down first. FAILED alone does not distinguish that from code that threw.
+     * The exit status of the workload's process once it has exited, null while it runs and for a
+     * run that ended without its process exiting. A workload killed by a signal reports 128 plus
+     * the signal number, so 137 is a SIGKILL — which is what a workload that exceeded its memory
+     * limit receives, with no chance to shut down first.
      */
     public exitCode: number | null = null
 
     /**
-     * Why the workload's run failed: what the workload reported before it exited, or why its node
-     * could not start it. Null when neither is known.
+     * How the run failed, as its node or the server recorded it, or null for a run that has not failed.
+     */
+    public failure: WorkloadFailure | null = null
+
+    /**
+     * What the process in the VM is doing, or null for a run whose guest has reported nothing of it.
+     */
+    public process: WorkloadProcess | null = null
+
+    /**
+     * When {@link process} last changed, or null while there is none.
+     */
+    public processUpdated: string | null = null
+
+    /**
+     * How many times the node has started the VM again after it ended; zero for the first run.
+     */
+    public restartCount: number = 0
+
+    /**
+     * When the node starts the VM again, while the workload is RESTARTING; null otherwise.
+     */
+    public restartAt: string | null = null
+
+    /**
+     * Why the workload's run failed, as the workload reported it before it exited, or null when
+     * it reported none.
      */
     public failureReason: string | null = null
 
@@ -127,10 +154,14 @@ export class Workload implements Watched {
     public environment: Record<string, string> = {}
 
     /**
-     * Optional secret environment variables to pass to the VM, delivered to the guest
-     * exactly like environment and overriding it on a duplicate key. The persisted workload
-     * record holds a masked value for every entry — reading a workload back returns the keys
-     * but never the values, which only the node receives.
+     * Optional secret values the guest is given, by name, at every start of its VM. A deploy hands
+     * the values to the workload's node, which keeps them in memory for as long as the workload is
+     * assigned to it; the persisted workload record holds a masked value for every entry, so reading
+     * a workload back returns the names and never the values.
+     *
+     * The guest of a Cloud Hypervisor node reads them from the file its KINOTIC_SECRETS_FILE variable
+     * names, a JSON object of name to value held in memory; the guest of a Boxlite node is passed
+     * them as environment variables, which override environment on a duplicate name.
      */
     public secrets: Record<string, string> = {}
 
@@ -162,7 +193,7 @@ export class Workload implements Watched {
     public created: string | null = null
 
     /**
-     * The date and time the workload was last updated.
+     * The date and time the workload's run reached its current status.
      */
     public updated: string | null = null
 
