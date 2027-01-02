@@ -126,17 +126,15 @@ const cardTint = computed(() => props.tint ?? TINTS.green)
 const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, loading: subjectsLoading.value, search: searchMembers }))
 
 // the application's default group as the latest load read it, null while that is not known
-const defaultGroup = ref<{ name: string, holdsRoles: boolean, givesAccess: boolean } | null>(null)
+const defaultGroup = ref<{ name: string, holdsRoles: boolean } | null>(null)
 // what a new user of the application starts with, which the default group's roles decide
 const defaultGroupNote = computed(() => {
   const group = defaultGroup.value
   let ret: { severity: 'info' | 'warn', text: string } | null = null
-  if (group?.givesAccess) {
-    ret = { severity: 'info', text: `Every new user joins the ${group.name} group and starts with its roles. It can't be deleted.` }
-  } else if (group?.holdsRoles) {
-    ret = { severity: 'warn', text: `Every new user joins the ${group.name} group. Its roles don't let every new user use the application's entities or services.` }
-  } else if (group) {
-    ret = { severity: 'warn', text: `Every new user joins the ${group.name} group. It has no roles yet, so new users can't see or change any data until you give this group, or the user, a role.` }
+  if (group) {
+    ret = group.holdsRoles
+        ? { severity: 'info', text: `Every new user joins the ${group.name} group and starts with its roles alone, so check that they cover the data and services a new user needs. The group can't be deleted.` }
+        : { severity: 'warn', text: `Every new user joins the ${group.name} group. It has no roles yet, so new users can't see or change any data until you give this group, or the user, a role.` }
   }
   return ret
 })
@@ -170,18 +168,16 @@ async function loadPage(pageable: Pageable, searchText: string | null): Promise<
   const page = await listPageLoader(async () => groups, row => [row.name, row.description, ...row.roles.map(roleLabel)])(pageable, searchText)
   const shown = (page.content ?? []) as GroupRow[]
   const joined = groups.find(row => row.defaultGroup)
-  let defaultGrants: Grant[] | null = null
+  let defaultGroupRead = false
   const reads = await Promise.allSettled([...new Set(joined ? [joined, ...shown] : shown)].map(async row => {
     const grants = await roleSource.findGrantsOf({ type: SubjectType.GROUP, id: row.id })
     row.roles = heldRoles(grants, roles, roleSource.home)
     if (row === joined) {
-      defaultGrants = grants
+      defaultGroupRead = true
     }
   }))
   if (isLatest()) {
-    defaultGroup.value = joined && defaultGrants
-        ? { name: joined.name, holdsRoles: joined.roles.length > 0, givesAccess: givesEveryUserAccess(defaultGrants, roles) }
-        : null
+    defaultGroup.value = joined && defaultGroupRead ? { name: joined.name, holdsRoles: joined.roles.length > 0 } : null
     const failed = reads.find(read => read.status === 'rejected')
     if (failed) {
       showErrorToast(toast, 'Some groups are shown without all of their roles', failed.reason, { life: 8000 })
@@ -214,16 +210,6 @@ function heldRoles(grants: Grant[], roles: RoleDefinition[], home: Resource): He
     name: roles.find(role => role.id === grant.roleId)?.name ?? grant.roleId,
     part: sameResource(grant.resource, home) ? null : grant.resource
   })).sort((a, b) => Number(a.part !== null) - Number(b.part !== null))
-}
-
-// Whether the grants let every user of the application use an entity or a service of it: one made on the whole
-// application or on one entity, rather than on one tenant, of a role that does more than administer a tenant
-function givesEveryUserAccess(grants: Grant[], roles: RoleDefinition[]): boolean {
-  return grants.some(grant => {
-    const role = roles.find(defined => defined.id === grant.roleId)
-    return ['application', 'entity_definition'].includes(grant.resource.type) && role !== undefined
-        && (role.permissions.some(permission => !permission.startsWith('tenant_can_')) || Object.keys(role.definitionPermissions ?? {}).length > 0)
-  })
 }
 
 function roleLabel(role: HeldRole): string {
