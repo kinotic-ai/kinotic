@@ -1,4 +1,6 @@
 <template>
+  <Message v-if="defaultGroupNote" :severity="defaultGroupNote.severity" :closable="false" class="mb-4">{{ defaultGroupNote.text }}</Message>
+
   <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New group"
              empty-state-text="No groups yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedGroup?.id"
              @update:search="tableSearch = $event" @row-hover="row => hoverGroup(row as GroupRow)"
@@ -15,7 +17,7 @@
     </template>
     <template #item.roles="{ item }">
       <span v-if="item.roles.length > 0" class="flex flex-wrap gap-1">
-        <TableChip v-for="role in item.roles" :key="role">{{ role }}</TableChip>
+        <TableChip v-for="role in item.roles" :key="role.key">{{ roleLabel(role) }}</TableChip>
       </span>
       <span v-else class="font-sans text-muted-color">None</span>
     </template>
@@ -41,6 +43,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { MenuItem } from 'primevue/menuitem'
+import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
@@ -49,20 +52,29 @@ import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, InitialsTile,
          isAuthorizationError, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
 import type { SubjectSource } from '@kinotic-ai/frontend-common/management'
 import { useManagesAccess } from '@/composables/useAccess'
+import { sameResource } from '@/util/access'
 import GroupDetail from './GroupDetail.vue'
 import GroupDrawer from './GroupDrawer.vue'
 import { groupSourceOf } from './groupSource'
 import { roleSourceOf } from './roleSource'
 import { useSubjects } from './useSubjects'
 
-/** A group as the table lists it: the group, and the names of the roles it holds across the application, or on the organization. */
+/** A role a group holds. */
+interface HeldRole {
+  key: string
+  name: string
+  /** The one part the role is held on, or null for the whole application, or the organization. */
+  part: Resource | null
+}
+
+/** A group as the table lists it: the group, and the roles it holds, on the whole application or organization first. */
 interface GroupRow extends DescriptiveIdentifiable {
   id: string
   name: string
   description: string
   defaultGroup: boolean
   created: string | null
-  roles: string[]
+  roles: HeldRole[]
   group: Group
 }
 
@@ -70,7 +82,7 @@ interface GroupRow extends DescriptiveIdentifiable {
  * The groups of the organization, or of one application, each with the roles it holds. A group's row opens the
  * group beside the list, showing its roles and its members, and a member who manages access creates, edits and
  * deletes groups, a group's name, description, roles and members all in its editor. An application's default
- * group is edited but never deleted.
+ * group is edited but never deleted, and a note says what its roles give every new user.
  */
 const props = withDefaults(defineProps<{
   /** The application whose groups these are; left out for the organization's. */
@@ -101,7 +113,7 @@ const { members, loading: subjectsLoading, load: loadSubjects, searchMembers } =
 const manages = useManagesAccess(() => props.applicationId)
 
 const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
-    useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles]))
+    useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles.map(roleLabel)]))
 const shownGroups = computed(() => shownRows.value as GroupRow[])
 const { selected: selectedGroup, visible: drawerVisible, position, open: openGroup, step: stepGroup,
         highlighted: highlightedGroup, hover: hoverGroup } = useSteppingDrawer(shownGroups, group => group.id)
@@ -111,6 +123,18 @@ const shownGroup = computed(() => shownGroups.value.find(row => row.id === selec
 const cardTint = computed(() => props.tint ?? TINTS.green)
 // who a group's editor can add to it
 const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, loading: subjectsLoading.value, search: searchMembers }))
+
+// what a new user of the application starts with, which the default group's roles decide
+const defaultGroupNote = computed(() => {
+  const group = shownGroups.value.find(row => row.defaultGroup)
+  let ret: { severity: 'info' | 'warn', text: string } | null = null
+  if (group) {
+    ret = group.roles.length > 0
+        ? { severity: 'info', text: `Every new user joins the ${group.name} group and starts with its roles. It can't be deleted.` }
+        : { severity: 'warn', text: `Every new user joins the ${group.name} group. It has no roles yet, so new users can't see or change any data until you give this group, or the user, a role.` }
+  }
+  return ret
+})
 
 const editorVisible = ref(false)
 // the group the editor shows, or null for a new one
@@ -132,11 +156,17 @@ watch(() => props.applicationId, async () => {
 async function fetchRows(): Promise<GroupRow[]> {
   const roleSource = roleSourceOf(props.applicationId)
   try {
-    const [found, defined, made] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
+    const [found, defined] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles()])
+    // read by group, since the grants of the whole application leave out the ones made on one part of it
+    const held = new Map(await Promise.all(found.map(async group =>
+        [group.id, await roleSource.findGrantsOf({ type: SubjectType.GROUP, id: group.id! })] as const)))
     // an application's default group first, then the others by name
     return [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
-        .map(group => rowOf(group, made.filter(grant => grant.subject.type === SubjectType.GROUP && grant.subject.id === group.id)
-            .map(grant => defined.find(role => role.id === grant.roleId)?.name ?? grant.roleId)))
+        .map(group => rowOf(group, (held.get(group.id) ?? []).map(grant => ({
+          key: `${grant.id}@${grant.resource.type}:${grant.resource.id}`,
+          name: defined.find(role => role.id === grant.roleId)?.name ?? grant.roleId,
+          part: sameResource(grant.resource, roleSource.home) ? null : grant.resource
+        })).sort((a, b) => Number(a.part !== null) - Number(b.part !== null))))
   } catch (err) {
     // a refusal is shown by the table in place of its rows
     if (!isAuthorizationError(err)) {
@@ -146,7 +176,11 @@ async function fetchRows(): Promise<GroupRow[]> {
   }
 }
 
-function rowOf(group: Group, roles: string[]): GroupRow {
+function roleLabel(role: HeldRole): string {
+  return role.part ? `${role.name} on ${props.resourceLabel(role.part)}` : role.name
+}
+
+function rowOf(group: Group, roles: HeldRole[]): GroupRow {
   return { id: group.id!, name: group.name, description: group.description ?? '', defaultGroup: group.defaultGroup, created: group.created, roles, group }
 }
 

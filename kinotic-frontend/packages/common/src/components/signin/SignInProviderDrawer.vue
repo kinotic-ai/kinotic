@@ -378,7 +378,8 @@ watch(() => props.visible, visible => {
 watch(choice, chosen => {
   if (chosen !== PASSWORD) {
     provider.value = chosen
-  } else if (!freePasswordScopes.value.includes(tenantId.value)) {
+  } else if (isNew.value && !freePasswordScopes.value.includes(tenantId.value)) {
+    // one being edited keeps the scope it has, which is never free
     tenantId.value = freePasswordScopes.value[0] ?? null
   }
 })
