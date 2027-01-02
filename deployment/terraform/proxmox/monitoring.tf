@@ -59,6 +59,18 @@ locals {
       # Loki answers with an error for more than 500 texts, and the alert then fires with no text
       summary = "{{ if $labels.error }}{{ $labels.service_name }} logged this {{ printf \"%.0f\" $values.A.Value }} times in 10 minutes: {{ $labels.error }}{{ else }}The servers logged over 500 different errors in 10 minutes, or Loki did not answer. Their logs are in /var/log/kinotic on the host.{{ end }}"
     }
+    tenant-without-administrator = {
+      title      = "A tenant has no administrator"
+      severity   = "urgent"
+      datasource = "loki"
+      # DefaultApplicationSignUpService logs this once for each tenant, so it has an alert of its own: server-errors
+      # sends the texts logged most
+      expr      = "sum by (error) (count_over_time({service_name=~\"kinotic-server-.*\"} | severity_text=\"ERROR\" |= `has no administrator: grant` | label_format error=`{{ __line__ | trunc 400 }}` [10m]))"
+      breach    = "gt"
+      threshold = 0
+      for       = "0s"
+      summary   = "{{ $labels.error }}"
+    }
     elasticsearch-health = {
       title     = "Elasticsearch is not green"
       severity  = "urgent"
