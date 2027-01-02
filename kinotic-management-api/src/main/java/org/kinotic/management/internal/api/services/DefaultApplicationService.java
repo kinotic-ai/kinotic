@@ -166,7 +166,7 @@ public class DefaultApplicationService extends AbstractOrganizationScopedService
                                 : stores.findById(AuthzGraphUtil.authzApplicationId(organizationId, applicationId))
                                         .compose(record -> record != null
                                                 ? Future.succeededFuture(application)
-                                                : storeProvisioner.provision(application));
+                                                : storeProvisioner.provisionStored(application));
                     }else{
                         Application newApplication = new Application(name, description);
                         newApplication.setOrganizationId(organizationId);

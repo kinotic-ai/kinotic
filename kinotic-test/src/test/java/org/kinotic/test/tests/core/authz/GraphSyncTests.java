@@ -22,6 +22,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.AuthzModelRevision;
 import org.kinotic.domain.api.model.AuthzStore;
 import org.kinotic.domain.api.model.Organization;
@@ -39,6 +40,8 @@ import org.kinotic.domain.api.model.security.participant.DefaultApplicationParti
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
@@ -55,6 +58,7 @@ import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.security.ApplicationAccessService;
+import org.kinotic.management.internal.api.services.ApplicationStoreProvisioner;
 import org.kinotic.management.internal.api.services.security.OrganizationGraphSeedJob;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
@@ -83,7 +87,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * it with the write that deletes them; the built-in roles bundle what the system model has; and the user who
  * signs an organization up administers it, which a check through the model answers. An application provisioned
  * while it holds users is given them, as one a migration seeded is by the seed job, and where the deployment
- * keeps prior access, an application's users are granted its rows and an organization's members administer it. An organization created under
+ * keeps prior access, the users of an application stored before the graph are granted its rows, those of one created
+ * since are granted nothing, and an organization's members administer it. An organization created under
  * the id of a deleted one starts with none of its users, and a project deleted and created at once is stored only
  * with its place in the graph.
  */
@@ -146,6 +151,12 @@ public class GraphSyncTests extends KinoticTestBase {
 
     @Autowired
     private AuthzStoreRepository stores;
+
+    @Autowired
+    private ApplicationRepository applicationRepository;
+
+    @Autowired
+    private EntityDefinitionRepository entityDefinitionRepository;
 
     @Autowired
     private TestDataService testDataService;
@@ -339,6 +350,64 @@ public class GraphSyncTests extends KinoticTestBase {
         assertEquals(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN), grants.getFirst().roleId());
         await(runAsOrganization(() -> access.revoke(appId, onApplication, grants.getFirst().id())));
         assertTrue(awaitUntil(() -> !admitted(ENTITIES_SERVICE, "findById", bob, row)), "the user was still admitted after the revoke");
+    }
+
+    @Test
+    public void anApplicationCreatedWhilePriorAccessIsKeptStartsWithNoGrant() throws Exception {
+        String suffix = suffix();
+        authzProperties.getAuthz().setSeedPriorAccess(true);
+        Application first;
+        Application second;
+        try {
+            // what the CLI and a coding agent create an application with, and what the portal does
+            first = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph New " + suffix, "graph sync", null)));
+            Application portal = new Application("Graph New Sync " + suffix, "graph sync");
+            portal.setOrganizationId(TEST_ORG_ID);
+            portal.setTenantManagement(TenantManagement.TENANT_ADMINISTRATORS);
+            second = await(runAsOrganization(() -> applicationService.createSync(portal)));
+        } finally {
+            authzProperties.getAuthz().setSeedPriorAccess(false);
+        }
+
+        for (Application application : List.of(first, second)) {
+            String appId = application.getId();
+            Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
+            assertEquals(List.of(), await(runAsOrganization(() -> access.findGrants(appId, onApplication))),
+                         "an application starts with no grant");
+            Project project = await(runAsOrganization(() -> projectService.createSync(project(application, "graph-new-" + appId))));
+            EntityDefinition person = await(runAsOrganization(() -> entityDefinitionService.create(definition(appId, project.getId(), suffix))));
+            Participant bob = endUser(appId, "tenant-" + suffix);
+            assertFalse(admitted(ENTITIES_SERVICE, "findById", bob, List.of(person.getId(), "row-1")), "a user of a new application read a row");
+        }
+    }
+
+    @Test
+    public void anApplicationBeingDeletedIsGivenNoStoreAgain() throws Exception {
+        String suffix = suffix();
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Deleting " + suffix, "graph sync", null)));
+        String store = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, application.getId());
+        Project project = await(runAsOrganization(() -> projectService.createSync(project(application, "graph-deleting-" + suffix))));
+        EntityDefinition person = await(runAsOrganization(() -> entityDefinitionService.create(definition(application.getId(), project.getId(), suffix))));
+        endUser(application.getId(), "tenant-" + suffix);
+        // one a server without the graph failed to delete is marked, holds what the delete left and has no store
+        await(applicationRepository.markDeleting(new ApplicationKey(TEST_ORG_ID, application.getId())));
+        await(storeService.deleteStore(store));
+        await(stores.deleteByIdSync(store));
+        RelationshipTuple placement = ApplicationStoreProvisioner.containment(TEST_ORG_ID, application.getId());
+        await(relationships.remove(AuthzStoreService.SYSTEM, List.of(placement)));
+        Application stored = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Stored " + suffix, "graph sync", null)));
+        String storedStore = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, stored.getId());
+        await(stores.deleteByIdSync(storedStore));
+
+        await(jobService.run(organizationGraphSeedJob.createJobDefinition(), JobOwner.system()).completion());
+
+        assertNotNull(await(stores.findById(storedStore)), "the job gives an application with no store one");
+        assertNull(await(stores.findById(store)), "the job gave an application being deleted a store");
+        // a delete that failed is run again by an administrator, who is checked on the application through its organization
+        assertTrue(holds(placement), "the application being deleted is under its organization");
+        await(runAsOrganization(() -> applicationService.deleteById(application.getId())));
+        assertNull(await(applicationRepository.findById(application.getId(), TEST_ORG_ID)));
+        assertNull(await(entityDefinitionRepository.findById(person.getId(), TEST_ORG_ID)));
     }
 
     @Test

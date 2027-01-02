@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 @Slf4j
 @Component
@@ -257,6 +258,15 @@ public class DefaultRelationshipService implements RelationshipService {
 
     @Override
     public Future<Void> removeObject(String store, String object) {
+        return whereStoreExists(store, () -> removeHeld(store, object));
+    }
+
+    // A store with no model holds no relationship, and one that does not exist has none
+    private Future<Void> whereStoreExists(String store, Supplier<Future<Void>> removal) {
+        return stores.typesOf(store).compose(types -> types.isEmpty() ? Future.succeededFuture() : removal.get());
+    }
+
+    private Future<Void> removeHeld(String store, String object) {
         return read(store, object).compose(held -> {
             Future<Void> ret = Future.succeededFuture();
             List<RelationshipTuple> others = new ArrayList<>();
@@ -277,13 +287,13 @@ public class DefaultRelationshipService implements RelationshipService {
 
     @Override
     public Future<Void> removeObjectsOf(String store, String user, String type) {
-        return readByUser(store, user, type).compose(held -> {
+        return whereStoreExists(store, () -> readByUser(store, user, type).compose(held -> {
             Future<Void> ret = Future.succeededFuture();
             for (String object : held.stream().map(RelationshipTuple::object).distinct().toList()) {
-                ret = ret.compose(v -> removeObject(store, object));
+                ret = ret.compose(v -> removeHeld(store, object));
             }
             return ret;
-        });
+        }));
     }
 
     @Override

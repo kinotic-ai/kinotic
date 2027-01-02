@@ -130,11 +130,17 @@ public class OrganizationGraphSeedJob implements AuthzGraphSeedJob {
                                      Future<Boolean> ret;
                                      if (application == null) {
                                          ret = Future.succeededFuture(false);
+                                     } else if (application.isDeleting()) {
+                                         // the delete job releases the application's store, so one made here would outlive
+                                         // it and be taken over by an application created under its id. Its place under
+                                         // its organization is what lets an administrator run a failed delete again
+                                         ret = relationships.ensure(SYSTEM, List.of(ApplicationStoreProvisioner.containment(organizationId, applicationId)))
+                                                            .map(false);
                                      } else {
                                          ret = records.findById(AuthzGraphUtil.authzApplicationId(organizationId, applicationId))
                                                       .compose(record -> record != null
                                                               ? Future.succeededFuture(false)
-                                                              : provisioner.provision(application).map(true));
+                                                              : provisioner.provisionStored(application).map(true));
                                      }
                                      return ret;
                                  }));

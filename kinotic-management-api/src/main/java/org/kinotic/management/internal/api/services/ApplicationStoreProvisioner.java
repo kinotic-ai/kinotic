@@ -54,7 +54,8 @@ import static org.kinotic.authz.api.services.AuthzStoreService.SYSTEM;
  * entity definitions and registered services from then on. Whatever the application already holds, its projects,
  * entity definitions and users, is placed with it, the users in the default group, and the machines of its running
  * microservices are granted what a deployment grants them. Where {@link AuthzProperties#isSeedPriorAccess()} is
- * set, the default group is granted the rows of the application's entity definitions.
+ * set, the default group of an application stored before it had a store is granted the rows of the application's
+ * entity definitions.
  * The store's record is written last, so an application whose store has no record is one still to be provisioned,
  * and provisioning it again completes what an earlier attempt left.
  */
@@ -89,7 +90,8 @@ public class ApplicationStoreProvisioner {
     private final KinoticAuthzProperties properties;
 
     /**
-     * Places the application in the graph and gives it its store. The caller holds the application's lock,
+     * Places an application just created in the graph and gives it its store, whose default group holds no role.
+     * The caller holds the application's lock,
      * {@link org.kinotic.authz.api.services.ObjectLockService#exclusively}, and has found no record of the store
      * under it: the store of an application that has one runs the model of the application's services, which
      * provisioning would write the kernel model over.
@@ -98,11 +100,28 @@ public class ApplicationStoreProvisioner {
      * @return the application
      */
     public Future<Application> provision(Application application) {
+        return provision(application, false);
+    }
+
+    /**
+     * Places an application stored without a store in the graph and gives it its store, as
+     * {@link #provision(Application)} does for one just created. Where {@link AuthzProperties#isSeedPriorAccess()} is
+     * set, the application's default group is granted the rows of its entity definitions, so its users keep the access
+     * they had. The caller holds the application's lock and has found no record of the store under it.
+     *
+     * @param application the application, as stored
+     * @return the application
+     */
+    public Future<Application> provisionStored(Application application) {
+        return provision(application, properties.getAuthz().isSeedPriorAccess());
+    }
+
+    private Future<Application> provision(Application application, boolean keepPriorAccess) {
         String organizationId = application.getOrganizationId();
         return relationships.ensure(SYSTEM, List.of(containment(organizationId, application.getId())))
                             .compose(v -> directory.findSystemDefinitions())
                             .map(system -> generator.applicationModel(system, List.of()))
-                            .compose(kernel -> provision(application, kernel))
+                            .compose(kernel -> provision(application, kernel, keepPriorAccess))
                             .map(application);
     }
 
@@ -155,7 +174,7 @@ public class ApplicationStoreProvisioner {
                                           AuthzGraphUtil.authzApplication(organizationId, applicationId));
     }
 
-    private Future<Void> provision(Application application, AuthzModel kernel) {
+    private Future<Void> provision(Application application, AuthzModel kernel, boolean keepPriorAccess) {
         String store = AuthzGraphUtil.authzApplicationId(application.getOrganizationId(), application.getId());
         AuthzStore created = new AuthzStore().setId(store)
                                              .setOrganizationId(application.getOrganizationId())
@@ -171,6 +190,7 @@ public class ApplicationStoreProvisioner {
                      .compose(engine -> relationships.ensure(store, List.of(placement(store))))
                      .compose(v -> groupService.ensureDefaultGroup(application))
                      .compose(v -> placeHoldings(application))
+                     .compose(v -> keepPriorAccess ? grantRowsToEveryUser(application) : Future.succeededFuture())
                      .compose(v -> records.updateDesired(store, new AuthzModelRevision(kernel.hash()), created, "application created"))
                      .onSuccess(v -> log.info("Provisioned the authorization store of application {}", store))
                      .mapEmpty();
@@ -195,8 +215,7 @@ public class ApplicationStoreProvisioner {
                                                                                    .flatMap(user -> AuthzGraphUtil.applicationUserTuples(user).stream())
                                                                                    .toList())))
                 .compose(v -> microserviceDeployments.findAllForApplication(applicationId, organizationId))
-                .compose(this::bindRuntimeMachines)
-                .compose(v -> properties.getAuthz().isSeedPriorAccess() ? grantRowsToEveryUser(application) : Future.succeededFuture());
+                .compose(this::bindRuntimeMachines);
     }
 
     // One grant to the application's default group, which the users it has are in and the ones that sign up later
