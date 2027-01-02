@@ -1,3 +1,4 @@
+import http from 'node:http'
 import {faker} from '@faker-js/faker/locale/en'
 import {KinoticProjectConfig} from '@kinotic-ai/app-api'
 import { EntityCodeGenerationService } from '@kinotic-ai/kinotic-cli/dist/internal/EntityCodeGenerationService.js'
@@ -98,6 +99,39 @@ export function restBase(server: ServerInfo = managementServer()): string {
 /** STOMP broker URL of the given server, the management server by default. */
 export function stompUrl(server: ServerInfo = managementServer()): string {
     return buildBrokerUrl(server)
+}
+
+/**
+ * The API host of one of the organization's applications, under the domain of the e2e stack's
+ * kinotic.domain.appApiBaseUrl, which the e2e compose stack sets to http://localhost:58505.
+ */
+export function apiHost(applicationId: string): string {
+    return `${E2E_ORGANIZATION_ID}--${applicationId}.localhost:58505`
+}
+
+/** What a server answered a request sent by {@link requestAt}. */
+export interface HostResponse {
+    status: number
+    cookies: string[]
+    body: string
+}
+
+/** Sends a request to the server addressed to the host, as a request to the host's name arrives there. */
+export function requestAt(server: ServerInfo, host: string, method: string, path: string,
+                   headers: Record<string, string> = {}, body?: string): Promise<HostResponse> {
+    return new Promise((resolve, reject) => {
+        const request = http.request({host: server.host, port: server.port ?? undefined, method, path,
+                                      headers: {...headers, Host: host}}, response => {
+            let text = ''
+            response.setEncoding('utf8')
+            response.on('data', chunk => text += chunk)
+            response.on('end', () => resolve({status: response.statusCode!,
+                                               cookies: response.headers['set-cookie'] ?? [],
+                                               body: text}))
+        })
+        request.on('error', reject)
+        request.end(body)
+    })
 }
 
 /** POSTs an application/x-www-form-urlencoded body — the shape of every OAuth endpoint call. */
