@@ -76,7 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * is the same user once the configuration switches to the application's own registration; a Microsoft email signs up
  * through a registration admitting every directory only when the token proves it; a person signing up at the
  * login of an application whose administrators manage its tenants founds the tenant of the company they name and
- * administers it, or leaves nothing behind when it cannot be made its administrator; a tenant's login admits new people into the tenant through the tenant's own providers only; and a sign-up with an email and a
+ * administers it, and is signed up even when it cannot be made its administrator; a tenant's login admits new people into the tenant through the tenant's own providers only; and a sign-up with an email and a
  * password creates the user once the emailed token comes back with a password, at the application it was for.
  */
 @SpringBootTest
@@ -278,7 +278,7 @@ public class ApplicationSignUpServiceTests extends KinoticTestBase {
     }
 
     @Test
-    public void aFounderWhoCannotBeMadeAdministratorLeavesNothingBehindAndSignsUpAgain() throws Exception {
+    public void aFounderWhoCannotBeMadeAdministratorIsSignedUpAndGrantedTheRoleByHand() throws Exception {
         String appId = "signup-app-" + suffix();
         Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist(appId, "Interrupted application", null)));
         LoginScope scope = new LoginScope(application, null);
@@ -297,6 +297,7 @@ public class ApplicationSignUpServiceTests extends KinoticTestBase {
         });
         await(locked.future());
         DockerClient docker = DockerClientFactory.instance().client();
+        ApplicationParticipantIdentity founder;
         try {
             Future<ApplicationParticipantIdentity> interrupted = signUps.findOrCreateOidcUser(scope, google, claims, "Initech");
             assertTrue(holdsWithin(() -> await(identities.findApplicationUserByOidcIdentity(google.getId(), subject, organization.getId(), appId)) != null),
@@ -305,11 +306,8 @@ public class ApplicationSignUpServiceTests extends KinoticTestBase {
             assertFalse(interrupted.isComplete(), "the sign-up waits to grant the role");
             engineDown.complete();
             await(holding);
-            assertThrows(ExecutionException.class, () -> await(interrupted));
-
-            assertNull(await(identities.findApplicationUserByEmail((String) claims.get("email"), organization.getId(), appId)));
-            assertNull(await(identities.findApplicationUserByOidcIdentity(google.getId(), subject, organization.getId(), appId)));
-            assertNull(await(asAdministrator(() -> tenantService.findById(appId, "initech"))));
+            founder = await(interrupted);
+            assertEquals("initech", founder.getTenantId());
         } finally {
             engineDown.tryComplete();
             try {
@@ -321,10 +319,12 @@ public class ApplicationSignUpServiceTests extends KinoticTestBase {
                        "the engine is back for the tests that follow");
         }
 
-        ApplicationParticipantIdentity founder = await(signUps.findOrCreateOidcUser(scope, google, claims, "Initech"));
-        assertEquals("initech", founder.getTenantId());
-        assertEquals(List.of(new Subject(SubjectType.USER, founder.getId())),
-                     await(asAdministrator(() -> access.findGrants(appId, tenant))).stream().map(Grant::subject).toList());
+        // the founder signs in as the same user of its tenant, which the organization makes it the administrator of
+        assertEquals(founder.getId(), await(signUps.findOrCreateOidcUser(scope, google, claims, null)).getId());
+        assertEquals(List.of(), await(asAdministrator(() -> access.findGrants(appId, tenant))));
+        Subject user = new Subject(SubjectType.USER, founder.getId());
+        await(asAdministrator(() -> access.grant(appId, user, "tenant.admin", tenant)));
+        assertEquals(List.of(user), await(asAdministrator(() -> access.findGrants(appId, tenant))).stream().map(Grant::subject).toList());
     }
 
     private static boolean holdsWithin(Callable<Boolean> condition) throws Exception {

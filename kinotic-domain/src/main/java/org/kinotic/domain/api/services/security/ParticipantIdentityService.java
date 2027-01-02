@@ -209,15 +209,6 @@ public interface ParticipantIdentityService extends IdentifiableCrudService<Part
     <T extends UserParticipantIdentity> Future<T> createOidcUser(T user, String oidcConfigId, String subject);
 
     /**
-     * Removes a user just created, with its password and its provider identities, when a later step of what it was
-     * created for failed, so it can be created again under its email. It completes while the authorization engine
-     * cannot be reached too.
-     *
-     * @param user the user, as its creation returned it
-     */
-    Future<Void> undoCreation(UserParticipantIdentity user);
-
-    /**
      * The participant identity {@code identityId} acts as in the scope {@code (organizationId, applicationId)},
      * or {@code null} when it may not: an identity acts in its own scope only, and a delegate while its owner may act
      * in the delegate's scope. A disabled identity acts nowhere.

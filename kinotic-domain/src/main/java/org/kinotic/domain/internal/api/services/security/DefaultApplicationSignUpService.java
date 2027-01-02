@@ -181,29 +181,31 @@ public class DefaultApplicationSignUpService implements ApplicationSignUpService
                                   .recover(err -> Future.failedFuture(err instanceof AlreadyExistsException
                                           ? new ExistingTenantException("'" + tenant.getName() + "' has already signed up; ask its administrator for an invitation")
                                           : err))
-                                  // the tenant is made for its first user, so one whose user was refused, or could not be
-                                  // made its administrator, is deleted and leaves the company's name free
+                                  // the tenant is made for its first user, so one whose user was refused is deleted
+                                  // and leaves the company's name free
                                   .compose(created -> create.apply(user)
-                                                            .compose(founder -> administering(application, founder))
                                                             .recover(err -> tenantRepository.deleteById(application.getId(), tenantId, application.getOrganizationId())
-                                                                                            .transform(deleted -> Future.failedFuture(err))));
+                                                                                            .transform(deleted -> Future.failedFuture(err))))
+                                  .compose(created -> administering(application, created));
         } else {
             ret = create.apply(user);
         }
         return ret;
     }
 
-    // Grants the founder of a tenant the tenant's admin role. A founder that cannot be granted it is removed, so the
-    // person can sign up again
+    // Grants the founder of a tenant the tenant's admin role. The founder is signed up whether or not the grant can be
+    // made, since its account exists by now and could not be created again. The error alerts the operators, so it names
+    // everything a grant made by hand takes
     private Future<ApplicationParticipantIdentity> administering(Application application, ApplicationParticipantIdentity founder) {
-        return roleService.grant(application, new Subject(SubjectType.USER, founder.getId()),
-                                 AuthzNameUtil.roleId(AuthzConstants.TENANT_TYPE, AuthzConstants.ADMIN),
+        String roleId = AuthzNameUtil.roleId(AuthzConstants.TENANT_TYPE, AuthzConstants.ADMIN);
+        return roleService.grant(application, new Subject(SubjectType.USER, founder.getId()), roleId,
                                  new Resource(AuthzConstants.TENANT_TYPE, founder.getTenantId()))
                           .map(founder)
-                          .recover(err -> identityService.undoCreation(founder)
-                                                         .onFailure(undoErr -> log.warn("Could not remove the user {} who could not be made the administrator of tenant {}: {}",
-                                                                                        founder.getId(), founder.getTenantId(), undoErr.getMessage()))
-                                                         .transform(v -> Future.failedFuture(err)));
+                          .otherwise(err -> {
+                              log.error("Tenant {} of application {} of organization {} has no administrator: grant {} on it to its founder, user {}. The grant made at sign-up failed",
+                                        founder.getTenantId(), application.getId(), application.getOrganizationId(), roleId, founder.getId(), err);
+                              return founder;
+                          });
     }
 
     @Override
