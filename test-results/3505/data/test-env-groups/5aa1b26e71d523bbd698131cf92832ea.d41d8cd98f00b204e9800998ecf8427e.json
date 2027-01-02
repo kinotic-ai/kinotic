@@ -1,0 +1,1 @@
+{"id":"5aa1b26e71d523bbd698131cf92832ea.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.grind.ContinueOnFailureTest.aParallelTaskThatDoesNotContinueStopsTheOthersAfterOneThatDid","name":"aParallelTaskThatDoesNotContinueStopsTheOthersAfterOneThatDid()","status":"passed","testResultsByEnv":{"default":"dd6dbd3697a6562f08b7350175598145"}}

@@ -1,0 +1,1 @@
+{"id":"daff6a93f8c7c68cdd33357b8899a94c.d41d8cd98f00b204e9800998ecf8427e","fullName":"org.kinotic.test.tests.system.DeployWorkerTests.aMicroserviceThatEndsAfterALaterDeploymentFailedIsReportedFailed","name":"aMicroserviceThatEndsAfterALaterDeploymentFailedIsReportedFailed()","status":"passed","testResultsByEnv":{"default":"3803d417c1d1141722a6aae4e2220b18"}}
