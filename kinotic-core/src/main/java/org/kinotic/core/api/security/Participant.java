@@ -32,7 +32,8 @@ public interface Participant {
     Map<String, String> getMetadata();
 
     /**
-     * Roles are a list of strings that can be used to authorize a participant to perform certain actions
+     * The roles the participant was authenticated with. A role granted in an authorization store is not among them:
+     * a permission such a role gives is checked before the request reaches the service.
      *
      * @return a list of roles
      */
