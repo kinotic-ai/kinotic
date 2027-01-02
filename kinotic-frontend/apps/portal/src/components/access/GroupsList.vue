@@ -1,5 +1,8 @@
 <template>
-  <Message v-if="defaultGroupNote" :severity="defaultGroupNote.severity" :closable="false" class="mb-4">{{ defaultGroupNote.text }}</Message>
+  <Message v-if="applicationId" severity="info" :closable="false" class="mb-4">
+    Every new user joins the group marked Default, which has no roles in a new application. A user with no role can't
+    see or change any data. Give this group the roles every new user should have. It can't be deleted.
+  </Message>
 
   <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New group"
              empty-state-text="No groups yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedGroup?.id"
@@ -50,7 +53,7 @@ import { useToast } from 'primevue/usetoast'
 import { FunctionalIterablePage, type IterablePage, type Pageable } from '@kinotic-ai/core'
 import { type Grant, type Group, type Resource, type RoleDefinition, SubjectType } from '@kinotic-ai/management-api'
 import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, InitialsTile, SteppingDrawer, TINTS, TableChip, TimePill,
-         isAuthorizationError, latestOnly, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
+         isAuthorizationError, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
 import type { SubjectSource } from '@kinotic-ai/frontend-common/management'
 import { useManagesAccess } from '@/composables/useAccess'
 import { sameResource } from '@/util/access'
@@ -83,7 +86,7 @@ interface GroupRow extends DescriptiveIdentifiable {
  * The groups of the organization, or of one application, each with the roles it holds. A group's row opens the
  * group beside the list, showing its roles and its members, and a member who manages access creates, edits and
  * deletes groups, a group's name, description, roles and members all in its editor. An application's default
- * group is edited but never deleted, and a note says what its roles give every new user.
+ * group is edited but never deleted, and a note says what it is for.
  */
 const props = withDefaults(defineProps<{
   /** The application whose groups these are; left out for the organization's. */
@@ -125,20 +128,6 @@ const cardTint = computed(() => props.tint ?? TINTS.green)
 // who a group's editor can add to it
 const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, loading: subjectsLoading.value, search: searchMembers }))
 
-// the application's default group as the latest load read it, null while that is not known
-const defaultGroup = ref<{ name: string, holdsRoles: boolean } | null>(null)
-// what a new user of the application starts with, which the default group's roles decide
-const defaultGroupNote = computed(() => {
-  const group = defaultGroup.value
-  let ret: { severity: 'info' | 'warn', text: string } | null = null
-  if (group) {
-    ret = group.holdsRoles
-        ? { severity: 'info', text: `Every new user joins the ${group.name} group and starts with its roles alone, so check that they cover the data and services a new user needs. The group can't be deleted.` }
-        : { severity: 'warn', text: `Every new user joins the ${group.name} group. It has no roles yet, so new users can't see or change any data until you give this group, or the user, a role.` }
-  }
-  return ret
-})
-
 const editorVisible = ref(false)
 // the group the editor shows, or null for a new one
 const editing = ref<Group | null>(null)
@@ -148,7 +137,6 @@ const detailVersion = ref(0)
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, async () => {
   drawerVisible.value = false
-  defaultGroup.value = null
   restartTable()
   try {
     await loadSubjects()
@@ -157,31 +145,18 @@ watch(() => props.applicationId, async () => {
   }
 }, { immediate: true })
 
-const beginLoad = latestOnly()
-
 // The rows of one page with every role each group holds. The roles held on one part alone are read by group, so they
-// are read for the groups shown only, and for the default group, whose roles the note tells of whatever is shown
+// are read for the groups shown only
 async function loadPage(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
-  const isLatest = beginLoad()
   const roleSource = roleSourceOf(props.applicationId)
-  const { rows: groups, roles } = await fetchGroups()
-  const page = await listPageLoader(async () => groups, row => [row.name, row.description, ...row.roles.map(roleLabel)])(pageable, searchText)
-  const shown = (page.content ?? []) as GroupRow[]
-  const joined = groups.find(row => row.defaultGroup)
-  let defaultGroupRead = false
-  const reads = await Promise.allSettled([...new Set(joined ? [joined, ...shown] : shown)].map(async row => {
-    const grants = await roleSource.findGrantsOf({ type: SubjectType.GROUP, id: row.id })
-    row.roles = heldRoles(grants, roles, roleSource.home)
-    if (row === joined) {
-      defaultGroupRead = true
-    }
+  const { rows, roles } = await fetchGroups()
+  const page = await listPageLoader(async () => rows, row => [row.name, row.description, ...row.roles.map(roleLabel)])(pageable, searchText)
+  const reads = await Promise.allSettled(((page.content ?? []) as GroupRow[]).map(async row => {
+    row.roles = heldRoles(await roleSource.findGrantsOf({ type: SubjectType.GROUP, id: row.id }), roles, roleSource.home)
   }))
-  if (isLatest()) {
-    defaultGroup.value = joined && defaultGroupRead ? { name: joined.name, holdsRoles: joined.roles.length > 0 } : null
-    const failed = reads.find(read => read.status === 'rejected')
-    if (failed) {
-      showErrorToast(toast, 'Some groups are shown without all of their roles', failed.reason, { life: 8000 })
-    }
+  const failed = reads.find(read => read.status === 'rejected')
+  if (failed) {
+    showErrorToast(toast, 'Some groups are shown without all of their roles', failed.reason, { life: 8000 })
   }
   return new FunctionalIterablePage(pageable, page, (next: Pageable) => loadPage(next, searchText))
 }
