@@ -22,6 +22,7 @@ import org.kinotic.core.api.exceptions.AuthorizationException;
 import org.kinotic.core.api.security.Participant;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.model.Application;
+import org.kinotic.domain.api.model.ApplicationKey;
 import org.kinotic.domain.api.model.AuthzModelRevision;
 import org.kinotic.domain.api.model.AuthzStore;
 import org.kinotic.domain.api.model.Organization;
@@ -39,6 +40,7 @@ import org.kinotic.domain.api.model.security.participant.DefaultApplicationParti
 import org.kinotic.domain.api.model.security.participant.DefaultOrganizationParticipant;
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
+import org.kinotic.domain.api.repositories.ApplicationRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
@@ -147,6 +149,9 @@ public class GraphSyncTests extends KinoticTestBase {
 
     @Autowired
     private AuthzStoreRepository stores;
+
+    @Autowired
+    private ApplicationRepository applicationRepository;
 
     @Autowired
     private TestDataService testDataService;
@@ -369,6 +374,24 @@ public class GraphSyncTests extends KinoticTestBase {
             Participant bob = endUser(appId, "tenant-" + suffix);
             assertFalse(admitted(ENTITIES_SERVICE, "findById", bob, List.of(person.getId(), "row-1")), "a user of a new application read a row");
         }
+    }
+
+    @Test
+    public void anApplicationBeingDeletedIsGivenNoStoreAgain() throws Exception {
+        String suffix = suffix();
+        Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Deleting " + suffix, "graph sync", null)));
+        String store = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, application.getId());
+        // the delete job marks the application, releases its store and its record, and deletes the application last
+        await(applicationRepository.markDeleting(new ApplicationKey(TEST_ORG_ID, application.getId())));
+        await(stores.deleteByIdSync(store));
+        Application stored = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Stored " + suffix, "graph sync", null)));
+        String storedStore = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, stored.getId());
+        await(stores.deleteByIdSync(storedStore));
+
+        await(jobService.run(organizationGraphSeedJob.createJobDefinition(), JobOwner.system()).completion());
+
+        assertNotNull(await(stores.findById(storedStore)), "the job gives an application with no store one");
+        assertNull(await(stores.findById(store)), "the job gave an application being deleted a store");
     }
 
     @Test

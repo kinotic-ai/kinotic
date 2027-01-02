@@ -43,7 +43,8 @@ public class AuthzProperties {
      * the access their users had before the graph decided it: every enabled member administers the organization,
      * and every user of the application reads, edits and deletes the rows of its entity definitions within its
      * own tenant. Each is a grant an administrator can revoke. An application created while this is set starts with
-     * no grant. For a deployment upgraded with users on it; set via {@code kinotic.authz.seedPriorAccess}
+     * no grant, unless the server stopped while creating it, so it is unset once the upgraded deployment's records are
+     * placed. For a deployment upgraded with users on it; set via {@code kinotic.authz.seedPriorAccess}
      * (env {@code KINOTIC_AUTHZ_SEEDPRIORACCESS}).
      */
     private boolean seedPriorAccess = false;
