@@ -19,7 +19,8 @@ kinotic:
     # restarts this server, whose seed job places them in the authorization graph as it starts
     seedGraph: true
     # the organizations and applications that were here before the authorization graph are placed in it by the
-    # same job, and their members and users keep the access they had
+    # same job, and their members and users keep the access they had. Unset it once they are placed: a new
+    # application whose creation a stopped server left unfinished is placed the same way
     seedPriorAccess: true
   managementApi:
     # Kinotic Cloud is in beta until cloud billing is enabled: an organization may have two

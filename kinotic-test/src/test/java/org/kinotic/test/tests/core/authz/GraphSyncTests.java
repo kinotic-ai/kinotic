@@ -57,6 +57,7 @@ import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.EntityDefinitionService;
 import org.kinotic.management.api.services.ProjectService;
 import org.kinotic.management.api.services.security.ApplicationAccessService;
+import org.kinotic.management.internal.api.services.ApplicationStoreProvisioner;
 import org.kinotic.management.internal.api.services.security.OrganizationGraphSeedJob;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.kinotic.test.support.sample.TestDataService;
@@ -384,6 +385,8 @@ public class GraphSyncTests extends KinoticTestBase {
         // the delete job marks the application, releases its store and its record, and deletes the application last
         await(applicationRepository.markDeleting(new ApplicationKey(TEST_ORG_ID, application.getId())));
         await(stores.deleteByIdSync(store));
+        RelationshipTuple placement = ApplicationStoreProvisioner.containment(TEST_ORG_ID, application.getId());
+        await(relationships.remove(AuthzStoreService.SYSTEM, List.of(placement)));
         Application stored = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Stored " + suffix, "graph sync", null)));
         String storedStore = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, stored.getId());
         await(stores.deleteByIdSync(storedStore));
@@ -392,6 +395,10 @@ public class GraphSyncTests extends KinoticTestBase {
 
         assertNotNull(await(stores.findById(storedStore)), "the job gives an application with no store one");
         assertNull(await(stores.findById(store)), "the job gave an application being deleted a store");
+        // a delete that failed is run again by an administrator, who is checked on the application through its organization
+        assertTrue(holds(placement), "the application being deleted is under its organization");
+        await(runAsOrganization(() -> applicationService.deleteById(application.getId())));
+        assertNull(await(applicationRepository.findById(application.getId(), TEST_ORG_ID)));
     }
 
     @Test
