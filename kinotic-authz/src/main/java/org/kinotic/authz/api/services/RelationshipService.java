@@ -133,7 +133,7 @@ public interface RelationshipService {
      *
      * @param store  the store, named as its record is
      * @param object the resource, in {@code type:id} form
-     * @return completes when the store holds nothing of the resource
+     * @return completes when the store holds nothing of the resource, at once for a store that does not exist
      */
     Future<Void> removeObject(String store, String object);
 
@@ -144,7 +144,7 @@ public interface RelationshipService {
      * @param store the store, named as its record is
      * @param user  the user the resources are related to, in {@code type:id} form
      * @param type  the type of the resources
-     * @return completes when the store holds nothing of the resources
+     * @return completes when the store holds nothing of the resources, at once for a store that does not exist
      */
     Future<Void> removeObjectsOf(String store, String user, String type);
 

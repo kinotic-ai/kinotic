@@ -41,6 +41,7 @@ import org.kinotic.domain.api.model.security.participant.DefaultOrganizationPart
 import org.kinotic.domain.api.model.security.participant.OrganizationParticipant;
 import org.kinotic.domain.api.repositories.AuthzStoreRepository;
 import org.kinotic.domain.api.repositories.ApplicationRepository;
+import org.kinotic.domain.api.repositories.EntityDefinitionRepository;
 import org.kinotic.domain.api.services.OrganizationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.api.services.security.SignUpService;
@@ -153,6 +154,9 @@ public class GraphSyncTests extends KinoticTestBase {
 
     @Autowired
     private ApplicationRepository applicationRepository;
+
+    @Autowired
+    private EntityDefinitionRepository entityDefinitionRepository;
 
     @Autowired
     private TestDataService testDataService;
@@ -382,8 +386,12 @@ public class GraphSyncTests extends KinoticTestBase {
         String suffix = suffix();
         Application application = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph Deleting " + suffix, "graph sync", null)));
         String store = AuthzGraphUtil.authzApplicationId(TEST_ORG_ID, application.getId());
-        // the delete job marks the application, releases its store and its record, and deletes the application last
+        Project project = await(runAsOrganization(() -> projectService.createSync(project(application, "graph-deleting-" + suffix))));
+        EntityDefinition person = await(runAsOrganization(() -> entityDefinitionService.create(definition(application.getId(), project.getId(), suffix))));
+        endUser(application.getId(), "tenant-" + suffix);
+        // one a server without the graph failed to delete is marked, holds what the delete left and has no store
         await(applicationRepository.markDeleting(new ApplicationKey(TEST_ORG_ID, application.getId())));
+        await(storeService.deleteStore(store));
         await(stores.deleteByIdSync(store));
         RelationshipTuple placement = ApplicationStoreProvisioner.containment(TEST_ORG_ID, application.getId());
         await(relationships.remove(AuthzStoreService.SYSTEM, List.of(placement)));
@@ -399,6 +407,7 @@ public class GraphSyncTests extends KinoticTestBase {
         assertTrue(holds(placement), "the application being deleted is under its organization");
         await(runAsOrganization(() -> applicationService.deleteById(application.getId())));
         assertNull(await(applicationRepository.findById(application.getId(), TEST_ORG_ID)));
+        assertNull(await(entityDefinitionRepository.findById(person.getId(), TEST_ORG_ID)));
     }
 
     @Test

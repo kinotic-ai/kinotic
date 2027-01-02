@@ -1612,6 +1612,8 @@ class OpenFgaIntegrationTest {
 
         // a store that does not exist holds nothing of anyone
         await(relationshipService.removeSubject("application:acme.no-such-application-gone", "user:sally-gone"));
+        await(relationshipService.removeObject("application:acme.no-such-application-gone", "tenant:north"));
+        await(relationshipService.removeObjectsOf("application:acme.no-such-application-gone", "tenant:north", "tenant_definition"));
         await(relationshipService.removeObject(SYSTEM, "project:payroll-gone"));
     }
 
