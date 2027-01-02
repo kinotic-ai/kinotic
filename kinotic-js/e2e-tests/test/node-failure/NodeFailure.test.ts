@@ -42,6 +42,9 @@ const CANCEL_PROPAGATION_MS = 15_000
 /** How long a restarted node may take to answer its health check. */
 const NODE_RESTART_MS = 180_000
 
+/** How long one request to a node's health check may take. */
+const HEALTH_ANSWER_MS = 5_000
+
 /** How long a client may take to reconnect to a restarted node; its backoff between attempts grows to two minutes. */
 const CLIENT_RECONNECT_MS = 240_000
 
@@ -243,20 +246,42 @@ async function killNode(containerName: string): Promise<void> {
     await execFileAsync('docker', ['kill', containerName])
 }
 
-/** Starts the node's container again and waits until its gateway answers its health check. */
+/**
+ * Starts the node's container again and waits until its gateway answers its health check. The output of a node that
+ * does not, with a dump of its threads, is printed before the wait fails.
+ */
 async function startNode(containerName: string, node: ServerInfo): Promise<void> {
     console.log(`Starting ${containerName}...`)
     await execFileAsync('docker', ['start', containerName])
     const healthUrl = `http://${node.host}:${node.port}/health`
-    await waitFor(async () => {
-        try {
-            const response = await fetch(healthUrl)
-            return response.ok
-        } catch {
-            return false
-        }
-    }, NODE_RESTART_MS, `${containerName} to answer ${healthUrl}`)
+    let lastAnswer = 'no answer'
+    try {
+        await waitFor(async () => {
+            try {
+                const response = await fetch(healthUrl, {signal: AbortSignal.timeout(HEALTH_ANSWER_MS)})
+                lastAnswer = `${response.status} ${await response.text()}`
+                return response.ok
+            } catch (e) {
+                lastAnswer = String(e)
+                return false
+            }
+        }, NODE_RESTART_MS, () => `${containerName} to answer ${healthUrl}; last answer: ${lastAnswer}`)
+    } catch (e) {
+        await printOutput(containerName)
+        throw e
+    }
     console.log(`${containerName} is up.`)
+}
+
+/** Prints what the container wrote since it was last started, ending with the stack of every thread of its JVM. */
+async function printOutput(containerName: string): Promise<void> {
+    const {stdout: startedAt} = await execFileAsync('docker', ['inspect', '--format', '{{.State.StartedAt}}', containerName])
+    // a JVM answers SIGQUIT by writing its threads to its output
+    await execFileAsync('docker', ['kill', '--signal', 'QUIT', containerName])
+    await new Promise(resolve => setTimeout(resolve, 2_000))
+    const {stdout, stderr} = await execFileAsync('docker', ['logs', '--since', startedAt.trim(), containerName],
+                                                 {maxBuffer: 64 * 1024 * 1024})
+    console.error(`${containerName} since it was started:\n${stdout}${stderr}`)
 }
 
 /** Polls the condition until it holds, failing with the description when the timeout passes first. */
