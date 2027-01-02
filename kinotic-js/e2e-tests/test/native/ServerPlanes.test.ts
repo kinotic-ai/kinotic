@@ -1,4 +1,3 @@
-import http from 'node:http'
 import {BasicCredentialsResolver, type CredentialsResolver, Kinotic, KinoticSingleton, type ServerInfo} from '@kinotic-ai/core'
 import * as allure from 'allure-js-commons'
 import {afterAll, beforeAll, describe, expect, it} from 'vitest'
@@ -7,11 +6,13 @@ import {E2E_APP_TENANT,
         E2E_ORGANIZATION_ID,
         E2E_ORG_USER_EMAIL,
         E2E_SYSTEM_USER_EMAIL,
+        apiHost,
         appFixtureEmail,
         appServer,
         buildConnectOptions,
         initKinoticClient,
         managementServer,
+        requestAt,
         restBase,
         shutdownKinoticClient,
         systemServer} from '../TestHelpers.js'
@@ -21,14 +22,6 @@ const RUNTIME_CLIENT_ID = '00000000-0000-0000-0000-000000000013'
 // the application whose seeded user signs in, and another application of the same organization
 const APP_ID = 'e2e-mcp'
 const OTHER_APP_ID = 'e2e-datastream'
-
-/**
- * The API host of one of the organization's applications, under the domain of the e2e stack's
- * kinotic.domain.appApiBaseUrl, which the e2e compose stack sets to http://localhost:58505.
- */
-function apiHost(applicationId: string): string {
-    return `${E2E_ORGANIZATION_ID}--${applicationId}.localhost:58505`
-}
 
 function orgUser(): CredentialsResolver {
     return new BasicCredentialsResolver(E2E_ORG_USER_EMAIL, E2E_FIXTURE_PASSWORD, E2E_ORGANIZATION_ID)
@@ -71,30 +64,6 @@ async function connect(server: ServerInfo, credentials: CredentialsResolver): Pr
     } catch {
         return 'rejected'
     }
-}
-
-interface HostResponse {
-    status: number
-    cookies: string[]
-    body: string
-}
-
-/** Sends a request to the server addressed to the host, as a request to the host's name arrives there. */
-function requestAt(server: ServerInfo, host: string, method: string, path: string,
-                   headers: Record<string, string> = {}, body?: string): Promise<HostResponse> {
-    return new Promise((resolve, reject) => {
-        const request = http.request({host: server.host, port: server.port ?? undefined, method, path,
-                                      headers: {...headers, Host: host}}, response => {
-            let text = ''
-            response.setEncoding('utf8')
-            response.on('data', chunk => text += chunk)
-            response.on('end', () => resolve({status: response.statusCode!,
-                                               cookies: response.headers['set-cookie'] ?? [],
-                                               body: text}))
-        })
-        request.on('error', reject)
-        request.end(body)
-    })
 }
 
 /** The name=value pair of the session cookie the response set. */
