@@ -623,11 +623,30 @@ public class DefaultParticipantIdentityService extends AbstractCrudService<Parti
                 ? saveCredential(user.getId(), password).map(user)
                 : Future.succeededFuture(user);
         return credential.compose(this::placed)
-                         .recover(err -> credentialRepository.deleteById(user.getId())
-                                                             .compose(v -> identityRepository.deleteByIdSync(user.getId()))
+                         .recover(err -> removeCreated(user)
                                                              .onFailure(cleanupErr -> log.warn("Could not remove the user {} whose creation failed: {}",
                                                                                                user.getId(), cleanupErr.getMessage()))
                                                              .transform(v -> Future.<T>failedFuture(err)));
+    }
+
+    private Future<Void> removeCreated(UserParticipantIdentity user) {
+        return credentialRepository.deleteById(user.getId())
+                                   .compose(v -> identityRepository.deleteByIdSync(user.getId()));
+    }
+
+    @Override
+    public Future<Void> undoCreation(UserParticipantIdentity user) {
+        Validate.notNull(user, "user cannot be null");
+        // deleteById fails while the authorization engine cannot be reached, which may be what failed the caller's
+        // next step, so what the graph holds is removed when it can be. What stays admits no one until the user is
+        // created again, and then only on the tenant its identity carries
+        return withdrawn(user)
+                .recover(err -> {
+                    log.warn("The user {} whose creation is undone stays in the authorization stores: {}", user.getId(), err.getMessage());
+                    return Future.succeededFuture();
+                })
+                .compose(v -> bindingRepository.deleteByIdentity(user.getId()))
+                .compose(v -> removeCreated(user));
     }
 
     // An application's user is an end user of its application in the application's own store, where its tenant is

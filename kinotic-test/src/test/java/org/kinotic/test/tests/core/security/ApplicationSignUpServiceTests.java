@@ -1,9 +1,13 @@
 package org.kinotic.test.tests.core.security;
 
+import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.exception.NotModifiedException;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kinotic.authz.api.model.AuthzNameUtil;
+import org.kinotic.authz.api.services.ObjectLockService;
 import org.kinotic.core.api.crud.Pageable;
 import org.kinotic.core.api.security.ParticipantConstants;
 import org.kinotic.domain.api.exceptions.ExistingUserException;
@@ -33,11 +37,13 @@ import org.kinotic.domain.api.services.security.PasswordConfigurationService;
 import org.kinotic.domain.api.services.security.OidcConfigurationService;
 import org.kinotic.domain.api.services.security.ParticipantIdentityService;
 import org.kinotic.domain.internal.api.repositories.PendingApplicationSignUpRepository;
+import org.kinotic.domain.api.utils.AuthzGraphUtil;
 import org.kinotic.management.api.services.ApplicationService;
 import org.kinotic.management.api.services.TenantService;
 import org.kinotic.test.support.kinotic.KinoticTestBase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.testcontainers.DockerClientFactory;
 import org.kinotic.management.api.services.security.ApplicationAccessService;
 import org.kinotic.idl.api.utils.AuthzConstants;
 import org.kinotic.domain.api.exceptions.ExistingTenantException;
@@ -51,6 +57,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -69,7 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * is the same user once the configuration switches to the application's own registration; a Microsoft email signs up
  * through a registration admitting every directory only when the token proves it; a person signing up at the
  * login of an application whose administrators manage its tenants founds the tenant of the company they name and
- * administers it, and a tenant's login admits new people into the tenant through the tenant's own providers only; and a sign-up with an email and a
+ * administers it, or leaves nothing behind when it cannot be made its administrator; a tenant's login admits new people into the tenant through the tenant's own providers only; and a sign-up with an email and a
  * password creates the user once the emailed token comes back with a password, at the application it was for.
  */
 @SpringBootTest
@@ -78,10 +85,14 @@ public class ApplicationSignUpServiceTests extends KinoticTestBase {
     // a work directory, whose administrator sets its users' email claims; personal accounts live in Microsoft's own
     private static final String WORK_DIRECTORY = "4a6c1d2e-8b3f-4c5d-9e7f-0a1b2c3d4e5f";
     private static final String PERSONAL_ACCOUNTS = "9188040d-6c67-4c5b-b112-36a304b66dad";
+    private static final String OPENFGA_CONTAINER = "openfga";
     private static final String UI_ORIGIN = "https://ui.example.test";
 
     @Autowired
     private ApplicationSignUpService signUps;
+
+    @Autowired
+    private ObjectLockService locks;
 
     @Autowired
     private OidcConfigurationService oidcConfigurations;
@@ -264,6 +275,66 @@ public class ApplicationSignUpServiceTests extends KinoticTestBase {
         assertNull(await(signUps.findOrCreateOidcUser(atGlobex, appGoogle, googleClaims("tenant-app-" + suffix()), null)));
         // the tenant's user signs in again as the same user
         assertEquals(tenantUser.getId(), await(signUps.findOrCreateOidcUser(atGlobex, tenantGoogle, googleClaims(tenantSubject), null)).getId());
+    }
+
+    @Test
+    public void aFounderWhoCannotBeMadeAdministratorLeavesNothingBehindAndSignsUpAgain() throws Exception {
+        String appId = "signup-app-" + suffix();
+        Application application = await(asAdministrator(() -> applicationService.createApplicationIfNotExist(appId, "Interrupted application", null)));
+        LoginScope scope = new LoginScope(application, null);
+        ApplicationOidcConfiguration google = await(asAdministrator(() -> oidcConfigurations.save(google(new ApplicationOidcConfiguration().setApplicationId(appId)), null)));
+        String subject = "interrupted-" + suffix();
+        Map<String, Object> claims = googleClaims(subject);
+        Resource tenant = new Resource(AuthzConstants.TENANT_TYPE, "initech");
+
+        // the grant takes this lock, so the sign-up waits at its last step, its user created, until the engine is down
+        String binding = AuthzNameUtil.bindingObject(AuthzGraphUtil.authzObject(organization.getId(), tenant), "tenant.admin");
+        Promise<Void> engineDown = Promise.promise();
+        Promise<Void> locked = Promise.promise();
+        Future<Void> holding = locks.exclusively(binding, () -> {
+            locked.complete();
+            return engineDown.future();
+        });
+        await(locked.future());
+        DockerClient docker = DockerClientFactory.instance().client();
+        try {
+            Future<ApplicationParticipantIdentity> interrupted = signUps.findOrCreateOidcUser(scope, google, claims, "Initech");
+            assertTrue(holdsWithin(() -> await(identities.findApplicationUserByOidcIdentity(google.getId(), subject, organization.getId(), appId)) != null),
+                       "the sign-up creates its user before it grants the role");
+            docker.stopContainerCmd(OPENFGA_CONTAINER).exec();
+            assertFalse(interrupted.isComplete(), "the sign-up waits to grant the role");
+            engineDown.complete();
+            await(holding);
+            assertThrows(ExecutionException.class, () -> await(interrupted));
+
+            assertNull(await(identities.findApplicationUserByEmail((String) claims.get("email"), organization.getId(), appId)));
+            assertNull(await(identities.findApplicationUserByOidcIdentity(google.getId(), subject, organization.getId(), appId)));
+            assertNull(await(asAdministrator(() -> tenantService.findById(appId, "initech"))));
+        } finally {
+            engineDown.tryComplete();
+            try {
+                docker.startContainerCmd(OPENFGA_CONTAINER).exec();
+            } catch (NotModifiedException e) {
+                // the test failed before it stopped the engine
+            }
+            assertTrue(holdsWithin(() -> "healthy".equals(docker.inspectContainerCmd(OPENFGA_CONTAINER).exec().getState().getHealth().getStatus())),
+                       "the engine is back for the tests that follow");
+        }
+
+        ApplicationParticipantIdentity founder = await(signUps.findOrCreateOidcUser(scope, google, claims, "Initech"));
+        assertEquals("initech", founder.getTenantId());
+        assertEquals(List.of(new Subject(SubjectType.USER, founder.getId())),
+                     await(asAdministrator(() -> access.findGrants(appId, tenant))).stream().map(Grant::subject).toList());
+    }
+
+    private static boolean holdsWithin(Callable<Boolean> condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+        boolean ret = condition.call();
+        while (!ret && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+            ret = condition.call();
+        }
+        return ret;
     }
 
     @Test
