@@ -204,8 +204,8 @@ function resolveEffectiveZone(constructor: Function): string | null {
  *
  * Example: with `@AuthzResource({resourceType: 'report', parent: 'tenant'})` in an application, `findById(id: string)`
  * is checked for `report_can_read`, `save(report: Report)` for `report_can_edit` and `findReports()` for
- * `report_can_read`, each on the caller's tenant, and `findReports(tenantId: string)` on the tenant named, with
- * nothing declared on them. A runtime holding no definition for a service declaring a resource refuses to serve it.
+ * `report_can_read`, each on the caller's tenant, with nothing declared on them. A runtime holding no definition for
+ * a service declaring a resource refuses to serve it.
  * @param declaration the resource type, or the type with its parent, resource id, permission and roles
  */
 export function AuthzResource(declaration: AuthzResourceDeclaration | string) {
