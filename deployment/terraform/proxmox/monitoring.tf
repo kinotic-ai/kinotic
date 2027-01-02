@@ -59,6 +59,21 @@ locals {
       # Loki answers with an error for more than 500 texts, and the alert then fires with no text
       summary = "{{ if $labels.error }}{{ $labels.service_name }} logged this {{ printf \"%.0f\" $values.A.Value }} times in 10 minutes: {{ $labels.error }}{{ else }}The servers logged over 500 different errors in 10 minutes, or Loki did not answer. Their logs are in /var/log/kinotic on the host.{{ end }}"
     }
+    tenant-without-administrator = {
+      title      = "A tenant has no administrator"
+      severity   = "urgent"
+      datasource = "loki"
+      # DefaultApplicationSignUpService logs this once for each tenant, so it has an alert of its own: server-errors
+      # sends the texts logged most. Counted over a day, so the alert lasts long enough to be repeated, and as one
+      # number, so an outage with many sign-ups stays under the 28 KB Teams takes
+      expr      = "sum(count_over_time({service_name=~\"kinotic-server-.*\"} | severity_text=\"ERROR\" |= `has no administrator: grant` [24h]))"
+      breach    = "gt"
+      threshold = 0
+      for       = "0s"
+      # A Loki that does not answer is reported by store-down and server-errors
+      exec_error = "KeepLast"
+      summary    = "{{ printf \"%.0f\" $values.A.Value }} people signed up a new tenant in the last 24 hours and could not be made its administrator. Search the servers' logs for 'has no administrator: grant': each line names the tenant and the role to grant. This alert resolves a day after the last one, whether or not the role was granted."
+    }
     elasticsearch-health = {
       title     = "Elasticsearch is not green"
       severity  = "urgent"
@@ -230,7 +245,7 @@ locals {
     condition    = "B"
     for          = alert.for
     noDataState  = try(alert.no_data, "OK")
-    execErrState = "Alerting"
+    execErrState = try(alert.exec_error, "Alerting")
     labels       = { severity = alert.severity }
     annotations  = { summary = alert.summary }
     data = [
