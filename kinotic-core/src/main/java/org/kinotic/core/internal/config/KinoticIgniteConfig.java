@@ -114,6 +114,11 @@ public class KinoticIgniteConfig {
         System.setProperty(IgniteSystemProperties.IGNITE_NO_SHUTDOWN_HOOK, "true");// keep from shutting down before our
                                                                                    // code
 
+        // A node receiving a class new to the cluster waits for its schema, and misses the wake-up when the schema
+        // arrives just before the wait begins. Ignite looks for the schema again when the wait times out, so this
+        // bounds how long a cache partition's thread is blocked, 30 seconds by default
+        System.setProperty(IgniteSystemProperties.IGNITE_WAIT_SCHEMA_UPDATE, "5000");
+
         IgniteConfiguration cfg = new IgniteConfiguration();
 
         cfg.setGridLogger(new Slf4jLogger());
