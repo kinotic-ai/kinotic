@@ -134,7 +134,7 @@ public class OrganizationGraphSeedJob implements AuthzGraphSeedJob {
                                          ret = records.findById(AuthzGraphUtil.authzApplicationId(organizationId, applicationId))
                                                       .compose(record -> record != null
                                                               ? Future.succeededFuture(false)
-                                                              : provisioner.provision(application).map(true));
+                                                              : provisioner.provisionStored(application).map(true));
                                      }
                                      return ret;
                                  }));

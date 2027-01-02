@@ -83,7 +83,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * it with the write that deletes them; the built-in roles bundle what the system model has; and the user who
  * signs an organization up administers it, which a check through the model answers. An application provisioned
  * while it holds users is given them, as one a migration seeded is by the seed job, and where the deployment
- * keeps prior access, an application's users are granted its rows and an organization's members administer it. An organization created under
+ * keeps prior access, the users of an application stored before the graph are granted its rows, those of one created
+ * since are granted nothing, and an organization's members administer it. An organization created under
  * the id of a deleted one starts with none of its users, and a project deleted and created at once is stored only
  * with its place in the graph.
  */
@@ -339,6 +340,35 @@ public class GraphSyncTests extends KinoticTestBase {
         assertEquals(AuthzNameUtil.roleId(AuthzConstants.ENTITY_DEFINITION_TYPE, AuthzConstants.ADMIN), grants.getFirst().roleId());
         await(runAsOrganization(() -> access.revoke(appId, onApplication, grants.getFirst().id())));
         assertTrue(awaitUntil(() -> !admitted(ENTITIES_SERVICE, "findById", bob, row)), "the user was still admitted after the revoke");
+    }
+
+    @Test
+    public void anApplicationCreatedWhilePriorAccessIsKeptStartsWithNoGrant() throws Exception {
+        String suffix = suffix();
+        authzProperties.getAuthz().setSeedPriorAccess(true);
+        Application first;
+        Application second;
+        try {
+            // what the CLI and a coding agent create an application with, and what the portal does
+            first = await(runAsOrganization(() -> applicationService.createApplicationIfNotExist("Graph New " + suffix, "graph sync", null)));
+            Application portal = new Application("Graph New Sync " + suffix, "graph sync");
+            portal.setOrganizationId(TEST_ORG_ID);
+            portal.setTenantManagement(TenantManagement.TENANT_ADMINISTRATORS);
+            second = await(runAsOrganization(() -> applicationService.createSync(portal)));
+        } finally {
+            authzProperties.getAuthz().setSeedPriorAccess(false);
+        }
+
+        for (Application application : List.of(first, second)) {
+            String appId = application.getId();
+            Resource onApplication = new Resource(AuthzConstants.APPLICATION_TYPE, appId);
+            assertEquals(List.of(), await(runAsOrganization(() -> access.findGrants(appId, onApplication))),
+                         "an application starts with no grant");
+            Project project = await(runAsOrganization(() -> projectService.createSync(project(application, "graph-new-" + appId))));
+            EntityDefinition person = await(runAsOrganization(() -> entityDefinitionService.create(definition(appId, project.getId(), suffix))));
+            Participant bob = endUser(appId, "tenant-" + suffix);
+            assertFalse(admitted(ENTITIES_SERVICE, "findById", bob, List.of(person.getId(), "row-1")), "a user of a new application read a row");
+        }
     }
 
     @Test
