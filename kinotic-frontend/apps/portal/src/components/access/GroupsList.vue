@@ -1,4 +1,9 @@
 <template>
+  <Message v-if="applicationId" severity="info" :closable="false" class="mb-4">
+    Every new user joins the group marked Default, which has no roles in a new application. A user with no role can't
+    see or change any data. Give this group the roles every new user should have. It can't be deleted.
+  </Message>
+
   <CrudTable ref="crudTable" :headers="HEADERS" :data-source="dataSource" :search="tableSearch" create-new-button-text="New group"
              empty-state-text="No groups yet" :is-show-add-new="manages" :row-actions="rowActions" :selected-id="highlightedGroup?.id"
              @update:search="tableSearch = $event" @row-hover="row => hoverGroup(row as GroupRow)"
@@ -15,7 +20,7 @@
     </template>
     <template #item.roles="{ item }">
       <span v-if="item.roles.length > 0" class="flex flex-wrap gap-1">
-        <TableChip v-for="role in item.roles" :key="role">{{ role }}</TableChip>
+        <TableChip v-for="role in item.roles" :key="role.key">{{ roleLabel(role) }}</TableChip>
       </span>
       <span v-else class="font-sans text-muted-color">None</span>
     </template>
@@ -41,28 +46,39 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { MenuItem } from 'primevue/menuitem'
+import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { type Group, type Resource, SubjectType } from '@kinotic-ai/management-api'
+import { FunctionalIterablePage, type IterablePage, type Pageable } from '@kinotic-ai/core'
+import { type Grant, type Group, type Resource, type RoleDefinition, SubjectType } from '@kinotic-ai/management-api'
 import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, InitialsTile, SteppingDrawer, TINTS, TableChip, TimePill,
          isAuthorizationError, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
 import type { SubjectSource } from '@kinotic-ai/frontend-common/management'
 import { useManagesAccess } from '@/composables/useAccess'
+import { sameResource } from '@/util/access'
 import GroupDetail from './GroupDetail.vue'
 import GroupDrawer from './GroupDrawer.vue'
 import { groupSourceOf } from './groupSource'
 import { roleSourceOf } from './roleSource'
 import { useSubjects } from './useSubjects'
 
-/** A group as the table lists it: the group, and the names of the roles it holds across the application, or on the organization. */
+/** A role a group holds. */
+interface HeldRole {
+  key: string
+  name: string
+  /** The one part the role is held on, or null for the whole application, or the organization. */
+  part: Resource | null
+}
+
+/** A group as the table lists it: the group, and the roles it holds, on the whole application or organization first. */
 interface GroupRow extends DescriptiveIdentifiable {
   id: string
   name: string
   description: string
   defaultGroup: boolean
   created: string | null
-  roles: string[]
+  roles: HeldRole[]
   group: Group
 }
 
@@ -70,7 +86,7 @@ interface GroupRow extends DescriptiveIdentifiable {
  * The groups of the organization, or of one application, each with the roles it holds. A group's row opens the
  * group beside the list, showing its roles and its members, and a member who manages access creates, edits and
  * deletes groups, a group's name, description, roles and members all in its editor. An application's default
- * group is edited but never deleted.
+ * group is edited but never deleted, and a note says what it is for.
  */
 const props = withDefaults(defineProps<{
   /** The application whose groups these are; left out for the organization's. */
@@ -101,7 +117,7 @@ const { members, loading: subjectsLoading, load: loadSubjects, searchMembers } =
 const manages = useManagesAccess(() => props.applicationId)
 
 const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
-    useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles]))
+    useCrudTablePage(loadPage)
 const shownGroups = computed(() => shownRows.value as GroupRow[])
 const { selected: selectedGroup, visible: drawerVisible, position, open: openGroup, step: stepGroup,
         highlighted: highlightedGroup, hover: hoverGroup } = useSteppingDrawer(shownGroups, group => group.id)
@@ -129,14 +145,31 @@ watch(() => props.applicationId, async () => {
   }
 }, { immediate: true })
 
-async function fetchRows(): Promise<GroupRow[]> {
+// The rows of one page with every role each group holds. The roles held on one part alone are read by group, so they
+// are read for the groups shown only
+async function loadPage(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
+  const roleSource = roleSourceOf(props.applicationId)
+  const { rows, roles } = await fetchGroups()
+  const page = await listPageLoader(async () => rows, row => [row.name, row.description, ...row.roles.map(roleLabel)])(pageable, searchText)
+  const reads = await Promise.allSettled(((page.content ?? []) as GroupRow[]).map(async row => {
+    row.roles = heldRoles(await roleSource.findGrantsOf({ type: SubjectType.GROUP, id: row.id }), roles, roleSource.home)
+  }))
+  const failed = reads.find(read => read.status === 'rejected')
+  if (failed) {
+    showErrorToast(toast, 'Some groups are shown without all of their roles', failed.reason, { life: 8000 })
+  }
+  return new FunctionalIterablePage(pageable, page, (next: Pageable) => loadPage(next, searchText))
+}
+
+// Every group with the roles it holds on the whole application, or on the organization, and the roles there are
+async function fetchGroups(): Promise<{ rows: GroupRow[], roles: RoleDefinition[] }> {
   const roleSource = roleSourceOf(props.applicationId)
   try {
-    const [found, defined, made] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
+    const [found, roles, made] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
     // an application's default group first, then the others by name
-    return [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
-        .map(group => rowOf(group, made.filter(grant => grant.subject.type === SubjectType.GROUP && grant.subject.id === group.id)
-            .map(grant => defined.find(role => role.id === grant.roleId)?.name ?? grant.roleId)))
+    const rows = [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
+        .map(group => rowOf(group, heldRoles(made.filter(grant => grant.subject.type === SubjectType.GROUP && grant.subject.id === group.id), roles, roleSource.home)))
+    return { rows, roles }
   } catch (err) {
     // a refusal is shown by the table in place of its rows
     if (!isAuthorizationError(err)) {
@@ -146,7 +179,19 @@ async function fetchRows(): Promise<GroupRow[]> {
   }
 }
 
-function rowOf(group: Group, roles: string[]): GroupRow {
+function heldRoles(grants: Grant[], roles: RoleDefinition[], home: Resource): HeldRole[] {
+  return grants.map(grant => ({
+    key: `${grant.id}@${grant.resource.type}:${grant.resource.id}`,
+    name: roles.find(role => role.id === grant.roleId)?.name ?? grant.roleId,
+    part: sameResource(grant.resource, home) ? null : grant.resource
+  })).sort((a, b) => Number(a.part !== null) - Number(b.part !== null))
+}
+
+function roleLabel(role: HeldRole): string {
+  return role.part ? `${role.name} on ${props.resourceLabel(role.part)}` : role.name
+}
+
+function rowOf(group: Group, roles: HeldRole[]): GroupRow {
   return { id: group.id!, name: group.name, description: group.description ?? '', defaultGroup: group.defaultGroup, created: group.created, roles, group }
 }
 
