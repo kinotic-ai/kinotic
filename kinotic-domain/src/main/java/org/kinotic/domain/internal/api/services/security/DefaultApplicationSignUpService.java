@@ -2,6 +2,7 @@ package org.kinotic.domain.internal.api.services.security;
 
 import io.vertx.core.Future;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.kinotic.authz.api.model.AuthzNameUtil;
@@ -49,6 +50,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DefaultApplicationSignUpService implements ApplicationSignUpService {
@@ -184,14 +186,26 @@ public class DefaultApplicationSignUpService implements ApplicationSignUpService
                                   .compose(created -> create.apply(user)
                                                             .recover(err -> tenantRepository.deleteById(application.getId(), tenantId, application.getOrganizationId())
                                                                                             .transform(deleted -> Future.failedFuture(err))))
-                                  .compose(created -> roleService.grant(application, new Subject(SubjectType.USER, created.getId()),
-                                                                             AuthzNameUtil.roleId(AuthzConstants.TENANT_TYPE, AuthzConstants.ADMIN),
-                                                                             new Resource(AuthzConstants.TENANT_TYPE, tenantId))
-                                                                      .map(created));
+                                  .compose(created -> administering(application, created));
         } else {
             ret = create.apply(user);
         }
         return ret;
+    }
+
+    // Grants the founder of a tenant the tenant's admin role. The founder is signed up whether or not the grant can be
+    // made, since its account exists by now and could not be created again. The error alerts the operators, so it names
+    // everything a grant made by hand takes
+    private Future<ApplicationParticipantIdentity> administering(Application application, ApplicationParticipantIdentity founder) {
+        String roleId = AuthzNameUtil.roleId(AuthzConstants.TENANT_TYPE, AuthzConstants.ADMIN);
+        return roleService.grant(application, new Subject(SubjectType.USER, founder.getId()), roleId,
+                                 new Resource(AuthzConstants.TENANT_TYPE, founder.getTenantId()))
+                          .map(founder)
+                          .otherwise(err -> {
+                              log.error("Tenant {} of application {} of organization {} has no administrator: grant {} on it to its founder, user {}. The grant made at sign-up failed",
+                                        founder.getTenantId(), application.getId(), application.getOrganizationId(), roleId, founder.getId(), err);
+                              return founder;
+                          });
     }
 
     @Override
