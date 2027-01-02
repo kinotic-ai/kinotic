@@ -47,7 +47,8 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { type Group, type Resource, SubjectType } from '@kinotic-ai/management-api'
+import { FunctionalIterablePage, type IterablePage, type Pageable } from '@kinotic-ai/core'
+import { type Grant, type Group, type Resource, type RoleDefinition, SubjectType } from '@kinotic-ai/management-api'
 import { type CrudHeader, CrudTable, type DescriptiveIdentifiable, InitialsTile, SteppingDrawer, TINTS, TableChip, TimePill,
          isAuthorizationError, listPageLoader, showErrorToast, typeLabel, useCrudTablePage, useSteppingDrawer } from '@kinotic-ai/frontend-common'
 import type { SubjectSource } from '@kinotic-ai/frontend-common/management'
@@ -113,7 +114,7 @@ const { members, loading: subjectsLoading, load: loadSubjects, searchMembers } =
 const manages = useManagesAccess(() => props.applicationId)
 
 const { tableSearch, dataSource, refreshTable, restartTable, shownRows, removeRow } =
-    useCrudTablePage(listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles.map(roleLabel)]))
+    useCrudTablePage(loadPage)
 const shownGroups = computed(() => shownRows.value as GroupRow[])
 const { selected: selectedGroup, visible: drawerVisible, position, open: openGroup, step: stepGroup,
         highlighted: highlightedGroup, hover: hoverGroup } = useSteppingDrawer(shownGroups, group => group.id)
@@ -124,14 +125,18 @@ const cardTint = computed(() => props.tint ?? TINTS.green)
 // who a group's editor can add to it
 const candidates = computed<SubjectSource>(() => ({ label: 'Members', options: members.value, loading: subjectsLoading.value, search: searchMembers }))
 
+// the default group as last read, kept while a search or another page leaves it out of the table
+const defaultGroup = ref<{ name: string, holdsRoles: boolean, givesData: boolean } | null>(null)
 // what a new user of the application starts with, which the default group's roles decide
 const defaultGroupNote = computed(() => {
-  const group = shownGroups.value.find(row => row.defaultGroup)
+  const group = defaultGroup.value
   let ret: { severity: 'info' | 'warn', text: string } | null = null
-  if (group) {
-    ret = group.roles.length > 0
-        ? { severity: 'info', text: `Every new user joins the ${group.name} group and starts with its roles. It can't be deleted.` }
-        : { severity: 'warn', text: `Every new user joins the ${group.name} group. It has no roles yet, so new users can't see or change any data until you give this group, or the user, a role.` }
+  if (group?.givesData) {
+    ret = { severity: 'info', text: `Every new user joins the ${group.name} group and starts with its roles. It can't be deleted.` }
+  } else if (group?.holdsRoles) {
+    ret = { severity: 'warn', text: `Every new user joins the ${group.name} group. Its roles don't let every new user see or change data; give it a role on your entities for the whole application if they should.` }
+  } else if (group) {
+    ret = { severity: 'warn', text: `Every new user joins the ${group.name} group. It has no roles yet, so new users can't see or change any data until you give this group, or the user, a role.` }
   }
   return ret
 })
@@ -145,6 +150,7 @@ const detailVersion = ref(0)
 // the page is kept when the header switches the application in place
 watch(() => props.applicationId, async () => {
   drawerVisible.value = false
+  defaultGroup.value = null
   restartTable()
   try {
     await loadSubjects()
@@ -153,20 +159,39 @@ watch(() => props.applicationId, async () => {
   }
 }, { immediate: true })
 
+// the roles the grants name, as last read with the groups
+let definedRoles: RoleDefinition[] = []
+
+const loadGroups = listPageLoader(fetchRows, row => [row.name, row.description, ...row.roles.map(roleLabel)])
+
+// The rows of one page with every role each group holds. The roles held on one part alone are read by group, so they
+// are read for the groups shown only
+async function loadPage(pageable: Pageable, searchText: string | null): Promise<IterablePage<DescriptiveIdentifiable>> {
+  const applicationId = props.applicationId
+  const page = await loadGroups(pageable, searchText)
+  const rows = (page.content ?? []) as GroupRow[]
+  const reads = await Promise.allSettled(rows.map(async row => {
+    const grants = await roleSourceOf(applicationId).findGrantsOf({ type: SubjectType.GROUP, id: row.id })
+    row.roles = heldRoles(grants, roleSourceOf(applicationId).home)
+    if (row.defaultGroup && applicationId === props.applicationId) {
+      defaultGroup.value = { name: row.name, holdsRoles: grants.length > 0, givesData: grants.some(givesEveryUserData) }
+    }
+  }))
+  const failed = reads.find(read => read.status === 'rejected')
+  if (failed) {
+    showErrorToast(toast, 'Some groups are shown without all of their roles', failed.reason, { life: 8000 })
+  }
+  return new FunctionalIterablePage(pageable, page, (next: Pageable) => loadPage(next, searchText))
+}
+
 async function fetchRows(): Promise<GroupRow[]> {
   const roleSource = roleSourceOf(props.applicationId)
   try {
-    const [found, defined] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles()])
-    // read by group, since the grants of the whole application leave out the ones made on one part of it
-    const held = new Map(await Promise.all(found.map(async group =>
-        [group.id, await roleSource.findGrantsOf({ type: SubjectType.GROUP, id: group.id! })] as const)))
+    const [found, defined, made] = await Promise.all([groupSourceOf(props.applicationId).findGroups(), roleSource.findRoles(), roleSource.findHomeGrants()])
+    definedRoles = defined
     // an application's default group first, then the others by name
     return [...found].sort((a, b) => Number(b.defaultGroup) - Number(a.defaultGroup) || a.name.localeCompare(b.name))
-        .map(group => rowOf(group, (held.get(group.id) ?? []).map(grant => ({
-          key: `${grant.id}@${grant.resource.type}:${grant.resource.id}`,
-          name: defined.find(role => role.id === grant.roleId)?.name ?? grant.roleId,
-          part: sameResource(grant.resource, roleSource.home) ? null : grant.resource
-        })).sort((a, b) => Number(a.part !== null) - Number(b.part !== null))))
+        .map(group => rowOf(group, heldRoles(made.filter(grant => grant.subject.type === SubjectType.GROUP && grant.subject.id === group.id), roleSource.home)))
   } catch (err) {
     // a refusal is shown by the table in place of its rows
     if (!isAuthorizationError(err)) {
@@ -174,6 +199,22 @@ async function fetchRows(): Promise<GroupRow[]> {
     }
     throw err
   }
+}
+
+function heldRoles(grants: Grant[], home: Resource): HeldRole[] {
+  return grants.map(grant => ({
+    key: `${grant.id}@${grant.resource.type}:${grant.resource.id}`,
+    name: definedRoles.find(role => role.id === grant.roleId)?.name ?? grant.roleId,
+    part: sameResource(grant.resource, home) ? null : grant.resource
+  })).sort((a, b) => Number(a.part !== null) - Number(b.part !== null))
+}
+
+// Whether a grant reaches rows of every user's own tenant: one of a role on entities, made on the whole application
+// or on one entity rather than on one tenant
+function givesEveryUserData(grant: Grant): boolean {
+  const role = definedRoles.find(defined => defined.id === grant.roleId)
+  return ['application', 'entity_definition'].includes(grant.resource.type) && role !== undefined
+      && (role.permissions.some(permission => permission.startsWith('entity_definition_can_')) || Object.keys(role.definitionPermissions ?? {}).length > 0)
 }
 
 function roleLabel(role: HeldRole): string {
